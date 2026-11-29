@@ -49,6 +49,9 @@ def test_default_enrollment_needs_release_approval_and_separate_credentials(monk
 
 @pytest.mark.parametrize(("text", "state", "action", "reply"), [
     ("你先别问，让我看看它怎么转。", None, "LISTEN", "好，我陪你看。"),
+    ("你先别问，让我自己看看。", "LISTEN", "LISTEN", "嗯。"),
+    ("我想自己看看。", None, "LISTEN", "你慢慢看。"),
+    ("我还没看完。", None, "LISTEN", "你慢慢看。"),
     ("我还在看。", "LISTEN", "LISTEN", "嗯。"),
     ("我们先休息一下。", None, "PAUSE", "好，我们先歇一会儿。"),
     ("我不想接着聊。", None, "CLOSE_TOPIC", "好，那我们就先停在这里。"),
@@ -127,6 +130,20 @@ def test_cloud_imagination_keeps_reply_when_followup_budget_is_spent():
     assert project(draft, ()).followup == question
     no_budget = project(draft, (), allow_followup=False)
     assert (no_budget.reply, no_budget.followup, no_budget.decision) == (statement, None, "REPLY_ONLY")
+
+
+def test_reflective_exclamation_and_well_formed_question_are_preserved_separately():
+    reply = "想想都好玩！纸船成了小码头。"
+    followup = "小船要停在哪儿呀？"
+    draft = {"reply": reply, "next_action": "ASK_FOLLOWUP", "followup_question": followup}
+    upstream = ModelReply(json.dumps(draft, ensure_ascii=False))
+    accepted = project(upstream, ())
+    assert (accepted.reply, accepted.followup, accepted.upstream) == (reply, followup, upstream)
+    draft["followup_question"] = "太有意思啦。小船要停在哪儿呀？"
+    with_bad_question = project(ModelReply(json.dumps(draft, ensure_ascii=False)), ())
+    assert (with_bad_question.reply, with_bad_question.followup, with_bad_question.reason) == (
+        reply, None, "QUESTION_FORMAT",
+    )
 
 
 @pytest.mark.parametrize("reply,expected,decision,reason", [
@@ -335,12 +352,20 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
                 "version": "2.0", "state": "CONTINUE", "action": "RESPOND", "decision": "UNCHANGED"},
                 "replyText": "不属于当前会话的话。"}}, ensure_ascii=False), None),
         ])
+        db.execute("UPDATE interaction_events SET event_type='ASK' WHERE id=8")
         row = {"id": 1, "version_id": 11, "current_page_no": 2, "carried_prefix_page_count": 0, "source_type": "LIBRARY", "profile_id": 4}
         result = reading_context(db, row, "这是谁？", 5, ())
         question = "那个小翅膀是我说的还是小熊说的？"
         with_history = reading_context(db, row, question, 5, ())
         after_return = reading_context(db, row, question, 8, ())
         other_session = reading_context(db, {**row, "id": 2}, question, 5, ())
+        for idx, state, action, decision in [(11, "LISTEN", "LISTEN", "LOCAL"), (12, "PAUSE", "PAUSE", "FALLBACK")]:
+            response = {"data": {"agentReceipt": {"version": "2.0", "state": state,
+                                                   "action": action, "decision": decision}}}
+            db.execute("INSERT INTO interaction_events VALUES (?, 1, 11, 2, 'ANSWER', 'SUCCESS', ?, NULL)",
+                       (idx, json.dumps(response)))
+        resumed = reading_context(db, row, "好了，就刚才那一下。", 5, ())
+        revisited = reading_context(db, row, "这一页讲什么？", 12, ())
     material = json.dumps(result.material, ensure_ascii=False)
     assert "松鼠打开信箱" in material and "松鼠轻轻放好信" in material
     assert "纸风车" not in material and "其他绘本" not in material and "PAUSE" not in material
@@ -351,6 +376,9 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     assert with_history.material["earlierChildPhrase"] == "小翅膀"
     assert "我想给叶子装" not in json.dumps(with_history.material, ensure_ascii=False)
     assert all("earlierChildPhrase" not in context.material for context in (result, after_return, other_session))
+    assert resumed.last_state == resumed.material["listeningState"] == "LISTEN"
+    assert "PAUSE" not in resumed.material["recentActions"]
+    assert "listeningState" not in revisited.material
 
 
 def test_local_guidance_uses_current_safe_excerpt_and_fixed_child_question():
