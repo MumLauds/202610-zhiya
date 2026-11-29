@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import perf_counter
 from urllib.parse import urlsplit
@@ -76,7 +77,8 @@ class ModelGateway:
     async def generate_detailed(self, *, input_text: str, system_prompt: str, context_text: str = "",
                                 timeout_seconds: float | None = None, json_object: bool = False,
                                 page_image_url: str | None = None, max_output_token_budget: int | None = None,
-                                require_model_match: bool = False) -> ModelReply:
+                                require_model_match: bool = False,
+                                on_provider_id: Callable[[str], None] | None = None) -> ModelReply:
         """Caller owns identity, request deduplication, trusted context and content safety."""
         if timeout_seconds is not None and (
             isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
@@ -114,7 +116,7 @@ class ModelGateway:
                 output = await self._request(input_text, system_prompt, context_text, effective_timeout,
                                              json_object=json_object, page_image_url=page_image_url,
                                              max_output_token_budget=max_output_token_budget,
-                                             require_model_match=require_model_match)
+                                             require_model_match=require_model_match, on_provider_id=on_provider_id)
             outcome = "OK"
             return output
         except (TimeoutError, httpx.TimeoutException):
@@ -134,7 +136,8 @@ class ModelGateway:
     async def _request(self, input_text: str, system_prompt: str, context_text: str = "",
                        timeout_seconds: float | None = None, *, json_object: bool = False,
                        page_image_url: str | None = None, max_output_token_budget: int | None = None,
-                       require_model_match: bool = False) -> ModelReply:
+                       require_model_match: bool = False,
+                       on_provider_id: Callable[[str], None] | None = None) -> ModelReply:
         user_content = format_user_content(input_text, context_text)
         if page_image_url and self.supports_page_images:
             user_content = [
@@ -174,6 +177,10 @@ class ModelGateway:
             json=payload,
             timeout=request_timeout,
         ) as response:
+            provider_id = self._provider_id(response.headers.get("x-request-id") or
+                                            response.headers.get("x-dashscope-request-id"))
+            if provider_id and on_provider_id:
+                on_provider_id(provider_id)
             if response.status_code in (401, 403):
                 raise ServiceError("MODEL_AUTH_FAILED", "文本模型服务鉴权失败，请检查服务端配置")
             if response.status_code == 429:
@@ -185,7 +192,6 @@ class ModelGateway:
             # Reject before HTTPX decodes: compressed data can expand beyond the byte budget.
             if response.headers.get("Content-Encoding", "").strip().lower() not in ("", "identity"):
                 raise ServiceError("MODEL_INVALID_RESPONSE", "文本模型须返回未压缩的响应")
-            provider_id = response.headers.get("x-request-id") or response.headers.get("x-dashscope-request-id")
             body = bytearray()
             async for chunk in response.aiter_bytes():
                 if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
@@ -219,9 +225,10 @@ class ModelGateway:
             usage = {}
         tokens = [value if type(value) is int and 0 <= value <= 1_000_000 else None
                   for value in (usage.get("prompt_tokens"), usage.get("completion_tokens"))]
-        if (not provider_id or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", provider_id)
-                or self._settings.model_api_key in provider_id):
-            provider_id = None
+        if not provider_id and require_model_match and isinstance(provider_payload, dict):
+            provider_id = self._provider_id(provider_payload.get("request_id") or provider_payload.get("id"))
+            if provider_id and on_provider_id:
+                on_provider_id(provider_id)
         if not valid:
             if (require_model_match and isinstance(provider_payload, dict)
                     and provider_payload.get("model") == self._settings.model_name):
@@ -229,3 +236,9 @@ class ModelGateway:
                 raise InvalidModelOutput(ModelReply("", provider_id, *tokens))
             raise ServiceError("MODEL_INVALID_RESPONSE", "文本模型未返回完整有效的文本")
         return ModelReply(content, provider_id, *tokens)
+
+    def _provider_id(self, value: object) -> str | None:
+        if (isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", value)
+                and self._settings.model_api_key not in value):
+            return value
+        return None

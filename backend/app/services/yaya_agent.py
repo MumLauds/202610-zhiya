@@ -532,9 +532,25 @@ class YayaAgent:
             return record(fallback("CONTEXT_LIMIT"))
         output_bound = min(self.settings.model.model_max_tokens, MAX_OUTPUT_TOKENS)
         ceiling = self.settings.cost_micros(input_bound, output_bound)
+
+        async def settle(actual):
+            try:
+                await run_in_threadpool(ledger.settle, request_id, actual)
+            except sqlite3.Error:
+                logger.warning("yaya request_id=%s outcome=BUDGET_SETTLEMENT_FAILED", request_id)
+
+        reservation = asyncio.create_task(run_in_threadpool(
+            ledger.reserve_or_reason, self.settings, request_id, guardian, session, ceiling, context.child_profile_id,
+        ))
         try:
-            denial = await run_in_threadpool(ledger.reserve_or_reason, self.settings, request_id, guardian,
-                                             session, ceiling, context.child_profile_id)
+            denial = await asyncio.shield(reservation)
+        except asyncio.CancelledError:
+            # A SQLite transaction in the worker can still commit after the request was cancelled.
+            with suppress(sqlite3.Error):
+                if await reservation is None:
+                    await settle(None)
+            record(fallback("CLIENT_DISCONNECTED"))
+            raise
         except sqlite3.Error:
             return record(fallback("BUDGET_LEDGER_UNAVAILABLE"))
         if denial == "DEPENDENCY_UNAVAILABLE":
@@ -544,12 +560,17 @@ class YayaAgent:
 
         usage = None
 
+        def receive_provider_id(provider_id: str):
+            nonlocal usage
+            usage = ModelReply("", request_id=provider_id)
+
         async def generate():
             nonlocal usage
             try:
                 usage = await self.gateway.generate_detailed(
                     input_text=text, context_text=outbound, system_prompt=PROMPT, json_object=True,
-                    require_model_match=True, timeout_seconds=3.5, max_output_token_budget=output_bound,
+                    require_model_match=True, max_output_token_budget=output_bound,
+                    on_provider_id=receive_provider_id,
                 )
                 return usage
             except InvalidModelOutput as exc:
@@ -566,15 +587,12 @@ class YayaAgent:
         except ServiceError as exc:
             outcome = fallback(ERROR_CODES.get(exc.code, "DEPENDENCY_UNAVAILABLE"), upstream=usage)
         except asyncio.CancelledError:
-            record(fallback("CLIENT_DISCONNECTED"))
+            record(fallback("CLIENT_DISCONNECTED", upstream=usage))
             raise
         finally:
             actual = (self.settings.cost_micros(usage.prompt_tokens, usage.completion_tokens)
                       if usage and usage.prompt_tokens and usage.completion_tokens is not None else None)
-            try:
-                await run_in_threadpool(ledger.settle, request_id, actual)
-            except sqlite3.Error:
-                logger.warning("yaya request_id=%s outcome=BUDGET_SETTLEMENT_FAILED", request_id)
+            await settle(actual)
             if actual is not None and actual > ceiling:
                 logger.warning("yaya request_id=%s outcome=BUDGET_ESTIMATE_OVERRUN reserved_micros=%d settled_micros=%d",
                                request_id, ceiling, actual)
