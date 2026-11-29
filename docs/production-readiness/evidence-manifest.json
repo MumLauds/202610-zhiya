@@ -1580,6 +1580,59 @@
       },
       "gate1": "BLOCKED_PENDING_SAME_ORIGIN_ANDROID_AND_REMAINING_TARGET_MATRIX",
       "apple_device_acceptance": "SKIP"
+    },
+    "E27": {
+      "stage": "Android 12 physical device on formal HTTPS preview of Hong Kong ECS",
+      "recorded_on": "2026-11-29",
+      "verified_revision": "7fa6464258498980260e896c1723d3466d3e0247",
+      "browser": "Edge Android 156.0.4314.43",
+      "transport": {
+        "direct_lte": "INTERMITTENT_CONNECTION_RESET",
+        "completed_path": "USB CONNECT to formal domain with on-device TLS verification"
+      },
+      "cloud_assistant_runs": {
+        "resumed": "t-hk074j19cazgidc",
+        "closed_and_public_verified": "t-hk074j2lj7h4xz4"
+      },
+      "physical_browser": {
+        "reading_drag_flip_reload": "PASS",
+        "offline_recovery_saved_target_page_events": 1,
+        "microphone_recording": "PASS",
+        "retained_recording_metadata_only": true,
+        "actual_mic_asr": "FAIL_EXPECTED_WORDS",
+        "actual_mic_asr_http": [
+          422,
+          200,
+          422
+        ],
+        "actual_mic_rms": [
+          0.0074,
+          0.00194,
+          0.00256
+        ],
+        "text_fallback": "PASS",
+        "real_tts_playback": "PASS",
+        "tts_click_to_quarter_second_playback_ms": 2943,
+        "same_device_synthetic_wav_control": {
+          "http": 200,
+          "code": null,
+          "reliable": false,
+          "same_candidate": true,
+          "keywords": [
+            true,
+            true,
+            true
+          ]
+        }
+      },
+      "gate1": "BLOCKED_PENDING_ANDROID_MIC_ACCURACY_AND_REMAINING_TARGET_MATRIX",
+      "retained_public_revision": "48844b2ee267bc539ed0580a358470beca13e449",
+      "receipt_sha256": {
+        "formal-browser-android-volume-first.json": "b5aef1f831db54d820c6d52776f10bfa21b26d4237d5267ac9a4d4f316a79da2",
+        "formal-browser-android-volume-second.json": "f4bf1690f1ed15d48fdcb08d8eebb105b8c91d85cbcf1d14992ca68636998165",
+        "formal-browser-android-physical.json": "989c624bc3bbc6ca94c70292876610fe688768dde3db7dc531da7eed510078a5",
+        "formal-browser-android.json": "e0c8740b05f8f98fbcc8b4bd05954ebd72ef515228f4a05d46e15cf9feb6d72a"
+      }
     }
   },
   "deliverables": [
@@ -1615,8 +1668,8 @@
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "89fcb3dd056db0768e28e524f897c49eacf2fad6df6ef9fae2d00bc6303fd5ba",
-      "bytes": 10455
+      "sha256": "36f91e225fdba89ed4b529d68666998e4e7c03bee74587f78d7221740d5ddd75",
+      "bytes": 10886
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -1655,8 +1708,8 @@
     },
     {
       "path": "docs/production-readiness/gate1-staging-validation.md",
-      "sha256": "0d2d64f633e29891bb8112c14e252cc70d280dc6f2b1e0b461e3545db473018c",
-      "bytes": 23019
+      "sha256": "52bfd0efd8d31b6250a573777e1330856de33c589ae688535746dd950a7d0fe1",
+      "bytes": 24821
     },
     {
       "path": "docs/production-readiness/browser-e2e-report.md",

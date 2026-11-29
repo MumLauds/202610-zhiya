@@ -84,3 +84,5 @@
 | 本轮范围决定 | iPhone/Safari 真机暂缓。Gate 1 的供应商账单对账已取消，Gate 2 R09 单独跟踪 |
 
 2026-11-29 已选定现有正式域名。候选 `7fa6464` 的正式入口隔离、桌面及移动视口、Flash、真实 ASR/TTS、跨账号、逐档案撤权、幂等与入口恢复均有实测证据。移动视口首次翻页竞态已修复，复测自动重试成功，翻页只写一次。Gate 1 保持 `BLOCKED`，待同域 Android 真机和目标环境剩余故障及计时取证。单独工程回执仍为 `SKIP`。 [正式入口验收](gate1-staging-validation.md#2026-11-29-正式入口同域验收) · [E26](evidence-manifest.json)
+
+Android 正式入口补验已完成开读、拖拽、麦克风录制、TTS 实播、文字回退及断网恢复。原始合成 WAV 在同机同域命中预期词，实际麦克风录音未稳定命中预期词。Gate 1 的剩余项为实录转写与目标环境尚未完成的故障和性能矩阵。 [Android 正式入口补验](gate1-staging-validation.md#2026-11-29-android-正式入口补验) · [E27](evidence-manifest.json)
