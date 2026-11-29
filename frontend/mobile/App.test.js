@@ -42,7 +42,7 @@ afterEach(() => {
 describe('mobile live mode', () => {
   it('uses the same consent states and can revoke with the current guardian credentials', async () => {
     login('consent-csrf')
-    const consent = { status: 'ACTIVE', expiresAt: Date.now() + 86_400_000, noticeVersion: 'yaya-parent-v1', durationDays: 30, deploymentEligible: true }
+    const consent = { status: 'ACTIVE', expiresAt: Date.now() + 86_400_000, noticeVersion: 'yaya-parent-v2', durationDays: 30, deploymentEligible: true }
     const fetch = mountApp(async (path, options) => {
       if (path === '/api/v1/child-profiles') return json({ items: [child] })
       if (path.endsWith('/yaya-consent')) {
@@ -56,6 +56,7 @@ describe('mobile live mode', () => {
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
     expect(panel.get('[role=status]').text()).toContain('已授权')
     expect(panel.text()).toContain('Qwen3.8-Flash')
+    expect(panel.text()).toContain('仅适用于芽芽 2.0')
     await panel.findAll('button').find(button => button.text() === '撤回授权').trigger('click')
     await flushPromises()
     const [path, options] = fetch.mock.calls.find(([, options]) => options?.method === 'DELETE')

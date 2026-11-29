@@ -533,7 +533,8 @@ class YayaAgent:
         output_bound = min(self.settings.model.model_max_tokens, MAX_OUTPUT_TOKENS)
         ceiling = self.settings.cost_micros(input_bound, output_bound)
         try:
-            denial = await run_in_threadpool(ledger.reserve_or_reason, self.settings, request_id, guardian, session, ceiling)
+            denial = await run_in_threadpool(ledger.reserve_or_reason, self.settings, request_id, guardian,
+                                             session, ceiling, context.child_profile_id)
         except sqlite3.Error:
             return record(fallback("BUDGET_LEDGER_UNAVAILABLE"))
         if denial == "DEPENDENCY_UNAVAILABLE":

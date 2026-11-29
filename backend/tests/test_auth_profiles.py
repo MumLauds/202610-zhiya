@@ -1,4 +1,5 @@
 import sqlite3
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -153,7 +154,7 @@ def test_yaya_consent_lifecycle_requires_owner_and_explicit_confirmation(client)
     assert guardian.put(route, json=grant).status_code == 403
     assert guardian.put(route, headers=headers, json={**grant, "confirmed": 1}).status_code == 422
     assert guardian.put(route, headers=headers, json={**grant, "confirmed": False}).status_code == 422
-    assert guardian.put(route, headers=headers, json={**grant, "noticeVersion": "older"}).status_code == 409
+    assert guardian.put(route, headers=headers, json={**grant, "noticeVersion": "yaya-parent-v1"}).status_code == 409
     assert guardian.put(route, headers=headers, json={**grant, "expiresAt": 123}).status_code == 422
     assert guardian.get(route).json()["data"]["status"] == "NOT_GRANTED"
 
@@ -174,6 +175,31 @@ def test_yaya_consent_lifecycle_requires_owner_and_explicit_confirmation(client)
     assert guardian.put(route, headers=headers, json=grant).json()["data"]["status"] == "ACTIVE"
     assert guardian.delete(route, headers=headers).json()["data"]["status"] == "NOT_GRANTED"
     assert guardian.delete(route, headers=headers).json()["data"]["status"] == "NOT_GRANTED"
+
+
+@pytest.mark.parametrize("older_notice", [None, "yaya-parent-v1"])
+def test_confirm_active_legacy_consent_preserves_expiry_and_records_notice_once(client, older_notice):
+    guardian, path = client
+    headers = register_and_login(guardian)
+    child = guardian.post("/api/v1/child-profiles", headers=headers, json={
+        "ageBand": "AGE_3_4", "preferredMinutes": 10,
+    }).json()["data"]["childProfileId"]
+    route = f"/api/v1/child-profiles/{child}/yaya-consent"
+    expires_at = int(time.time() * 1000) + 86_400_000
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE yaya_agent_input_consents (profile_id INTEGER PRIMARY KEY, expires_at INTEGER NOT NULL)")
+        db.execute("INSERT INTO yaya_agent_input_consents VALUES (?, ?)", (child, expires_at))
+        if older_notice:
+            db.execute("ALTER TABLE yaya_agent_input_consents ADD COLUMN granted_at INTEGER")
+            db.execute("ALTER TABLE yaya_agent_input_consents ADD COLUMN notice_version TEXT")
+            db.execute("UPDATE yaya_agent_input_consents SET granted_at=1, notice_version=?", (older_notice,))
+    before = guardian.get(route).json()["data"]
+    assert before["status"] == "ACTIVE" and before["grantedNoticeVersion"] == older_notice
+    payload = {"confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION}
+    confirmed = guardian.put(route, headers=headers, json=payload).json()["data"]
+    assert confirmed["expiresAt"] == expires_at and confirmed["grantedAt"] is not None
+    assert 1 < confirmed["grantedAt"] < expires_at and confirmed["grantedNoticeVersion"] == YAYA_CONSENT_NOTICE_VERSION
+    assert guardian.put(route, headers=headers, json=payload).json()["data"] == confirmed
 
 
 def test_database_unavailable_and_login_limit(client, monkeypatch, tmp_path):

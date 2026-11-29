@@ -193,11 +193,12 @@ def test_risky_child_input_stops_before_model_dispatch(text):
     ("truncated", "MODEL_OUTPUT_INVALID"),
     ("wrong_model", "MODEL_OUTPUT_INVALID"),
 ])
-def test_gateway_projection_keeps_one_reservation(tmp_path, monkeypatch, fault, reason):
+def test_gateway_projection_keeps_one_reservation(tmp_path, monkeypatch, fault, reason, seed_yaya_consents):
     db_path = tmp_path / "usage.sqlite3"
     db_path.touch()
     monkeypatch.setenv("ZHIYA_DB_PATH", str(db_path))
     yaya_db.install()
+    seed_yaya_consents(db_path, (1, 3))
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-key", model_name=MODEL)
     settings = YayaSettings(mode="allowlist", guardians=frozenset({1}), model=config,
@@ -394,12 +395,13 @@ def test_reviewed_story_facts_keep_actor_object_state_and_citation():
     assert unreviewed["currentEvidenceLevel"] == "sentence"
 
 
-def test_authorized_provider_receives_minimized_distinct_child_expressions(tmp_path, monkeypatch):
+def test_authorized_provider_receives_minimized_distinct_child_expressions(tmp_path, monkeypatch, seed_yaya_consents):
     db_path = tmp_path / "usage.sqlite3"
     db_path.touch()
     monkeypatch.setenv("ZHIYA_DB_PATH", str(db_path))
     yaya_db.install()
     allowed, not_authorized, session, profile = 78012345, 98912345, 89312345, 56412345
+    seed_yaya_consents(db_path, (allowed, profile))
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-provider-key", model_name=MODEL)
     settings = YayaSettings(mode="allowlist", guardians=frozenset({allowed, not_authorized}), model=config,

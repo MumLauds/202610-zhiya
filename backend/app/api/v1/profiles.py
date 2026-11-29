@@ -15,7 +15,7 @@ from app.services.cleanup import delete_session_rows, purge_voice_media
 
 router = APIRouter(prefix="/api/v1/child-profiles")
 AgeBand = Literal["AGE_3_4", "AGE_4_5", "AGE_5_6"]
-YAYA_CONSENT_NOTICE_VERSION = "yaya-parent-v1"
+YAYA_CONSENT_NOTICE_VERSION = "yaya-parent-v2"
 YAYA_CONSENT_DAYS = 30
 
 
@@ -187,22 +187,22 @@ def manage_yaya_consent(request, profile_id, payload=None):
             ).fetchone():
                 return error(request, 404, "RESOURCE_NOT_FOUND", "档案不可用", headers=headers)
             now = int(time.time() * 1000)
-            consent = input_consent(db, profile_id)
+            saved = dict(input_consent(db, profile_id) or {})
             if payload is not None:
                 if not payload.confirmed:
                     return error(request, 422, "VALIDATION_ERROR", "请先阅读并确认授权说明", headers=headers)
                 if payload.notice_version != YAYA_CONSENT_NOTICE_VERSION:
                     return error(request, 409, "CONSENT_NOTICE_CHANGED", "授权说明已更新", headers=headers)
-                if consent is None or consent["expires_at"] <= now:
-                    expiry = now + YAYA_CONSENT_DAYS * 86_400_000
+                active = saved.get("expires_at", 0) > now
+                if not active or saved.get("granted_at") is None or saved.get("notice_version") != payload.notice_version:
+                    expiry = saved["expires_at"] if active else now + YAYA_CONSENT_DAYS * 86_400_000
                     grant_input_consent(guardian, profile_id, expiry,
-                                        notice_version=payload.notice_version, connection=db)
-                    consent = input_consent(db, profile_id)
+                                        notice_version=payload.notice_version, connection=db, now_ms=now)
+                    saved = dict(input_consent(db, profile_id))
             elif request.method == "DELETE":
                 revoke_input_consent(guardian, profile_id, connection=db)
-                consent = None
+                saved = {}
 
-            saved = dict(consent) if consent is not None else {}
             expiry = saved.get("expires_at")
             status = "NOT_GRANTED" if expiry is None else ("ACTIVE" if expiry > now else "EXPIRED")
             settings = request.app.state.yaya_agent.settings

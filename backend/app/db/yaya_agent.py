@@ -84,9 +84,9 @@ def _consent_transaction(connection):
 
 
 def grant_input_consent(guardian_id: int, profile_id: int, expires_at: int, *,
-                        notice_version: str | None = None, connection=None):
+                        notice_version: str | None = None, connection=None, now_ms: int | None = None):
     """Register an already-approved, expiring consent on the owned profile."""
-    now = int(time.time() * 1000)
+    now = int(time.time() * 1000) if now_ms is None else now_ms
     if expires_at <= now:
         raise ValueError("Input consent expiry must be in the future")
     with _consent_transaction(connection) as db:
@@ -127,7 +127,7 @@ def purge_expired(db, settings: YayaSettings, today: date):
 
 
 def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
-                      ceiling_micros: int) -> str | None:
+                      ceiling_micros: int, profile_id: int) -> str | None:
     """Return a refusal reason, or None after atomically recording a reservation."""
     if ceiling_micros <= 0:
         return "BUDGET_LIMIT"
@@ -135,6 +135,9 @@ def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, se
     session = hmac.digest(settings.ledger_secret.encode(), f"session:{session_id}".encode(), "sha256").hex()
     with closing(connect(timeout=0.2)) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        # Serialize admission with revocation; the earlier reading context can be stale.
+        if not input_consent_active(db, profile_id):
+            return "PROFILE_CONSENT_REQUIRED"
         now = time.time()
         today = datetime.fromtimestamp(now, timezone.utc).date()
         purge_expired(db, settings, today)
@@ -174,8 +177,9 @@ def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, se
     return None
 
 
-def reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int, ceiling_micros: int) -> bool:
-    return reserve_or_reason(settings, call_id, guardian_id, session_id, ceiling_micros) is None
+def reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
+            ceiling_micros: int, profile_id: int) -> bool:
+    return reserve_or_reason(settings, call_id, guardian_id, session_id, ceiling_micros, profile_id) is None
 
 
 def settle(call_id: str, actual_micros: int | None):

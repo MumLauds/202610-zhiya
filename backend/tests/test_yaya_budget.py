@@ -18,11 +18,12 @@ from app.services.yaya_agent_config import MODEL, YayaSettings, rate_micros
 
 
 @pytest.fixture
-def usage_db(tmp_path, monkeypatch):
+def usage_db(tmp_path, monkeypatch, seed_yaya_consents):
     path = tmp_path / "usage.sqlite3"
     path.touch()
     monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
     ledger.install()
+    seed_yaya_consents(path, (1, 3), (2, 4), (3, 5), (4, 6))
     return path
 
 
@@ -125,7 +126,7 @@ def test_denied_reservations_keep_their_reason_and_do_not_dispatch(usage_db, rea
             "session": (1, 2), "guardian": (1, 3),
             "session-in-flight": (1, 2), "other-in-flight": (2, 3),
         }[prior_call]
-        assert ledger.reserve(settings, "prior", guardian, session, 1)
+        assert ledger.reserve(settings, "prior", guardian, session, 1, profile_id=guardian + 2)
         if prior_call in {"session", "guardian"}:
             ledger.settle("prior", 1)
 
@@ -148,6 +149,38 @@ def test_denied_reservations_keep_their_reason_and_do_not_dispatch(usage_db, rea
         assert db.execute("SELECT call_id FROM yaya_agent_calls").fetchall() == ([("prior",)] if prior_call else [])
 
 
+@pytest.mark.parametrize("change", ["revoked", "expired"])
+def test_stale_context_rechecks_consent_at_reservation(usage_db, change):
+    model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                     model_api_key="synthetic-key", model_name=MODEL)
+    settings = YayaSettings(mode="allowlist", guardians=frozenset({1}), model=model, ledger_secret="x" * 32,
+                            model_input_profiles=frozenset({(1, 3)}))
+    with closing(sqlite3.connect(usage_db)) as db:
+        assert ledger.input_consent_active(db, 3)
+    context = Context("帽子是什么颜色？", (), {"currentQuotes": ["小熊戴着蓝色帽子。"]},
+                      allow_provider=True, child_profile_id=3)
+    if change == "revoked":
+        ledger.revoke_input_consent(1, 3)
+    else:
+        with closing(sqlite3.connect(usage_db)) as db, db:
+            db.execute("UPDATE yaya_agent_input_consents SET expires_at=1 WHERE profile_id=3")
+
+    async def connected():
+        return False
+
+    async def run():
+        async with ModelGateway(model, transport=httpx.MockTransport(
+            lambda _: pytest.fail("stale consent reached the provider")
+        )) as gateway:
+            return await YayaAgent(settings, gateway).turn(
+                context, request_id="stale", guardian=1, session=2, disconnected=connected)
+
+    outcome = asyncio.run(run())
+    assert (outcome.decision, outcome.reason) == ("FALLBACK", "PROFILE_CONSENT_REQUIRED")
+    with closing(sqlite3.connect(usage_db)) as db:
+        assert db.execute("SELECT count(*) FROM yaya_agent_calls").fetchone() == (0,)
+
+
 @pytest.mark.parametrize(("daily", "concurrency"), [(100, 6), (1000, 1)])
 def test_parallel_reservation_is_atomic(usage_db, daily, concurrency):
     settings = YayaSettings(daily_micros=daily, concurrency=concurrency)
@@ -155,7 +188,7 @@ def test_parallel_reservation_is_atomic(usage_db, daily, concurrency):
 
     def book(i):
         barrier.wait(timeout=3)
-        return ledger.reserve(settings, f"call-{i}", i, i, 60)
+        return ledger.reserve(settings, f"call-{i}", i, i, 60, profile_id=i + 2)
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         assert sum(executor.map(book, range(1, 5))) == 1
@@ -165,14 +198,14 @@ def test_parallel_reservation_is_atomic(usage_db, daily, concurrency):
 
 def test_settlement_changes_available_budget_but_keeps_call_counts(usage_db):
     settings = YayaSettings(daily_micros=100, guardian_calls=2, session_calls=1)
-    assert ledger.reserve(settings, "first", 1, 1, 80)
-    assert not ledger.reserve(settings, "before", 2, 2, 70)
+    assert ledger.reserve(settings, "first", 1, 1, 80, profile_id=3)
+    assert not ledger.reserve(settings, "before", 2, 2, 70, profile_id=4)
     ledger.settle("first", 20)
     ledger.settle("first", 90)
-    assert not ledger.reserve(settings, "same-session", 1, 1, 70)
-    assert ledger.reserve(settings, "after", 1, 2, 70)
+    assert not ledger.reserve(settings, "same-session", 1, 1, 70, profile_id=3)
+    assert ledger.reserve(settings, "after", 1, 2, 70, profile_id=3)
     ledger.settle("after", None)
-    assert not ledger.reserve(settings, "over-guardian-calls", 1, 3, 1)
+    assert not ledger.reserve(settings, "over-guardian-calls", 1, 3, 1, profile_id=3)
     with closing(sqlite3.connect(usage_db)) as db:
         assert db.execute("SELECT settled_micros FROM yaya_agent_calls WHERE call_id='first'").fetchone() == (20,)
 
@@ -181,12 +214,12 @@ def test_utc_budget_resets_and_late_usage_stays_on_original_day(usage_db, monkey
     settings = YayaSettings(daily_micros=100, guardian_calls=1, session_calls=1)
     now = [datetime(2026, 11, 27, 23, 59, 58, tzinfo=timezone.utc).timestamp()]
     monkeypatch.setattr(ledger, "time", SimpleNamespace(time=lambda: now[0]))
-    assert ledger.reserve(settings, "previous", 1, 1, 100)
-    assert not ledger.reserve(settings, "same-day", 2, 2, 1)
+    assert ledger.reserve(settings, "previous", 1, 1, 100, profile_id=3)
+    assert not ledger.reserve(settings, "same-day", 2, 2, 1, profile_id=4)
     now[0] += 3
-    assert ledger.reserve(settings, "new", 2, 2, 90)
+    assert ledger.reserve(settings, "new", 2, 2, 90, profile_id=4)
     ledger.settle("previous", 50)
-    assert ledger.reserve(settings, "remaining", 1, 1, 10)
+    assert ledger.reserve(settings, "remaining", 1, 1, 10, profile_id=3)
     with closing(sqlite3.connect(usage_db)) as db:
         assert db.execute("SELECT day, settled_micros FROM yaya_agent_calls WHERE call_id='previous'").fetchone() == (
             "2026-11-27", 50,
@@ -197,22 +230,22 @@ def test_budget_warning_reaches_log_receiver_once_per_utc_day(usage_db, monkeypa
     settings = YayaSettings(daily_micros=100)
     now = [datetime(2026, 11, 27, 10, tzinfo=timezone.utc).timestamp()]
     monkeypatch.setattr(ledger, "time", SimpleNamespace(time=lambda: now[0]))
-    assert ledger.reserve(settings, "below", 1, 1, 79)
+    assert ledger.reserve(settings, "below", 1, 1, 79, profile_id=3)
     ledger.settle("below", 79)
     assert not caplog.records
-    assert ledger.reserve(settings, "threshold", 1, 1, 1)
+    assert ledger.reserve(settings, "threshold", 1, 1, 1, profile_id=3)
     ledger.settle("threshold", None)
-    assert ledger.reserve(settings, "cap", 1, 1, 20)
-    assert not ledger.reserve(settings, "blocked", 2, 2, 1)
+    assert ledger.reserve(settings, "cap", 1, 1, 20, profile_id=3)
+    assert not ledger.reserve(settings, "blocked", 2, 2, 1, profile_id=4)
     now[0] += 86400
-    assert ledger.reserve(settings, "new-day", 2, 2, 80)
+    assert ledger.reserve(settings, "new-day", 2, 2, 80, profile_id=4)
     assert [record.message for record in caplog.records] == [
         "yaya outcome=BUDGET_NEAR_LIMIT day=2026-11-27 committed_micros=80 daily_micros=100",
         "yaya outcome=BUDGET_NEAR_LIMIT day=2026-11-28 committed_micros=80 daily_micros=100",
     ]
 
 
-def test_old_ledger_migration_preserves_unsettled_reservations(tmp_path, monkeypatch):
+def test_old_ledger_migration_preserves_unsettled_reservations(tmp_path, monkeypatch, seed_yaya_consents):
     path = tmp_path / "old.sqlite3"
     monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
     with closing(sqlite3.connect(path)) as db, db:
@@ -221,11 +254,12 @@ def test_old_ledger_migration_preserves_unsettled_reservations(tmp_path, monkeyp
             lease_until INTEGER)""")
         db.execute("INSERT INTO yaya_agent_calls VALUES ('old','2026-11-27','g','s',75,0)")
     ledger.install()
+    seed_yaya_consents(path, (2, 4))
     ledger.install()
     now = [datetime(2026, 11, 27, tzinfo=timezone.utc).timestamp()]
     monkeypatch.setattr(ledger, "time", SimpleNamespace(time=lambda: now[0]))
-    assert not ledger.reserve(YayaSettings(daily_micros=100), "new", 2, 2, 1)
+    assert not ledger.reserve(YayaSettings(daily_micros=100), "new", 2, 2, 1, profile_id=4)
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT ceiling_micros, settled_micros, priced FROM yaya_agent_calls").fetchone() == (75, None, 0)
     now[0] += 86400
-    assert ledger.reserve(YayaSettings(daily_micros=100), "next-day", 2, 2, 100)
+    assert ledger.reserve(YayaSettings(daily_micros=100), "next-day", 2, 2, 100, profile_id=4)

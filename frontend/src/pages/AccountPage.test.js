@@ -16,9 +16,10 @@ const render = (section, overrides = {}) => mount(AccountPage, {
 afterEach(() => localStorage.clear())
 
 it('shows the owned profile consent controls and requires an unchecked confirmation', async () => {
-  const consent = { status: 'NOT_GRANTED', expiresAt: null, noticeVersion: 'yaya-parent-v1', durationDays: 30, deploymentEligible: true }
+  const consent = { status: 'NOT_GRANTED', expiresAt: null, noticeVersion: 'yaya-parent-v2', durationDays: 30, deploymentEligible: true }
   const fetch = vi.fn(async (_, { method }) => Response.json({
-    data: method === 'PUT' ? { ...consent, status: 'ACTIVE', expiresAt: Date.now() + 86_400_000 } : consent,
+    data: method === 'PUT' ? { ...consent, status: 'ACTIVE', grantedAt: Date.now(),
+      grantedNoticeVersion: consent.noticeVersion, expiresAt: Date.now() + 86_400_000 } : consent,
   }))
   vi.stubGlobal('fetch', fetch)
   const wrapper = render('children', { profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
@@ -27,16 +28,47 @@ it('shows the owned profile consent controls and requires an unchecked confirmat
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
     expect(panel.get('[role=status]').text()).toContain('未授权')
+    expect(panel.text()).toContain('仅适用于芽芽 2.0')
     expect(panel.get('input[type=checkbox]').element.checked).toBe(false)
     expect(panel.get('button[type=submit]').element.disabled).toBe(true)
     await panel.get('input[type=checkbox]').setValue(true)
     await panel.get('form').trigger('submit')
     await flushPromises()
     expect(fetch).toHaveBeenLastCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
-      method: 'PUT', body: JSON.stringify({ confirmed: true, noticeVersion: 'yaya-parent-v1' }),
+      method: 'PUT', body: JSON.stringify({ confirmed: true, noticeVersion: 'yaya-parent-v2' }),
     }))
     expect(panel.get('[role=status]').text()).toContain('已授权')
     expect(panel.text()).toContain('有效至')
+    expect(panel.find('form').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it.each([null, 'yaya-parent-v1'])('can confirm an active legacy notice (%s) and still revoke', async oldVersion => {
+  const expiresAt = Date.now() + 86_400_000
+  const consent = { status: 'ACTIVE', expiresAt, noticeVersion: 'yaya-parent-v2', durationDays: 30,
+    deploymentEligible: true, grantedAt: oldVersion ? Date.now() - 1000 : null, grantedNoticeVersion: oldVersion }
+  const fetch = vi.fn(async (_, { method }) => Response.json({ data: method === 'PUT'
+    ? { ...consent, grantedAt: Date.now(), grantedNoticeVersion: consent.noticeVersion } : consent }))
+  vi.stubGlobal('fetch', fetch)
+  const wrapper = render('children', { profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
+  try {
+    await wrapper.findAll('.child-card button').find(button => button.text() === '编辑').trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
+    expect(panel.get('button[type=submit]').text()).toBe('补确认当前说明')
+    expect(panel.get('button[type=submit]').element.disabled).toBe(true)
+    expect(panel.text()).toContain('撤回授权')
+    await panel.get('input[type=checkbox]').setValue(true)
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+    expect(fetch).toHaveBeenLastCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ confirmed: true, noticeVersion: consent.noticeVersion }),
+    }))
+    expect(panel.find('form').exists()).toBe(false)
+    expect(panel.text()).toContain('撤回授权')
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
