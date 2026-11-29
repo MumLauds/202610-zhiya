@@ -2151,12 +2151,26 @@ def test_yaya2_enrolled_family_must_grant_and_keep_consent_per_profile(env, monk
 
     def ask(session, stage, reason):
         base, revision = session
-        result = post(base + "/questions", {"pageNumber": 1, "expectedRevision": revision,
-                                            "clientEventId": stage, "inputText": "松鼠在做什么？"})
+        prior_calls = generated.await_count
+        response = client.post(base + "/questions", headers=headers, json={
+            "pageNumber": 1, "expectedRevision": revision, "clientEventId": stage, "inputText": "松鼠在做什么？",
+        })
+        assert response.status_code == 201, response.text
+        envelope = response.json()
+        result = envelope["data"]
         assert result["agentReceipt"]["version"] == "2.0"
         assert result["agentReceipt"]["reason"] == reason
-        if reason:
+        with closing(sqlite3.connect(path)) as db:
+            charge = db.execute("SELECT settled_micros FROM yaya_agent_calls WHERE call_id=?",
+                                (envelope["requestId"],)).fetchone()
+        if reason is None:
+            assert result["agentReceipt"]["decision"] == "UNCHANGED"
+            assert generated.await_count == prior_calls + 1
+            assert charge == (settings.cost_micros(120, 20),)
+        else:
             assert result["strategyType"] == reason
+            assert generated.await_count == prior_calls
+            assert charge is None
         return base, result["revision"]
 
     consent_url = f"/api/v1/child-profiles/{profile}/yaya-consent"
@@ -2170,11 +2184,15 @@ def test_yaya2_enrolled_family_must_grant_and_keep_consent_per_profile(env, monk
     assert client.put(consent_url, json=confirmation).status_code == 403
 
     session = ask(start(profile), "ungranted", "PROFILE_CONSENT_REQUIRED")
-    generated.assert_not_awaited()
     granted = client.put(consent_url, headers=headers, json=confirmation).json()["data"]
     assert granted["status"] == "ACTIVE" and granted["deploymentEligible"] is True
     session = ask(session, "granted", None)
-    generated.assert_awaited_once()
+    if mode == "default":
+        agent.settings = replace(settings, mode="allowlist", guardians=frozenset({guardian}))
+        restricted = client.get(consent_url).json()["data"]
+        assert restricted["status"] == "ACTIVE" and restricted["deploymentEligible"] is False
+        session = ask(session, "allowlist-rollback", "PROFILE_NOT_AUTHORIZED")
+        agent.settings = settings
     ask(start(sibling), "sibling", "PROFILE_CONSENT_REQUIRED")
     ask(start(profile, version=21), "private-story", "BOOK_SOURCE_NOT_ALLOWED")
 
@@ -2183,13 +2201,13 @@ def test_yaya2_enrolled_family_must_grant_and_keep_consent_per_profile(env, monk
     assert client.get(consent_url).json()["data"]["status"] == "EXPIRED"
     session = ask(session, "expired", "PROFILE_CONSENT_REQUIRED")
     assert client.put(consent_url, headers=headers, json=confirmation).json()["data"]["status"] == "ACTIVE"
+    session = ask(session, "renewed", None)
     agent.settings = replace(settings, daily_micros=1)
     session = ask(session, "budget", "BUDGET_LIMIT")
     agent.settings = settings
     withdrawn = client.delete(consent_url, headers=headers).json()["data"]
     assert withdrawn["status"] == "NOT_GRANTED" and withdrawn["deploymentEligible"] is True
     ask(session, "withdrawn", "PROFILE_CONSENT_REQUIRED")
-    generated.assert_awaited_once()
 
 
 def test_yaya2_join_includes_only_the_selected_branch_in_model_evidence(started_session, monkeypatch):
