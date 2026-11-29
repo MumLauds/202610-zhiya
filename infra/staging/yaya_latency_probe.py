@@ -183,9 +183,10 @@ def main():
     endpoint = f"https://{workspace}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions"
     if not WORKSPACE.fullmatch(endpoint):
         parser.error("Specify a dedicated Beijing workspace ID starting with ws- or llm-")
-    if git("status", "--porcelain", "--", "backend", "database"):
+    if git("status", "--porcelain", "--", "backend/app", "database"):
         parser.error("Commit the candidate backend before collecting live evidence")
-    key = getpass.getpass("Approved Beijing synthetic-test API key (hidden): ").strip()
+    key = (os.getenv("YAYA_AGENT2_API_KEY") or
+           getpass.getpass("Approved Beijing synthetic-test API key (hidden): ")).strip()
     if (not re.fullmatch(r"[!-~]{12,}", key) or key.startswith("synthetic-")
             or key in (os.getenv("MODEL_API_KEY"), os.getenv("DASHSCOPE_API_KEY"))):
         parser.error("Use the dedicated synthetic-test key")

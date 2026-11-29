@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { vModalFocus } from '../components/modalFocus'
 import { approvedBranchesAt } from '../data/readingBranches'
 import FlipBook from '../components/FlipBook.vue'
@@ -8,7 +8,8 @@ import { synthesize, transcribe } from '../api/voice'
 import { describeApiError } from '../api/client'
 import { readingProfileKey, recordPlanActivity } from '../data/readingPlan'
 import { canContinueStory } from '../data/readingProgress'
-import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, latestReadingQuestion } from '../data/readingQuestions'
+import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion } from '../data/readingQuestions'
+import { useYayaReplyProgress } from '../components/useYayaReplyProgress'
 
 const props = defineProps({
   book: { type: Object, default: null },
@@ -178,6 +179,11 @@ const answerReply = computed(() => {
 })
 const answerViewKey = computed(() => `${props.session?.readingSessionId}:${pageIndex.value}:${currentPage.value?.pageNumber}`)
 const pendingAnswerView = shallowRef(null)
+const timedOutAnswer = shallowRef(null)
+const replyProgress = useYayaReplyProgress()
+const replyProgressMessage = replyProgress.message
+const retryableAnswer = computed(() => timedOutAnswer.value?.view === answerViewKey.value
+  && timedOutAnswer.value.eventId === props.events.at(-1)?.interactionEventId ? timedOutAnswer.value : null)
 const answerPending = computed(() => pendingAnswerView.value?.view === answerViewKey.value
   && !pendingAnswerView.value.isStoryQuestion)
 const answerText = computed(() => {
@@ -683,15 +689,34 @@ async function submitConfirmedAnswer() {
     closeVoice()
     return
   }
+  await submitReadingTurn(text, voiceOpen.value)
+}
+
+async function retryReadingTurn() {
+  const turn = retryableAnswer.value
+  if (!turn || !mediaAllowed.value || recordingBusy.value || voiceOpen.value) return
+  await submitReadingTurn(turn.text, turn.isStoryQuestion)
+}
+
+async function submitReadingTurn(text, isStoryQuestion) {
+  if (interactionBusy.value || props.syncRequired) return
   interactionBusy.value = true
   voiceError.value = ''
-  const submission = { view: answerViewKey.value, isStoryQuestion: voiceOpen.value }
+  timedOutAnswer.value = null
+  const previousId = props.events.at(-1)?.interactionEventId ?? 0
+  const submission = { view: answerViewKey.value, isStoryQuestion }
   pendingAnswerView.value = submission
+  replyProgress.start()
   try {
-    const { isStoryQuestion, view } = submission
     const saved = isStoryQuestion ? await props.askQuestion(text) : await props.submitAnswer(text)
-    if (pendingAnswerView.value !== submission || answerViewKey.value !== view) return
+    await nextTick()
+    if (pendingAnswerView.value !== submission || answerViewKey.value !== submission.view) return
     if (saved) {
+      const event = props.events.at(-1)
+      if (event?.interactionEventId > previousId && event.eventType === (isStoryQuestion ? 'ASK' : 'ANSWER')
+          && isYayaTimeout(event)) {
+        timedOutAnswer.value = { ...submission, text, eventId: event.interactionEventId }
+      }
       if (isStoryQuestion) closeStoryQuestion()
       else childAnswerDraft.value = null
     } else if (!props.syncRequired) {
@@ -706,6 +731,7 @@ function clearPendingAnswer() {
   if (!pendingAnswerView.value) return
   pendingAnswerView.value = null
   interactionBusy.value = false
+  replyProgress.stop()
 }
 
 function cancelRecording() {
@@ -786,6 +812,7 @@ async function refreshProgress() {
 watch(() => props.session?.revision, closeStoryQuestion)
 watch([answerViewKey, () => props.loading, () => props.authenticated, () => props.accountId], () => {
   clearPendingAnswer()
+  timedOutAnswer.value = null
   voiceError.value = ''
 })
 watch([() => currentQuestion.value?.interactionEventId, questionSkipped, questionBlocked], () => {
@@ -900,12 +927,13 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           <p v-if="answerText" class="question-saved"><strong>{{ previousAnswer ? '上一轮回答：' : '孩子的回答：' }}</strong>{{ answerText }}</p>
           <p v-else-if="savedAnswer" class="question-saved" role="status">本页回答已保存。</p>
           <div role="status">
-            <p v-if="answerPending" class="question-reply">芽芽正在想怎么回应…</p>
-            <p v-else-if="authenticated && savedAnswer" class="question-reply"><strong>芽芽：</strong>{{ answerReply || '谢谢你分享！' }}</p>
+            <p v-if="answerPending" class="question-reply">{{ replyProgressMessage }}</p>
+            <p v-else-if="authenticated && savedAnswer && !isYayaTimeout(savedAnswer)" class="question-reply"><strong>芽芽：</strong>{{ answerReply || '谢谢你分享！' }}</p>
             <p v-else-if="session.preview && previewAnswer" class="question-reply"><strong>芽芽：</strong>{{ currentPage?.answer || '我们一起看看图里发生了什么吧。' }}</p>
             <p v-if="!answerPending && answerStatus" class="question-saved">{{ answerStatus }}</p>
             <p v-if="!quietAnswer && answerFollowup" class="question-followup"><strong>芽芽追问：</strong>{{ answerFollowup }}</p>
           </div>
+          <button v-if="retryableAnswer && !retryableAnswer.isStoryQuestion" class="text-button question-retry" type="button" :disabled="!mediaAllowed || recordingBusy || voiceOpen" @click="retryReadingTurn">再试一次</button>
           <button v-if="guidanceError && !currentQuestion && !questionSkipped && !questionBlocked && !session.preview" class="text-button question-retry" type="button" :disabled="interactionBusy || guidanceLoading || syncRequired" @click="retryQuestion">重新生成本页问题</button>
           <button v-if="(session.preview && previewAnswer) || (authenticated && canPlayYayaReply(savedAnswer, session.revision, events.at(-1)?.interactionEventId))" class="text-button" type="button" :disabled="!canNarratePage || answerPending" @click="playNarration(savedAnswer?.interactionEventId, true)">播放芽芽的回应</button>
           <div class="question-actions">
@@ -939,11 +967,13 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             <button class="text-button" type="button" :disabled="!canSkipQuestion || recordingBusy" @click="skipQuestion">跳过本页</button>
             <button v-if="!session.preview" class="text-button" type="button" :disabled="!mediaAllowed || guidanceLoading || recordingBusy" @click="openStoryQuestion">问问芽芽</button>
           </div>
-          <div v-if="storyAnswer" class="question-saved" role="status">
-            <p><strong>芽芽的回答：</strong>{{ storyAnswer.outputText }}</p>
+          <p v-if="pendingAnswerView?.isStoryQuestion && !voiceOpen" class="question-reply" role="status">{{ replyProgressMessage }}</p>
+          <div v-else-if="storyAnswer" class="question-saved" role="status">
+            <p v-if="!isYayaTimeout(storyAnswer)"><strong>芽芽的回答：</strong>{{ storyAnswer.outputText }}</p>
             <p v-if="describeYayaReceipt(storyAnswer.agentReceipt)" role="status">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
-            <button v-if="mediaAllowed && storyAnswer.revision === session.revision && storyAnswer.strategyType !== 'SAFETY_BLOCK'" class="secondary" type="button" :disabled="!canNarratePage" @click="playNarration(storyAnswer.interactionEventId)">播放故事回答</button>
+            <button v-if="mediaAllowed && storyAnswer.revision === session.revision && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="secondary" type="button" :disabled="!canNarratePage" @click="playNarration(storyAnswer.interactionEventId)">播放故事回答</button>
           </div>
+          <button v-if="retryableAnswer?.isStoryQuestion" class="text-button question-retry" type="button" :disabled="!mediaAllowed || recordingBusy || voiceOpen" @click="retryReadingTurn">再试一次</button>
         </section>
         <section class="side-card parent-tip">
           <h2><span class="reader-card-icon reader-card-icon--bulb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 17h8m-7 3h6m-3 2h0M9 17v-2c0-1-4-3-4-7a7 7 0 0 1 14 0c0 4-4 6-4 7v2"/></svg></span> 给家长的共读提示</h2>
@@ -1015,6 +1045,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           <button class="modal-close" type="button" aria-label="关闭本页问题" @click="closeStoryQuestion">×</button>
         </div>
         <p v-if="voiceError" class="form-error" role="alert">{{ voiceError }}</p>
+        <p v-if="pendingAnswerView?.isStoryQuestion" role="status">{{ replyProgressMessage }}</p>
         <template v-if="transcript && voiceState !== 'starting'">
           <div class="transcript-box">
             <template v-if="transcript.status === 'draft'">

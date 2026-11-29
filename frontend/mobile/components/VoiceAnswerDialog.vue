@@ -10,6 +10,7 @@ const props = defineProps({
   revision: { type: Number, required: true },
   demo: { type: Boolean, default: false },
   submitting: { type: Boolean, default: false },
+  replyProgress: { type: String, default: '' },
   initialText: { type: String, default: '' },
   submitError: { type: String, default: '' },
   asking: { type: Boolean, default: false },
@@ -168,7 +169,7 @@ function formatDuration(seconds) {
         <p v-if="recorder.error.value" class="inline-error">{{ recorder.error.value }}</p>
         <p v-if="submitError" class="inline-error" role="alert">{{ submitError }}</p>
         <div role="status">
-          <p v-if="submitting && !asking" class="status-line">芽芽正在想怎么回应…</p>
+          <p v-if="submitting && (replyProgress || !asking)" class="status-line">{{ replyProgress || '芽芽正在想怎么回应…' }}</p>
         </div>
         <div class="dialog-actions">
           <button class="button button-primary" type="button" :disabled="submitting || !transcript.trim()" @click="confirmAnswer">

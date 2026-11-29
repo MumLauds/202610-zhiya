@@ -254,6 +254,31 @@ describe('recording lifecycle', () => {
 })
 
 describe('parent transcript review', () => {
+  it('offers an explicit retry only after the active answer returns a timeout receipt', async () => {
+    const original = deferred()
+    const retry = deferred()
+    const submitAnswer = vi.fn().mockReturnValueOnce(original.promise).mockReturnValueOnce(retry.promise)
+    render({ submitAnswer })
+    await wrapper.get('.reader-answer textarea').setValue('我想让雨伞飞起来。')
+    await wrapper.get('.reader-answer').trigger('submit')
+    expect(button('再试一次')).toBeUndefined()
+    await wrapper.setProps({ events: [questionEvent, {
+      interactionEventId: 11, eventType: 'ANSWER', pageNumber: 1, inputText: '我想让雨伞飞起来。',
+      replyText: '我们先看看书。', agentReceipt: { version: '2.0', decision: 'FALLBACK', reason: 'API_TIMEOUT' },
+    }] })
+    original.resolve(true)
+    await flushPromises()
+    expect(wrapper.text()).toContain('芽芽这次想得有点久')
+    expect(submitAnswer).toHaveBeenCalledTimes(1)
+    const tryAgain = button('再试一次')
+    await tryAgain.trigger('click')
+    await tryAgain.trigger('click')
+    expect(submitAnswer.mock.calls).toEqual([['我想让雨伞飞起来。'], ['我想让雨伞飞起来。']])
+    retry.resolve(true)
+    await flushPromises()
+    expect(button('再试一次')).toBeUndefined()
+  })
+
   it('shows a pending reply, blocks duplicate answers, and then shows the server reply below the answer', async () => {
     const pending = deferred()
     const submitAnswer = vi.fn(() => pending.promise)
@@ -261,7 +286,7 @@ describe('parent transcript review', () => {
     const form = wrapper.get('.reader-answer')
     await form.get('textarea').setValue('雨伞')
     await form.trigger('submit')
-    expect(wrapper.get('.question-reply').text()).toContain('芽芽正在想怎么回应')
+    expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
     expect(button('正在保存').element.disabled).toBe(true)
     await form.trigger('submit')
     expect(submitAnswer).toHaveBeenCalledExactlyOnceWith('雨伞')
@@ -280,7 +305,7 @@ describe('parent transcript review', () => {
     const form = wrapper.get('.reader-answer')
     await form.get('textarea').setValue('雨伞')
     await form.trigger('submit')
-    expect(wrapper.get('.question-reply').text()).toContain('芽芽正在想怎么回应')
+    expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
     await wrapper.setProps({ session: { ...initialSession, currentPage: 3, visitedPageNumbers: [1, 3], revision: 2 } })
     pending.resolve(false)
     await flushPromises()
@@ -295,7 +320,7 @@ describe('parent transcript review', () => {
     render({ events: [rolePrompt], submitAnswer: vi.fn(() => pending.promise) })
     await wrapper.get('.reader-answer textarea').setValue('猫猫')
     await wrapper.get('.reader-answer').trigger('submit')
-    expect(wrapper.get('.question-reply').text()).toContain('芽芽正在想怎么回应')
+    expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
 
     await wrapper.setProps({
       session: { ...initialSession, currentPage: 3, visitedPageNumbers: [1, 3], revision: 4 },
@@ -1285,7 +1310,7 @@ describe('guided reading interactions', () => {
     }
 
     await submit('第一场的回答')
-    expect(wrapper.get('.question-reply').text()).toContain('芽芽正在想怎么回应')
+    expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
     const newQuestion = { ...questionEvent, interactionEventId: 20 }
     await wrapper.setProps({ session: { ...initialSession, readingSessionId: 66 }, events: [newQuestion] })
     expect(wrapper.find('.question-reply').exists()).toBe(false)
@@ -1295,7 +1320,7 @@ describe('guided reading interactions', () => {
 
     first.resolve(false)
     await flushPromises()
-    expect(wrapper.get('.question-reply').text()).toContain('芽芽正在想怎么回应')
+    expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
     expect(wrapper.find('.question-error').exists()).toBe(false)
 
     const saved = { interactionEventId: 12, eventType: 'ANSWER', pageNumber: 1,
@@ -1331,7 +1356,7 @@ describe('guided reading interactions', () => {
     render({ submitAnswer })
     await wrapper.get('.reader-answer textarea').setValue('上一次来时的回答')
     await wrapper.get('.reader-answer').trigger('submit')
-    expect(wrapper.get('.question-reply').text()).toContain('芽芽正在想怎么回应')
+    expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
 
     await wrapper.setProps({
       session: { ...initialSession, visitedPageNumbers: [1, 3, 1], revision: 6 },

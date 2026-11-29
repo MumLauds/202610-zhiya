@@ -2277,6 +2277,66 @@ def test_yaya2_join_includes_only_the_selected_branch_in_model_evidence(started_
     assert all(marker not in json.dumps(contexts, ensure_ascii=False) for marker in ("紫蜻蜓", "未读远山"))
 
 
+@pytest.mark.parametrize("ask", [False, True], ids=["answer", "ask"])
+def test_yaya2_timeout_replays_original_and_allows_new_explicit_turn(started_session, monkeypatch, ask):
+    from app.db import yaya_agent as yaya_db
+    from app.services.yaya_agent import YayaAgent
+    from app.services.yaya_agent_config import MODEL, YayaSettings
+
+    client, headers, path, sid = started_session
+    yaya_db.install()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
+        profile = db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (sid,)).fetchone()[0]
+        db.execute("UPDATE story_pages SET body_text='小兔打开一把黄色的雨伞。' WHERE version_id=11 AND page_no=1")
+    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000)
+    config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                      model_api_key="synthetic-timeout-test", model_name=MODEL, model_timeout_seconds=8)
+    settings = YayaSettings(mode="default", model=config, ledger_secret="x" * 32)
+    entered, finish = Event(), Event()
+    dispatched = []
+
+    async def provider(request):
+        dispatched.append(request)
+        if len(dispatched) == 1:
+            entered.set()
+            assert await asyncio.to_thread(finish.wait, 4)
+            raise httpx.ReadTimeout("synthetic upstream timeout", request=request)
+        return httpx.Response(200, json={"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant", "content": '{"reply":"小兔撑起了黄色雨伞。","next_action":"RESPOND"}',
+        }}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}})
+
+    gateway = ModelGateway(config, transport=httpx.MockTransport(provider))
+    monkeypatch.setitem(client.app.state._state, "yaya_agent", YayaAgent(settings, gateway))
+    url = f"/api/v1/reading-sessions/{sid}/" + ("questions" if ask else "events")
+    payload = dict(pageNumber=1, expectedRevision=1, clientEventId="timeout", inputText="雨伞是什么颜色的？")
+    if not ask:
+        payload.update(eventType="ANSWER")
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(client.post, url, headers=headers, json=payload)
+            try:
+                assert entered.wait(3)
+                replay = client.post(url, headers=headers, json=payload)
+                assert (replay.status_code, replay.json()["error"]["code"]) == (409, "REQUEST_IN_PROGRESS")
+                assert len(dispatched) == 1
+            finally:
+                finish.set()
+            response = first.result(timeout=5)
+        assert response.status_code == 201
+        data = response.json()["data"]
+        assert (data["agentReceipt"]["version"], data["agentReceipt"]["reason"]) == ("2.0", "API_TIMEOUT")
+        replay = client.post(url, headers=headers, json=payload)
+        assert replay.status_code == 200 and replay.json()["data"] == data
+        assert len(dispatched) == 1
+        retry = client.post(url, headers=headers, json={**payload, "clientEventId": "manual-retry",
+                                                        "expectedRevision": data["revision"]})
+        assert retry.status_code == 201 and retry.json()["data"]["agentReceipt"]["reason"] is None
+        assert len(dispatched) == 2
+    finally:
+        asyncio.run(gateway.__aexit__(None, None, None))
+
+
 def test_yaya2_loopback_http_session_and_replay(started_session, monkeypatch):
     import socket
     from threading import Thread

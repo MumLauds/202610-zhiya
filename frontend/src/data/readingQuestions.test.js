@@ -4,6 +4,7 @@ import { describeYayaReceipt } from './readingQuestions.js'
 
 describe('Yaya fallback messages', () => {
   it.each([
+    ['API_TIMEOUT', '芽芽这次想得有点久，可以再试一次，或者先接着看绘本'],
     ['GUARDIAN_NOT_ENROLLED', '此账号暂未开通芽芽在线回应'],
     ['PROFILE_NOT_AUTHORIZED', '此儿童档案尚未获准使用芽芽在线回应'],
     ['PROFILE_CONSENT_REQUIRED', '此儿童档案需要家长授权后才能使用芽芽在线回应'],

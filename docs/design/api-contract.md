@@ -156,6 +156,8 @@ API-015 在同一写事务内重新计算允许的选项。儿童的 `ANSWER.inp
 
 `action` 可为 `RESPOND`、`ASK_FOLLOWUP`、`LISTEN`、`PAUSE`、`CLOSE_TOPIC` 或 `HANDOFF`。状态取 `CONTINUE`、`LISTEN`、`PAUSE` 或 `END_TOPIC`。`decision=REPLY_ONLY` 表示正文有效且追问已移除。`decision=FALLBACK` 表示使用安全回退。2.0 的 API-016 以相同的 `strategyType` 与 `agentReceipt.reason` 表示 `API_TIMEOUT`、`API_CONNECTION_ERROR`、`API_HTTP_ERROR`、`MODEL_OUTPUT_INVALID`、`QUESTION_FORMAT`、`BUDGET_LIMIT`（全站日预算）、`GUARDIAN_CALL_LIMIT`（账号日次数）、`SESSION_CALL_LIMIT`（会话日次数）、`AGENT_BUSY`（并发）、`CONTEXT_LIMIT`（输入上下文上限）、`CLIENT_DISCONNECTED`、`DEPENDENCY_UNAVAILABLE` 或 `SAFETY_BLOCK`。出站前检查另有 `GUARDIAN_NOT_ENROLLED`、`PROFILE_NOT_AUTHORIZED`、`PROFILE_CONSENT_REQUIRED`、`BOOK_SOURCE_NOT_ALLOWED`、`BOOK_EVIDENCE_UNAVAILABLE`、`MODEL_GATEWAY_UNAVAILABLE` 和 `BUDGET_LEDGER_UNAVAILABLE`，按首个阻断项返回。`BUDGET_LIMIT` 继续表示额度用尽。旧回执保留原枚举。2.0 的 API-017 提供本地题目和原契约的固定儿童选项，访问限制、修订号、播放和幂等行为沿用现有规则。详见 [发布与回滚](../production-readiness/deployment-and-rollback.md)。
 
+Agent 2.0 的模型总时限使用 `YAYA_AGENT2_MODEL_TIMEOUT_SECONDS`，默认 8 秒，允许大于 0 且不超过 20 秒。上文 5 秒回应规则适用于旧版。模型超时时，API-015/016 保存 `FALLBACK / API_TIMEOUT` 并返回已确认的事件回执。重新发送同一幂等键只会查询或重放原结果。只有用户确认要再试且该超时事件仍是当前操作时，桌面端与移动端才会使用当前修订号和新键提交一次。网络超时或结果未知时，客户端先核对原请求。已收到的供应商请求 ID 保留在服务端基于请求 ID 的结构化日志中，缺少 usage 时按原规则保留保守费用预留。
+
 ## 本期有限续写范围
 
 用户确认本期纳入有限续写；范围限亲子模式、固定源快照、审核新版本和原子切换，整本及各阅读路径仍为4～6页。

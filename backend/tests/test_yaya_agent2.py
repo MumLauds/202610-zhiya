@@ -38,8 +38,10 @@ def test_default_enrollment_needs_release_approval_and_separate_credentials(monk
     monkeypatch.setenv("YAYA_AGENT2_LEDGER_SECRET", "x" * 32)
     monkeypatch.delenv("YAYA_AGENT2_ALLOWLIST", raising=False)
     monkeypatch.delenv("YAYA_AGENT2_INPUT_ALLOWLIST", raising=False)
+    monkeypatch.delenv("YAYA_AGENT2_MODEL_TIMEOUT_SECONDS", raising=False)
     settings = YayaSettings.from_env()
     assert settings.model.model_name == MODEL == "qwen3.8-flash"
+    assert settings.model.model_timeout_seconds == 8 and settings.model.model_max_tokens == 256
     assert settings.enrolls(123) and settings.authorizes_model_input(123, 1)
     assert not settings.authorizes_model_input(123, None)
     monkeypatch.setenv("YAYA_AGENT2_ALLOWLIST", "123")
@@ -53,6 +55,11 @@ def test_default_enrollment_needs_release_approval_and_separate_credentials(monk
     assert settings.authorizes_model_input(123, 1)
     assert not settings.authorizes_model_input(123, 2) and not settings.authorizes_model_input(456, 1)
     assert not settings.authorizes_model_input(123, None)
+    monkeypatch.setenv("YAYA_AGENT2_MODEL_TIMEOUT_SECONDS", "9.25")
+    assert YayaSettings.from_env().model.model_timeout_seconds == 9.25
+    monkeypatch.setenv("YAYA_AGENT2_MODEL_TIMEOUT_SECONDS", "NaN")
+    with pytest.raises(ValueError, match="YAYA_AGENT2_MODEL_TIMEOUT_SECONDS"):
+        YayaSettings.from_env()
     monkeypatch.setenv("YAYA_AGENT2_MODE", "off")
     settings = YayaSettings.from_env()
     assert not settings.enrolls(123) and not settings.authorizes_model_input(123, 1)
