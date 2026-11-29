@@ -46,6 +46,7 @@ export async function createYaya(host, state, sampleVoice, onLost) {
   observer.observe(host)
   resize()
   const head = asset.scene.getObjectByName('Head')
+  const animatedHead = head.quaternion.clone()
   const mixer = new AnimationMixer(asset.scene)
   const idle = mixer.clipAction(asset.animations.find(clip => clip.name === 'Idle')).play()
   const hello = mixer.clipAction(asset.animations.find(clip => clip.name === 'Wave'))
@@ -56,7 +57,7 @@ export async function createYaya(host, state, sampleVoice, onLost) {
   }
   const clock = new Clock()
   let time = 0, nextBlink = 2, lastRender = -1, visible = true
-  let jaw = 0, rounding = 0
+  let jaw = 0, rounding = 0, attentionTilt = 0
   const visibility = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting })
   visibility.observe(host)
   function draw() {
@@ -72,9 +73,13 @@ export async function createYaya(host, state, sampleVoice, onLost) {
     const greetingWeight = blend * blend * (3 - 2 * blend)
     hello.setEffectiveWeight(greetingWeight)
     idle.setEffectiveWeight(1 - greetingWeight)
+    // The FBX animates the head too. Apply the listening tilt on top of this frame's pose.
+    head.quaternion.copy(animatedHead)
     mixer.update(step)
+    animatedHead.copy(head.quaternion)
     const attention = state.listening ? -.12 : state.thinking ? .085 : 0
-    head.rotation.z += (attention * (1 - greetingWeight) - head.rotation.z) * Math.min(1, step * 7)
+    attentionTilt += (attention * (1 - greetingWeight) - attentionTilt) * Math.min(1, step * 7)
+    if (attentionTilt) head.rotateZ(attentionTilt)
     const dt = time - nextBlink
     // Close quickly, hold briefly, then release the lids more slowly.
     const phase = dt < .075 ? dt / .075 : Math.min(1, (.235 - dt) / .13)

@@ -79,81 +79,53 @@ async function loadRig() {
   return loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')
 }
 
-it('keeps the inner sleeves from spanning the elbow with a single triangle', async () => {
+it('retains the original bind positions at both ends of the FBX undersleeves', async () => {
   const { scene } = await loadRig()
-  const { attributes: { position }, index } = scene.getObjectByName('Yaya').geometry
-  let cuffTriangles = 0, longestSpan = 0
-  for (let i = 0; i < index.count; i += 3) {
-    const vertices = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
-    if (!vertices.every(v => position.getY(v) > 0.40 && position.getY(v) < 0.52)) continue
-    const x = vertices.map(v => Math.abs(position.getX(v)))
-    const outer = Math.max(...x)
-    // Cuff band in the bind pose. A shoulder-to-cuff triangle used to span 0.18 units.
-    if (outer <= 0.218 || outer >= 0.255) continue
-    cuffTriangles++
-    longestSpan = Math.max(longestSpan, outer - Math.min(...x))
+  const positions = scene.getObjectByName('Yaya').geometry.attributes.position
+  const vertex = new Vector3()
+  // FBX cuff landmarks in reader coordinates. The fitted model moved the inner ring.
+  for (const xyz of [
+    [-.069580, .476807, .058838], [-.249756, .435303, .046143],
+    [.069580, .429932, .051514], [.249756, .435303, .046143],
+  ]) {
+    const landmark = new Vector3(...xyz)
+    let closest = Infinity
+    for (let i = 0; i < positions.count; i++) {
+      closest = Math.min(closest, vertex.fromBufferAttribute(positions, i).distanceTo(landmark))
+    }
+    expect(closest).toBeLessThan(.00001)
   }
-  expect(cuffTriangles).toBeGreaterThan(0)
-  expect(longestSpan).toBeLessThan(0.10)
 })
 
-it('rests with relaxed arms and loops a small weight shift with planted feet', async () => {
+it.each([
+  ['Idle', 369, [
+    [1, 'Hip', [.004533, .360417, .033655]],
+    [94, 'Head', [.018842, .534124, .051231]],
+    [181, 'R_Hand', [-.107542, .305035, .069532]],
+    [277, 'L_Hand', [.123896, .309521, .070224]],
+    [369, 'R_Hand', [-.104574, .306619, .078708]],
+  ]],
+  ['Wave', 142, [
+    [1, 'R_Hand', [-.100725, .306112, .085177]],
+    [85, 'R_Hand', [.059967, .486746, .163632]],
+    [112, 'R_Hand', [-.148048, .567062, .130517]],
+    [142, 'R_Hand', [-.094817, .293751, .090520]],
+  ]],
+])('plays the original %s motion at its source timing', async (name, lastFrame, landmarks) => {
   const { scene, animations } = await loadRig()
   const skeleton = scene.getObjectByName('Yaya').skeleton
-  const point = name => skeleton.getBoneByName(name).getWorldPosition(new Vector3())
-  const clip = animations.find(a => a.name === 'Idle')
+  const clip = animations.find(a => a.name === name)
   const mixer = new AnimationMixer(scene)
-  mixer.clipAction(clip).play()
-  mixer.setTime(0)
-  const wrist = point('R_Hand'), foot = point('R_Foot')
-  expect(point('L_Hand').x - wrist.x).toBeLessThan(0.39)
+  const action = mixer.clipAction(clip).setLoop(LoopOnce, 1)
+  action.clampWhenFinished = true
+  action.play()
 
-  let handTravel = 0, footTravel = 0
-  for (let i = 0; i < 24; i++) {
-    mixer.setTime(clip.duration * i / 24)
-    for (const side of ['L', 'R']) {
-      const elbow = point(`${side}_Forearm`), hand = point(`${side}_Hand`)
-      // A low wrist directly below the elbow lets each hand hang alongside the skirt.
-      expect(hand.y).toBeLessThan(0.315)
-      expect(Math.abs(hand.x - elbow.x)).toBeLessThan(0.030)
-    }
-    handTravel = Math.max(handTravel, point('R_Hand').distanceTo(wrist))
-    footTravel = Math.max(footTravel, point('R_Foot').distanceTo(foot))
+  // World-space samples from idle and wave_goodbye_02 in the supplied FBX, at 24 fps.
+  expect(skeleton.bones).toHaveLength(41)
+  expect(clip.duration).toBeCloseTo((lastFrame - 1) / 24, 5)
+  for (const [frame, bone, xyz] of landmarks) {
+    mixer.setTime((frame - 1) / 24)
+    const actual = skeleton.getBoneByName(bone).getWorldPosition(new Vector3())
+    expect(actual.distanceTo(new Vector3(...xyz))).toBeLessThan(.00001)
   }
-  expect(handTravel).toBeGreaterThan(0.001)
-  expect(handTravel).toBeLessThan(0.018)
-  expect(footTravel).toBeLessThan(0.001)
-  mixer.setTime(clip.duration - 0.001)
-  expect(point('R_Hand').distanceTo(wrist)).toBeLessThan(0.001)
-})
-
-it('keeps the wrists clear of the skirt and face while waving and returning to rest', async () => {
-  const { scene, animations } = await loadRig()
-  const skeleton = scene.getObjectByName('Yaya').skeleton
-  const wrists = ['R_Hand', 'L_Hand'].map(name => skeleton.getBoneByName(name))
-  const rest = wrists.map(bone => bone.getWorldPosition(new Vector3()))
-  const clip = animations.find(a => a.name === 'Wave')
-  const mixer = new AnimationMixer(scene)
-  const wave = mixer.clipAction(clip).setLoop(LoopOnce, 1)
-  wave.clampWhenFinished = true
-  wave.play()
-
-  const position = new Vector3()
-  let peak = 0, minSkirtClearance = Infinity, minFaceClearance = Infinity
-  const frames = Math.ceil(clip.duration * 48)
-  for (let i = 0; i <= frames; i++) {
-    mixer.setTime(clip.duration * i / frames)
-    for (const bone of wrists) {
-      bone.getWorldPosition(position)
-      // The skirt is 0.34 units wide. Raised wrists must also clear the lower cheek.
-      if (position.y < 0.42) minSkirtClearance = Math.min(minSkirtClearance, Math.abs(position.x))
-      if (position.y > 0.52) minFaceClearance = Math.min(minFaceClearance, Math.abs(position.x))
-      if (bone === wrists[0]) peak = Math.max(peak, position.y)
-    }
-  }
-  expect(rest.every(v => v.y < 0.38)).toBe(true)
-  expect(peak).toBeGreaterThan(0.53)
-  expect(minSkirtClearance).toBeGreaterThan(0.17)
-  expect(minFaceClearance).toBeGreaterThan(0.19)
-  wrists.forEach((bone, i) => expect(bone.getWorldPosition(position).distanceTo(rest[i])).toBeLessThan(0.001))
 })
