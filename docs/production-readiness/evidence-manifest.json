@@ -2051,6 +2051,76 @@
       "existing_regressions_rerun": 0,
       "release_changed": false,
       "gate2": "BLOCKED"
+    },
+    "E37": {
+      "recorded_on": "2026-11-29",
+      "scope": "Release candidate review and authenticated encrypted synthetic recovery rehearsal",
+      "decision": "READY_FOR_REVIEW",
+      "candidate_engineering_revision": "dd18354512d5dbb5597cd5d7930730e5eca68013",
+      "target_acceptance_revision": "7fa6464258498980260e896c1723d3466d3e0247",
+      "changes_since_target_acceptance": "DOCUMENTATION_ONLY",
+      "reviewed_boundaries": [
+        "model invocation and input projection",
+        "guardian and profile egress authorization",
+        "session version and evidence isolation",
+        "atomic budget reservation and settlement",
+        "idempotency and disconnect handling",
+        "legacy rollback and additive migration"
+      ],
+      "full_ci": {
+        "url": "https://github.com/MumLauds/202610-zhiya/actions/runs/46222690108",
+        "result": "PASS",
+        "backend_and_db_passed": 901,
+        "backend_and_db_skipped": 5,
+        "backend_and_db_subtests_passed": 313,
+        "frontend_vitest_files_passed": 30,
+        "frontend_node_tests_passed": 17,
+        "docker_and_chrome_smoke": "PASS",
+        "local_image_rollback": "PASS",
+        "formal_release_job": "SKIP"
+      },
+      "production_volume_read_only": {
+        "cloud_assistant_execution": "t-hk074jhlikugzy8",
+        "production_revision": "48844b2ee267bc539ed0580a358470beca13e449",
+        "agent2_mode": "off",
+        "docker_volume": "zhiya-hk-49d1e64-20261120_sqlite-data",
+        "mountpoint": "/var/lib/docker/volumes/zhiya-hk-49d1e64-20261120_sqlite-data/_data",
+        "app_database": "/var/lib/zhiya/zhiya.sqlite3",
+        "media_pin_directories_present": 2,
+        "database_content_read": false
+      },
+      "synthetic_restore": {
+        "scope": "local synthetic rehearsal using independent source, object receiver, and restore directories",
+        "sqlite_backup_api": true,
+        "source_wal_had_committed_rows": true,
+        "encryption": "OpenSSL CMS AES-256-GCM, DER",
+        "ciphertext_sha256": "46054c50c5aaa6190e5514197ae50a86d15e0839abc8be28670394078303697c",
+        "authenticated_decryption_rejected_modified_ciphertext": true,
+        "integrity_check": "ok",
+        "foreign_key_violations": 0,
+        "sessions": 2,
+        "events": 4,
+        "guardians": 2,
+        "session_version_binding": [
+          "legacy",
+          "2.0"
+        ],
+        "hashed_payload_files": 3,
+        "production_data_used": false,
+        "result": "PASS",
+        "cross_host_transport_tested": false
+      },
+      "real_production_off_host_restore": "BLOCKED",
+      "real_provider_calls_added": 0,
+      "open_risks": {
+        "code_p0": 0,
+        "opening_p1": 8,
+        "follow_up_p2_groups": 4
+      },
+      "gate1": "PASS_CURRENT_ENGINEERING_SCOPE",
+      "gate2": "BLOCKED",
+      "gate3": "BLOCKED",
+      "production_changed": false
     }
   },
   "deliverables": [
@@ -2076,18 +2146,18 @@
     },
     {
       "path": "docs/production-readiness/deployment-and-rollback.md",
-      "sha256": "5f868793ec43fb0b8b4d7c53c7e8a6103cc22274ce5aeb24c648cf7e815ad144",
-      "bytes": 15091
+      "sha256": "a32716a80ace4a2f95793131e2e8003f581af15610d0272420a6f7179776cfa2",
+      "bytes": 15326
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "a4c8ecfd66d597c774881b8af60183034ee3c81ff35620899c327492e337cb83",
-      "bytes": 10040
+      "sha256": "debf974ae734a7b5f47623e6af689ad4a235a731a3a749860aa74dced0bb05ed",
+      "bytes": 10321
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "0149dbef66ababef849febdd64982bf065becf922679e60501b269e0a8e70268",
-      "bytes": 11359
+      "sha256": "4ac148808b251f2d012c875b9d9c5a19e8b692182fa51eaccdae76de3f96783b",
+      "bytes": 11600
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -2101,8 +2171,8 @@
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "28b738d5c64887e113c8110d0f2bacd1a09aee1f3ea76f903bcad1a3455d9dd9",
-      "bytes": 5286
+      "sha256": "f41dbf96809cd0b3e6fb7009e30409871c6f33a7fda1ad6aba5281d1e91c0191",
+      "bytes": 5278
     },
     {
       "path": "docs/production-readiness/production-test-plan.md",
@@ -2111,8 +2181,8 @@
     },
     {
       "path": "docs/production-readiness/README.md",
-      "sha256": "6a2fa53a46d824318135d0bb5246cbd1386af2a42ee4dfdca25072ce6cee7723",
-      "bytes": 3426
+      "sha256": "ddbf06dffcc0e054462b8c9682cd2001fec526fb2e20819aa34da6c08a3de89e",
+      "bytes": 3583
     },
     {
       "path": "docs/production-readiness/seven-series-assessment.md",
@@ -2166,8 +2236,23 @@
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",
-      "sha256": "c684cbd5a363c9229944c544afcf7e3095180b18e4a3e693adbdaacd66907ca7",
-      "bytes": 5706
+      "sha256": "6d06226eb69d6017f714c2040c51d751f06a8aec1e4aade7529861fe947b475d",
+      "bytes": 5659
+    },
+    {
+      "path": "docs/production-readiness/final-human-actions.md",
+      "sha256": "9e78da382cb052d9820f4fb70d973b38d0c41f0024cf1de206d8550918d085ce",
+      "bytes": 3844
+    },
+    {
+      "path": "docs/production-readiness/off-host-backup-and-restore.md",
+      "sha256": "7c00d037c853b6335658ad043df95fadd1e4b498b97f4f623c4f4ede5fc0ca8e",
+      "bytes": 4560
+    },
+    {
+      "path": "docs/production-readiness/release-candidate-report.md",
+      "sha256": "63bcda52dca32b26c2364b1486efe3d1c39eac09c12eb2a301129f8f08d1a8d4",
+      "bytes": 4683
     }
   ]
 }

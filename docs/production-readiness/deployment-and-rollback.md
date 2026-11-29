@@ -64,6 +64,8 @@ E31 核对到实例绑定一个普通安全组。IPv4 入方向 22/TCP 和 3389/
 
 ## Legacy Agent Migration & Retirement Plan
 
+原香港 ECS 的数据库及媒体持久位置、备份加密、保留期限和独立恢复步骤见[异机备份与恢复手册](off-host-backup-and-restore.md)。加密合成恢复已完成，正式异机恢复仍在 R10 跟踪。
+
 | 时点 | 新 Session | 已有 Session 与回执 |
 |---|---|---|
 | 迁移桥接和 Gate 1 | 默认进入旧版。经批准的独立 Staging 仅向合成账号开放 2.0。 | 兼容读取加表前的数据和回执。无 2.0 绑定的 Session 沿旧版继续。2.0 绑定与创建 Session 同事务提交。 |

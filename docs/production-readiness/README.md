@@ -12,7 +12,7 @@
 | Gate 2 Controlled Pilot Ready | **BLOCKED** | 网站源站直连和宿主脚本差异已修复。质量结论、管理面、数据治理及运行条件仍待关闭。 [Gate 2 实测](gate2-pilot-readiness.md) |
 | Gate 3 Production Ready | **BLOCKED** | 仍需 Gate 2 关闭并核实运行与恢复证据。本轮真实家庭试运行为 SKIP。 [Gate 3 准备](gate3-release-readiness.md) |
 
-本轮工程验收已经完成，正式入口仍运行旧版。隔离验收仅使用合成数据。真实儿童数据的开放继续按 Gate 2 审批。
+PR #97 当前结论为 `READY_FOR_REVIEW`。Gate 1 工程验收已完成，正式入口仍运行旧版。隔离验收仅使用合成数据。真实儿童数据的开放继续按 Gate 2 审批。 [候选决策和测试矩阵](release-candidate-report.md) · [8 项待人工完成事项](final-human-actions.md)
 
 优先沿现有 FastAPI 阅读服务做模块化集成，第三方调用仍经 G08 网关。先以家长确认的共读入口为试点，保留合成夹具和旧版规则回应作为验证与降级基准。香港 ECS 与公网回执均核对到 `48844b2`，现有服务实际模型配置为 `qwen3.6-plus`。北京 Flash 属于 2.0 的接入目标。独立 Staging、源站防护、真实儿童数据与发布门禁见下文。
 
