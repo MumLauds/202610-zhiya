@@ -60,7 +60,7 @@ curl -fsS --max-time 10 "$STG_ORIGIN/api/v1/health"
 
 E31 核对到实例绑定一个普通安全组。IPv4 入方向 22/TCP 和 3389/TCP 均允许 `0.0.0.0/0`。80/443 在安全组同样放行，源站限制沿用 E29 的宿主 nftables 证据。RAM 授权列表中有账号级 `PowerUserAccess`，自定义网络运维策略对部分 ECS 操作覆盖所有资源。当前直接连接 VNC 的身份是云主账号。实例级值班授权及对应身份登录仍待复核。 [PowerUserAccess 策略](https://help.aliyun.com/zh/ram/developer-reference/poweruseraccess) · [E31](evidence-manifest.json)
 
-E32 已将原 ECS 的公网 IPv4 3389 设为拒绝。Workbench 的私网会话已连接，SSH 22 的正式来源调整仍待确认，控制台回读为原规则。真实业务服务和 80/443 的源站规则保持原状。 [E32](evidence-manifest.json)
+原 ECS 现有安全组拒绝任意 IPv4 来源的 3389/TCP，并仅允许 Workbench 私网 `100.104.0.0/16` 访问 22/TCP。Workbench 私网会话连接沿用变更前的 E32，变更后的证据为 E33 控制台回读。80/443 的安全组和宿主源站规则沿用 E29。 [E32–E33](evidence-manifest.json)
 
 ## Legacy Agent Migration & Retirement Plan
 

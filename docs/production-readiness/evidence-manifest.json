@@ -1940,6 +1940,26 @@
       "release_changed": false,
       "existing_regressions_rerun": 0,
       "gate2": "BLOCKED"
+    },
+    "E33": {
+      "recorded_on": "2026-11-29",
+      "scope": "Existing Hong Kong ECS security group, user-approved SSH restriction and console readback",
+      "ssh_22_ipv4_ingress": {
+        "console_readback": "ALLOW",
+        "only_source": "100.104.0.0/16",
+        "rule_count": 1
+      },
+      "rdp_3389_ipv4_ingress": {
+        "console_readback": "DENY",
+        "source": "0.0.0.0/0",
+        "rule_count": 1
+      },
+      "web_ingress_rules_changed": false,
+      "workbench_private_connection": "E32_PRE_CHANGE_REUSED",
+      "vnc_guest_login": "NOT_VERIFIED",
+      "existing_regressions_rerun": 0,
+      "release_changed": false,
+      "gate2": "BLOCKED"
     }
   },
   "deliverables": [
@@ -1965,18 +1985,18 @@
     },
     {
       "path": "docs/production-readiness/deployment-and-rollback.md",
-      "sha256": "e4b0f6187318f8ca0c89bc57c3f26187c5204a23c5d3990a7504924646ca49c4",
-      "bytes": 13150
+      "sha256": "311ef7ff670ea0e6b75dd1c9f37773e4cb3c84373e4f62409f67174b8f44cc05",
+      "bytes": 13209
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "e90a4779555b923c133a80ba4a625a2df62490ed32019b366c4176dca1cadb40",
-      "bytes": 9754
+      "sha256": "3814279daca605f610856090683cde3e4fbdc1f023ae97e5bff16e03ab00d37d",
+      "bytes": 9760
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "f2aa63a4818619b93ff3db83c5202c196badb916e81781793e8e86464da029d6",
-      "bytes": 11027
+      "sha256": "f6069d07b9c9521a8468aabedb04414831f16a27818e620229ea17d723dc94b0",
+      "bytes": 11039
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -1990,8 +2010,8 @@
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "5614304c6da2e725c0e15c3335ddae6b1945319fdffcf5b9d894b45929ce6ab5",
-      "bytes": 5265
+      "sha256": "a67a0f0f9800a43ee0afd9a1585530b8e3d069eca004f209458d5d4994d94c2d",
+      "bytes": 5251
     },
     {
       "path": "docs/production-readiness/production-test-plan.md",
@@ -2050,8 +2070,8 @@
     },
     {
       "path": "docs/production-readiness/gate2-pilot-readiness.md",
-      "sha256": "17804f539bdd9bc9b77ebae61c80dda69b080bb079e3f58f3bbd06c65e3f6d19",
-      "bytes": 30531
+      "sha256": "afc949714a987e557d88d936893c82937de0a4350b4f36eb889ecd1511a824db",
+      "bytes": 30979
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",

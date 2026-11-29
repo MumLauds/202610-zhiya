@@ -212,3 +212,5 @@ Y27 承接转盖子的动作，保留只转一下的事实，表达里重复了�
 - 云助手继续沿用 E29。VNC 入口沿用 E31 到系统登录提示的证据。系统登录需要值班人员使用现有 Linux 凭证验证。
 
 本轮只调整管理端口规则，业务发布保持当前版本，其他项目沿用已有证据。R12 仍为 OPEN。 [E32](evidence-manifest.json) · [Workbench 安全组说明](https://help.aliyun.com/zh/ecs/user-guide/workbench-overview)
+
+E33 闭环管理端口规则。按用户确认保存后，控制台回读唯一的 SSH 22/TCP IPv4 入方向规则为允许 `100.104.0.0/16`，原全网放行已移除。唯一的 3389/TCP IPv4 入方向规则仍拒绝 `0.0.0.0/0`。80/443 规则与 E32 一致。Workbench 私网连接沿用变更前证据，本轮验收范围为规则保存及回读。限定实例的值班权限和 VNC 系统登录继续跟踪。 [E33](evidence-manifest.json)
