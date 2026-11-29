@@ -97,6 +97,30 @@ it('keeps the inner sleeves from spanning the elbow with a single triangle', asy
   expect(longestSpan).toBeLessThan(0.10)
 })
 
+it('rests with relaxed arms and loops a small weight shift with planted feet', async () => {
+  const { scene, animations } = await loadRig()
+  const skeleton = scene.getObjectByName('Yaya').skeleton
+  const point = name => skeleton.getBoneByName(name).getWorldPosition(new Vector3())
+  const clip = animations.find(a => a.name === 'Idle')
+  const mixer = new AnimationMixer(scene)
+  mixer.clipAction(clip).play()
+  mixer.setTime(0)
+  const wrist = point('R_Hand'), foot = point('R_Foot')
+  expect(point('L_Hand').x - wrist.x).toBeLessThan(0.39)
+
+  let handTravel = 0, footTravel = 0
+  for (let i = 1; i < 24; i++) {
+    mixer.setTime(clip.duration * i / 24)
+    handTravel = Math.max(handTravel, point('R_Hand').distanceTo(wrist))
+    footTravel = Math.max(footTravel, point('R_Foot').distanceTo(foot))
+  }
+  expect(handTravel).toBeGreaterThan(0.001)
+  expect(handTravel).toBeLessThan(0.018)
+  expect(footTravel).toBeLessThan(0.001)
+  mixer.setTime(clip.duration - 0.001)
+  expect(point('R_Hand').distanceTo(wrist)).toBeLessThan(0.001)
+})
+
 it('keeps the wrists clear of the skirt and face while waving and returning to rest', async () => {
   const { scene, animations } = await loadRig()
   const skeleton = scene.getObjectByName('Yaya').skeleton
