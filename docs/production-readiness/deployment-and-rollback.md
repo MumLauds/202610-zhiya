@@ -46,6 +46,12 @@ curl -fsS --max-time 10 "$STG_ORIGIN/api/v1/health"
 旧镜像 overlay 必须固定 digest 且引用现有卷。后续检查须按 [上线清单](go-live-checklist.md) 完成。通用 `infra/compose.yaml` 仅有 backend，不能单独套用上述 Staging web 命令。
 
 
+## 2026-11-29 香港源站与宿主发布文件
+
+现有香港 ECS 的 `zhiya-origin-guard.service` 开机加载 `/etc/nftables.d/zhiya-origin-guard.nft`。规则依据 Cloudflare 公布的网段，在 Docker 端口转发前限制外部网卡的 TCP 80/443，本机探针走 loopback。Cloudflare 网段变化时应同步配置，并按 E29 的外部直连、CDN 和本机结果复验。需要回退时执行 `sudo systemctl disable --now zhiya-origin-guard.service`，撤下专用 nftables 表。管理端口由独立规则管理。 [Cloudflare 网段](https://www.cloudflare.com/ips/) · [E29](evidence-manifest.json)
+
+`/opt/zhiya-release/deploy.sh` 和 `Web.Dockerfile` 已对齐发布回执 `48844b2`。历史副本保存在宿主的本次同步备份目录。需要回退宿主文件时，确认部署服务空闲，持 `release.lock` 一起恢复两份文件并核对字节及发布回执。下次获批发布时取证冷构建及磁盘回收。 [E29](evidence-manifest.json)
+
 ## Legacy Agent Migration & Retirement Plan
 
 | 时点 | 新 Session | 已有 Session 与回执 |

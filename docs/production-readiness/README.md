@@ -9,7 +9,7 @@
 |---|---|---|
 | Gate 0 实验版本稳定 | **工程证据已达到，待签字** | 可复跑的 v7.5 冻结物、合成用例自动化与北京 API 记录。模型语义缺口单独追踪 |
 | Gate 1 Staging Ready | **PASS（本轮工程验收）** | 正式域名隔离候选已验证浏览器、故障及恢复。手机实录按用户决定接受。 [E27–E28](evidence-manifest.json) |
-| Gate 2 Controlled Pilot Ready | **BLOCKED** | 源站直连、宿主脚本差异、人工质量复核、数据与运行审批仍待关闭。 [Gate 2 实测](gate2-pilot-readiness.md) |
+| Gate 2 Controlled Pilot Ready | **BLOCKED** | 网站源站直连和宿主脚本差异已修复。质量结论、管理面、数据治理及运行条件仍待关闭。 [Gate 2 实测](gate2-pilot-readiness.md) |
 | Gate 3 Production Ready | **BLOCKED** | 仍需 Gate 2 关闭并核实运行与恢复证据。本轮真实家庭试运行为 SKIP。 [Gate 3 准备](gate3-release-readiness.md) |
 
 本轮工程验收已经完成，正式入口仍运行旧版。隔离验收仅使用合成数据。真实儿童数据的开放继续按 Gate 2 审批。

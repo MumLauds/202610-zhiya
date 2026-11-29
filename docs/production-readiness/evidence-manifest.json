@@ -1808,6 +1808,51 @@
         "gate12-formal-governance.json": "4451ec310e687435cff7f38e21aa4bd0349016066fd06524a274ce901eaa4fd2",
         "gate2-current-lifecycle.json": "0dadad82f2007f50fadbe1c031fa32fecd20eee296dbaf32bcb5f84e4fb4268f"
       }
+    },
+    "E29": {
+      "date": "2026-11-29",
+      "scope": "Existing Hong Kong ECS and already published release",
+      "published_revision": "48844b2ee267bc539ed0580a358470beca13e449",
+      "published_run_attempt": "45550056951-1",
+      "gate2_r12_web_origin": {
+        "result": "PASS",
+        "rule_sha256": "0e80963520acf22172b8e757636857a62cb3bd97471cbfdbae4c1a40e165d275",
+        "cloudflare_ipv4_networks": 15,
+        "cloudflare_ipv6_networks": 7,
+        "fixed_origin_tcp_80_curl_exit": 28,
+        "fixed_origin_tcp_443_curl_exit": 28,
+        "cdn_apex_health_http": 200,
+        "cdn_mobile_health_http": 200,
+        "loopback_health_http": 200,
+        "observed_allowed_ipv4_packets": 100,
+        "observed_dropped_packets": 6,
+        "systemd": "enabled and active, reboot not exercised",
+        "cloud_assistant_persist_invocation": "t-hk074j6gql3lclc"
+      },
+      "gate2_r13_host_artifacts": {
+        "result": "PASS",
+        "cloud_assistant_sync_invocation": "t-hk074j6ji58wa9s",
+        "release_lock_held": true,
+        "bash_syntax_check": "PASS",
+        "deploy_timer_active": true,
+        "public_and_local_release_receipts_and_container_snapshot_unchanged": true,
+        "sha256": {
+          "deploy.sh": {
+            "before": "9a2a133e5df33ed56c778b494a6680924a5f65e2e24d420049c24d64625abd9d",
+            "installed_and_git": "c877a99d57ece92257daa928f48edbe9e7ac96f85a8b2556b78c9b98cc04b2bd"
+          },
+          "Web.Dockerfile": {
+            "before": "243ad42ca17de06185129563cf9320c1f7058b7afb71d29518345c0a040f9ef7",
+            "installed_and_git": "74fac2d5f8260766e791030f1fddcb99da379e4629d50bca79d79b06e462ea5f"
+          }
+        }
+      },
+      "five_dialogue_review": {
+        "second_form_disposition": "reuse first completed form per user decision",
+        "independent_forms": 1,
+        "naturalness_mean_out_of_5": 2.2
+      },
+      "gate2": "BLOCKED"
     }
   },
   "deliverables": [
@@ -1833,18 +1878,18 @@
     },
     {
       "path": "docs/production-readiness/deployment-and-rollback.md",
-      "sha256": "6d388e58d26c1b0372706e0d373f76ee2d3464295adee39a69bb6678d59af27c",
-      "bytes": 10295
+      "sha256": "752a37fc1147364e98cc054bbf8e399f96bcde9427fa5d90854125a61d4cbf7d",
+      "bytes": 11277
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "58791313b512b1fa9ed087f7ddbccc977ac988bcb7ee964f9895c2c0c41e37bc",
-      "bytes": 9438
+      "sha256": "0adf8fc5bef5ce32a640ed06155e06f1825e2573edc31b7322f854d69afb859b",
+      "bytes": 9519
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "6880dcaa7732a51c1591c51a06a7d86b6b95d542b177a56c71d1f534f28c9f7a",
-      "bytes": 10778
+      "sha256": "9a3eee118ddeb39543118e055f58a35dc98ab74708a67a86027fca3c6ad9596d",
+      "bytes": 10799
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -1858,8 +1903,8 @@
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "739a8661ee1cc922a3f412498da8c83a71f8974c9fd1062f4ad939f463085a25",
-      "bytes": 5152
+      "sha256": "cb0a975439ffd5928b9ff2215c7b98734b5832372c365310f72b93d7980d1f75",
+      "bytes": 5200
     },
     {
       "path": "docs/production-readiness/production-test-plan.md",
@@ -1868,8 +1913,8 @@
     },
     {
       "path": "docs/production-readiness/README.md",
-      "sha256": "eef43d81e0289180dadb89e288ba5cc8412def5053fcb5a013189f2fce6ce9e6",
-      "bytes": 3399
+      "sha256": "6a2fa53a46d824318135d0bb5246cbd1386af2a42ee4dfdca25072ce6cee7723",
+      "bytes": 3426
     },
     {
       "path": "docs/production-readiness/seven-series-assessment.md",
@@ -1918,8 +1963,8 @@
     },
     {
       "path": "docs/production-readiness/gate2-pilot-readiness.md",
-      "sha256": "d97e1e691939ebd6651921a43abb73f5f56ec5f9605fc7ea6e05cb4fb5f22314",
-      "bytes": 25915
+      "sha256": "86c3ba69c57d81a4d01e73ec77ce055ca2372efeac7ef4896b4f6ca34513c51c",
+      "bytes": 27305
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",

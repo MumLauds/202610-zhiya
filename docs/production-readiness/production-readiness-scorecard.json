@@ -232,5 +232,5 @@
     "R04"
   ],
   "historical_weighted_score_out_of_100": 42.5,
-  "assessment_scope": "PR #97 同域隔离工程验收更新至 E28，质量维度保留历史评分，Gate 2 和 Gate 3 继续阻断"
+  "assessment_scope": "PR #97 工程验收更新至 E29。R12 网站直连和 R13 宿主差异已修复，管理面和后续发布验证继续跟踪。Gate 2 和 Gate 3 继续阻断"
 }
