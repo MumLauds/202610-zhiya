@@ -216,6 +216,17 @@ def browser_checks(origin, client, profile, voice, wires):
             next_button.click()
         expect(handset.get_by_text(next_story, exact=False).first).to_be_visible()
         result["mobile"].append("offline_page_write_recovery")
+        handset.set_viewport_size({"width": 320, "height": 568})
+        handset.goto(f"{origin}/mobile.html#profile")
+        opener = handset.locator('.yaya-consent [aria-haspopup="dialog"]')
+        opener.click()
+        consent_dialog = handset.get_by_role("dialog", name="芽芽智能共读授权说明")
+        expect(consent_dialog.get_by_role("heading", level=2)).to_be_focused()
+        expect(consent_dialog.get_by_text("本授权仅适用于芽芽 2.0", exact=False)).to_be_in_viewport(ratio=1)
+        assert consent_dialog.locator(".consent-notice").evaluate("el => el.scrollTop") == 0
+        handset.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        result["mobile"].append("small_screen_consent_notice_focus_and_first_paragraph")
         result["browser"] = {"engine": "Chromium", "version": browser.version, "mobile": "viewport emulation"}
         browser.close()
     return result

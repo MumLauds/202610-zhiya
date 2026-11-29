@@ -24,6 +24,12 @@ const confirmed = ref(false)
 const pending = ref(false)
 const error = ref('')
 
+function openNotice(event) {
+  // Pointer activation does not focus buttons in every browser.
+  event.currentTarget.focus({ preventScroll: true })
+  noticeOpen.value = true
+}
+
 function closeNotice() {
   if (pending.value) return
   noticeOpen.value = false
@@ -69,21 +75,21 @@ onUnmounted(() => lifetime.abort())
       <p v-else>新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
       <p v-if="consent.expiresAt">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(consent.expiresAt) }}</p>
       <p v-if="!consent.deploymentEligible">此档案的智能回应暂未开通。</p>
-      <div class="consent-actions">
-        <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"
-                aria-haspopup="dialog" @click="noticeOpen = true">
-          {{ canConfirm ? (active ? '查看说明并补确认' : '了解并授权') : '查看授权说明' }}
-        </button>
-        <button v-if="active" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
-      </div>
     </template>
+    <div class="consent-actions">
+      <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"
+              aria-haspopup="dialog" @click="openNotice">
+        {{ canConfirm ? (active ? '查看说明并补确认' : '了解并授权') : '查看授权说明' }}
+      </button>
+      <button v-if="active" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
+    </div>
     <button v-if="!pending" class="consent-refresh" type="button" @click="submit()">刷新状态</button>
   </section>
 
   <Teleport to="body">
-    <div v-if="noticeOpen && consent" class="consent-backdrop" @click.self="closeNotice">
+    <div v-if="noticeOpen" class="consent-backdrop" @click.self="closeNotice">
       <section v-modal-focus="closeNotice" class="consent-dialog" role="dialog" aria-modal="true" :aria-labelledby="dialogTitle">
-        <h2 :id="dialogTitle">芽芽智能共读授权说明</h2>
+        <h2 :id="dialogTitle" tabindex="-1" data-modal-initial-focus>芽芽智能共读授权说明</h2>
         <div class="consent-notice">
           <p>本授权仅适用于芽芽 2.0 的亲子共读文字回应。</p>
           <dl>
@@ -95,7 +101,8 @@ onUnmounted(() => lifetime.abort())
           <p>为生成共读回应，芽芽 2.0 会发送经过安全筛查的本次提问或回答、已读绘本片段及必要的芽芽回应。百炼可能按服务协议留存调用数据。</p>
           <h3>到期与撤回</h3>
           <p v-if="active && needsConfirmation">补确认后，原到期时间保持不变。</p>
-          <p v-else>新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
+          <p v-else-if="consent">新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
+          <p v-else>你可以随时在档案页撤回授权。</p>
           <p>到期或撤回后，芽芽 2.0 停止接受新的文字模型调用。已获准的请求可能继续完成，基础阅读仍可继续。旧版共读模型沿用原有设置。</p>
           <a href="https://help.aliyun.com/zh/model-studio/privacy-notice" target="_blank" rel="noopener noreferrer">查看阿里云百炼隐私说明（新窗口）</a>
         </div>
@@ -109,7 +116,8 @@ onUnmounted(() => lifetime.abort())
           </div>
         </form>
         <div v-else class="consent-dialog-footer">
-          <p v-if="consent.noticeVersion !== noticeVersion" role="alert">授权说明已更新，请刷新页面后再授权。</p>
+          <p v-if="!consent">暂时无法确认授权状态。请关闭说明并刷新状态后再操作。</p>
+          <p v-else-if="consent.noticeVersion !== noticeVersion" role="alert">授权说明已更新，请刷新页面后再授权。</p>
           <div class="consent-actions"><button type="button" @click="closeNotice">关闭</button></div>
         </div>
       </section>
