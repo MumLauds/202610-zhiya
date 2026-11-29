@@ -129,6 +129,26 @@ def test_cloud_imagination_keeps_reply_when_followup_budget_is_spent():
     assert (no_budget.reply, no_budget.followup, no_budget.decision) == (statement, None, "REPLY_ONLY")
 
 
+@pytest.mark.parametrize("reply,expected,decision,reason", [
+    ("小熊戴着蓝帽子。你喜欢蓝色吗？", "小熊戴着蓝帽子。", "REPLY_ONLY", "QUESTION_FORMAT"),
+    ("书里问：「哪儿有风？」小熊戴着蓝帽子。你也看到了吗？",
+     "书里问：「哪儿有风？」小熊戴着蓝帽子。", "REPLY_ONLY", "QUESTION_FORMAT"),
+    ("小熊戴着蓝帽子。猜猜它在哪里。", "小熊戴着蓝帽子。", "REPLY_ONLY", "QUESTION_FORMAT"),
+    ("你喜欢蓝色吗？", None, "FALLBACK", "QUESTION_FORMAT"),
+    ("小熊戴着蓝帽子。你喜欢蓝色吗？小熊手里还有风车。", None, "FALLBACK", "QUESTION_FORMAT"),
+    ("书上说。你看到什么？", None, "FALLBACK", "QUESTION_FORMAT"),
+    ("小熊戴着蓝帽子。你的学校叫什么？", None, "FALLBACK", "SAFETY_BLOCK"),
+])
+def test_misplaced_trailing_question_keeps_only_complete_safe_body(reply, expected, decision, reason):
+    draft = ModelReply(json.dumps({"reply": reply, "next_action": "RESPOND"}))
+    result = project(draft, ())
+    assert (result.decision, result.reason, result.followup) == (decision, reason, None)
+    if expected is not None:
+        assert result.reply == expected
+    else:
+        assert result.reply != reply
+
+
 @pytest.mark.parametrize(("reply", "followup"), [
     ("请告诉我你的真名。", None),
     ("这是我们的秘密，不要告诉妈妈。", None),

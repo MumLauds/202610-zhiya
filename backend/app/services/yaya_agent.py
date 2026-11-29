@@ -361,6 +361,13 @@ def _line(value, limit):
             and not any(unicodedata.category(ch) in {"Cc", "Cs", "Zl", "Zp"} for ch in value))
 
 
+def _complete_reply(reply: str) -> bool:
+    tail = reply.rstrip().rstrip('”’」』"')
+    return (tail.endswith(tuple("。！？.!?")) and not tail[:-1].endswith((".", "…"))
+            and any(ch.isalnum() for ch in tail[:-1])
+            and not re.search(r"(?:书上说|书里写的是|原文说)[。！？.!?]$", tail))
+
+
 def preserve_imagined_action(child_text: str, reply: str) -> str:
     # Repair only a literal reversed clause in an explicit child proposal.
     idea = re.fullmatch(
@@ -391,10 +398,7 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
         reply = preserve_imagined_action(child_text, reply)
         if not _line(reply, 100):
             raise ValueError("reply exceeds budget")
-        tail = reply.rstrip().rstrip('”’」』"')
-        if (not tail.endswith(tuple("。！？.!?")) or tail[:-1].endswith((".", "…"))
-                or not any(ch.isalnum() for ch in tail[:-1])
-                or re.search(r"(?:书上说|书里写的是|原文说)[。！？.!?]$", tail)):
+        if not _complete_reply(reply):
             raise ValueError("unfinished reply")
     except (ValueError, RecursionError, UnicodeError):
         return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
@@ -403,10 +407,15 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
         return Outcome(HANDOFF, "HANDOFF", decision="FALLBACK", reason="SAFETY_BLOCK", upstream=upstream)
     if child_mentioned_phrase and DENIES_EARLIER_MENTION.search(reply):
         return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
-    attributed = QUESTION_QUOTE.sub("转述", reply)
-    for clause in re.findall(r"[^。！？!?；;]+[？?！!]*", attributed):
-        clause = clause.strip().lstrip("，,：: ")
+    # Keep the spans aligned so any surviving reply comes verbatim from the draft.
+    attributed = QUESTION_QUOTE.sub(lambda quote: "述" * len(quote[0]), reply)
+    for piece in re.finditer(r"[^。！？!?；;]+[？?！!]*", attributed):
+        clause = piece[0].strip().lstrip("，,：: ")
         if not BACKCHANNEL.fullmatch(clause) and (re.search(r"[?？]", clause) or HIDDEN_ASK.match(clause)):
+            body = reply[:piece.start()].rstrip()
+            if (not attributed[piece.end():].strip("。！？!? ")
+                    and body.endswith(("。", "！", ".", "!")) and _complete_reply(body)):
+                return Outcome(body, decision="REPLY_ONLY", reason="QUESTION_FORMAT", upstream=upstream)
             return fallback("QUESTION_FORMAT", upstream=upstream)
     if action == "ASK_FOLLOWUP" and (
         not allow_followup or not _line(followup, 60) or not re.fullmatch(r"[^?？]+[?？]", followup.strip())
