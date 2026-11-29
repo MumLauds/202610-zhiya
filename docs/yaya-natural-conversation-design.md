@@ -36,3 +36,5 @@
 ## 评测
 
 运行 [15 段合成案例](../backend/tests/fixtures/yaya_natural_conversation.json) 时给基线和候选相同的已读原文和对话前缀。明确的本地控制记录回执，模型案例记录实际模型、原始草稿、最终展示、Prompt Hash、HTTP 状态及耗时。按 [专项示例与评分](yaya-natural-conversation-examples.md) 复核。
+
+工程检查包括后端与数据库全量测试、芽芽和预算定向测试、Windows 冻结样本换行核对、临时 SQLite 外键检查、前端全量测试与生产构建。仓库的 PR CI 另外执行隔离 Docker 冒烟及 Chrome 合成验收。 [PR #102 检查](https://github.com/MumLauds/202610-zhiya/pull/102/checks)

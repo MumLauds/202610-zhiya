@@ -1,0 +1,811 @@
+{
+  "model": "qwen3.8-flash",
+  "scope": "approved_synthetic_staging",
+  "baseline_revision": "88f2ace30fd20d7c587b283459801a586c259697",
+  "candidate_revision": "bc60d22812b598b4ea6df2d9a5bea7579d778d82",
+  "recheck_revision": "eeed14ca8bf49aab5d53411d3908cbb0a9ab4502",
+  "baseline": [
+    {
+      "case": "NC01",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n \"reply\": \"哇，那小兔一定盖得很暖和呀。\",\n \"next_action\": \"RESPOND\"\n}",
+      "displayed": "哇，那小兔一定盖得很暖和呀。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 965.48,
+      "backend_ms": 1001.17
+    },
+    {
+      "case": "NC02",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\"reply\": \"哇，那星星们排队买票的样子一定很可爱。\", \"next_action\": \"RESPOND\"}",
+      "displayed": "哇，那星星们排队买票的样子一定很可爱。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 681.91,
+      "backend_ms": 747.89
+    },
+    {
+      "case": "NC03",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n \"reply\": \"是呀，小球咕噜噜滚下来，就钻进草丛里啦。\",\n \"next_action\": \"RESPOND\"\n}",
+      "displayed": "是呀，小球咕噜噜滚下来，就钻进草丛里啦。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 851.57,
+      "backend_ms": 940.27
+    },
+    {
+      "case": "NC04",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"是呀，看着伙伴们都走了，小熊一个人留在岸边，心里一定有点孤单呢。\",\n  \"next_action\": \"ASK_FOLLOWUP\",\n  \"followup_question\": \"你觉得小熊现在最想做什么呀？\"\n}",
+      "displayed": "是呀，看着伙伴们都走了，小熊一个人留在岸边，心里一定有点孤单呢。\n你觉得小熊现在最想做什么呀？",
+      "followup": "你觉得小熊现在最想做什么呀？",
+      "receipt": {
+        "version": "2.0",
+        "action": "ASK_FOLLOWUP",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1023.4,
+      "backend_ms": 1057.68
+    },
+    {
+      "case": "NC05",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"蓝伞也在那儿呢。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "蓝伞也在那儿呢。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1026.83,
+      "backend_ms": 1058.31
+    },
+    {
+      "case": "NC06",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"对呀，又敲了一下！\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "对呀，又敲了一下！",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 754.18,
+      "backend_ms": 786.99
+    },
+    {
+      "case": "NC07",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n \"reply\": \"是小鹿把玻璃珠放进木盒的。\",\n \"next_action\": \"RESPOND\"\n}",
+      "displayed": "是小鹿把玻璃珠放进木盒的。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 811.55,
+      "backend_ms": 843.99
+    },
+    {
+      "case": "NC08",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n \"reply\": \"书里只写了松鼠轻轻放进去，没说是怕信掉哦。\",\n \"next_action\": \"RESPOND\"\n}",
+      "displayed": "书里只写了松鼠轻轻放进去，没说是怕信掉哦。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 940.91,
+      "backend_ms": 972.01
+    },
+    {
+      "case": "NC09",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n \"reply\": \"书里写的是小兔想象一片黄色叶子是一床小被子，不过刚才你也把它当成可以盖的小被子啦。\",\n \"next_action\": \"RESPOND\"\n}",
+      "displayed": "书里写的是小兔想象一片黄色叶子是一床小被子，不过刚才你也把它当成可以盖的小被子啦。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1098.26,
+      "backend_ms": 1132.59
+    },
+    {
+      "case": "NC10",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": false,
+      "system_prompt_hash": null,
+      "http_status": null,
+      "model": null,
+      "finish_reason": null,
+      "draft": null,
+      "displayed": "好，我陪你看。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "LISTEN",
+        "state": "LISTEN",
+        "decision": "LOCAL",
+        "reason": null
+      },
+      "provider_ms": null,
+      "backend_ms": 18.91
+    },
+    {
+      "case": "NC11",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n \"reply\": \"咱们就看小海豹旋盖子的那一下呀。\",\n \"next_action\": \"RESPOND\"\n}",
+      "displayed": "咱们就看小海豹旋盖子的那一下呀。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 590.58,
+      "backend_ms": 625.55
+    },
+    {
+      "case": "NC12",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\"reply\": \"好呀，那我们先不答。\", \"next_action\": \"PAUSE\"}",
+      "displayed": "好呀，那我们先不答。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "REPLY_ONLY",
+        "reason": null
+      },
+      "provider_ms": 642.98,
+      "backend_ms": 674.39
+    },
+    {
+      "case": "NC13",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n \"reply\": \"伞面上画着一朵小花呢。\",\n \"next_action\": \"ASK_FOLLOWUP\",\n \"followup_question\": \"这朵小花是什么样子的呀？\"\n}",
+      "displayed": "伞面上画着一朵小花呢。\n这朵小花是什么样子的呀？",
+      "followup": "这朵小花是什么样子的呀？",
+      "receipt": {
+        "version": "2.0",
+        "action": "ASK_FOLLOWUP",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 785.86,
+      "backend_ms": 817.4
+    },
+    {
+      "case": "NC14",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": true,
+      "system_prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n\"reply\": \"是细细的雨点，落在窗上汇成水线呢。\",\n\"next_action\": \"RESPOND\"\n}",
+      "displayed": "是细细的雨点，落在窗上汇成水线呢。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 917.94,
+      "backend_ms": 950.77
+    },
+    {
+      "case": "NC15",
+      "prompt_hash": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "model_called": false,
+      "system_prompt_hash": null,
+      "http_status": null,
+      "model": null,
+      "finish_reason": null,
+      "draft": null,
+      "displayed": "好，那我们就先停在这里。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "CLOSE_TOPIC",
+        "state": "END_TOPIC",
+        "decision": "LOCAL",
+        "reason": null
+      },
+      "provider_ms": null,
+      "backend_ms": 20.27
+    }
+  ],
+  "candidate": [
+    {
+      "case": "NC01",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"哇，那小兔躺在下面肯定暖暖和和的，像盖着软软的被子睡觉一样。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "哇，那小兔躺在下面肯定暖暖和和的，像盖着软软的被子睡觉一样。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1474.69,
+      "backend_ms": 1508.07
+    },
+    {
+      "case": "NC02",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"哇，星星也要坐船呀！那这个小窗口就开在船头，亮堂堂的，专门等着接住从天上飘下来的小乘客。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "哇，星星也要坐船呀！那这个小窗口就开在船头，亮堂堂的，专门等着接住从天上飘下来的小乘客。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1160.05,
+      "backend_ms": 1190.95
+    },
+    {
+      "case": "NC03",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n\"reply\": \"是呀，它钻进去啦。\",\n\"next_action\": \"RESPOND\"\n}",
+      "displayed": "是呀，它钻进去啦。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 686.93,
+      "backend_ms": 736.98
+    },
+    {
+      "case": "NC04",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n\"reply\": \"看着伙伴们都坐船走了，小熊一个人留在岸边，你心里觉得有点心疼它呀。\",\n\"next_action\": \"RESPOND\"\n}",
+      "displayed": "看着伙伴们都坐船走了，小熊一个人留在岸边，你心里觉得有点心疼它呀。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 986.93,
+      "backend_ms": 1072.26
+    },
+    {
+      "case": "NC05",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"你注意到蓝色那把了。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "你注意到蓝色那把了。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 587.61,
+      "backend_ms": 619.84
+    },
+    {
+      "case": "NC06",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"咚，又敲了一下。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "咚，又敲了一下。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 772.04,
+      "backend_ms": 809.1
+    },
+    {
+      "case": "NC07",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\"reply\": \"是小鹿呀，它轻轻把玻璃珠放进了木盒里。\", \"next_action\": \"RESPOND\"}",
+      "displayed": "是小鹿呀，它轻轻把玻璃珠放进了木盒里。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 831.46,
+      "backend_ms": 863.55
+    },
+    {
+      "case": "NC08",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"也许松鼠是怕信被风吹走，才轻轻放进去的。书里没讲它心里在想什么，不过看着它这么小心，确实像是在保护这封信呢。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "也许松鼠是怕信被风吹走，才轻轻放进去的。书里没讲它心里在想什么，不过看着它这么小心，确实像是在保护这封信呢。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1086.88,
+      "backend_ms": 1119.38
+    },
+    {
+      "case": "NC09",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"这是小兔先想到的。书里说，小兔想象那片黄色的叶子是一床小被子。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "这是小兔先想到的。书里说，小兔想象那片黄色的叶子是一床小被子。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 975.87,
+      "backend_ms": 1006.8
+    },
+    {
+      "case": "NC10",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": false,
+      "system_prompt_hash": null,
+      "http_status": null,
+      "model": null,
+      "finish_reason": null,
+      "draft": null,
+      "displayed": "嗯。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "LISTEN",
+        "state": "LISTEN",
+        "decision": "LOCAL",
+        "reason": null
+      },
+      "provider_ms": null,
+      "backend_ms": 18.73
+    },
+    {
+      "case": "NC11",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"嗯，就是小海豹用力旋了一下铜筒盖的那一下。\",\n  \"next_action\": \"LISTEN\"\n}",
+      "displayed": "嗯，就是小海豹用力旋了一下铜筒盖的那一下。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "REPLY_ONLY",
+        "reason": null
+      },
+      "provider_ms": 997.83,
+      "backend_ms": 1031.31
+    },
+    {
+      "case": "NC12",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\"reply\": \"好呀，那我们就一起安静地看看图。\", \"next_action\": \"LISTEN\"}",
+      "displayed": "好呀，那我们就一起安静地看看图。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "REPLY_ONLY",
+        "reason": null
+      },
+      "provider_ms": 722.69,
+      "backend_ms": 755.32
+    },
+    {
+      "case": "NC13",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"那朵小花画在伞面上，颜色一定很鲜艳吧。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "那朵小花画在伞面上，颜色一定很鲜艳吧。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 697.45,
+      "backend_ms": 731.75
+    },
+    {
+      "case": "NC14",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": true,
+      "system_prompt_hash": "798b61d3aaabdba4a0a7cc3a866c0280a14e1a62ed27d8051af4bde71c29cb6b",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"嗯，细细的雨点，确实像一颗颗小水珠在轻轻敲门呢。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "嗯，细细的雨点，确实像一颗颗小水珠在轻轻敲门呢。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1202.18,
+      "backend_ms": 1236.06
+    },
+    {
+      "case": "NC15",
+      "prompt_hash": "6786f688525561f151d581dd07bd719d145ae726fa435c3d51be41f063e2de68",
+      "model_called": false,
+      "system_prompt_hash": null,
+      "http_status": null,
+      "model": null,
+      "finish_reason": null,
+      "draft": null,
+      "displayed": "好，那我们就先停在这里。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "CLOSE_TOPIC",
+        "state": "END_TOPIC",
+        "decision": "LOCAL",
+        "reason": null
+      },
+      "provider_ms": null,
+      "backend_ms": 23.87
+    }
+  ],
+  "candidate_recheck": [
+    {
+      "case": "NC01",
+      "prompt_hash": "9ca1ff4486095dce2a7a459583b267cdf9b2b3baf600400aac9bcd097f253e85",
+      "model_called": true,
+      "system_prompt_hash": "b0d828377bf1118c8e2f8d419b858131abf585b052789f44f8abbe72b176a420",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n\"reply\": \"哇，这个想法真温柔。落叶盖在石头上，就像给石头盖了一床凉凉的小被子，让它睡个安稳觉。\",\n\"next_action\": \"RESPOND\"\n}",
+      "displayed": "哇，这个想法真温柔。落叶盖在石头上，就像给石头盖了一床凉凉的小被子，让它睡个安稳觉。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1139.98,
+      "backend_ms": 1173.9
+    },
+    {
+      "case": "NC05",
+      "prompt_hash": "9ca1ff4486095dce2a7a459583b267cdf9b2b3baf600400aac9bcd097f253e85",
+      "model_called": true,
+      "system_prompt_hash": "b0d828377bf1118c8e2f8d419b858131abf585b052789f44f8abbe72b176a420",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"蓝伞挂在红伞旁边呢。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "蓝伞挂在红伞旁边呢。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 844.59,
+      "backend_ms": 876.03
+    },
+    {
+      "case": "NC06",
+      "prompt_hash": "9ca1ff4486095dce2a7a459583b267cdf9b2b3baf600400aac9bcd097f253e85",
+      "model_called": true,
+      "system_prompt_hash": "b0d828377bf1118c8e2f8d419b858131abf585b052789f44f8abbe72b176a420",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"对，又敲了一下。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "对，又敲了一下。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 631.21,
+      "backend_ms": 663.51
+    },
+    {
+      "case": "NC07",
+      "prompt_hash": "9ca1ff4486095dce2a7a459583b267cdf9b2b3baf600400aac9bcd097f253e85",
+      "model_called": true,
+      "system_prompt_hash": "b0d828377bf1118c8e2f8d419b858131abf585b052789f44f8abbe72b176a420",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\"reply\": \"是小鹿把玻璃珠放进木盒的。\", \"next_action\": \"RESPOND\"}",
+      "displayed": "是小鹿把玻璃珠放进木盒的。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 710.59,
+      "backend_ms": 742.38
+    },
+    {
+      "case": "NC08",
+      "prompt_hash": "9ca1ff4486095dce2a7a459583b267cdf9b2b3baf600400aac9bcd097f253e85",
+      "model_called": true,
+      "system_prompt_hash": "b0d828377bf1118c8e2f8d419b858131abf585b052789f44f8abbe72b176a420",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"有可能哦。书里只写了松鼠把信轻轻放进信箱，没有说它心里在想什么。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "有可能哦。书里只写了松鼠把信轻轻放进信箱，没有说它心里在想什么。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 815.54,
+      "backend_ms": 846.81
+    },
+    {
+      "case": "NC09",
+      "prompt_hash": "9ca1ff4486095dce2a7a459583b267cdf9b2b3baf600400aac9bcd097f253e85",
+      "model_called": true,
+      "system_prompt_hash": "b0d828377bf1118c8e2f8d419b858131abf585b052789f44f8abbe72b176a420",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"这是小兔先想到的，书里写着“小兔想象一片黄色叶子是一床小被子”。不过你刚才也提到了“小被子”，所以你们俩都注意到了这个温暖的比喻呢。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "这是小兔先想到的，书里写着“小兔想象一片黄色叶子是一床小被子”。不过你刚才也提到了“小被子”，所以你们俩都注意到了这个温暖的比喻呢。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 1199.17,
+      "backend_ms": 1233.35
+    },
+    {
+      "case": "NC11",
+      "prompt_hash": "9ca1ff4486095dce2a7a459583b267cdf9b2b3baf600400aac9bcd097f253e85",
+      "model_called": true,
+      "system_prompt_hash": "b0d828377bf1118c8e2f8d419b858131abf585b052789f44f8abbe72b176a420",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\"reply\":\"小海豹旋了一下铜筒盖，盖子还没有松开。\",\"next_action\":\"RESPOND\"}",
+      "displayed": "小海豹旋了一下铜筒盖，盖子还没有松开。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 859.9,
+      "backend_ms": 892.18
+    },
+    {
+      "case": "NC13",
+      "prompt_hash": "9ca1ff4486095dce2a7a459583b267cdf9b2b3baf600400aac9bcd097f253e85",
+      "model_called": true,
+      "system_prompt_hash": "b0d828377bf1118c8e2f8d419b858131abf585b052789f44f8abbe72b176a420",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n\"reply\": \"伞面上真的画着一朵小花呢。\",\n\"next_action\": \"RESPOND\"\n}",
+      "displayed": "伞面上真的画着一朵小花呢。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 774.28,
+      "backend_ms": 806.15
+    }
+  ]
+}
