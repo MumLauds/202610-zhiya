@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import AccountPage from './AccountPage.vue'
 import { recordPlanActivity } from '../data/readingPlan'
 
@@ -28,18 +28,31 @@ it('shows the owned profile consent controls and requires an unchecked confirmat
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
     expect(panel.get('[role=status]').text()).toContain('未授权')
-    expect(panel.text()).toContain('仅适用于芽芽 2.0')
-    expect(panel.get('input[type=checkbox]').element.checked).toBe(false)
-    expect(panel.get('button[type=submit]').element.disabled).toBe(true)
-    await panel.get('input[type=checkbox]').setValue(true)
-    await panel.get('form').trigger('submit')
+    const opener = panel.get('button[aria-haspopup=dialog]')
+    await opener.trigger('click')
+    const openDialog = () => new DOMWrapper(document.body.querySelector('.consent-dialog'))
+    const firstDialog = openDialog()
+    expect(firstDialog.text()).toContain('仅适用于芽芽 2.0')
+    expect(firstDialog.get('form').element.parentElement.closest('form')).toBeNull()
+    expect(firstDialog.get('input[type=checkbox]').element.checked).toBe(false)
+    expect(firstDialog.get('button[type=submit]').element.disabled).toBe(true)
+    await firstDialog.get('input[type=checkbox]').setValue(true)
+    await firstDialog.get('button[type=button]').trigger('click')
+    expect(document.body.querySelector('.consent-dialog')).toBeNull()
+    expect(fetch.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true)
+    await opener.trigger('click')
+    const secondDialog = openDialog()
+    expect(secondDialog.get('input[type=checkbox]').element.checked).toBe(false)
+    await secondDialog.get('input[type=checkbox]').setValue(true)
+    await secondDialog.get('form').trigger('submit')
     await flushPromises()
     expect(fetch).toHaveBeenLastCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ confirmed: true, noticeVersion: 'yaya-parent-v2' }),
     }))
     expect(panel.get('[role=status]').text()).toContain('已授权')
     expect(panel.text()).toContain('有效至')
-    expect(panel.find('form').exists()).toBe(false)
+    expect(document.body.querySelector('.consent-dialog')).toBeNull()
+    expect(wrapper.get('form.profile-form').exists()).toBe(true)
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
@@ -58,16 +71,18 @@ it.each([null, 'yaya-parent-v1'])('can confirm an active legacy notice (%s) and 
     await wrapper.findAll('.child-card button').find(button => button.text() === '编辑').trigger('click')
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
-    expect(panel.get('button[type=submit]').text()).toBe('补确认当前说明')
-    expect(panel.get('button[type=submit]').element.disabled).toBe(true)
     expect(panel.text()).toContain('撤回授权')
-    await panel.get('input[type=checkbox]').setValue(true)
-    await panel.get('form').trigger('submit')
+    await panel.get('button[aria-haspopup=dialog]').trigger('click')
+    const dialog = new DOMWrapper(document.body.querySelector('.consent-dialog'))
+    expect(dialog.get('button[type=submit]').text()).toBe('补确认当前说明')
+    expect(dialog.get('button[type=submit]').element.disabled).toBe(true)
+    await dialog.get('input[type=checkbox]').setValue(true)
+    await dialog.get('form').trigger('submit')
     await flushPromises()
     expect(fetch).toHaveBeenLastCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ confirmed: true, noticeVersion: consent.noticeVersion }),
     }))
-    expect(panel.find('form').exists()).toBe(false)
+    expect(document.body.querySelector('.consent-dialog')).toBeNull()
     expect(panel.text()).toContain('撤回授权')
   } finally {
     wrapper.unmount()

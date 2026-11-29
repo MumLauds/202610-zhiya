@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
 import { apiRequest, describeApiError } from '../api/client'
+import { vModalFocus } from './modalFocus'
 
 const props = defineProps({
   profileId: { type: Number, required: true },
@@ -16,12 +17,21 @@ const consent = ref(null)
 const active = computed(() => consent.value?.status === 'ACTIVE')
 const needsConfirmation = computed(() => !active.value || consent.value.grantedAt == null
   || consent.value.grantedNoticeVersion !== noticeVersion)
+const canConfirm = computed(() => consent.value?.noticeVersion === noticeVersion && needsConfirmation.value)
+const dialogTitle = useId()
+const noticeOpen = ref(false)
 const confirmed = ref(false)
 const pending = ref(false)
 const error = ref('')
 
+function closeNotice() {
+  if (pending.value) return
+  noticeOpen.value = false
+  confirmed.value = false
+}
+
 async function submit(method = 'GET') {
-  if (pending.value || (method === 'PUT' && (!confirmed.value || consent.value?.noticeVersion !== noticeVersion))) return
+  if (pending.value || (method === 'PUT' && (!noticeOpen.value || !confirmed.value || !canConfirm.value))) return
   pending.value = true
   error.value = ''
   try {
@@ -40,6 +50,7 @@ async function submit(method = 'GET') {
   } finally {
     confirmed.value = false
     pending.value = false
+    if (method === 'PUT') closeNotice()
   }
 }
 
@@ -50,10 +61,6 @@ onUnmounted(() => lifetime.abort())
 <template>
   <section class="yaya-consent" aria-label="芽芽智能共读授权">
     <h2>芽芽智能共读授权</h2>
-    <p>本授权仅适用于芽芽 2.0 的亲子共读文本回应。生成回应时，芽芽 2.0 会将经安全筛查的本次提问或回答、已读绘本片段及必要的芽芽回应发送给阿里云百炼（北京），由 Qwen3.8-Flash 处理。</p>
-    <p>百炼可能按服务协议留存调用数据。到期或撤回后，芽芽 2.0 停止接受新的文本模型调用，已获准处理的请求可能继续完成。基础阅读仍可继续，旧版共读的模型调用由原有设置控制。</p>
-    <a href="https://help.aliyun.com/zh/model-studio/privacy-notice" target="_blank" rel="noopener noreferrer">查看阿里云百炼隐私说明（新窗口）</a>
-
     <p v-if="pending && !consent" role="status">正在查询授权状态…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="consent">
@@ -62,26 +69,82 @@ onUnmounted(() => lifetime.abort())
       <p v-else>新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
       <p v-if="consent.expiresAt">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(consent.expiresAt) }}</p>
       <p v-if="!consent.deploymentEligible">此档案的智能回应暂未开通。</p>
-      <form v-if="needsConfirmation && consent.noticeVersion === noticeVersion" @submit.prevent="submit('PUT')">
-        <label><input v-model="confirmed" type="checkbox" :disabled="pending"> 我已阅读说明，同意为此档案开启芽芽智能共读授权。</label>
-        <button type="submit" :disabled="!confirmed || pending">{{ active ? '补确认当前说明' : '确认授权' }}</button>
-      </form>
-      <p v-if="consent.noticeVersion !== noticeVersion" role="alert">授权说明已更新，请刷新页面后再授权。</p>
-      <button v-if="active" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
+      <div class="consent-actions">
+        <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"
+                aria-haspopup="dialog" @click="noticeOpen = true">
+          {{ canConfirm ? (active ? '查看说明并补确认' : '了解并授权') : '查看授权说明' }}
+        </button>
+        <button v-if="active" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
+      </div>
     </template>
     <button v-if="!pending" class="consent-refresh" type="button" @click="submit()">刷新状态</button>
   </section>
+
+  <Teleport to="body">
+    <div v-if="noticeOpen && consent" class="consent-backdrop" @click.self="closeNotice">
+      <section v-modal-focus="closeNotice" class="consent-dialog" role="dialog" aria-modal="true" :aria-labelledby="dialogTitle">
+        <h2 :id="dialogTitle">芽芽智能共读授权说明</h2>
+        <div class="consent-notice">
+          <p>本授权仅适用于芽芽 2.0 的亲子共读文字回应。</p>
+          <dl>
+            <div><dt>服务商</dt><dd>阿里云百炼</dd></div>
+            <div><dt>服务地域</dt><dd>北京</dd></div>
+            <div><dt>模型</dt><dd>Qwen3.8-Flash</dd></div>
+          </dl>
+          <h3>会发送哪些内容</h3>
+          <p>为生成共读回应，芽芽 2.0 会发送经过安全筛查的本次提问或回答、已读绘本片段及必要的芽芽回应。百炼可能按服务协议留存调用数据。</p>
+          <h3>到期与撤回</h3>
+          <p v-if="active && needsConfirmation">补确认后，原到期时间保持不变。</p>
+          <p v-else>新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
+          <p>到期或撤回后，芽芽 2.0 停止接受新的文字模型调用。已获准的请求可能继续完成，基础阅读仍可继续。旧版共读模型沿用原有设置。</p>
+          <a href="https://help.aliyun.com/zh/model-studio/privacy-notice" target="_blank" rel="noopener noreferrer">查看阿里云百炼隐私说明（新窗口）</a>
+        </div>
+        <form v-if="canConfirm" class="consent-dialog-footer" @submit.prevent="submit('PUT')">
+          <label><input v-model="confirmed" type="checkbox" :disabled="pending"> 我已阅读说明，同意为此档案开启芽芽智能共读授权。</label>
+          <div class="consent-actions">
+            <button type="button" :disabled="pending" @click="closeNotice">取消</button>
+            <button type="submit" class="consent-primary" :disabled="!confirmed || pending">
+              {{ pending ? '正在提交…' : (active ? '补确认当前说明' : '确认授权') }}
+            </button>
+          </div>
+        </form>
+        <div v-else class="consent-dialog-footer">
+          <p v-if="consent.noticeVersion !== noticeVersion" role="alert">授权说明已更新，请刷新页面后再授权。</p>
+          <div class="consent-actions"><button type="button" @click="closeNotice">关闭</button></div>
+        </div>
+      </section>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
 .yaya-consent { display: grid; gap: .7rem; padding: 1rem; border: 1px solid #d8dfd4; border-radius: 1rem; background: #fffdf8; color: #263b31; }
-.yaya-consent h2, .yaya-consent p { margin: 0; }
+.yaya-consent h2, .yaya-consent p, .consent-dialog h2, .consent-dialog h3,
+.consent-dialog p, .consent-notice dl, .consent-notice dd { margin: 0; }
 .yaya-consent h2 { font-size: 1.1rem; }
-.yaya-consent a { color: #275d44; text-decoration: underline; }
-.yaya-consent form { display: grid; gap: .7rem; }
-.yaya-consent label { display: flex; align-items: baseline; gap: .5rem; }
-.yaya-consent input { accent-color: #355f49; }
-.yaya-consent button { justify-self: start; padding: .55rem .85rem; border: 1px solid currentColor; border-radius: .55rem; background: transparent; color: #275d44; cursor: pointer; }
-.yaya-consent button:disabled { opacity: .5; cursor: default; }
+.consent-notice a { color: #275d44; text-decoration: underline; justify-self: start; }
+.yaya-consent button, .consent-dialog button { justify-self: start; min-height: 2.75rem; padding: .55rem .85rem; border: 1px solid #acc1b1; border-radius: .65rem; background: transparent; color: #275d44; cursor: pointer; }
+.yaya-consent button:disabled, .consent-dialog button:disabled { opacity: .5; cursor: default; }
+.yaya-consent .consent-primary, .consent-dialog .consent-primary { background: #355f49; border-color: #355f49; color: #fff; }
+.consent-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .yaya-consent .consent-refresh { border-color: transparent; text-decoration: underline; }
+.consent-backdrop { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 1rem; background: #18292080; }
+.consent-dialog { width: min(100%, 35rem); max-height: calc(100dvh - 2rem); display: flex; flex-direction: column; overflow: hidden; border-radius: 1.25rem; background: #fffdf8; color: #263b31; box-shadow: 0 12px 40px #15281f30; }
+.consent-dialog h2 { padding: 1.25rem 1.25rem .6rem; font-size: 1.25rem; }
+.consent-notice { display: grid; gap: .65rem; overflow: auto; overscroll-behavior: contain; padding: 0 1.25rem 1rem; line-height: 1.55; }
+.consent-notice h3 { margin-top: .35rem; font-size: 1rem; }
+.consent-notice dl { display: grid; gap: .35rem; padding: .75rem; border-radius: .7rem; background: #edf2e8; }
+.consent-notice dl div { display: grid; grid-template-columns: 5rem 1fr; }
+.consent-notice dt { font-weight: 600; }
+.consent-dialog-footer { display: grid; gap: .85rem; padding: 1rem 1.25rem; border-top: 1px solid #d8dfd4; }
+.consent-dialog-footer label { display: flex; align-items: flex-start; gap: .5rem; }
+.consent-dialog-footer input { flex: none; margin-top: .25em; accent-color: #355f49; }
+.consent-dialog-footer .consent-actions { justify-content: flex-end; }
+
+@media (max-width: 600px) {
+  .consent-backdrop { place-items: end center; padding: 0; }
+  .consent-dialog { max-height: calc(100dvh - 1rem); border-radius: 1.25rem 1.25rem 0 0; }
+  .consent-dialog-footer { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .consent-dialog-footer button { flex: 1; }
+}
 </style>

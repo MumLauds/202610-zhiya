@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import ReaderView from './components/ReaderView.vue'
@@ -42,7 +42,8 @@ afterEach(() => {
 describe('mobile live mode', () => {
   it('uses the same consent states and can revoke with the current guardian credentials', async () => {
     login('consent-csrf')
-    const consent = { status: 'ACTIVE', expiresAt: Date.now() + 86_400_000, noticeVersion: 'yaya-parent-v2', durationDays: 30, deploymentEligible: true }
+    const consent = { status: 'ACTIVE', expiresAt: Date.now() + 86_400_000, noticeVersion: 'yaya-parent-v2',
+      grantedAt: Date.now(), grantedNoticeVersion: 'yaya-parent-v2', durationDays: 30, deploymentEligible: true }
     const fetch = mountApp(async (path, options) => {
       if (path === '/api/v1/child-profiles') return json({ items: [child] })
       if (path.endsWith('/yaya-consent')) {
@@ -55,15 +56,21 @@ describe('mobile live mode', () => {
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
     expect(panel.get('[role=status]').text()).toContain('已授权')
-    expect(panel.text()).toContain('Qwen3.8-Flash')
-    expect(panel.text()).toContain('仅适用于芽芽 2.0')
+    await panel.get('button[aria-haspopup=dialog]').trigger('click')
+    const dialog = new DOMWrapper(document.body.querySelector('.consent-dialog'))
+    expect(dialog.text()).toContain('Qwen3.8-Flash')
+    expect(dialog.text()).toContain('仅适用于芽芽 2.0')
+    expect(dialog.find('form').exists()).toBe(false)
+    await dialog.get('button').trigger('click')
     await panel.findAll('button').find(button => button.text() === '撤回授权').trigger('click')
     await flushPromises()
     const [path, options] = fetch.mock.calls.find(([, options]) => options?.method === 'DELETE')
     expect(path).toBe('/api/v1/child-profiles/13/yaya-consent')
     expect(options.headers.get('X-CSRF-Token')).toBe('consent-csrf')
     expect(panel.get('[role=status]').text()).toContain('未授权')
-    expect(panel.get('input[type=checkbox]').element.checked).toBe(false)
+    await panel.get('button[aria-haspopup=dialog]').trigger('click')
+    const regrantDialog = new DOMWrapper(document.body.querySelector('.consent-dialog'))
+    expect(regrantDialog.get('input[type=checkbox]').element.checked).toBe(false)
   })
 
   it('restores the book and reading snapshot from their addresses without creating a session', async () => {
