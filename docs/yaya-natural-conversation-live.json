@@ -807,5 +807,50 @@
       "provider_ms": 774.28,
       "backend_ms": 806.15
     }
+  ],
+  "fact_followup_revision": "30e11a637354a43295dd5ae45ee5889c67f384a3",
+  "fact_followup": [
+    {
+      "case": "NC05",
+      "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+      "model_called": true,
+      "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"你看到蓝色那把啦。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "你看到蓝色那把啦。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 798.74,
+      "backend_ms": 833.44
+    },
+    {
+      "case": "NC09",
+      "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+      "model_called": true,
+      "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+      "http_status": 200,
+      "model": "qwen3.8-flash",
+      "finish_reason": "stop",
+      "draft": "{\n  \"reply\": \"你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。\",\n  \"next_action\": \"RESPOND\"\n}",
+      "displayed": "你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。",
+      "followup": null,
+      "receipt": {
+        "version": "2.0",
+        "action": "RESPOND",
+        "state": "CONTINUE",
+        "decision": "UNCHANGED",
+        "reason": null
+      },
+      "provider_ms": 711.91,
+      "backend_ms": 745.78
+    }
   ]
 }
