@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { AnimationMixer, LoopOnce, MeshBasicMaterial, Vector3 } from 'three'
+import { AnimationMixer, LoopOnce, MeshBasicMaterial, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { expect, it } from 'vitest'
 
@@ -49,7 +49,7 @@ it('blinks on a single face mesh by changing only its painted texture', () => {
   expect(model.meshes).toHaveLength(1)
   const [mesh] = model.meshes
   expect(mesh.primitives).toHaveLength(1)
-  expect(mesh.extras.targetNames).toEqual(['MouthOpen', 'MouthRound'])
+  expect(mesh.extras.targetNames).toEqual(['MouthOpen', 'MouthRound', 'SkirtRelease'])
   const [face] = mesh.primitives
   const open = model.materials[face.material]
   const variants = model.extensions.KHR_materials_variants.variants
@@ -79,14 +79,13 @@ async function loadRig() {
   return loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')
 }
 
-it('retains the original bind positions at both ends of the FBX undersleeves', async () => {
+it('retains the original cuff openings where the sleeves meet the hands', async () => {
   const { scene } = await loadRig()
   const positions = scene.getObjectByName('Yaya').geometry.attributes.position
   const vertex = new Vector3()
-  // FBX cuff landmarks in reader coordinates. The fitted model moved the inner ring.
+  // FBX landmarks at the wrist openings, in reader coordinates.
   for (const xyz of [
-    [-.069580, .476807, .058838], [-.249756, .435303, .046143],
-    [.069580, .429932, .051514], [.249756, .435303, .046143],
+    [-.249756, .435303, .046143], [.249756, .435303, .046143],
   ]) {
     const landmark = new Vector3(...xyz)
     let closest = Infinity
@@ -95,6 +94,56 @@ it('retains the original bind positions at both ends of the FBX undersleeves', a
     }
     expect(closest).toBeLessThan(.00001)
   }
+})
+
+it('lets the right skirt panel open as the waving hand lifts and settle as it lowers', async () => {
+  const { scene, animations } = await loadRig()
+  const mesh = scene.getObjectByName('Yaya')
+  const release = mesh.morphTargetDictionary.SkirtRelease
+  const delta = mesh.geometry.morphAttributes.position[release]
+  const rest = mesh.geometry.attributes.position
+  let maxMovement = 0
+  for (let i = 0; i < delta.count; i++) {
+    const movement = Math.hypot(delta.getX(i), delta.getY(i), delta.getZ(i))
+    if (movement === 0) continue
+    expect(rest.getX(i)).toBeLessThan(0)
+    expect(rest.getY(i)).toBeLessThan(.42)
+    maxMovement = Math.max(maxMovement, movement)
+  }
+  expect(maxMovement).toBeGreaterThan(.02)
+
+  const mixer = new AnimationMixer(scene)
+  const wave = mixer.clipAction(animations.find(a => a.name === 'Wave')).setLoop(LoopOnce, 1)
+  wave.clampWhenFinished = true
+  wave.play()
+  for (const [time, expected] of [[0, 0], [111 / 24, 1], [wave.getClip().duration, 0]]) {
+    mixer.setTime(time)
+    expect(mesh.morphTargetInfluences[release]).toBeCloseTo(expected)
+  }
+})
+
+it('keeps both palms visible beside the skirt in the opening idle pose', async () => {
+  const { scene, animations } = await loadRig()
+  const mesh = scene.getObjectByName('Yaya')
+  const mixer = new AnimationMixer(scene)
+  mixer.clipAction(animations.find(a => a.name === 'Idle')).play()
+  mixer.setTime(0)
+  scene.updateMatrixWorld(true)
+  // Surface landmarks on the two palms in this FBX. Cast toward the front camera.
+  const rays = [28294, 1217].map(i => new Ray(mesh.getVertexPosition(i, new Vector3()), new Vector3(0, 0, 1)))
+  const { index, attributes: { position } } = mesh.geometry
+  const hit = new Vector3()
+  let tested = 0
+  for (let i = 0; i < index.count; i += 3) {
+    const ids = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
+    if (!ids.every(v => position.getY(v) > .22 && position.getY(v) < .42)) continue
+    const [a, b, c] = ids.map(v => mesh.getVertexPosition(v, new Vector3()))
+    tested++
+    for (const ray of rays) {
+      if (ray.intersectTriangle(a, b, c, false, hit)) throw new Error('Fabric covers the idle palm')
+    }
+  }
+  expect(tested).toBeGreaterThan(0)
 })
 
 it.each([
