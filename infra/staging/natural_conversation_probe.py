@@ -120,15 +120,22 @@ def capture(cases, output, key):
                     if len(attempts) > 1:
                         raise RuntimeError("Unexpected model retry")
                     call = attempts[0] if attempts else {}
+                    draft = model = finish = provider_completion_id = usage = None
+                    provider_request_id = call.get("provider_request_id")
                     try:
                         envelope = json.loads(call.get("raw_response", ""))
                         choice = envelope["choices"][0]
+                        provider_request_id = provider_request_id or envelope.get("request_id")
+                        provider_completion_id = envelope.get("id")
+                        usage = envelope.get("usage")
                         draft, model, finish = choice["message"]["content"], envelope["model"], choice["finish_reason"]
                     except (ValueError, KeyError, IndexError, TypeError):
-                        draft = model = finish = None
+                        pass
                     write({"case": case["id"], "prompt_hash": PROMPT_HASH, "model_called": bool(call),
                            "system_prompt_hash": call.get("prompt_sha256"), "http_status": call.get("http_status"),
-                           "model": model, "finish_reason": finish, "draft": draft, "displayed": data["replyText"],
+                           "model": model, "finish_reason": finish, "provider_request_id": provider_request_id,
+                           "provider_completion_id": provider_completion_id, "usage": usage,
+                           "draft": draft, "displayed": data["replyText"],
                            "followup": data.get("followupQuestion"), "receipt": data["agentReceipt"],
                            "provider_ms": call.get("api_ms"), "backend_ms": elapsed})
                     if call and (call.get("http_status") in {401, 403} or model not in {None, MODEL}):
@@ -141,10 +148,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--approved-synthetic-staging", action="store_true")
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--case", help="Run just one fixture case in an independent session")
     args = parser.parse_args()
     api_key = os.environ.get("YAYA_AGENT2_API_KEY", "")
     if not args.approved_synthetic_staging or os.getenv("YAYA_AGENT2_STAGE") != "staging" or not api_key:
         parser.error("Use an approved synthetic staging environment with its Flash credential")
     samples = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    if args.case:
+        samples = [case for case in samples if case["id"] == args.case]
+        if not samples:
+            parser.error("Unknown case ID")
     with args.evidence.open("x", encoding="utf-8") as record:
         capture(samples, record, api_key)

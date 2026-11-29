@@ -93,6 +93,29 @@ def test_model_cannot_enter_reader_control_state_without_a_local_request(action)
     )
 
 
+@pytest.mark.parametrize(("fields", "expected"), [
+    ({"next_action": "RESPOND"}, ("RESPOND", "UNCHANGED", None, None)),
+    ({"next_action": "ASK_FOLLOWUP", "followup_question": "谁来买票呀？"},
+     ("ASK_FOLLOWUP", "UNCHANGED", None, "谁来买票呀？")),
+    ({"next_action": "ASK_FOLLOWUP"}, ("RESPOND", "REPLY_ONLY", "QUESTION_FORMAT", None)),
+    ({"next_action": "ASK_FOLLOWUP", "followup_question": ""}, ("RESPOND", "REPLY_ONLY", "QUESTION_FORMAT", None)),
+    ({"next_action": "RESPOND", "followup_question": ""}, ("PAUSE", "FALLBACK", "MODEL_OUTPUT_INVALID", None)),
+    ({"next_action": "RESPOND", "followup_question": None}, ("PAUSE", "FALLBACK", "MODEL_OUTPUT_INVALID", None)),
+    ({"next_action": "RESPOND", "questionBudget": 2}, ("PAUSE", "FALLBACK", "MODEL_OUTPUT_INVALID", None)),
+    ({"next_action": "RESPOND", "questionBudget": 2, "followup_question": ""},
+     ("PAUSE", "FALLBACK", "MODEL_OUTPUT_INVALID", None)),
+    ({"next_action": "RESPOND", "unknown": True}, ("PAUSE", "FALLBACK", "MODEL_OUTPUT_INVALID", None)),
+    ({"next_action": "CONTINUE"}, ("PAUSE", "FALLBACK", "MODEL_OUTPUT_INVALID", None)),
+    (None, ("PAUSE", "FALLBACK", "MODEL_OUTPUT_INVALID", None)),
+])
+def test_natural_conversation_output_protocol(fields, expected):
+    reply = "小船上的窗口可以给星星卖票呀。"
+    draft = json.dumps({"reply": reply, **(fields or {})}, ensure_ascii=False)
+    outcome = project(ModelReply(draft if fields is not None else draft[:-1]), ())
+    assert (outcome.action, outcome.decision, outcome.reason, outcome.followup) == expected
+    assert (outcome.reply == reply) == (outcome.decision != "FALLBACK")
+
+
 def test_protocol_only_projects_complete_safe_response():
     reply = "小兔把雨伞打开了。"
     draft = {"reply": reply, "next_action": "ASK_FOLLOWUP", "followup_question": "伞是什么颜色？"}
@@ -239,7 +262,16 @@ def test_gateway_projection_keeps_one_reservation(tmp_path, monkeypatch, fault, 
         assert "synthetic-key" not in request.content.decode()
         assert payload["messages"][-1]["content"].endswith("松鼠把信放在哪儿啦？")
         assert payload["model"] == MODEL
-        assert payload["response_format"] == {"type": "json_object"}
+        response_format = payload["response_format"]
+        assert response_format["type"] == "json_schema"
+        assert response_format["json_schema"]["strict"] is True
+        schema = response_format["json_schema"]["schema"]
+        assert schema["additionalProperties"] is False
+        assert set(schema["properties"]) == {"reply", "next_action", "followup_question"}
+        assert set(schema["required"]) == {"reply", "next_action"}
+        assert schema["if"]["properties"]["next_action"] == {"const": "ASK_FOLLOWUP"}
+        assert schema["then"] == {"required": ["followup_question"]}
+        assert schema["else"] == {"not": {"required": ["followup_question"]}}
         if fault == "connection":
             raise httpx.ConnectError("synthetic", request=request)
         if fault == "timeout":
@@ -374,9 +406,11 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
         original_story = reading_context(db, {**row, "source_type": "ORIGINAL"}, question, 5, ())
         for idx, state, action, decision in [(11, "LISTEN", "LISTEN", "LOCAL"), (12, "PAUSE", "PAUSE", "FALLBACK")]:
             response = {"data": {"agentReceipt": {"version": "2.0", "state": state,
-                                                   "action": action, "decision": decision}}}
-            db.execute("INSERT INTO interaction_events VALUES (?, 1, 11, 2, 'ANSWER', 'SUCCESS', ?, NULL)",
-                       (idx, json.dumps(response)))
+                                                   "action": action, "decision": decision},
+                                 "replyText": "技术回退正文。" if decision == "FALLBACK" else "嗯。"}}
+            db.execute("INSERT INTO interaction_events VALUES (?, 1, 11, 2, 'ANSWER', 'SUCCESS', ?, ?)",
+                       (idx, json.dumps(response), "这是小气球。" if decision == "FALLBACK" else None))
+        resumable_source = reading_context(db, row, "那个小气球是我说的还是小熊说的？", 5, ())
         resumed = reading_context(db, row, "好了，就刚才那一下。", 5, ())
         revisited = reading_context(db, row, "这一页讲什么？", 12, ())
     material = json.dumps(result.material, ensure_ascii=False)
@@ -393,6 +427,8 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     assert all("earlierChildPhrase" not in context.material for context in (result, after_return, other_session))
     assert resumed.last_state == resumed.material["listeningState"] == "LISTEN"
     assert "PAUSE" not in resumed.material["recentActions"]
+    assert "earlierChildPhrase" not in resumable_source.material
+    assert "技术回退正文" not in json.dumps(resumed.material, ensure_ascii=False)
     assert "listeningState" not in revisited.material
 
 
