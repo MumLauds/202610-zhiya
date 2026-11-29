@@ -95,9 +95,11 @@ def main(origin, cert, state_file, mode):
         assert sibling["agentReceipt"]["reason"] == "PROFILE_NOT_AUTHORIZED"
         state.update(session=session, revision=listen["revision"])
         path.write_text(json.dumps(state), encoding="utf-8")
-    elif mode == "revoked":
-        pinned = pilot.answer(state["session"], state["revision"], "它戴的帽子是什么颜色？", "revoked-input")
-        assert (pinned["agentReceipt"]["version"], pinned["agentReceipt"]["reason"]) == ("2.0", "PROFILE_NOT_AUTHORIZED")
+    elif mode in {"consent-revoked", "profile-removed"}:
+        expected = "PROFILE_CONSENT_REQUIRED" if mode == "consent-revoked" else "PROFILE_NOT_AUTHORIZED"
+        pinned = pilot.answer(state["session"], state["revision"], "它戴的帽子是什么颜色？", mode)
+        receipt = pinned["agentReceipt"]
+        assert (receipt["version"], receipt["decision"], receipt["reason"]) == ("2.0", "FALLBACK", expected)
         state["revision"] = pinned["revision"]
         path.write_text(json.dumps(state), encoding="utf-8")
     elif mode == "off":

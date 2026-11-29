@@ -95,7 +95,8 @@ def probe(settings):
                     assert upstream is None and reserved is None
                 else:
                     assert receipt["decision"] in {"UNCHANGED", "REPLY_ONLY"}
-                    assert upstream and upstream.text and upstream.request_id and reserved is not None
+                    assert upstream and upstream.text and upstream.request_id
+                    assert reserved is not None and reserved[0] is not None, "Provider call was not settled"
 
 
 if __name__ == "__main__":
