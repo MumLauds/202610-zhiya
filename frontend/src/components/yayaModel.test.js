@@ -1,5 +1,8 @@
+// @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { AnimationMixer, LoopOnce, MeshBasicMaterial, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { expect, it } from 'vitest'
 
 function readPositions(model, binary, accessorIndex) {
@@ -65,4 +68,62 @@ it('blinks on a single face mesh by changing only its painted texture', () => {
   }
   expect(textures.size).toBe(5)
   expect(paintedLight.size).toBe(5)
+})
+
+async function loadRig() {
+  const bytes = readFileSync(resolve('public/assets/mascot/yaya-reading.glb'))
+  // Skinning and clip playback use the shipped GLB. Only image decoding needs a browser.
+  const loader = new GLTFLoader().register(() => ({
+    name: 'testPlainMaterial', loadMaterial: () => new MeshBasicMaterial(),
+  }))
+  return loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')
+}
+
+it('keeps the inner sleeves from spanning the elbow with a single triangle', async () => {
+  const { scene } = await loadRig()
+  const { attributes: { position }, index } = scene.getObjectByName('Yaya').geometry
+  let cuffTriangles = 0, longestSpan = 0
+  for (let i = 0; i < index.count; i += 3) {
+    const vertices = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
+    if (!vertices.every(v => position.getY(v) > 0.40 && position.getY(v) < 0.52)) continue
+    const x = vertices.map(v => Math.abs(position.getX(v)))
+    const outer = Math.max(...x)
+    // Cuff band in the bind pose. A shoulder-to-cuff triangle used to span 0.18 units.
+    if (outer <= 0.218 || outer >= 0.255) continue
+    cuffTriangles++
+    longestSpan = Math.max(longestSpan, outer - Math.min(...x))
+  }
+  expect(cuffTriangles).toBeGreaterThan(0)
+  expect(longestSpan).toBeLessThan(0.10)
+})
+
+it('keeps the wrists clear of the skirt and face while waving and returning to rest', async () => {
+  const { scene, animations } = await loadRig()
+  const skeleton = scene.getObjectByName('Yaya').skeleton
+  const wrists = ['R_Hand', 'L_Hand'].map(name => skeleton.getBoneByName(name))
+  const rest = wrists.map(bone => bone.getWorldPosition(new Vector3()))
+  const clip = animations.find(a => a.name === 'Wave')
+  const mixer = new AnimationMixer(scene)
+  const wave = mixer.clipAction(clip).setLoop(LoopOnce, 1)
+  wave.clampWhenFinished = true
+  wave.play()
+
+  const position = new Vector3()
+  let peak = 0, minSkirtClearance = Infinity, minFaceClearance = Infinity
+  const frames = Math.ceil(clip.duration * 48)
+  for (let i = 0; i <= frames; i++) {
+    mixer.setTime(clip.duration * i / frames)
+    for (const bone of wrists) {
+      bone.getWorldPosition(position)
+      // The skirt is 0.34 units wide. Raised wrists must also clear the lower cheek.
+      if (position.y < 0.42) minSkirtClearance = Math.min(minSkirtClearance, Math.abs(position.x))
+      if (position.y > 0.52) minFaceClearance = Math.min(minFaceClearance, Math.abs(position.x))
+      if (bone === wrists[0]) peak = Math.max(peak, position.y)
+    }
+  }
+  expect(rest.every(v => v.y < 0.38)).toBe(true)
+  expect(peak).toBeGreaterThan(0.53)
+  expect(minSkirtClearance).toBeGreaterThan(0.17)
+  expect(minFaceClearance).toBeGreaterThan(0.19)
+  wrists.forEach((bone, i) => expect(bone.getWorldPosition(position).distanceTo(rest[i])).toBeLessThan(0.001))
 })
