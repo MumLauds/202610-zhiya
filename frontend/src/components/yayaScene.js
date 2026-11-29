@@ -46,14 +46,18 @@ export async function createYaya(host, state, sampleVoice, onLost) {
   observer.observe(host)
   resize()
   const head = asset.scene.getObjectByName('Head')
+  const animatedHead = head.quaternion.clone()
   const mixer = new AnimationMixer(asset.scene)
+  const idle = mixer.clipAction(asset.animations.find(clip => clip.name === 'Idle')).play()
   const hello = mixer.clipAction(asset.animations.find(clip => clip.name === 'Wave'))
   hello.setLoop(LoopOnce, 1)
   const still = window.matchMedia('(prefers-reduced-motion: reduce)')
-  function wave() { hello.reset().play() }
+  function wave() {
+    if (!hello.isRunning()) hello.reset().play()
+  }
   const clock = new Clock()
   let time = 0, nextBlink = 2, lastRender = -1, visible = true
-  let jaw = 0, rounding = 0
+  let jaw = 0, rounding = 0, attentionTilt = 0
   const visibility = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting })
   visibility.observe(host)
   function draw() {
@@ -63,14 +67,19 @@ export async function createYaya(host, state, sampleVoice, onLost) {
     if (time - lastRender < 1 / 30) return
     const step = Math.min(.1, time - lastRender)
     lastRender = time
+    idle.paused = still.matches
+    const t = hello.time + step
+    const blend = hello.isRunning() ? Math.max(0, Math.min(1, t / .22, (hello.getClip().duration - t) / .32)) : 0
+    const greetingWeight = blend * blend * (3 - 2 * blend)
+    hello.setEffectiveWeight(greetingWeight)
+    idle.setEffectiveWeight(1 - greetingWeight)
+    // The FBX animates the head too. Apply the listening tilt on top of this frame's pose.
+    head.quaternion.copy(animatedHead)
     mixer.update(step)
-    if (!hello.isRunning()) {
-      const attention = state.listening ? -.12 : state.thinking ? .085 : 0
-      head.rotation.z += (attention - head.rotation.z) * Math.min(1, step * 7)
-      head.rotation.x = still.matches ? 0 : .018 * Math.sin(time * 1.65)
-      head.rotation.y = still.matches ? 0 : .025 * Math.sin(time * .83)
-      asset.scene.scale.y = still.matches ? 1 : 1 + .003 * Math.sin(time * 1.65)
-    }
+    animatedHead.copy(head.quaternion)
+    const attention = state.listening ? -.12 : state.thinking ? .085 : 0
+    attentionTilt += (attention * (1 - greetingWeight) - attentionTilt) * Math.min(1, step * 7)
+    if (attentionTilt) head.rotateZ(attentionTilt)
     const dt = time - nextBlink
     // Close quickly, hold briefly, then release the lids more slowly.
     const phase = dt < .075 ? dt / .075 : Math.min(1, (.235 - dt) / .13)

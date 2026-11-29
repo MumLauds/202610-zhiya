@@ -1,5 +1,8 @@
+// @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { AnimationMixer, LoopOnce, MeshBasicMaterial, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { expect, it } from 'vitest'
 
 function readPositions(model, binary, accessorIndex) {
@@ -65,4 +68,64 @@ it('blinks on a single face mesh by changing only its painted texture', () => {
   }
   expect(textures.size).toBe(5)
   expect(paintedLight.size).toBe(5)
+})
+
+async function loadRig() {
+  const bytes = readFileSync(resolve('public/assets/mascot/yaya-reading.glb'))
+  // Skinning and clip playback use the shipped GLB. Only image decoding needs a browser.
+  const loader = new GLTFLoader().register(() => ({
+    name: 'testPlainMaterial', loadMaterial: () => new MeshBasicMaterial(),
+  }))
+  return loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')
+}
+
+it('retains the original bind positions at both ends of the FBX undersleeves', async () => {
+  const { scene } = await loadRig()
+  const positions = scene.getObjectByName('Yaya').geometry.attributes.position
+  const vertex = new Vector3()
+  // FBX cuff landmarks in reader coordinates. The fitted model moved the inner ring.
+  for (const xyz of [
+    [-.069580, .476807, .058838], [-.249756, .435303, .046143],
+    [.069580, .429932, .051514], [.249756, .435303, .046143],
+  ]) {
+    const landmark = new Vector3(...xyz)
+    let closest = Infinity
+    for (let i = 0; i < positions.count; i++) {
+      closest = Math.min(closest, vertex.fromBufferAttribute(positions, i).distanceTo(landmark))
+    }
+    expect(closest).toBeLessThan(.00001)
+  }
+})
+
+it.each([
+  ['Idle', 369, [
+    [1, 'Hip', [.004533, .360417, .033655]],
+    [94, 'Head', [.018842, .534124, .051231]],
+    [181, 'R_Hand', [-.107542, .305035, .069532]],
+    [277, 'L_Hand', [.123896, .309521, .070224]],
+    [369, 'R_Hand', [-.104574, .306619, .078708]],
+  ]],
+  ['Wave', 142, [
+    [1, 'R_Hand', [-.100725, .306112, .085177]],
+    [85, 'R_Hand', [.059967, .486746, .163632]],
+    [112, 'R_Hand', [-.148048, .567062, .130517]],
+    [142, 'R_Hand', [-.094817, .293751, .090520]],
+  ]],
+])('plays the original %s motion at its source timing', async (name, lastFrame, landmarks) => {
+  const { scene, animations } = await loadRig()
+  const skeleton = scene.getObjectByName('Yaya').skeleton
+  const clip = animations.find(a => a.name === name)
+  const mixer = new AnimationMixer(scene)
+  const action = mixer.clipAction(clip).setLoop(LoopOnce, 1)
+  action.clampWhenFinished = true
+  action.play()
+
+  // World-space samples from idle and wave_goodbye_02 in the supplied FBX, at 24 fps.
+  expect(skeleton.bones).toHaveLength(41)
+  expect(clip.duration).toBeCloseTo((lastFrame - 1) / 24, 5)
+  for (const [frame, bone, xyz] of landmarks) {
+    mixer.setTime((frame - 1) / 24)
+    const actual = skeleton.getBoneByName(bone).getWorldPosition(new Vector3())
+    expect(actual.distanceTo(new Vector3(...xyz))).toBeLessThan(.00001)
+  }
 })
