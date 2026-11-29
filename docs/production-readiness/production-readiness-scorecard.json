@@ -232,5 +232,5 @@
     "R04"
   ],
   "historical_weighted_score_out_of_100": 42.5,
-  "assessment_scope": "PR #97 工程验收更新至 E30。合成授权与隔离告警证据已接受，云助手主入口可用。真实数据治理、VNC 备用入口和后续发布验证仍待补齐。Gate 2 和 Gate 3 继续阻断"
+  "assessment_scope": "PR #97 工程验收更新至 E31。云助手可用，VNC 到达系统登录提示。管理端口和值班权限收紧、VNC 系统登录、真实数据治理与发布验证仍待补齐。Gate 2 和 Gate 3 继续阻断"
 }

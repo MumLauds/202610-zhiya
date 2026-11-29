@@ -1888,6 +1888,34 @@
       "new_test_runs": 0,
       "real_families": 0,
       "gate2": "BLOCKED"
+    },
+    "E31": {
+      "recorded_on": "2026-11-29",
+      "scope": "Read-only console review of the existing Hong Kong ECS",
+      "gate2_r12_management": {
+        "attached_basic_security_groups": 1,
+        "ipv4_ingress_anywhere_tcp_ports": [
+          22,
+          80,
+          443,
+          3389
+        ],
+        "origin_web_filter": "PASS_E29_REUSED",
+        "console_principal": "ALIBABA_CLOUD_ACCOUNT_OWNER",
+        "account_level_power_user_grant_observed": true,
+        "network_group_ecs_resource_scope": "ALL_RESOURCES_FOR_LISTED_ECS_ACTIONS",
+        "instance_scoped_operator": "NOT_VERIFIED",
+        "cloud_assistant_primary": "PASS_E29_REUSED",
+        "cloud_assistant_interactive_session_management": "OFF",
+        "vnc_transport": "PASS_AS_ACCOUNT_OWNER",
+        "vnc_guest_prompt": "Ubuntu 22.04.5 LTS login",
+        "vnc_guest_user_authentication": "NOT_ATTEMPTED",
+        "vnc_viewer_disconnected_after_observation": true,
+        "management_least_privilege": "OPEN"
+      },
+      "configuration_modified": false,
+      "existing_regressions_rerun": 0,
+      "gate2": "BLOCKED"
     }
   },
   "deliverables": [
@@ -1913,18 +1941,18 @@
     },
     {
       "path": "docs/production-readiness/deployment-and-rollback.md",
-      "sha256": "aa17ded2bb012396a2c90c996dd56e8838f1676ace1b85abd0741da665d96755",
-      "bytes": 12356
+      "sha256": "00833fb5223301c07b851063a79b4184b48a62802774c038b612eed0f3819882",
+      "bytes": 12896
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "82a77d582a29b714df25bd4689b578cdb6d5b419e209539c86fa58397b27d36c",
-      "bytes": 9663
+      "sha256": "003d382f386a28e0277f09b4025d5624309e1b0e016f79485724df989c0495e0",
+      "bytes": 9779
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "191b66d2e01a64c56810fcc955855063f8db6457c5dd688ae4024e6be2cbc457",
-      "bytes": 10967
+      "sha256": "977fbf0f7aed0a60c865889979f456cd50ab0d369237d16fb8c99f298ed8788d",
+      "bytes": 11051
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -1938,8 +1966,8 @@
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "09a4495931846fdcbd700321fda6adc2f7564f28637d6fa1a7f886b9103a6479",
-      "bytes": 5252
+      "sha256": "b294ff2c361482d3d016565c27ac86e8891003840e979b7018ec3150b9ff1870",
+      "bytes": 5259
     },
     {
       "path": "docs/production-readiness/production-test-plan.md",
@@ -1998,8 +2026,8 @@
     },
     {
       "path": "docs/production-readiness/gate2-pilot-readiness.md",
-      "sha256": "cad0c50858d097b1c48d23dfe2f2e8ed5cf09594f26e84d5e47e5260648afd75",
-      "bytes": 28757
+      "sha256": "f258d2715c9fed43b2a046ec0dc3439b45adcc8c0af7c4de3f9fc48eb1236d5a",
+      "bytes": 29711
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",

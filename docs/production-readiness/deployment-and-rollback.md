@@ -56,7 +56,9 @@ curl -fsS --max-time 10 "$STG_ORIGIN/api/v1/health"
 
 值班入口沿用香港原 ECS 的云助手。E29 在源站规则生效后，通过云助手固化规则并同步宿主发布文件，两条命令成功返回。该证据确认云助手在线时的控制通道和操作留痕。需要排查时，先查看云助手状态、最近命令回执、发布回执和容器状态。涉及真实配置的恢复仍按事故流程授权。 [E29–E30](evidence-manifest.json) · [阿里云 ECS 安全实践](https://help.aliyun.com/zh/ecs/user-guide/best-security-practices)
 
-云助手不可用时，使用已授权运维身份通过 ECS 控制台的 VNC 进入系统控制台。备用入口需要核对运维身份权限，以及是否能使用现有实例凭证登录。E30 复看时 ECS 会话跳转至账号登录，当前安全组的 22/3389 来源、运维身份的实例范围及 VNC 登录状态待现场确认。此前规则记录见本页历史核查。 [VNC 官方说明](https://help.aliyun.com/zh/ecs/user-guide/log-on-to-an-instance-by-using-vnc) · [E30](evidence-manifest.json)
+云助手不可用时，从原香港 ECS 的「远程连接 → 网页连接 → 展开其他登录方式 → 通过 VNC 远程连接」进入备用控制台。E31 使用云主账号连接成功，可见 Ubuntu 22.04.5 的系统登录提示。需要现有系统凭证才能继续验证实际登录，本次到达提示后断开。ECS 的交互式会话管理开关显示关闭。 [VNC 官方说明](https://help.aliyun.com/zh/ecs/user-guide/log-on-to-an-instance-by-using-vnc) · [E31](evidence-manifest.json)
+
+E31 核对到实例绑定一个普通安全组。IPv4 入方向 22/TCP 和 3389/TCP 均允许 `0.0.0.0/0`。80/443 在安全组同样放行，源站限制沿用 E29 的宿主 nftables 证据。RAM 授权列表中有账号级 `PowerUserAccess`，自定义网络运维策略对部分 ECS 操作覆盖所有资源。当前直接连接 VNC 的身份是云主账号。实例级值班授权及对应身份登录仍待复核。 [PowerUserAccess 策略](https://help.aliyun.com/zh/ram/developer-reference/poweruseraccess) · [E31](evidence-manifest.json)
 
 ## Legacy Agent Migration & Retirement Plan
 
