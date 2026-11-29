@@ -2090,7 +2090,7 @@
         "database_content_read": false
       },
       "synthetic_restore": {
-        "scope": "local synthetic rehearsal using independent source, object receiver, and restore directories",
+        "scope": "Same-host synthetic rehearsal using independent source, simulated object receiver, and restore directories",
         "sqlite_backup_api": true,
         "source_wal_had_committed_rows": true,
         "encryption": "OpenSSL CMS AES-256-GCM, DER",
@@ -2120,7 +2120,13 @@
       "gate1": "PASS_CURRENT_ENGINEERING_SCOPE",
       "gate2": "BLOCKED",
       "gate3": "BLOCKED",
-      "production_changed": false
+      "production_changed": false,
+      "parent_profile_consent_scope": {
+        "database_enforcement": "VERIFIED_WITH_SYNTHETIC_PROFILES",
+        "production_parent_api": "NOT_IMPLEMENTED",
+        "production_parent_ui": "NOT_IMPLEMENTED",
+        "required_before_real_child_pilot": "R03"
+      }
     }
   },
   "deliverables": [
@@ -2151,8 +2157,8 @@
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "debf974ae734a7b5f47623e6af689ad4a235a731a3a749860aa74dced0bb05ed",
-      "bytes": 10321
+      "sha256": "eefe9088a97896157254e0fef6c327c6da63eaa3dc1ea252b6223eb68b2049c9",
+      "bytes": 10533
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
@@ -2166,13 +2172,13 @@
     },
     {
       "path": "docs/production-readiness/privacy-and-data-governance.md",
-      "sha256": "2ce616af8b39a83d4c0c3397e00864ba3327adbf9ca3f0dfd9771bf5fde199ab",
-      "bytes": 13849
+      "sha256": "3c99dabd250d24da59c302f84ea0f6ee8131008b6c76370c9ff94eb9e4c8ba3c",
+      "bytes": 15429
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "f41dbf96809cd0b3e6fb7009e30409871c6f33a7fda1ad6aba5281d1e91c0191",
-      "bytes": 5278
+      "sha256": "ca2770ed8a2a3888f73198fff73a5a141832494982482f036454d30ab099b6ea",
+      "bytes": 6343
     },
     {
       "path": "docs/production-readiness/production-test-plan.md",
@@ -2181,8 +2187,8 @@
     },
     {
       "path": "docs/production-readiness/README.md",
-      "sha256": "ddbf06dffcc0e054462b8c9682cd2001fec526fb2e20819aa34da6c08a3de89e",
-      "bytes": 3583
+      "sha256": "b4bbee6937caff9a664335da326651da476e1f21ada0b4f0c325168d92167fdb",
+      "bytes": 3577
     },
     {
       "path": "docs/production-readiness/seven-series-assessment.md",
@@ -2231,8 +2237,8 @@
     },
     {
       "path": "docs/production-readiness/gate2-pilot-readiness.md",
-      "sha256": "0c31430a07d73db7f60c5b582773b5e0b303362762aae70fd94dcea30594bceb",
-      "bytes": 33627
+      "sha256": "6b73377edc63dcc2ea8ca8af87adfd856e67a96669e9b5f61490c05d3c7ca9c7",
+      "bytes": 33647
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",
@@ -2241,8 +2247,8 @@
     },
     {
       "path": "docs/production-readiness/final-human-actions.md",
-      "sha256": "9e78da382cb052d9820f4fb70d973b38d0c41f0024cf1de206d8550918d085ce",
-      "bytes": 3844
+      "sha256": "659d34645e58415440e04a06cab718452793b82f0c5c8d9d3ef15d8507d7c49c",
+      "bytes": 4069
     },
     {
       "path": "docs/production-readiness/off-host-backup-and-restore.md",
@@ -2251,8 +2257,8 @@
     },
     {
       "path": "docs/production-readiness/release-candidate-report.md",
-      "sha256": "63bcda52dca32b26c2364b1486efe3d1c39eac09c12eb2a301129f8f08d1a8d4",
-      "bytes": 4683
+      "sha256": "cb9f1a98379380dfdfcda35a67f523f054781e095f4dd99944eb9f4e8ec6e9dc",
+      "bytes": 5691
     }
   ]
 }

@@ -16,26 +16,25 @@
     "4": "有获批 Pilot 或生产运行区间证据"
   },
   "formula": "sum(weight_percent * score / 4)",
-  "weighted_score_out_of_100": 50.0,
+  "weighted_score_out_of_100": 60.0,
   "score_is_release_approval": false,
   "dimensions": [
     {
       "dimension": "Agent 功能完整性",
       "weight_percent": 20,
-      "score": 2,
-      "status": "PARTIAL",
-      "risk": "P0",
+      "score": 3,
+      "status": "STAGING_VERIFIED",
+      "risk": null,
       "evidence": [
         "E02",
         "E03",
         "E06",
         "E10",
-        "E13"
+        "E13",
+        "E26",
+        "E28"
       ],
-      "gaps": [
-        "R01",
-        "R02"
-      ],
+      "gaps": [],
       "completion_condition": "正式服务接口、已读版本隔离和可恢复回执在 Staging 验收",
       "suggested_owners": [
         "G07",
@@ -68,21 +67,19 @@
     {
       "dimension": "API 与后端稳定性",
       "weight_percent": 20,
-      "score": 2,
-      "status": "PARTIAL",
-      "risk": "P0",
+      "score": 3,
+      "status": "STAGING_VERIFIED",
+      "risk": null,
       "evidence": [
         "E01",
         "E06",
         "E08",
         "E10",
-        "E13"
+        "E13",
+        "E26",
+        "E28"
       ],
-      "gaps": [
-        "R01",
-        "R02",
-        "R05"
-      ],
+      "gaps": [],
       "completion_condition": "幂等与断开、授权及上游失败分类在正式新链路通过",
       "suggested_owners": [
         "G07",
@@ -95,19 +92,20 @@
       "weight_percent": 15,
       "score": 2,
       "status": "BLOCKED",
-      "risk": "P0",
+      "risk": "P1",
       "evidence": [
         "E01",
         "E09",
         "E10",
-        "E13"
+        "E13",
+        "E26",
+        "E28"
       ],
       "gaps": [
-        "R02",
         "R03",
         "R04"
       ],
-      "completion_condition": "监护同意、拒绝/撤回/删除、供应商处理与安全盘查经签批",
+      "completion_condition": "正式家长端逐档案授权及撤回 API/UI 经端到端验证，完成真实数据与儿童安全审批",
       "suggested_owners": [
         "数据负责人",
         "儿童安全",
@@ -148,10 +146,10 @@
         "E01",
         "E07",
         "E10",
-        "E13"
+        "E13",
+        "E37"
       ],
       "gaps": [
-        "R05",
         "R08",
         "R10",
         "R11",
@@ -215,7 +213,8 @@
         "R10",
         "R12",
         "R13"
-      ]
+      ],
+      "acceptance_scope": "R03 的家长端逐档案授权及撤回 API/UI 待接入，R10 真实异机恢复待验证"
     },
     {
       "id": 3,
@@ -224,7 +223,8 @@
       "requires_gate": 2,
       "open_risks": [
         "R11"
-      ]
+      ],
+      "acceptance_scope": "前置 Gate 2、获批真实试运行结果及正式切换授权待完成"
     }
   ],
   "hard_blocks": [
@@ -232,5 +232,38 @@
     "R04"
   ],
   "historical_weighted_score_out_of_100": 42.5,
-  "assessment_scope": "PR #97 工程证据更新至 E37。候选 READY_FOR_REVIEW，Gate 1 工程验收通过。加密合成恢复已验证，真实异机恢复、实际值班授权和其余 P1 条件见 final-human-actions.md。Gate 2 和 Gate 3 继续阻断"
+  "assessment_scope": "PR #97 候选工程验收。Gate 1 PASS，Gate 2/3 BLOCKED。家长端逐档案授权及撤回 API/UI 待接入，纳入 R03。E37 仅验证同机合成恢复，正式异机恢复在 R10 阻断。",
+  "candidate_decision": "READY_FOR_REVIEW",
+  "code_merge_blockers": [],
+  "code_merge_condition": "Agent 2.0 默认关闭，完整 CI 通过并完成仓库人工审查",
+  "closed_engineering_risks": {
+    "R01": {
+      "original_severity": "P0",
+      "evidence": [
+        "E26",
+        "E28"
+      ],
+      "status": "ENGINEERING_CLOSED",
+      "blocks_code_merge": false
+    },
+    "R02": {
+      "original_severity": "P0",
+      "evidence": [
+        "E26",
+        "E27",
+        "E28"
+      ],
+      "status": "ENGINEERING_CLOSED",
+      "blocks_code_merge": false
+    },
+    "R05": {
+      "original_severity": "P1",
+      "evidence": [
+        "E28"
+      ],
+      "status": "ENGINEERING_CLOSED",
+      "blocks_code_merge": false
+    }
+  },
+  "hard_blocks_scope": "R03、R04 是真实儿童试运行与正式开放的 P1 阻断项"
 }

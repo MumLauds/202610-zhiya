@@ -31,4 +31,4 @@ PR #97 当前结论为 `READY_FOR_REVIEW`。Gate 1 工程验收已完成，正�
 
 ## 统一集成 PR 的审查口径
 
-仓库已准备按会话绑定的迁移桥接、独立 Flash 客户端、桌面与移动回执和默认关闭的 Staging 配置。原评估 42.5/100 保留为历史对照。当前工程复评 50/100，申请人工复核。真实 Staging、儿童试运行、正式切换与旧版退役分别需要后续门禁。 [差距状态](gap-analysis.md) · [发布与退役](deployment-and-rollback.md)
+会话绑定的迁移桥接、独立 Flash 客户端、桌面与移动回执已完成隔离 Staging 工程验收。原评估 42.5/100 保留为历史对照。按现有量表，当前工程复评为 60/100。真实儿童试运行前须交付和验收家长逐档案授权及撤回入口。 [评分卡](production-readiness-scorecard.json) · [发布与退役](deployment-and-rollback.md)
