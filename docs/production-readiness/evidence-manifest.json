@@ -1979,6 +1979,44 @@
       "release_changed": false,
       "existing_regressions_rerun": 0,
       "gate2": "BLOCKED"
+    },
+    "E35": {
+      "recorded_on": "2026-11-29",
+      "scope": "Read-only RAM, Beijing Model Studio and existing Hong Kong ECS governance check",
+      "ram": {
+        "users_listed": 2,
+        "network_operator_console_access": "ENABLED",
+        "network_operator_last_console_login": "NO_TIMESTAMP_DISPLAYED",
+        "network_operator_group_policy_scope": "ACCOUNT",
+        "instance_scoped_duty_identity": "NOT_ESTABLISHED",
+        "policy_changed": false
+      },
+      "beijing_model_studio": {
+        "historic_user_supplied_host_workspace_type": "DEFAULT",
+        "distinct_synthetic_workspace_exists": true,
+        "default_space_flash_audit_sls_delivery": "NOT_CONFIGURED_ROLE_NOT_AUTHORIZED",
+        "default_space_flash_inference_sls_delivery": "NOT_CONFIGURED_ROLE_NOT_AUTHORIZED",
+        "independent_space_sls_delivery": "NOT_VERIFIED",
+        "platform_retention_and_deletion": "PENDING_WORKSPACE_SPECIFIC_CONFIRMATION"
+      },
+      "backup": {
+        "snapshot_protected_disks": 0,
+        "attached_disks": 1,
+        "snapshot_count": 0,
+        "cloud_basic_file_backup": "PAUSED",
+        "cloud_last_job": "FAILED",
+        "cloud_failed_jobs_in_last_30_days": 23,
+        "on_volume_sqlite_release_backups": 20,
+        "oldest_mtime_utc": "2026-11-20T12:50:29Z",
+        "newest_mtime_utc": "2026-11-25T05:00:08Z",
+        "all_copies_nonempty_and_owner_only": true,
+        "zhiya_named_backup_or_retention_timers": 0,
+        "cloud_assistant_metadata_only_invocation": "t-hk074jdjntdtt6o",
+        "off_host_recovery_point_and_retention_window": "NOT_VERIFIED"
+      },
+      "existing_regressions_rerun": 0,
+      "release_changed": false,
+      "gate2": "BLOCKED"
     }
   },
   "deliverables": [
@@ -2004,18 +2042,18 @@
     },
     {
       "path": "docs/production-readiness/deployment-and-rollback.md",
-      "sha256": "3619e0c3ffb10af1c8909101e7c7358e54fe641db745e3b7b79f691e4166a8e8",
-      "bytes": 13314
+      "sha256": "a15860f93ef0a870440181dc118c9bbf90ce03383fbcad96ff3c9ee30c40b5f6",
+      "bytes": 14466
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "3c17a734c5dd4a896ea4b92078cca3b1c0432eae3a35b5e015687add7326d0e8",
-      "bytes": 9853
+      "sha256": "200c3748b8411995f51f97c461e6fca60f13bb9d27f6c966a30e57c1f5502b86",
+      "bytes": 9929
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "b01bbf7e3bbacbc458577783f77701cf821a3b062696c59caca6ff1820828ac0",
-      "bytes": 11105
+      "sha256": "3e1faf86a29571cfbe5989a5542b4eca5cd18742279c04c9d3bcaa8c413647a5",
+      "bytes": 11248
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -2024,12 +2062,12 @@
     },
     {
       "path": "docs/production-readiness/privacy-and-data-governance.md",
-      "sha256": "6a224b10ced00db58d545e8ddd3d9059643a695451b877e5a02c60c935888a2f",
-      "bytes": 11237
+      "sha256": "c5536a7e6d5dd796545e917eb81cfe4aa073f7fb199e53e0034c55b308f50fb2",
+      "bytes": 13157
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "437b82cca0370f429067fb849228aa853d0edcdecde9f373dc37263ee348f1a2",
+      "sha256": "52d0e06ec85194d11bdf0bb559a042e15caa5259ea37b53e49f89f0d794a3411",
       "bytes": 5263
     },
     {
@@ -2089,8 +2127,8 @@
     },
     {
       "path": "docs/production-readiness/gate2-pilot-readiness.md",
-      "sha256": "92f998c758e5d18d5b0555b386ef7594e5df01a10f753e97f02a60f82a243c60",
-      "bytes": 31732
+      "sha256": "defaa734393301be94460f9ebfd2f2715e71be023e4f554554ce2cbe4e255026",
+      "bytes": 32805
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",

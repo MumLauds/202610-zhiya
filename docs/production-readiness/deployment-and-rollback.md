@@ -81,3 +81,9 @@ E31 核对到实例绑定一个普通安全组。IPv4 入方向 22/TCP 和 3389/
 ## PR #97 Gate 1 本轮证据
 
 CI 已对隔离样例执行输入授权撤回与 off 模式两阶段演练。撤回保持已固定会话的 2.0 版本并阻止供应商调用。off 模式下，新会话回到旧链路，存量 2.0 本地安全续读。独立云回滚、默认切换和旧版退役仍需审核。见[迁移验证](legacy-migration-verification.md)。
+
+## 2026-11-29 日常值班授权核对
+
+RAM 控制台有两个人员或应用身份。网络运维身份的控制台访问已启用，最近登录时间为空，继承账号级网络策略，个体登录设置未要求 MFA 并标为账号设置优先。另一个应用身份沿用 E31 的账号级授权记录。E34 的 Workbench 实测由云主账号发起。当前名单内未确认专用于该实例的值班身份。 [E31、E34–E35](evidence-manifest.json)
+
+值班分配应由指定人员接收个人 RAM 身份，完成首次登录与 MFA。Workbench 的 `ecs-workbench:LoginInstance` 可按香港目标实例 ARN 限定。云助手执行权限按同一实例和批准命令限定；执行身份按任务明示，日常检查使用非 root。分别核对目标实例允许和非目标实例拒绝，确认授权留痕后关闭该项。 [Workbench 权限](https://help.aliyun.com/zh/ecs/user-guide/workbench-overview) · [云助手权限范围](https://help.aliyun.com/zh/ecs/user-guide/use-ram-to-implement-permission-control) · [云助手执行身份](https://help.aliyun.com/zh/ecs/user-guide/run-cloud-assistant-commands-as-a-regular-user)

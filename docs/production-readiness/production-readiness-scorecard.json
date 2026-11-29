@@ -232,5 +232,5 @@
     "R04"
   ],
   "historical_weighted_score_out_of_100": 42.5,
-  "assessment_scope": "PR #97 工程验收更新至 E34。限源后 Workbench 新会话通过，VNC 系统登录按本轮决定跳过。限定实例的值班权限、真实数据治理与发布验证仍待补齐。Gate 2 和 Gate 3 继续阻断"
+  "assessment_scope": "PR #97 工程验收更新至 E35。已核对 RAM、北京默认空间日志投递和原 ECS 备份。实例级值班权限、供应商治理、备份保留与真实数据审批仍待补齐。Gate 2 和 Gate 3 继续阻断"
 }
