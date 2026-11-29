@@ -22,6 +22,21 @@
 | 扩量 | Pilot 通过后小批量扩大。每步对比回退/延迟、账单和反馈并审批 | 有越权、错误角色归因、预算透支、恢复异常就停止扩量。按下文关闭 2.0 |
 | 正式 | Gate 3 审批、告警和回滚就绪 | 旧版保留已批准观察期作为回退路径 |
 
+## 正式环境家长自主开通
+
+全局产品发布批准后，正式后端使用以下配置。北京百炼 URL、专用 API Key、账本密钥和预算参数沿用既有配置。
+
+```ini
+YAYA_AGENT2_MODE=default
+YAYA_AGENT2_RELEASE_APPROVED=true
+```
+
+`default` 下，本人家长的新亲子会话可绑定 2.0。模型出站须经家长在档案设置中逐档案确认，授权有效期为 30 天。两个运维名单在该模式下可省略，既有档案的授权状态继续按数据库记录判断。
+
+旧名单可保留供回退。`allowlist` 仍读取逗号分隔的 `YAYA_AGENT2_ALLOWLIST` 与 `YAYA_AGENT2_INPUT_ALLOWLIST`，第二个字段使用 `guardian_id:child_profile_id` 格式。该模式同样要求有效的逐档案许可。紧急停止可用 `off`，现有会话继续保持各自绑定的版本。
+
+**合并前完成发布审批。** 香港 ECS 会自动部署通过检查的 main。若正式环境已经启用 `default` 且全局批准开关为 true，自动部署包含本变更的版本后，自主开通会立即生效。等待审批期间保持候选 PR 开放，受控验收环境继续采用 `allowlist`。
+
 ## Staging 退回步骤（待演练）
 
 使用服务端 `YAYA_AGENT2_MODE=off|allowlist|default`，部署默认值为 `off`。Staging 仅允许 `off` 或经批准的 `allowlist`。Session 创建事务固定 Agent 版本。读取、报告、账单继续使用原有业务事实。

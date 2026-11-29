@@ -28,6 +28,7 @@ it('shows the owned profile consent controls and requires an unchecked confirmat
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
     expect(panel.get('[role=status]').text()).toContain('未授权')
+    expect(panel.text()).not.toContain('智能回应暂未开通')
     const opener = panel.get('button[aria-haspopup=dialog]')
     await opener.trigger('click')
     const openDialog = () => new DOMWrapper(document.body.querySelector('.consent-dialog'))
@@ -50,6 +51,7 @@ it('shows the owned profile consent controls and requires an unchecked confirmat
       method: 'PUT', body: JSON.stringify({ confirmed: true, noticeVersion: 'yaya-parent-v2' }),
     }))
     expect(panel.get('[role=status]').text()).toContain('已授权')
+    expect(panel.text()).not.toContain('智能回应暂未开通')
     expect(panel.text()).toContain('有效至')
     expect(document.body.querySelector('.consent-dialog')).toBeNull()
     expect(wrapper.get('form.profile-form').exists()).toBe(true)

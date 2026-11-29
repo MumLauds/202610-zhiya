@@ -80,7 +80,7 @@ API-013 的 `view=deletion-status` 按 API-014 的家长归属规则查询。本
 
 三个接口仅允许已登录的本人家长访问。未登录返回 401，儿童或管理员返回 403，访问其他家长的档案与不存在的档案均返回 404。写请求使用 `X-CSRF-Token`。成功响应均为 200，使用 `Cache-Control: private, no-store`，`data` 包含 `status`（`NOT_GRANTED`、`ACTIVE`、`EXPIRED`）、`grantedAt` 和 `expiresAt`（Unix 毫秒或 null）、`grantedNoticeVersion`（登记时的版本或 null）、当前 `noticeVersion`、`durationDays` 与 `deploymentEligible`。
 
-`deploymentEligible` 仅反映部署开关及名单。授权状态与部署条件同时满足时，后续符合绘本、预算和安全条件的 2.0 亲子共读请求才可出站。撤回、过期不改变已经绑定的会话版本。本许可仅覆盖芽芽 2.0 亲子共读文本调用。费用预留与逐档案许可复核在同一写事务完成。撤回先于预留提交或复核时已到期，返回 PROFILE_CONSENT_REQUIRED，无费用预留和模型调用。已经获准的请求可能继续完成，旧版共读沿用原有设置。
+`deploymentEligible` 仅表示部署准入。对于已认证家长名下的档案，`off` 返回 false，`allowlist` 仅在监护人和档案组合均符合部署名单时返回 true，经全局批准的 `default` 返回 true。该字段独立于授权状态，新建档案在 `default` 下仍从 `NOT_GRANTED` 开始。授权状态与部署条件同时满足时，后续符合绘本、预算和安全条件的 2.0 亲子共读请求才可出站。撤回、过期不改变已经绑定的会话版本。本许可仅覆盖芽芽 2.0 亲子共读文本调用。费用预留与逐档案许可复核在同一写事务完成。撤回先于预留提交或复核时已到期，返回 `PROFILE_CONSENT_REQUIRED`，无费用预留和模型调用。已经获准的请求可能继续完成，旧版共读沿用原有设置。
 
 ### DCL-005 封面与媒体
 

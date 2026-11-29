@@ -36,16 +36,26 @@ def test_default_enrollment_needs_release_approval_and_separate_credentials(monk
     monkeypatch.setenv("YAYA_AGENT2_API_URL",
                        "https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions")
     monkeypatch.setenv("YAYA_AGENT2_LEDGER_SECRET", "x" * 32)
+    monkeypatch.delenv("YAYA_AGENT2_ALLOWLIST", raising=False)
+    monkeypatch.delenv("YAYA_AGENT2_INPUT_ALLOWLIST", raising=False)
     settings = YayaSettings.from_env()
     assert settings.model.model_name == MODEL == "qwen3.8-flash"
-    assert settings.enrolls(123) and not settings.authorizes_model_input(123, 1)
+    assert settings.enrolls(123) and settings.authorizes_model_input(123, 1)
+    assert not settings.authorizes_model_input(123, None)
+    monkeypatch.setenv("YAYA_AGENT2_ALLOWLIST", "123")
     monkeypatch.setenv("YAYA_AGENT2_INPUT_ALLOWLIST", "123")
+    assert YayaSettings.from_env().authorizes_model_input(456, 2)
+    monkeypatch.setenv("YAYA_AGENT2_MODE", "allowlist")
     with pytest.raises(ValueError, match="guardian_id:child_profile_id"):
         YayaSettings.from_env()
     monkeypatch.setenv("YAYA_AGENT2_INPUT_ALLOWLIST", "123:1")
     settings = YayaSettings.from_env()
     assert settings.authorizes_model_input(123, 1)
     assert not settings.authorizes_model_input(123, 2) and not settings.authorizes_model_input(456, 1)
+    assert not settings.authorizes_model_input(123, None)
+    monkeypatch.setenv("YAYA_AGENT2_MODE", "off")
+    settings = YayaSettings.from_env()
+    assert not settings.enrolls(123) and not settings.authorizes_model_input(123, 1)
 
 
 @pytest.mark.parametrize(("text", "state", "action", "reply"), [
@@ -476,11 +486,15 @@ def test_authorized_provider_receives_minimized_distinct_child_expressions(tmp_p
     assert project_input(expressions[-1]).redacted
 
 
-def test_pre_dispatch_fallbacks_identify_each_blocker_without_reserving(monkeypatch):
+@pytest.mark.parametrize("mode", ["allowlist", "default"])
+def test_pre_dispatch_fallbacks_identify_each_blocker_without_reserving(monkeypatch, mode):
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-key", model_name=MODEL)
-    settings = YayaSettings(mode="allowlist", guardians=frozenset({1}), model=config,
-                            ledger_secret="x" * 32, model_input_profiles=frozenset({(1, 3)}))
+    settings = YayaSettings(
+        mode=mode, model=config, ledger_secret="x" * 32,
+        guardians=frozenset({1}) if mode == "allowlist" else frozenset(),
+        model_input_profiles=frozenset({(1, 3)}) if mode == "allowlist" else frozenset(),
+    )
     approved = Context("松鼠把信放在哪儿？", (), {"currentQuotes": ["松鼠把信放进信箱。"]},
                        allow_provider=True, child_profile_id=3)
 
@@ -491,16 +505,20 @@ def test_pre_dispatch_fallbacks_identify_each_blocker_without_reserving(monkeypa
         return False
 
     monkeypatch.setattr(yaya_db, "reserve_or_reason", unexpected_reservation)
-    for guardian, context, gateway, reason in [
-        (2, approved, object(), "GUARDIAN_NOT_ENROLLED"),
-        (1, replace(approved, child_profile_id=4), object(), "PROFILE_NOT_AUTHORIZED"),
+    cases = [
         (1, replace(approved, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED"),
          object(), "PROFILE_CONSENT_REQUIRED"),
         (1, replace(approved, allow_provider=False, provider_blocker="BOOK_SOURCE_NOT_ALLOWED"),
          object(), "BOOK_SOURCE_NOT_ALLOWED"),
         (1, replace(approved, material={"currentQuotes": []}), object(), "BOOK_EVIDENCE_UNAVAILABLE"),
         (1, approved, None, "MODEL_GATEWAY_UNAVAILABLE"),
-    ]:
+    ]
+    if mode == "allowlist":
+        cases.extend([
+            (2, approved, object(), "GUARDIAN_NOT_ENROLLED"),
+            (1, replace(approved, child_profile_id=4), object(), "PROFILE_NOT_AUTHORIZED"),
+        ])
+    for guardian, context, gateway, reason in cases:
         outcome = asyncio.run(YayaAgent(settings, gateway).turn(
             context, request_id="blocked", guardian=guardian, session=2, disconnected=connected))
         assert (outcome.decision, outcome.reason, outcome.upstream) == ("FALLBACK", reason, None)

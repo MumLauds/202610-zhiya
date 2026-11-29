@@ -74,7 +74,7 @@ onUnmounted(() => lifetime.abort())
       <p v-if="active && needsConfirmation">请补确认当前说明，原到期时间保持不变。</p>
       <p v-else>新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
       <p v-if="consent.expiresAt">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(consent.expiresAt) }}</p>
-      <p v-if="!consent.deploymentEligible">此档案的智能回应暂未开通。</p>
+      <p v-if="consent.deploymentEligible === false">此档案的智能回应暂未开通。</p>
     </template>
     <div class="consent-actions">
       <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"

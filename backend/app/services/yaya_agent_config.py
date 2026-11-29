@@ -83,7 +83,11 @@ class YayaSettings:
         return self.mode == "default" or (self.mode == "allowlist" and guardian_id in self.guardians)
 
     def authorizes_model_input(self, guardian_id: int, child_profile_id: int | None) -> bool:
-        return self.enrolls(guardian_id) and (guardian_id, child_profile_id) in self.model_input_profiles
+        """Check deployment eligibility. Ownership and active consent are checked separately."""
+        return (
+            child_profile_id is not None and self.enrolls(guardian_id)
+            and (self.mode == "default" or (guardian_id, child_profile_id) in self.model_input_profiles)
+        )
 
     @classmethod
     def from_env(cls):
@@ -97,10 +101,16 @@ class YayaSettings:
         key = os.getenv("YAYA_AGENT2_API_KEY", "")
         if key and key in (os.getenv("MODEL_API_KEY"), os.getenv("DASHSCOPE_API_KEY")):
             raise ValueError("Agent 2.0 requires a dedicated credential")
+        guardians = frozenset()
+        profiles = frozenset()
+        if mode == "allowlist":
+            guardians = frozenset(int(value.strip()) for value in os.getenv("YAYA_AGENT2_ALLOWLIST", "").split(",")
+                                  if value.strip())
+            profiles = authorized_input_profiles(os.getenv("YAYA_AGENT2_INPUT_ALLOWLIST", ""))
         return cls(
             mode=mode,
-            guardians=frozenset(int(value.strip()) for value in os.getenv("YAYA_AGENT2_ALLOWLIST", "").split(",") if value.strip()),
-            model_input_profiles=authorized_input_profiles(os.getenv("YAYA_AGENT2_INPUT_ALLOWLIST", "")),
+            guardians=guardians,
+            model_input_profiles=profiles,
             model=Settings(model_api_url=os.getenv("YAYA_AGENT2_API_URL", ""), model_api_key=key,
                            model_name=MODEL, model_timeout_seconds=3.5, model_max_tokens=MAX_OUTPUT_TOKENS,
                            model_send_thinking=True),

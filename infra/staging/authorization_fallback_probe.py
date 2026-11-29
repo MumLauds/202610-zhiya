@@ -30,7 +30,10 @@ class ObservedAgent(YayaAgent):
         return self.last
 
 
-def probe(settings):
+def probe(settings, *, self_service=False):
+    if self_service:
+        # Exercise production eligibility in this disposable app only. The staging service still uses allowlist.
+        settings = replace(settings, mode="default", guardians=frozenset(), model_input_profiles=frozenset())
     with tempfile.TemporaryDirectory(prefix="yaya-synthetic-authorization-") as tmp:
         path = Path(tmp) / "authorization.sqlite3"
         os.environ["ZHIYA_DB_PATH"] = str(path)
@@ -56,23 +59,32 @@ def probe(settings):
             post("/auth/registrations", account)
             guardian = post("/auth/sessions", account)["data"]["accountId"]
             child = post("/child-profiles", {"ageBand": "AGE_3_4", "preferredMinutes": 10})["data"]["childProfileId"]
-            pending = replace(settings, guardians=frozenset({guardian}), model_input_profiles=frozenset())
-            allowed = replace(pending, model_input_profiles=frozenset({(guardian, child)}))
-            agent = ObservedAgent(pending, app.state.yaya_agent.gateway)
+            allowed = settings
+            if not self_service:
+                allowed = replace(settings, guardians=frozenset({guardian}),
+                                  model_input_profiles=frozenset({(guardian, child)}))
+            agent = ObservedAgent(allowed, app.state.yaya_agent.gateway)
             app.state.yaya_agent = agent
             consent_route = f"/child-profiles/{child}/yaya-consent"
             confirmation = {"confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION}
-            assert request("GET", consent_route)["data"]["status"] == "NOT_GRANTED"
+            stages = [
+                ("ungranted", "PROFILE_CONSENT_REQUIRED"), ("granted", None),
+                ("revoked", "PROFILE_CONSENT_REQUIRED"), ("expired", "PROFILE_CONSENT_REQUIRED"),
+            ]
+            if not self_service:
+                agent.settings = replace(allowed, model_input_profiles=frozenset())
+                stages.insert(0, ("unlisted", "PROFILE_NOT_AUTHORIZED"))
+            initial = request("GET", consent_route)["data"]
+            assert initial["status"] == "NOT_GRANTED"
+            assert initial["deploymentEligible"] is self_service
             session = post("/reading-sessions", {"childProfileId": child, "storyVersionId": seed.FIXTURE_ID,
                                                  "mode": "PARENT_CHILD"})["data"]["readingSessionId"]
             route = f"/reading-sessions/{session}"
             rev = post(route + "/events", {"eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0,
                                           "clientEventId": "start"})["data"]["revision"]
-            for stage, expected in (
-                ("unlisted", "PROFILE_NOT_AUTHORIZED"), ("ungranted", "PROFILE_CONSENT_REQUIRED"),
-                ("granted", None), ("revoked", "PROFILE_CONSENT_REQUIRED"), ("expired", "PROFILE_CONSENT_REQUIRED"),
-            ):
-                agent.settings = pending if stage == "unlisted" else allowed
+            for stage, expected in stages:
+                if stage != "unlisted":
+                    agent.settings = allowed
                 if stage == "granted":
                     consent = request("PUT", consent_route, confirmation)["data"]
                     assert consent["status"] == "ACTIVE" and consent["deploymentEligible"]
@@ -102,6 +114,7 @@ def probe(settings):
                 assert bound and receipt["version"] == "2.0"
                 record = json.dumps({
                     "stage": stage, "request_id": result["requestId"], "mode": settings.mode, "receipt": receipt,
+                    "deployment_lists_empty": not (agent.settings.guardians or agent.settings.model_input_profiles),
                     "model": MODEL if upstream and upstream.text else None,
                     "provider_request_id": upstream.request_id if upstream else None,
                     "reserved": reserved is not None, "settled": bool(reserved and reserved[0] is not None),
@@ -122,8 +135,10 @@ def probe(settings):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--approved-synthetic-staging", action="store_true")
+    parser.add_argument("--self-service", action="store_true",
+                        help="Exercise default eligibility in the disposable app with empty deployment lists")
     args = parser.parse_args()
     if (not args.approved_synthetic_staging or os.getenv("YAYA_AGENT2_STAGE") != "staging"
             or os.getenv("YAYA_AGENT2_MODE") != "allowlist"):
         parser.error("Run only in approved synthetic staging with its Beijing Flash configuration")
-    probe(YayaSettings.from_env())
+    probe(YayaSettings.from_env(), self_service=args.self_service)
