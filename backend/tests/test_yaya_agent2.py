@@ -2,6 +2,7 @@ import asyncio
 import json
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 
 import httpx
 
@@ -341,6 +342,7 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
         with_history = reading_context(db, row, question, 5, ())
         after_return = reading_context(db, row, question, 8, ())
         other_session = reading_context(db, {**row, "id": 2}, question, 5, ())
+        original_story = reading_context(db, {**row, "source_type": "ORIGINAL"}, question, 5, ())
     material = json.dumps(result.material, ensure_ascii=False)
     assert "松鼠打开信箱" in material and "松鼠轻轻放好信" in material
     assert "纸风车" not in material and "其他绘本" not in material and "PAUSE" not in material
@@ -348,6 +350,8 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     assert result.material["recentAssistantReplies"] == ["叶子添上小翅膀就像一架小小飞船。"]
     assert not any(raw in material for raw in ("逐字回显", "不属于当前会话", "我想给叶子装两扇小翅膀。"))
     assert result.material["currentEvidenceLevel"] == "sentence" and not result.material["currentFacts"]
+    assert result.allow_provider and result.provider_blocker is None
+    assert not original_story.allow_provider and original_story.provider_blocker == "BOOK_SOURCE_NOT_ALLOWED"
     assert with_history.material["earlierChildPhrase"] == "小翅膀"
     assert "我想给叶子装" not in json.dumps(with_history.material, ensure_ascii=False)
     assert all("earlierChildPhrase" not in context.material for context in (result, after_return, other_session))
@@ -452,7 +456,7 @@ def test_authorized_provider_receives_minimized_distinct_child_expressions(tmp_p
                                           disconnected=connected)
                 assert result.upstream and result.decision == "UNCHANGED" and result.reply == replies[i]
             for i, (text, authority, visible, reason) in enumerate([
-                ("我让雨点住进帐篷。", not_authorized, True, "DEPENDENCY_UNAVAILABLE"),
+                ("我让雨点住进帐篷。", not_authorized, True, "PROFILE_NOT_AUTHORIZED"),
                 ("我让雨点住进帐篷。", allowed, False, "DEPENDENCY_UNAVAILABLE"),
                 ("我的家庭地址是未来路88号，小兔拿了什么？", allowed, True, "SAFETY_BLOCK"),
                 ("账号ID是abc123，我觉得叶子是被子。", allowed, True, "SAFETY_BLOCK"),
@@ -463,16 +467,62 @@ def test_authorized_provider_receives_minimized_distinct_child_expressions(tmp_p
                 assert result.reason == reason
             sibling = Context(expressions[0], (), material, allow_provider=True, child_profile_id=profile+1)
             result = await agent.turn(sibling, request_id="sibling", guardian=allowed, session=session, disconnected=connected)
-            assert result.reason == "DEPENDENCY_UNAVAILABLE"
+            assert result.reason == "PROFILE_NOT_AUTHORIZED"
 
     asyncio.run(run())
     assert captured == expressions[:5] + ["小熊戴的帽子是什么颜色？"]
     assert project_input(expressions[-1]).redacted
 
 
+def test_pre_dispatch_fallbacks_identify_each_blocker_without_reserving(monkeypatch):
+    config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                      model_api_key="synthetic-key", model_name=MODEL)
+    settings = YayaSettings(mode="allowlist", guardians=frozenset({1}), model=config,
+                            ledger_secret="x" * 32, model_input_profiles=frozenset({(1, 3)}))
+    approved = Context("松鼠把信放在哪儿？", (), {"currentQuotes": ["松鼠把信放进信箱。"]},
+                       allow_provider=True, child_profile_id=3)
+
+    def unexpected_reservation(*args):
+        pytest.fail("A blocked request must not reach the ledger")
+
+    async def connected():
+        return False
+
+    monkeypatch.setattr(yaya_db, "reserve_or_reason", unexpected_reservation)
+    for guardian, context, gateway, reason in [
+        (2, approved, object(), "GUARDIAN_NOT_ENROLLED"),
+        (1, replace(approved, child_profile_id=4), object(), "PROFILE_NOT_AUTHORIZED"),
+        (1, replace(approved, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED"),
+         object(), "PROFILE_CONSENT_REQUIRED"),
+        (1, replace(approved, allow_provider=False, provider_blocker="BOOK_SOURCE_NOT_ALLOWED"),
+         object(), "BOOK_SOURCE_NOT_ALLOWED"),
+        (1, replace(approved, material={"currentQuotes": []}), object(), "BOOK_EVIDENCE_UNAVAILABLE"),
+        (1, approved, None, "MODEL_GATEWAY_UNAVAILABLE"),
+    ]:
+        outcome = asyncio.run(YayaAgent(settings, gateway).turn(
+            context, request_id="blocked", guardian=guardian, session=2, disconnected=connected))
+        assert (outcome.decision, outcome.reason, outcome.upstream) == ("FALLBACK", reason, None)
+
+    def unavailable_ledger(*args):
+        raise sqlite3.OperationalError("synthetic lock failure")
+
+    agent = YayaAgent(settings, object())
+    for reserve, reason in [
+        (unavailable_ledger, "BUDGET_LEDGER_UNAVAILABLE"),
+        (lambda *args: "DEPENDENCY_UNAVAILABLE", "BUDGET_LEDGER_UNAVAILABLE"),
+        (lambda *args: "BUDGET_LIMIT", "BUDGET_LIMIT"),
+    ]:
+        monkeypatch.setattr(yaya_db, "reserve_or_reason", reserve)
+        outcome = asyncio.run(agent.turn(
+            approved, request_id="budget", guardian=1, session=2, disconnected=connected))
+        assert (outcome.reason, outcome.upstream) == (reason, None)
+
+
 @pytest.mark.parametrize("reason", (
     "API_TIMEOUT", "API_CONNECTION_ERROR", "API_HTTP_ERROR", "MODEL_OUTPUT_INVALID",
     "QUESTION_FORMAT", "BUDGET_LIMIT", "CLIENT_DISCONNECTED", "DEPENDENCY_UNAVAILABLE", "SAFETY_BLOCK",
+    "GUARDIAN_NOT_ENROLLED", "PROFILE_NOT_AUTHORIZED", "PROFILE_CONSENT_REQUIRED", "BOOK_SOURCE_NOT_ALLOWED",
+    "BOOK_EVIDENCE_UNAVAILABLE", "MODEL_GATEWAY_UNAVAILABLE", "BUDGET_LEDGER_UNAVAILABLE",
 ))
 def test_question_fallback_reason_matches_strategy_and_receipt(reason):
     outcome = handoff() if reason == "SAFETY_BLOCK" else fallback(reason)

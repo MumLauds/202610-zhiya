@@ -1677,7 +1677,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "亲子共读提交家长已确认的1至200字符文本。儿童凭证仅可提交“这一页发生了什么？”或“故事里有谁？”。配有支持视觉的百炼模型时，亲子共读可依据当前授权配图中的可见细节回答。模型仅支持文本或配图不可用时沿用已核验的正文句子。处理前后核验revision与到时状态。命中敏感输入检查时返回家长接管提示，不调用模型、不记录提问原文。执行前后遵循common.requestExecution；相同键并发最多一次应用层模型调用尝试。API-013读回ASK结果，API-023以interactionEventId合成当前修订号的可播放回答。 2.0 家长 ASK 可返回 agentReceipt，字段与 API-015 一致。技术回退的 strategyType 与 reason 一致，包含 API_TIMEOUT、API_CONNECTION_ERROR、API_HTTP_ERROR、MODEL_OUTPUT_INVALID、QUESTION_FORMAT、BUDGET_LIMIT、CLIENT_DISCONNECTED、DEPENDENCY_UNAVAILABLE 和 SAFETY_BLOCK。旧回执保留原枚举。儿童独立阅读只使用受控问题和固定本地行为。",
+      "constraints": "亲子共读提交家长已确认的1至200字符文本。儿童凭证仅可提交“这一页发生了什么？”或“故事里有谁？”。配有支持视觉的百炼模型时，亲子共读可依据当前授权配图中的可见细节回答。模型仅支持文本或配图不可用时沿用已核验的正文句子。处理前后核验revision与到时状态。命中敏感输入检查时返回家长接管提示，不调用模型、不记录提问原文。执行前后遵循common.requestExecution；相同键并发最多一次应用层模型调用尝试。API-013读回ASK结果，API-023以interactionEventId合成当前修订号的可播放回答。 2.0 家长 ASK 可返回 agentReceipt，字段与 API-015 一致。技术回退的 strategyType 与 reason 一致，包含 API_TIMEOUT、API_CONNECTION_ERROR、API_HTTP_ERROR、MODEL_OUTPUT_INVALID、QUESTION_FORMAT、BUDGET_LIMIT、CLIENT_DISCONNECTED、DEPENDENCY_UNAVAILABLE 和 SAFETY_BLOCK。出站前检查另有 GUARDIAN_NOT_ENROLLED、PROFILE_NOT_AUTHORIZED、PROFILE_CONSENT_REQUIRED、BOOK_SOURCE_NOT_ALLOWED、BOOK_EVIDENCE_UNAVAILABLE、MODEL_GATEWAY_UNAVAILABLE 和 BUDGET_LEDGER_UNAVAILABLE，按首个阻断项返回。BUDGET_LIMIT 继续表示额度用尽。旧回执保留原枚举。儿童独立阅读只使用受控问题和固定本地行为。",
       "interfaceId": "API-016",
       "uniqueKey": "POST /api/v1/reading-sessions/{session_id}/questions"
     },

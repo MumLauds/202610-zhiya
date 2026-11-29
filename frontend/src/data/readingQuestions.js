@@ -34,6 +34,13 @@ export const yayaFallbackLabels = {
   CONTEXT_LIMIT: '这次要读的内容有点多，芽芽暂时接不上',
   CLIENT_DISCONNECTED: '连接中断',
   DEPENDENCY_UNAVAILABLE: '芽芽暂时无法生成回应',
+  GUARDIAN_NOT_ENROLLED: '此账号暂未开通芽芽在线回应',
+  PROFILE_NOT_AUTHORIZED: '此儿童档案尚未获准使用芽芽在线回应',
+  PROFILE_CONSENT_REQUIRED: '此儿童档案需要家长授权后才能使用芽芽在线回应',
+  BOOK_SOURCE_NOT_ALLOWED: '这本绘本暂不支持芽芽在线回应',
+  BOOK_EVIDENCE_UNAVAILABLE: '这一页暂无可供芽芽参考的内容',
+  MODEL_GATEWAY_UNAVAILABLE: '芽芽的回应服务暂时不可用',
+  BUDGET_LEDGER_UNAVAILABLE: '暂时无法确认芽芽的回应额度',
   SAFETY_BLOCK: '请家长先一起看看',
 }
 
