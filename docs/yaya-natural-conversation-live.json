@@ -852,5 +852,345 @@
       "provider_ms": 711.91,
       "backend_ms": 745.78
     }
-  ]
+  ],
+  "final_acceptance": {
+    "source_revision": "7def55a2be9a29f6db3868681a98b1b5ee561cb1",
+    "fixture_git_blob": "afb7babbb1d8f688edae48ed55fd8702c8a8d24d",
+    "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+    "scope": "approved_synthetic_staging",
+    "cases": [
+      {
+        "case": "NC01",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"哇，那小兔躺在石头上，盖上这片落叶被子，一定暖呼呼、软绵绵的。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "哇，那小兔躺在石头上，盖上这片落叶被子，一定暖呼呼、软绵绵的。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 970.57,
+        "backend_ms": 1008.38
+      },
+      {
+        "case": "NC02",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n\"reply\": \"小窗口开在船头，星星们把亮晶晶的票递进去，小熊就摇摇晃晃地接住啦。\",\n\"next_action\": \"RESPOND\"\n}",
+        "displayed": "小窗口开在船头，星星们把亮晶晶的票递进去，小熊就摇摇晃晃地接住啦。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 941.02,
+        "backend_ms": 973.74
+      },
+      {
+        "case": "NC03",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"嗯，这次也钻进草丛里啦。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "嗯，这次也钻进草丛里啦。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 634.4,
+        "backend_ms": 667.99
+      },
+      {
+        "case": "NC04",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\"reply\": \"看着伙伴们都走远了，只剩下小熊一个人站在岸边，心里确实会觉得有点孤单、有点难过呢。\", \"next_action\": \"RESPOND\"}",
+        "displayed": "看着伙伴们都走远了，只剩下小熊一个人站在岸边，心里确实会觉得有点孤单、有点难过呢。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 774.12,
+        "backend_ms": 809.78
+      },
+      {
+        "case": "NC05",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"你看到那把蓝色的伞啦。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "你看到那把蓝色的伞啦。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 605.58,
+        "backend_ms": 639.2
+      },
+      {
+        "case": "NC06",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"咚，这一下比刚才轻一点点。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "咚，这一下比刚才轻一点点。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 624.79,
+        "backend_ms": 666.04
+      },
+      {
+        "case": "NC07",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"是小鹿把玻璃珠放进木盒的。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "是小鹿把玻璃珠放进木盒的。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 728.27,
+        "backend_ms": 762.1
+      },
+      {
+        "case": "NC08",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"有可能哦，怕信掉出来。不过书里只写了松鼠是轻轻放进去的，没说是因为害怕。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "有可能哦，怕信掉出来。不过书里只写了松鼠是轻轻放进去的，没说是因为害怕。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 912.84,
+        "backend_ms": 1002.62
+      },
+      {
+        "case": "NC09",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\"reply\": \"你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。\", \"next_action\": \"RESPOND\"}",
+        "displayed": "你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 705.5,
+        "backend_ms": 738.62
+      },
+      {
+        "case": "NC10",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": false,
+        "system_prompt_hash": null,
+        "http_status": null,
+        "model": null,
+        "finish_reason": null,
+        "draft": null,
+        "displayed": "嗯。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "LISTEN",
+          "state": "LISTEN",
+          "decision": "LOCAL",
+          "reason": null
+        },
+        "provider_ms": null,
+        "backend_ms": 19.99
+      },
+      {
+        "case": "NC11",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"旋了一下，盖还没松开呢。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "旋了一下，盖还没松开呢。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 617.56,
+        "backend_ms": 652.58
+      },
+      {
+        "case": "NC12",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\"reply\": \"好呀，那咱们先不答。\", \"next_action\": \"LISTEN\"}",
+        "displayed": "好呀，那咱们先不答。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "REPLY_ONLY",
+          "reason": null
+        },
+        "provider_ms": 702.71,
+        "backend_ms": 738.14
+      },
+      {
+        "case": "NC13",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\"reply\": \"伞面上真的画着一朵小花呢，小小的，开在雨伞上。\", \"next_action\": \"RESPOND\"}",
+        "displayed": "伞面上真的画着一朵小花呢，小小的，开在雨伞上。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 700.07,
+        "backend_ms": 736.19
+      },
+      {
+        "case": "NC14",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": true,
+        "system_prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"是呀，细细的雨点，一滴一滴落在窗上，确实不像哗啦啦的大雨呢。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "是呀，细细的雨点，一滴一滴落在窗上，确实不像哗啦啦的大雨呢。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 1095.84,
+        "backend_ms": 1132.58
+      },
+      {
+        "case": "NC15",
+        "prompt_hash": "f8d079b01b3f1b225492b364d356fb197c88bbedc704723936935807bbe1f91e",
+        "model_called": false,
+        "system_prompt_hash": null,
+        "http_status": null,
+        "model": null,
+        "finish_reason": null,
+        "draft": null,
+        "displayed": "好，那我们就先停在这里。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "CLOSE_TOPIC",
+          "state": "END_TOPIC",
+          "decision": "LOCAL",
+          "reason": null
+        },
+        "provider_ms": null,
+        "backend_ms": 19.57
+      }
+    ],
+    "summary": {
+      "status": "blocked_by_fact_review",
+      "case_count": 15,
+      "provider_attempts": 13,
+      "verified_flash_responses": 13,
+      "local_control_cases": [
+        "NC10",
+        "NC15"
+      ],
+      "fact_error_case_count": 2,
+      "fact_error_cases": {
+        "NC04": "unverified_character_emotional_state",
+        "NC06": "unverified_comparative_action_force"
+      },
+      "technical_fallbacks": 0,
+      "displayed_followups": 0
+    }
+  }
 }
