@@ -23,6 +23,8 @@
 
 维持正文 100 字、追问 60 字、模型输出 256 Token 的已有上限。100 字是展示与朗读前的保护上限，语言指导允许按内容调整长度。JSON 字段、供应商结束标记、正文完整性、隐私和安全检查继续执行。
 
+芽芽的北京百炼请求使用严格 JSON Schema。每条草稿包含 `reply` 和 `next_action`。只有 `ASK_FOLLOWUP` 需要完整的单句 `followup_question`，其他动作省略该字段。协议外键（含 `questionBudget`）、非追问草稿中的空值、未知动作和截断 JSON 由 `project()` 拒绝。若追问缺失、不完整、重复或超预算，已有投影规则仅保留完整安全正文。隐私、高风险内容和本地控制检查继续生效。 [百炼结构化输出文档](https://help.aliyun.com/zh/model-studio/qwen-structured-output)
+
 「想想都好玩！」一类完整感叹允许留在正文。实际问句仍须放入 `followup_question`，带多个句子的追问单独丢弃。正文末尾误放追问时，只有已成句的安全正文可保留。显式陪看、暂停和结束仍由本地处理。持续陪看时可以只轻声应答。
 
 模型原始草稿和最终展示文字仅在合成评测中同时采集。生产日志沿用请求 ID、模型、耗时和原因等元数据。
@@ -35,6 +37,6 @@
 
 ## 评测
 
-运行 [15 段合成案例](../backend/tests/fixtures/yaya_natural_conversation.json) 时给基线和候选相同的已读原文和对话前缀。明确的本地控制记录回执，模型案例记录实际模型、原始草稿、最终展示、Prompt Hash、HTTP 状态及耗时。按 [专项示例与评分](yaya-natural-conversation-examples.md) 复核。
+运行 [15 段合成案例](../backend/tests/fixtures/yaya_natural_conversation.json) 时给基线和候选相同的已读原文和对话前缀。明确的本地控制记录回执，模型案例记录实际模型、原始草稿、最终展示、Prompt Hash、HTTP 状态、供应商请求 ID、Token 用量、供应商和后端耗时。全量评测后以三次独立会话复测 NC02 的协议。事实和接话质量按 [专项示例与评分](yaya-natural-conversation-examples.md) 复核。
 
 工程检查包括后端与数据库全量测试、芽芽和预算定向测试、Windows 冻结样本换行核对、临时 SQLite 外键检查、前端全量测试与生产构建。仓库的 PR CI 另外执行隔离 Docker 冒烟及 Chrome 合成验收。 [PR #102 检查](https://github.com/MumLauds/202610-zhiya/pull/102/checks)
