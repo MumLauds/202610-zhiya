@@ -74,8 +74,14 @@ def capture(cases, output, key):
         output.flush()
 
     with tempfile.TemporaryDirectory(prefix="yaya-natural-synthetic-") as tmp:
-        db_path = Path(tmp) / "review.sqlite3"
-        os.environ.update(ZHIYA_DB_PATH=str(db_path), YAYA_AGENT2_MODE="off")
+        root = Path(tmp)
+        db_path = root / "review.sqlite3"
+        media_root = root / "media"
+        media_root.mkdir()
+        cover_mapping = root / "cover_mapping.json"
+        cover_mapping.write_text("[]", encoding="utf-8")
+        os.environ.update(ZHIYA_DB_PATH=str(db_path), ZHIYA_MEDIA_ROOT=str(media_root),
+                          ZHIYA_COVER_MAPPING_PATH=str(cover_mapping), YAYA_AGENT2_MODE="off")
         seed(db_path, cases)
         ledger.install()
         app = create_app(Settings(), SpeechSettings(), yaya_settings=YayaSettings())
