@@ -90,14 +90,14 @@ def main(origin, cert, state_file, mode):
         assert "agentReceipt" not in control.answer(control.start(), 1, "我看到松鼠了。", "legacy")
         local_only = Reader(origin, cert, LOCAL_ONLY)
         local = local_only.answer(local_only.start(), 1, "我让雨点住进帐篷。", "without-input-consent")
-        assert local["agentReceipt"]["reason"] == "DEPENDENCY_UNAVAILABLE"
+        assert local["agentReceipt"]["reason"] == "PROFILE_NOT_AUTHORIZED"
         sibling = pilot.answer(pilot.start(), 1, "我让雨点住进帐篷。", "without-profile-consent")
-        assert sibling["agentReceipt"]["reason"] == "DEPENDENCY_UNAVAILABLE"
+        assert sibling["agentReceipt"]["reason"] == "PROFILE_NOT_AUTHORIZED"
         state.update(session=session, revision=listen["revision"])
         path.write_text(json.dumps(state), encoding="utf-8")
     elif mode == "revoked":
         pinned = pilot.answer(state["session"], state["revision"], "它戴的帽子是什么颜色？", "revoked-input")
-        assert (pinned["agentReceipt"]["version"], pinned["agentReceipt"]["reason"]) == ("2.0", "DEPENDENCY_UNAVAILABLE")
+        assert (pinned["agentReceipt"]["version"], pinned["agentReceipt"]["reason"]) == ("2.0", "PROFILE_NOT_AUTHORIZED")
         state["revision"] = pinned["revision"]
         path.write_text(json.dumps(state), encoding="utf-8")
     elif mode == "off":
