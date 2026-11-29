@@ -1853,6 +1853,41 @@
         "naturalness_mean_out_of_5": 2.2
       },
       "gate2": "BLOCKED"
+    },
+    "E30": {
+      "recorded_on": "2026-11-29",
+      "scope": "Existing evidence review for Gate 2. Synthetic data only.",
+      "gate2_r03_data_governance": {
+        "synthetic_profile_scoped_consent": "PASS_E28_REUSED",
+        "synthetic_revocation_no_new_provider_calls": "PASS_E26_REUSED",
+        "synthetic_profile_delete_http": 204,
+        "synthetic_deleted_session_http": 404,
+        "real_child_data": "BLOCKED",
+        "provider_workspace_retention_and_deletion": "PENDING_WORKSPACE_CONFIGURATION_AND_PROVIDER_CONFIRMATION",
+        "provider_reference": "https://help.aliyun.com/zh/model-studio/model-telemetry/"
+      },
+      "gate2_r09_budget_alert": {
+        "result": "PASS_E28_ISOLATED_EVIDENCE_ACCEPTED",
+        "threshold_percent": 80,
+        "receiver_http_statuses": [
+          204,
+          204
+        ],
+        "rollover": "PASS_E28_REUSED",
+        "budget_and_billing_for_actual_pilot": "PENDING"
+      },
+      "gate2_r12_management": {
+        "cloud_assistant_primary": "PASS_E29_REUSED_AFTER_ORIGIN_GUARD",
+        "cloud_assistant_invocations": [
+          "t-hk074j6gql3lclc",
+          "t-hk074j6ji58wa9s"
+        ],
+        "current_security_group_and_operator_identity_scope": "BLOCKED_CONSOLE_SIGN_IN",
+        "vnc_backup_login": "NOT_VERIFIED"
+      },
+      "new_test_runs": 0,
+      "real_families": 0,
+      "gate2": "BLOCKED"
     }
   },
   "deliverables": [
@@ -1878,18 +1913,18 @@
     },
     {
       "path": "docs/production-readiness/deployment-and-rollback.md",
-      "sha256": "752a37fc1147364e98cc054bbf8e399f96bcde9427fa5d90854125a61d4cbf7d",
-      "bytes": 11277
+      "sha256": "aa17ded2bb012396a2c90c996dd56e8838f1676ace1b85abd0741da665d96755",
+      "bytes": 12356
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "0adf8fc5bef5ce32a640ed06155e06f1825e2573edc31b7322f854d69afb859b",
-      "bytes": 9519
+      "sha256": "82a77d582a29b714df25bd4689b578cdb6d5b419e209539c86fa58397b27d36c",
+      "bytes": 9663
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "9a3eee118ddeb39543118e055f58a35dc98ab74708a67a86027fca3c6ad9596d",
-      "bytes": 10799
+      "sha256": "191b66d2e01a64c56810fcc955855063f8db6457c5dd688ae4024e6be2cbc457",
+      "bytes": 10967
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -1898,13 +1933,13 @@
     },
     {
       "path": "docs/production-readiness/privacy-and-data-governance.md",
-      "sha256": "4c601488ebebcc5aef0bdd6884d627626c9e044d1790aad028acb24c3c722b6c",
-      "bytes": 8731
+      "sha256": "6a224b10ced00db58d545e8ddd3d9059643a695451b877e5a02c60c935888a2f",
+      "bytes": 11237
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "cb0a975439ffd5928b9ff2215c7b98734b5832372c365310f72b93d7980d1f75",
-      "bytes": 5200
+      "sha256": "09a4495931846fdcbd700321fda6adc2f7564f28637d6fa1a7f886b9103a6479",
+      "bytes": 5252
     },
     {
       "path": "docs/production-readiness/production-test-plan.md",
@@ -1963,8 +1998,8 @@
     },
     {
       "path": "docs/production-readiness/gate2-pilot-readiness.md",
-      "sha256": "86c3ba69c57d81a4d01e73ec77ce055ca2372efeac7ef4896b4f6ca34513c51c",
-      "bytes": 27305
+      "sha256": "cad0c50858d097b1c48d23dfe2f2e8ed5cf09594f26e84d5e47e5260648afd75",
+      "bytes": 28757
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",
