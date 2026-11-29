@@ -109,8 +109,14 @@ it('rests with relaxed arms and loops a small weight shift with planted feet', a
   expect(point('L_Hand').x - wrist.x).toBeLessThan(0.39)
 
   let handTravel = 0, footTravel = 0
-  for (let i = 1; i < 24; i++) {
+  for (let i = 0; i < 24; i++) {
     mixer.setTime(clip.duration * i / 24)
+    for (const side of ['L', 'R']) {
+      const elbow = point(`${side}_Forearm`), hand = point(`${side}_Hand`)
+      // A low wrist directly below the elbow lets each hand hang alongside the skirt.
+      expect(hand.y).toBeLessThan(0.315)
+      expect(Math.abs(hand.x - elbow.x)).toBeLessThan(0.030)
+    }
     handTravel = Math.max(handTravel, point('R_Hand').distanceTo(wrist))
     footTravel = Math.max(footTravel, point('R_Foot').distanceTo(foot))
   }
