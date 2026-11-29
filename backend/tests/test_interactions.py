@@ -7,6 +7,7 @@ import time
 from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from threading import Event
@@ -23,7 +24,7 @@ from app.api.v1 import reading_sessions
 from app.api.v1.auth import _login_attempts
 from app.config import Settings
 from app.main import app, create_app
-from app.model_gateway import ModelGateway
+from app.model_gateway import ModelGateway, ModelReply
 from app.schemas.agent import ModelGenerateResult
 from app.services import reading_agent
 from app.speech_config import SpeechSettings
@@ -2099,6 +2100,114 @@ def test_yaya2_migration_pins_existing_and_new_sessions(started_session, env, mo
     }).json()["data"]["readingSessionId"]
     with closing(sqlite3.connect(path)) as db:
         assert not yaya_db.pinned(db, new_legacy)
+
+
+@pytest.mark.parametrize("mode", ["default", "allowlist"])
+def test_yaya2_enrolled_family_must_grant_and_keep_consent_per_profile(env, monkeypatch, mode):
+    from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
+    from app.db import yaya_agent as yaya_db
+    from app.services.yaya_agent import YayaAgent
+    from app.services.yaya_agent_config import MODEL, YayaSettings
+
+    client, other, path = env
+    headers = {"X-CSRF-Token": client.cookies["zhiya_csrf"]}
+    other_headers = {"X-CSRF-Token": other.cookies["zhiya_csrf"]}
+    guardian = client.get("/api/v1/auth/sessions/current").json()["data"]["accountId"]
+
+    def post(url, data):
+        response = client.post(url, headers=headers, json=data)
+        assert response.status_code == 201, response.text
+        return response.json()["data"]
+
+    profile, sibling = [
+        post("/api/v1/child-profiles", {"ageBand": "AGE_3_4", "preferredMinutes": 10})["childProfileId"]
+        for _ in range(2)
+    ]
+    yaya_db.install()
+    model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                     model_api_key="synthetic-key", model_name=MODEL)
+    settings = YayaSettings(
+        mode=mode, model=model, ledger_secret="x" * 32,
+        guardians=frozenset({guardian}) if mode == "allowlist" else frozenset(),
+        model_input_profiles=frozenset({(guardian, profile), (guardian, sibling)}) if mode == "allowlist" else frozenset(),
+    )
+    generated = AsyncMock(return_value=ModelReply(
+        '{"reply":"我们一起看看第一页上的故事吧。","next_action":"RESPOND"}', "synthetic", 120, 20,
+    ))
+    agent = YayaAgent(settings, SimpleNamespace(generate_detailed=generated))
+    monkeypatch.setitem(client.app.state._state, "yaya_agent", agent)
+
+    def start(profile_id, version=11):
+        session_id = post("/api/v1/reading-sessions", {
+            "childProfileId": profile_id, "storyVersionId": version, "mode": "PARENT_CHILD",
+        })["readingSessionId"]
+        base = f"/api/v1/reading-sessions/{session_id}"
+        revision = post(base + "/events", {
+            "eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0, "clientEventId": "start",
+        })["revision"]
+        with closing(sqlite3.connect(path)) as db:
+            assert yaya_db.pinned(db, session_id)
+        return base, revision
+
+    def ask(session, stage, reason):
+        base, revision = session
+        prior_calls = generated.await_count
+        response = client.post(base + "/questions", headers=headers, json={
+            "pageNumber": 1, "expectedRevision": revision, "clientEventId": stage, "inputText": "松鼠在做什么？",
+        })
+        assert response.status_code == 201, response.text
+        envelope = response.json()
+        result = envelope["data"]
+        assert result["agentReceipt"]["version"] == "2.0"
+        assert result["agentReceipt"]["reason"] == reason
+        with closing(sqlite3.connect(path)) as db:
+            charge = db.execute("SELECT settled_micros FROM yaya_agent_calls WHERE call_id=?",
+                                (envelope["requestId"],)).fetchone()
+        if reason is None:
+            assert result["agentReceipt"]["decision"] == "UNCHANGED"
+            assert generated.await_count == prior_calls + 1
+            assert charge == (settings.cost_micros(120, 20),)
+        else:
+            assert result["strategyType"] == reason
+            assert generated.await_count == prior_calls
+            assert charge is None
+        return base, result["revision"]
+
+    consent_url = f"/api/v1/child-profiles/{profile}/yaya-consent"
+    initial = client.get(consent_url).json()["data"]
+    assert initial["deploymentEligible"] is True and initial["status"] == "NOT_GRANTED"
+    assert initial["durationDays"] == 30 and initial["noticeVersion"] == YAYA_CONSENT_NOTICE_VERSION
+    confirmation = {"confirmed": True, "noticeVersion": initial["noticeVersion"]}
+    assert other.get(consent_url).status_code == 404
+    assert other.put(consent_url, headers=other_headers, json=confirmation).status_code == 404
+    assert other.delete(consent_url, headers=other_headers).status_code == 404
+    assert client.put(consent_url, json=confirmation).status_code == 403
+
+    session = ask(start(profile), "ungranted", "PROFILE_CONSENT_REQUIRED")
+    granted = client.put(consent_url, headers=headers, json=confirmation).json()["data"]
+    assert granted["status"] == "ACTIVE" and granted["deploymentEligible"] is True
+    session = ask(session, "granted", None)
+    if mode == "default":
+        agent.settings = replace(settings, mode="allowlist", guardians=frozenset({guardian}))
+        restricted = client.get(consent_url).json()["data"]
+        assert restricted["status"] == "ACTIVE" and restricted["deploymentEligible"] is False
+        session = ask(session, "allowlist-rollback", "PROFILE_NOT_AUTHORIZED")
+        agent.settings = settings
+    ask(start(sibling), "sibling", "PROFILE_CONSENT_REQUIRED")
+    ask(start(profile, version=21), "private-story", "BOOK_SOURCE_NOT_ALLOWED")
+
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE yaya_agent_input_consents SET expires_at = 1 WHERE profile_id = ?", (profile,))
+    assert client.get(consent_url).json()["data"]["status"] == "EXPIRED"
+    session = ask(session, "expired", "PROFILE_CONSENT_REQUIRED")
+    assert client.put(consent_url, headers=headers, json=confirmation).json()["data"]["status"] == "ACTIVE"
+    session = ask(session, "renewed", None)
+    agent.settings = replace(settings, daily_micros=1)
+    session = ask(session, "budget", "BUDGET_LIMIT")
+    agent.settings = settings
+    withdrawn = client.delete(consent_url, headers=headers).json()["data"]
+    assert withdrawn["status"] == "NOT_GRANTED" and withdrawn["deploymentEligible"] is True
+    ask(session, "withdrawn", "PROFILE_CONSENT_REQUIRED")
 
 
 def test_yaya2_join_includes_only_the_selected_branch_in_model_evidence(started_session, monkeypatch):

@@ -81,11 +81,30 @@ PYTHON
 echo "PASS: SQLite initialization, seed replay, cohort and input authorization, Beijing Flash runtime config"
 echo "PASS: isolated ASR and TTS configuration with synthetic values; no voice provider calls"
 
+"${compose[@]}" exec -T backend python - <<'PYTHON'
+import os
+from app.db.yaya_agent import revoke_input_consent
+
+guardian, profile = map(int, os.environ["YAYA_AGENT2_INPUT_ALLOWLIST"].split(":"))
+revoke_input_consent(guardian, profile)
+PYTHON
+"${smoke[@]}" consent-revoked
+"${compose[@]}" exec -T backend python -c 'import os,sqlite3; db=sqlite3.connect(os.environ["ZHIYA_DB_PATH"]); assert db.execute("SELECT COUNT(*) FROM yaya_agent_calls").fetchone() == (0,)'
+echo "PASS: revoking consent on the allowlisted profile blocks the existing session without a reservation"
+
+# Restore consent so removing the profile from the allowlist is the only blocker.
+"${compose[@]}" exec -T backend python - <<'PYTHON'
+import os, time
+from app.db.yaya_agent import grant_input_consent
+
+guardian, profile = map(int, os.environ["YAYA_AGENT2_INPUT_ALLOWLIST"].split(":"))
+grant_input_consent(guardian, profile, int(time.time() * 1000) + 3_600_000)
+PYTHON
 export YAYA_AGENT2_INPUT_ALLOWLIST=
 "${compose[@]}" up -d --wait --wait-timeout 120 --no-build backend
-"${smoke[@]}" revoked
+"${smoke[@]}" profile-removed
 "${compose[@]}" exec -T backend python -c 'import os,sqlite3; db=sqlite3.connect(os.environ["ZHIYA_DB_PATH"]); assert db.execute("SELECT COUNT(*) FROM yaya_agent_calls").fetchone() == (0,)'
-echo "PASS: revoked input consent denies provider dispatch on the existing pinned session"
+echo "PASS: removing the profile from the allowlist blocks the existing session without a reservation"
 
 export YAYA_AGENT2_MODE=off
 if [[ -n ${STAGING_ROLLBACK_REVISION:-} ]]; then

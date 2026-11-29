@@ -45,7 +45,10 @@ export const vModalFocus = {
     document.addEventListener('keydown', modal.onKey, true)
     document.addEventListener('focusin', modal.onFocus)
     queueMicrotask(() => {
-      if (root.isConnected && stack.at(-1) === modal && !root.contains(document.activeElement)) focusInside()
+      if (!root.isConnected || stack.at(-1) !== modal || root.contains(document.activeElement)) return
+      const initial = root.querySelector('[data-modal-initial-focus]')
+      if (initial) initial.focus({ preventScroll: true })
+      else focusInside()
     })
   },
   updated(root, { value }) {

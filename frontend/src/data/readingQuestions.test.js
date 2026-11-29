@@ -1,0 +1,20 @@
+import { describe, expect, it } from 'vitest'
+import { STRATEGY_LABELS } from '../../mobile/api/g10.js'
+import { describeYayaReceipt } from './readingQuestions.js'
+
+describe('Yaya fallback messages', () => {
+  it.each([
+    ['GUARDIAN_NOT_ENROLLED', '此账号暂未开通芽芽在线回应'],
+    ['PROFILE_NOT_AUTHORIZED', '此儿童档案尚未获准使用芽芽在线回应'],
+    ['PROFILE_CONSENT_REQUIRED', '此儿童档案需要家长授权后才能使用芽芽在线回应'],
+    ['BOOK_SOURCE_NOT_ALLOWED', '这本绘本暂不支持芽芽在线回应'],
+    ['BOOK_EVIDENCE_UNAVAILABLE', '这一页暂无可供芽芽参考的内容'],
+    ['MODEL_GATEWAY_UNAVAILABLE', '芽芽的回应服务暂时不可用'],
+    ['BUDGET_LEDGER_UNAVAILABLE', '暂时无法确认芽芽的回应额度'],
+    ['DEPENDENCY_UNAVAILABLE', '芽芽暂时无法生成回应'],
+  ])('uses the same text for receipt and mobile strategy %s', (reason, label) => {
+    const receipt = { version: '2.0', action: 'PAUSE', decision: 'FALLBACK', reason }
+    expect(describeYayaReceipt(receipt)).toBe(`${label}。`)
+    expect(STRATEGY_LABELS[reason]).toBe(label)
+  })
+})

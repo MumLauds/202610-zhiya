@@ -1,0 +1,19 @@
+import sqlite3
+from contextlib import closing
+
+import pytest
+
+from app.db import yaya_agent as ledger
+
+
+@pytest.fixture
+def seed_yaya_consents():
+    """Give synthetic profiles owned, unexpired consents in ledger-only test databases."""
+    def seed(path, *guardian_profiles):
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE child_profiles (id INTEGER PRIMARY KEY, guardian_id INTEGER NOT NULL)")
+            db.executemany("INSERT INTO child_profiles (guardian_id, id) VALUES (?, ?)", guardian_profiles)
+        for guardian, profile in guardian_profiles:
+            ledger.grant_input_consent(guardian, profile, 4_102_444_800_000)
+
+    return seed

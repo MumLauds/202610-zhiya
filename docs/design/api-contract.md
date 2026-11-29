@@ -74,6 +74,14 @@
 
 API-013 的 `view=deletion-status` 按 API-014 的家长归属规则查询。本人名下仍存在的记录返回 `exists=true`，包括绘本已撤回的记录。记录已删除或不属于当前家长时统一返回 `exists=false`。该视图仅返回布尔值。未认证请求返回 401，有效儿童凭证返回 403。普通会话读取继续按版本可见范围返回内容。
 
+### 儿童档案的芽芽智能共读授权
+
+`GET /api/v1/child-profiles/{profile_id}/yaya-consent` 查询当前授权。对同一路径，`PUT` 接收 `{"confirmed":true,"noticeVersion":"yaya-parent-v2"}`，按服务端时间授予 30 天许可。有效旧许可缺少同意时间或登记的告知版本与当前版本不同时，家长可主动补确认，登记本次同意时间及版本并保留原到期时间。再次提交相同确认返回原记录。过期后家长可重新确认。旧版告知提交返回 409 `CONSENT_NOTICE_CHANGED`。 `DELETE` 撤回许可，可重复执行。
+
+三个接口仅允许已登录的本人家长访问。未登录返回 401，儿童或管理员返回 403，访问其他家长的档案与不存在的档案均返回 404。写请求使用 `X-CSRF-Token`。成功响应均为 200，使用 `Cache-Control: private, no-store`，`data` 包含 `status`（`NOT_GRANTED`、`ACTIVE`、`EXPIRED`）、`grantedAt` 和 `expiresAt`（Unix 毫秒或 null）、`grantedNoticeVersion`（登记时的版本或 null）、当前 `noticeVersion`、`durationDays` 与 `deploymentEligible`。
+
+`deploymentEligible` 仅表示部署准入。对于已认证家长名下的档案，`off` 返回 false，`allowlist` 仅在监护人和档案组合均符合部署名单时返回 true，经全局批准的 `default` 返回 true。该字段独立于授权状态，新建档案在 `default` 下仍从 `NOT_GRANTED` 开始。授权状态与部署条件同时满足时，后续符合绘本、预算和安全条件的 2.0 亲子共读请求才可出站。撤回、过期不改变已经绑定的会话版本。本许可仅覆盖芽芽 2.0 亲子共读文本调用。费用预留与逐档案许可复核在同一写事务完成。撤回先于预留提交或复核时已到期，返回 `PROFILE_CONSENT_REQUIRED`，无费用预留和模型调用。已经获准的请求可能继续完成，旧版共读沿用原有设置。
+
 ### DCL-005 封面与媒体
 
 API-008/009 保留现有版本对象字段 `storybookId`、`storyVersionId`、`versionNumber`、`title`、`status`、`pages`、`branches`。`coverRef` 为受控资源键或 null。原创绘本没有专用封面时，取按页码顺序第一张可用的内页资源键作为封面。馆藏封面沿用原映射。`pages` 项包含 `pageNumber`、`text`、`imageRef`、`defaultNextPageNumber`，后继页为空时为 null。封面或内页缺图时对应字段返回 null，前端显示本地占位图。有素材时返回服务端分配、绑定该版本的资源键，由 API-024 读取。封面导入可按[封面映射](../../data/seed/cover_mapping.json)的 `storybook_id` 找到素材，仓库路径和种子占位值仅用于导入。素材可用性、授权和发布仍按 DCL-002。
@@ -146,7 +154,7 @@ API-015 在同一写事务内重新计算允许的选项。儿童的 `ANSWER.inp
 
 服务端在 API-011 创建会话及续读新建会话时固定 Agent 版本。读取既有会话、请求重放和模式设置更新均延用会话初始归属。家长的 API-015 作答、API-016 提问和 API-013 对应历史事件可带 `agentReceipt`。该对象包含 `version`（`"2.0"`）、`action`、`state`、`decision`、`reason`（无分类时为 null）。儿童和旧版历史可省略字段。脱敏或拦截时回执可含 `inputRedacted: true`，原始输入不落库。内容安全拦截保留安全文案。供应商草稿、请求键和费用数据均属服务端数据。
 
-`action` 可为 `RESPOND`、`ASK_FOLLOWUP`、`LISTEN`、`PAUSE`、`CLOSE_TOPIC` 或 `HANDOFF`。状态取 `CONTINUE`、`LISTEN`、`PAUSE` 或 `END_TOPIC`。`decision=REPLY_ONLY` 表示正文有效且追问已移除。`decision=FALLBACK` 表示使用安全回退。2.0 的 API-016 以相同的 `strategyType` 与 `agentReceipt.reason` 表示 `API_TIMEOUT`、`API_CONNECTION_ERROR`、`API_HTTP_ERROR`、`MODEL_OUTPUT_INVALID`、`QUESTION_FORMAT`、`BUDGET_LIMIT`（全站日预算）、`GUARDIAN_CALL_LIMIT`（账号日次数）、`SESSION_CALL_LIMIT`（会话日次数）、`AGENT_BUSY`（并发）、`CONTEXT_LIMIT`（输入上下文上限）、`CLIENT_DISCONNECTED`、`DEPENDENCY_UNAVAILABLE` 或 `SAFETY_BLOCK`。旧回执保留原枚举。2.0 的 API-017 提供本地题目和原契约的固定儿童选项，访问限制、修订号、播放和幂等行为沿用现有规则。详见 [发布与回滚](../production-readiness/deployment-and-rollback.md)。
+`action` 可为 `RESPOND`、`ASK_FOLLOWUP`、`LISTEN`、`PAUSE`、`CLOSE_TOPIC` 或 `HANDOFF`。状态取 `CONTINUE`、`LISTEN`、`PAUSE` 或 `END_TOPIC`。`decision=REPLY_ONLY` 表示正文有效且追问已移除。`decision=FALLBACK` 表示使用安全回退。2.0 的 API-016 以相同的 `strategyType` 与 `agentReceipt.reason` 表示 `API_TIMEOUT`、`API_CONNECTION_ERROR`、`API_HTTP_ERROR`、`MODEL_OUTPUT_INVALID`、`QUESTION_FORMAT`、`BUDGET_LIMIT`（全站日预算）、`GUARDIAN_CALL_LIMIT`（账号日次数）、`SESSION_CALL_LIMIT`（会话日次数）、`AGENT_BUSY`（并发）、`CONTEXT_LIMIT`（输入上下文上限）、`CLIENT_DISCONNECTED`、`DEPENDENCY_UNAVAILABLE` 或 `SAFETY_BLOCK`。出站前检查另有 `GUARDIAN_NOT_ENROLLED`、`PROFILE_NOT_AUTHORIZED`、`PROFILE_CONSENT_REQUIRED`、`BOOK_SOURCE_NOT_ALLOWED`、`BOOK_EVIDENCE_UNAVAILABLE`、`MODEL_GATEWAY_UNAVAILABLE` 和 `BUDGET_LEDGER_UNAVAILABLE`，按首个阻断项返回。`BUDGET_LIMIT` 继续表示额度用尽。旧回执保留原枚举。2.0 的 API-017 提供本地题目和原契约的固定儿童选项，访问限制、修订号、播放和幂等行为沿用现有规则。详见 [发布与回滚](../production-readiness/deployment-and-rollback.md)。
 
 ## 本期有限续写范围
 

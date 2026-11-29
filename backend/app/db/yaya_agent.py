@@ -3,7 +3,7 @@
 import hmac
 import logging
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 
 from app.db.connection import connect
@@ -14,7 +14,9 @@ logger = logging.getLogger("zhiya.yaya_agent")
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS yaya_agent_input_consents (
        profile_id INTEGER PRIMARY KEY REFERENCES child_profiles(id) ON DELETE CASCADE,
-       expires_at INTEGER NOT NULL CHECK (expires_at > 0)
+       expires_at INTEGER NOT NULL CHECK (expires_at > 0),
+       granted_at INTEGER,
+       notice_version TEXT
     )""",
     """CREATE TABLE IF NOT EXISTS yaya_agent_budget_warnings (day TEXT PRIMARY KEY)""",
     """CREATE TABLE IF NOT EXISTS yaya_agent_sessions (
@@ -31,10 +33,20 @@ SCHEMA = (
 )
 
 
+def install_input_consents(db):
+    db.execute(SCHEMA[0])
+    columns = {col[1] for col in db.execute("PRAGMA table_info(yaya_agent_input_consents)")}
+    if "granted_at" not in columns:
+        db.execute("ALTER TABLE yaya_agent_input_consents ADD COLUMN granted_at INTEGER")
+    if "notice_version" not in columns:
+        db.execute("ALTER TABLE yaya_agent_input_consents ADD COLUMN notice_version TEXT")
+
+
 def install():
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        for statement in SCHEMA:
+        install_input_consents(db)
+        for statement in SCHEMA[1:]:
             db.execute(statement)
         columns = {col[1] for col in db.execute("PRAGMA table_info(yaya_agent_calls)")}
         if "settled_micros" not in columns:
@@ -55,23 +67,45 @@ def pinned(db, session_id: int) -> bool:
     return db.execute("SELECT 1 FROM yaya_agent_sessions WHERE session_id=?", (session_id,)).fetchone() is not None
 
 
-def grant_input_consent(guardian_id: int, profile_id: int, expires_at: int):
-    """Register an already-approved, expiring consent on the owned profile."""
-    if expires_at <= int(time.time() * 1000):
-        raise ValueError("Input consent expiry must be in the future")
+def input_consent(db, profile_id: int):
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='yaya_agent_input_consents'").fetchone():
+        return None
+    return db.execute("SELECT * FROM yaya_agent_input_consents WHERE profile_id=?", (profile_id,)).fetchone()
+
+
+@contextmanager
+def _consent_transaction(connection):
+    if connection is not None:
+        yield connection
+        return
     with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        yield db
+
+
+def grant_input_consent(guardian_id: int, profile_id: int, expires_at: int, *,
+                        notice_version: str | None = None, connection=None, now_ms: int | None = None):
+    """Register an already-approved, expiring consent on the owned profile."""
+    now = int(time.time() * 1000) if now_ms is None else now_ms
+    if expires_at <= now:
+        raise ValueError("Input consent expiry must be in the future")
+    with _consent_transaction(connection) as db:
+        install_input_consents(db)
         updated = db.execute(
-            """INSERT INTO yaya_agent_input_consents(profile_id, expires_at)
-               SELECT id, ? FROM child_profiles WHERE id=? AND guardian_id=?
-               ON CONFLICT(profile_id) DO UPDATE SET expires_at=excluded.expires_at""",
-            (expires_at, profile_id, guardian_id),
+            """INSERT INTO yaya_agent_input_consents(profile_id, expires_at, granted_at, notice_version)
+               SELECT id, ?, ?, ? FROM child_profiles WHERE id=? AND guardian_id=?
+               ON CONFLICT(profile_id) DO UPDATE SET expires_at=excluded.expires_at,
+               granted_at=excluded.granted_at, notice_version=excluded.notice_version""",
+            (expires_at, now if notice_version else None, notice_version, profile_id, guardian_id),
         )
         if updated.rowcount != 1:
             raise ValueError("Input consent requires an owned profile")
 
 
-def revoke_input_consent(guardian_id: int, profile_id: int):
-    with closing(connect()) as db, db:
+def revoke_input_consent(guardian_id: int, profile_id: int, *, connection=None):
+    with _consent_transaction(connection) as db:
+        if input_consent(db, profile_id) is None:
+            return
         db.execute(
             """DELETE FROM yaya_agent_input_consents WHERE profile_id IN
                (SELECT id FROM child_profiles WHERE id=? AND guardian_id=?)""",
@@ -93,7 +127,7 @@ def purge_expired(db, settings: YayaSettings, today: date):
 
 
 def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
-                      ceiling_micros: int) -> str | None:
+                      ceiling_micros: int, profile_id: int) -> str | None:
     """Return a refusal reason, or None after atomically recording a reservation."""
     if ceiling_micros <= 0:
         return "BUDGET_LIMIT"
@@ -101,6 +135,9 @@ def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, se
     session = hmac.digest(settings.ledger_secret.encode(), f"session:{session_id}".encode(), "sha256").hex()
     with closing(connect(timeout=0.2)) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        # Serialize admission with revocation; the earlier reading context can be stale.
+        if not input_consent_active(db, profile_id):
+            return "PROFILE_CONSENT_REQUIRED"
         now = time.time()
         today = datetime.fromtimestamp(now, timezone.utc).date()
         purge_expired(db, settings, today)
@@ -140,8 +177,9 @@ def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, se
     return None
 
 
-def reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int, ceiling_micros: int) -> bool:
-    return reserve_or_reason(settings, call_id, guardian_id, session_id, ceiling_micros) is None
+def reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
+            ceiling_micros: int, profile_id: int) -> bool:
+    return reserve_or_reason(settings, call_id, guardian_id, session_id, ceiling_micros, profile_id) is None
 
 
 def settle(call_id: str, actual_micros: int | None):

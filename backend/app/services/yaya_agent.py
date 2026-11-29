@@ -239,6 +239,7 @@ class Context:
     allow_provider: bool = False
     child_profile_id: int | None = field(default=None, repr=False)
     _input_projection: InputProjection | None = field(default=None, repr=False)
+    provider_blocker: str | None = None
 
     @cached_property
     def input_projection(self) -> InputProjection:
@@ -314,7 +315,8 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
             material["earlierChildPhrase"] = phrase
     material["questionBudget"] = max(0, 2 - len(questions))
     return Context(input_text, questions, material, last_state,
-                   reviewed_library, row["profile_id"], projection)
+                   reviewed_library, row["profile_id"], projection,
+                   provider_blocker=None if reviewed_library else "BOOK_SOURCE_NOT_ALLOWED")
 
 
 @dataclass(frozen=True)
@@ -476,8 +478,9 @@ class YayaAgent:
     def reading_context(self, db, row, input_text, arrival, questions):
         credential = self.settings.model.model_api_key if self.settings.model else None
         context = reading_context(db, row, input_text, arrival, questions, credential=credential)
-        if context.allow_provider and self.settings.mode != "off":
-            return replace(context, allow_provider=ledger.input_consent_active(db, row["profile_id"]))
+        if (context.allow_provider and self.settings.mode != "off"
+                and not ledger.input_consent_active(db, row["profile_id"])):
+            return replace(context, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED")
         return context
 
     def guidance(self, feedback: str, *, child_mode: bool, page_text: str, age_band: str, used=()) -> AgentResult:
@@ -509,9 +512,18 @@ class YayaAgent:
         local = local_turn(context)
         if local:
             return record(local)
-        if (not self.settings.authorizes_model_input(guardian, context.child_profile_id) or not self.gateway
-                or not context.allow_provider or not context.material["currentQuotes"]):
+        if self.settings.mode == "off":
             return record(fallback("DEPENDENCY_UNAVAILABLE"))
+        if not self.settings.enrolls(guardian):
+            return record(fallback("GUARDIAN_NOT_ENROLLED"))
+        if not self.settings.authorizes_model_input(guardian, context.child_profile_id):
+            return record(fallback("PROFILE_NOT_AUTHORIZED"))
+        if not context.allow_provider:
+            return record(fallback(context.provider_blocker or "DEPENDENCY_UNAVAILABLE"))
+        if not context.material["currentQuotes"]:
+            return record(fallback("BOOK_EVIDENCE_UNAVAILABLE"))
+        if not self.gateway:
+            return record(fallback("MODEL_GATEWAY_UNAVAILABLE"))
         text = context.input_projection.text
         assert text is not None  # local_turn handles blocked and empty inputs.
         material = context.material if allow_followup else {**context.material, "questionBudget": 0}
@@ -528,9 +540,12 @@ class YayaAgent:
         output_bound = min(self.settings.model.model_max_tokens, MAX_OUTPUT_TOKENS)
         ceiling = self.settings.cost_micros(input_bound, output_bound)
         try:
-            denial = await run_in_threadpool(ledger.reserve_or_reason, self.settings, request_id, guardian, session, ceiling)
+            denial = await run_in_threadpool(ledger.reserve_or_reason, self.settings, request_id, guardian,
+                                             session, ceiling, context.child_profile_id)
         except sqlite3.Error:
-            return record(fallback("DEPENDENCY_UNAVAILABLE"))
+            return record(fallback("BUDGET_LEDGER_UNAVAILABLE"))
+        if denial == "DEPENDENCY_UNAVAILABLE":
+            return record(fallback("BUDGET_LEDGER_UNAVAILABLE"))
         if denial:
             return record(fallback(denial))
 
