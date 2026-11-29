@@ -40,6 +40,31 @@ afterEach(() => {
 })
 
 describe('mobile live mode', () => {
+  it('uses the same consent states and can revoke with the current guardian credentials', async () => {
+    login('consent-csrf')
+    const consent = { status: 'ACTIVE', expiresAt: Date.now() + 86_400_000, noticeVersion: 'yaya-parent-v1', durationDays: 30, deploymentEligible: true }
+    const fetch = mountApp(async (path, options) => {
+      if (path === '/api/v1/child-profiles') return json({ items: [child] })
+      if (path.endsWith('/yaya-consent')) {
+        return json(options.method === 'DELETE' ? { ...consent, status: 'NOT_GRANTED', expiresAt: null } : consent)
+      }
+      return json({ items: [] })
+    }, { publicSite: true })
+    await flushPromises()
+    await wrapper.get('button[aria-label="家长中心"]').trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
+    expect(panel.get('[role=status]').text()).toContain('已授权')
+    expect(panel.text()).toContain('Qwen3.8-Flash')
+    await panel.findAll('button').find(button => button.text() === '撤回授权').trigger('click')
+    await flushPromises()
+    const [path, options] = fetch.mock.calls.find(([, options]) => options?.method === 'DELETE')
+    expect(path).toBe('/api/v1/child-profiles/13/yaya-consent')
+    expect(options.headers.get('X-CSRF-Token')).toBe('consent-csrf')
+    expect(panel.get('[role=status]').text()).toContain('未授权')
+    expect(panel.get('input[type=checkbox]').element.checked).toBe(false)
+  })
+
   it('restores the book and reading snapshot from their addresses without creating a session', async () => {
     window.history.replaceState(null, '', '#book/700')
     const snapshot = { session: session(73, 700), events: [], report: null }

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 import seed
 from app.config import Settings
+from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
 from app.db import yaya_agent as ledger
 from app.services.yaya_agent import YayaAgent
 from app.services.yaya_agent_config import MODEL, YayaSettings
@@ -42,11 +43,14 @@ def probe(settings):
 
         app = create_app(Settings(), SpeechSettings(), yaya_settings=settings)
         with TestClient(app, base_url="https://testserver") as client:
-            def post(route, payload):
-                response = client.post("/api/v1" + route, json=payload,
-                                       headers={"X-CSRF-Token": client.cookies.get("zhiya_csrf", "")})
+            def request(method, route, payload=None):
+                response = client.request(method, "/api/v1" + route, json=payload,
+                                          headers={"X-CSRF-Token": client.cookies.get("zhiya_csrf", "")})
                 response.raise_for_status()
                 return response.json()
+
+            def post(route, payload):
+                return request("POST", route, payload)
 
             account = {"account": "synthetic-yaya-authorization", "password": "synthetic-authorization-test"}
             post("/auth/registrations", account)
@@ -56,24 +60,40 @@ def probe(settings):
             allowed = replace(pending, model_input_profiles=frozenset({(guardian, child)}))
             agent = ObservedAgent(pending, app.state.yaya_agent.gateway)
             app.state.yaya_agent = agent
-            for expected in ("PROFILE_NOT_AUTHORIZED", "PROFILE_CONSENT_REQUIRED", None):
-                agent.settings = pending if expected == "PROFILE_NOT_AUTHORIZED" else allowed
-                if expected is None:
-                    ledger.grant_input_consent(guardian, child, int(time.time() * 1000) + 600_000)
-                session = post("/reading-sessions", {"childProfileId": child, "storyVersionId": seed.FIXTURE_ID,
-                                                       "mode": "PARENT_CHILD"})["data"]["readingSessionId"]
-                route = f"/reading-sessions/{session}"
-                rev = post(route + "/events", {"eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0,
-                                              "clientEventId": "start"})["data"]["revision"]
+            consent_route = f"/child-profiles/{child}/yaya-consent"
+            confirmation = {"confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION}
+            assert request("GET", consent_route)["data"]["status"] == "NOT_GRANTED"
+            session = post("/reading-sessions", {"childProfileId": child, "storyVersionId": seed.FIXTURE_ID,
+                                                 "mode": "PARENT_CHILD"})["data"]["readingSessionId"]
+            route = f"/reading-sessions/{session}"
+            rev = post(route + "/events", {"eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0,
+                                          "clientEventId": "start"})["data"]["revision"]
+            for stage, expected in (
+                ("unlisted", "PROFILE_NOT_AUTHORIZED"), ("ungranted", "PROFILE_CONSENT_REQUIRED"),
+                ("granted", None), ("revoked", "PROFILE_CONSENT_REQUIRED"), ("expired", "PROFILE_CONSENT_REQUIRED"),
+            ):
+                agent.settings = pending if stage == "unlisted" else allowed
+                if stage == "granted":
+                    consent = request("PUT", consent_route, confirmation)["data"]
+                    assert consent["status"] == "ACTIVE" and consent["deploymentEligible"]
+                    assert consent["expiresAt"] > int(time.time() * 1000)
+                elif stage == "revoked":
+                    assert request("DELETE", consent_route)["data"]["status"] == "NOT_GRANTED"
+                elif stage == "expired":
+                    assert request("PUT", consent_route, confirmation)["data"]["status"] == "ACTIVE"
+                    with closing(sqlite3.connect(path)) as db, db:
+                        db.execute("UPDATE yaya_agent_input_consents SET expires_at=1 WHERE profile_id=?", (child,))
+                    assert request("GET", consent_route)["data"]["status"] == "EXPIRED"
                 payload = {"pageNumber": 1, "expectedRevision": rev, "inputText": EXPRESSION,
-                           "clientEventId": "authorization-probe"}
+                           "clientEventId": f"authorization-{stage}"}
                 # Both reading entry points must expose the same reason in the shared receipt.
-                if expected == "PROFILE_CONSENT_REQUIRED":
+                if stage == "ungranted":
                     result = post(route + "/questions", payload)
                     assert result["data"]["strategyType"] == expected
                 else:
                     result = post(route + "/events", {**payload, "eventType": "ANSWER"})
                 data, upstream = result["data"], agent.last.upstream
+                rev = data["revision"]
                 with closing(sqlite3.connect(path)) as db:
                     reserved = db.execute("SELECT settled_micros FROM yaya_agent_calls WHERE call_id=?",
                                           (result["requestId"],)).fetchone()
@@ -81,7 +101,7 @@ def probe(settings):
                 receipt = data["agentReceipt"]
                 assert bound and receipt["version"] == "2.0"
                 record = json.dumps({
-                    "request_id": result["requestId"], "mode": settings.mode, "receipt": receipt,
+                    "stage": stage, "request_id": result["requestId"], "mode": settings.mode, "receipt": receipt,
                     "model": MODEL if upstream and upstream.text else None,
                     "provider_request_id": upstream.request_id if upstream else None,
                     "reserved": reserved is not None, "settled": bool(reserved and reserved[0] is not None),

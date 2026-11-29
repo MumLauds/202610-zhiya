@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ageLabels } from '../src/data/bookMetadata'
 import { countReadPages } from '../src/data/readingProgress'
 import { parseMobileRoute } from '../src/data/mobileRoute'
+import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
 import demoBooks from './data/demo-books.json'
 import ReaderView from './components/ReaderView.vue'
 import ReadingSummary from './components/ReadingSummary.vue'
@@ -231,6 +232,10 @@ function accountRequest(scope) {
       if (!scopeIsCurrent(scope)) throw new ApiError('登录状态已变更')
     }
   }
+}
+
+function consentRequest(path, options) {
+  return accountRequest(accountScope)(`/api/v1${path}`, options)
 }
 
 function invalidateHistory() {
@@ -620,6 +625,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             <p>{{ [ageLabels[activeProfile.ageBand], ...(activeProfile.interests || [])].filter(Boolean).join(' · ') }}</p>
           </div>
         </article>
+        <YayaConsentPanel v-if="mode === 'live' && activeProfile" :key="activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
         <section class="settings-list">
           <button v-if="mode === 'demo'" class="setting-row" type="button" @click="selectTab('shelf')"><span>我的书架</span><b>{{ shelfBooks.length }} 本 →</b></button>
           <button class="setting-row" type="button" @click="selectTab('growth')"><span>阅读记录</span><b>{{ mode === 'demo' ? `${recordCount} 条 →` : '查看 →' }}</b></button>

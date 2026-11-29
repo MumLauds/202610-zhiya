@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.v1.auth import _login_attempts
+from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
 from app.main import app
 
 SCHEMA = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
@@ -124,6 +125,55 @@ def test_profile_ownership_and_partial_updates(client):
         assert second.get("/api/v1/child-profiles").json()["data"]["items"] == []
         assert second.patch(f"/api/v1/child-profiles/{profile_id}", headers=other_headers,
                             json={"preferredMinutes": 9}).status_code == 404
+
+
+def test_yaya_consent_lifecycle_requires_owner_and_explicit_confirmation(client):
+    guardian, path = client
+    headers = register_and_login(guardian)
+    profile = {"ageBand": "AGE_3_4", "preferredMinutes": 12}
+    profile_id, sibling_id = [
+        guardian.post("/api/v1/child-profiles", headers=headers, json=profile).json()["data"]["childProfileId"]
+        for _ in range(2)
+    ]
+    route = f"/api/v1/child-profiles/{profile_id}/yaya-consent"
+    grant = {"confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION}
+    initial = guardian.get(route)
+    assert initial.headers["cache-control"] == "private, no-store"
+    assert initial.json()["data"] == {
+        "status": "NOT_GRANTED", "expiresAt": None, "grantedAt": None, "grantedNoticeVersion": None,
+        "noticeVersion": YAYA_CONSENT_NOTICE_VERSION, "durationDays": 30, "deploymentEligible": False,
+    }
+
+    with TestClient(app, base_url="https://testserver") as other:
+        assert other.get(route).status_code == 401
+        other_headers = register_and_login(other, "unrelated-guardian")
+        assert other.get(route).status_code == 404
+        assert other.put(route, headers=other_headers, json=grant).status_code == 404
+        assert other.delete(route, headers=other_headers).status_code == 404
+    assert guardian.put(route, json=grant).status_code == 403
+    assert guardian.put(route, headers=headers, json={**grant, "confirmed": 1}).status_code == 422
+    assert guardian.put(route, headers=headers, json={**grant, "confirmed": False}).status_code == 422
+    assert guardian.put(route, headers=headers, json={**grant, "noticeVersion": "older"}).status_code == 409
+    assert guardian.put(route, headers=headers, json={**grant, "expiresAt": 123}).status_code == 422
+    assert guardian.get(route).json()["data"]["status"] == "NOT_GRANTED"
+
+    # Older deployments only store expiry. A fresh grant must work against this schema with the agent off.
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE yaya_agent_input_consents (profile_id INTEGER PRIMARY KEY, expires_at INTEGER NOT NULL)")
+    active = guardian.put(route, headers=headers, json=grant).json()["data"]
+    assert active["status"] == "ACTIVE" and active["deploymentEligible"] is False
+    assert 0 < active["expiresAt"] - active["grantedAt"] <= 30 * 86_400_000
+    assert active["grantedNoticeVersion"] == YAYA_CONSENT_NOTICE_VERSION
+    assert guardian.put(route, headers=headers, json=grant).json()["data"] == active
+    assert guardian.get(f"/api/v1/child-profiles/{sibling_id}/yaya-consent").json()["data"]["status"] == "NOT_GRANTED"
+    assert guardian.delete(route).status_code == 403
+
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE yaya_agent_input_consents SET expires_at=1 WHERE profile_id=?", (profile_id,))
+    assert guardian.get(route).json()["data"]["status"] == "EXPIRED"
+    assert guardian.put(route, headers=headers, json=grant).json()["data"]["status"] == "ACTIVE"
+    assert guardian.delete(route, headers=headers).json()["data"]["status"] == "NOT_GRANTED"
+    assert guardian.delete(route, headers=headers).json()["data"]["status"] == "NOT_GRANTED"
 
 
 def test_database_unavailable_and_login_limit(client, monkeypatch, tmp_path):

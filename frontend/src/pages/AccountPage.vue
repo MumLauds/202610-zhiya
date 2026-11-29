@@ -1,5 +1,6 @@
 <script setup>
 import { vModalFocus } from '../components/modalFocus'
+import YayaConsentPanel from '../components/YayaConsentPanel.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
 import { ageLabels } from '../data/preview'
@@ -265,6 +266,7 @@ async function confirmDelete() {
             <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>
             <div class="modal-actions"><button class="secondary" type="button" :disabled="saving" @click="editing = false">取消</button><button class="primary" type="submit" :disabled="saving || profileDeletePending">{{ saving ? '正在保存…' : '保存档案' }}</button></div>
           </form>
+          <YayaConsentPanel v-if="editing && form.childProfileId" :key="`${auth.accountId}-${form.childProfileId}`" :profile-id="form.childProfileId" />
         </template>
 
         <template v-else-if="section === 'growth'">
