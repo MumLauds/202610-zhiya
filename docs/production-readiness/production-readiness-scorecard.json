@@ -232,5 +232,5 @@
     "R04"
   ],
   "historical_weighted_score_out_of_100": 42.5,
-  "assessment_scope": "PR #97 工程验收更新至 E35。已核对 RAM、北京默认空间日志投递和原 ECS 备份。实例级值班权限、供应商治理、备份保留与真实数据审批仍待补齐。Gate 2 和 Gate 3 继续阻断"
+  "assessment_scope": "PR #97 工程验收更新至 E36。单实例 Workbench 策略已保存，实际授权待核验。历史云备份未确认含当前知芽数据库。供应商治理、异机备份与真实数据审批仍待补齐。Gate 2 和 Gate 3 继续阻断"
 }

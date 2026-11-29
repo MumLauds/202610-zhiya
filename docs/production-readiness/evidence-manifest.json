@@ -2017,6 +2017,40 @@
       "existing_regressions_rerun": 0,
       "release_changed": false,
       "gate2": "BLOCKED"
+    },
+    "E36": {
+      "recorded_on": "2026-11-29",
+      "scope": "Saved single-instance Workbench policy and existing off-host backup catalog",
+      "ram": {
+        "policy_name": "zhiya-hk-duty-workbench",
+        "persisted_version": "v1",
+        "allowed_action": "ecs-workbench:LoginInstance",
+        "resource_scope": "ONE_ORIGINAL_HONG_KONG_ECS_WORKBENCH_ARN_WITH_EXACT_ACCOUNT",
+        "attached_principals": 0,
+        "console_permission_summary": "INVALID_AUTHORIZATION_NO_DEFINED_VALID_RESOURCE",
+        "effective_authorization": "NOT_VERIFIED"
+      },
+      "cloud_backup": {
+        "region": "cn-hongkong",
+        "whole_instance_backups_listed": 0,
+        "standard_file_backups_listed": 0,
+        "retained_basic_file_versions": 1,
+        "backup_completed_at": "2026-10-22T02:25:03+08:00",
+        "displayed_expiration_at": "2026-11-21T02:25:03+08:00",
+        "keep_at_least_one_version": true,
+        "catalog_browsable": true,
+        "reviewed_paths": [
+          "/var/lib",
+          "/var/lib/docker/volumes",
+          "/opt"
+        ],
+        "current_zhiya_database_in_reviewed_paths": "NOT_FOUND",
+        "off_host_recovery_point_for_current_zhiya": "NOT_VERIFIED",
+        "restoration_run": false
+      },
+      "existing_regressions_rerun": 0,
+      "release_changed": false,
+      "gate2": "BLOCKED"
     }
   },
   "deliverables": [
@@ -2042,18 +2076,18 @@
     },
     {
       "path": "docs/production-readiness/deployment-and-rollback.md",
-      "sha256": "a15860f93ef0a870440181dc118c9bbf90ce03383fbcad96ff3c9ee30c40b5f6",
-      "bytes": 14466
+      "sha256": "5f868793ec43fb0b8b4d7c53c7e8a6103cc22274ce5aeb24c648cf7e815ad144",
+      "bytes": 15091
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "200c3748b8411995f51f97c461e6fca60f13bb9d27f6c966a30e57c1f5502b86",
-      "bytes": 9929
+      "sha256": "a4c8ecfd66d597c774881b8af60183034ee3c81ff35620899c327492e337cb83",
+      "bytes": 10040
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "3e1faf86a29571cfbe5989a5542b4eca5cd18742279c04c9d3bcaa8c413647a5",
-      "bytes": 11248
+      "sha256": "0149dbef66ababef849febdd64982bf065becf922679e60501b269e0a8e70268",
+      "bytes": 11359
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -2062,13 +2096,13 @@
     },
     {
       "path": "docs/production-readiness/privacy-and-data-governance.md",
-      "sha256": "c5536a7e6d5dd796545e917eb81cfe4aa073f7fb199e53e0034c55b308f50fb2",
-      "bytes": 13157
+      "sha256": "2ce616af8b39a83d4c0c3397e00864ba3327adbf9ca3f0dfd9771bf5fde199ab",
+      "bytes": 13849
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "52d0e06ec85194d11bdf0bb559a042e15caa5259ea37b53e49f89f0d794a3411",
-      "bytes": 5263
+      "sha256": "28b738d5c64887e113c8110d0f2bacd1a09aee1f3ea76f903bcad1a3455d9dd9",
+      "bytes": 5286
     },
     {
       "path": "docs/production-readiness/production-test-plan.md",
@@ -2127,8 +2161,8 @@
     },
     {
       "path": "docs/production-readiness/gate2-pilot-readiness.md",
-      "sha256": "defaa734393301be94460f9ebfd2f2715e71be023e4f554554ce2cbe4e255026",
-      "bytes": 32805
+      "sha256": "0c31430a07d73db7f60c5b582773b5e0b303362762aae70fd94dcea30594bceb",
+      "bytes": 33627
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",
