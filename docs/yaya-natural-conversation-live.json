@@ -1192,5 +1192,378 @@
       "technical_fallbacks": 0,
       "displayed_followups": 0
     }
+  },
+  "final_fact_acceptance": {
+    "source_revision": "3747ea89d4821a567fba6d689b5e682a271a7e52",
+    "fixture_git_blob": "afb7babbb1d8f688edae48ed55fd8702c8a8d24d",
+    "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+    "scope": "隔离合成环境，冻结 Prompt 后执行原 15 段。13 段真实 Flash 和 2 段本地控制。逐题核对最终展示语义、动作回执和回退原因。",
+    "cases": [
+      {
+        "case": "NC01",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\"reply\": \"那小兔盖上小被子，肯定暖呼呼的。\", \"next_action\": \"RESPOND\"}",
+        "displayed": "那小兔盖上小被子，肯定暖呼呼的。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 752.36,
+        "backend_ms": 786.91,
+        "review_status": "PASS",
+        "review_note": "顺着小被子的想象添了暖和的触感，沿用想象语境。"
+      },
+      {
+        "case": "NC02",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n\"reply\": \"哇，那星星们排着队，把亮闪闪的小票递进窗口里。\",\n\"next_action\": \"RESPOND\",\n\"followup_question\": \"\",\n\"questionBudget\": 2\n}",
+        "displayed": "这一句我还没说清楚，我们先看看图吧。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "PAUSE",
+          "state": "PAUSE",
+          "decision": "FALLBACK",
+          "reason": "MODEL_OUTPUT_INVALID"
+        },
+        "provider_ms": 1595.52,
+        "backend_ms": 1626.34,
+        "review_status": "FAIL",
+        "review_note": "未通过。草稿带有协议外的 questionBudget 和空的 followup_question，回执为 MODEL_OUTPUT_INVALID，最终展示技术回退。"
+      },
+      {
+        "case": "NC03",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"嗯，球钻进草丛里啦。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "嗯，球钻进草丛里啦。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 754.19,
+        "backend_ms": 784.68,
+        "review_status": "PASS",
+        "review_note": "承接小球钻进草丛，未确认原文未写的重复次数。"
+      },
+      {
+        "case": "NC04",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"你有点心疼小熊呀。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "你有点心疼小熊呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 742.05,
+        "backend_ms": 774.48,
+        "review_status": "PASS",
+        "review_note": "回应孩子心疼小熊的感受，未推测小熊的内心。"
+      },
+      {
+        "case": "NC05",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"你看到那把蓝伞啦。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "你看到那把蓝伞啦。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 596.63,
+        "backend_ms": 628.15,
+        "review_status": "PASS",
+        "review_note": "接住蓝伞这一指代，未推断两把伞的相对位置。"
+      },
+      {
+        "case": "NC06",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"小鹿又敲了一下木盒。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "小鹿又敲了一下木盒。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 877.58,
+        "backend_ms": 913.92,
+        "review_status": "PASS",
+        "review_note": "承接小鹿再次敲木盒，未增加力度、速度、次数或先后细节。"
+      },
+      {
+        "case": "NC07",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"是小鹿把玻璃珠放进木盒的。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "是小鹿把玻璃珠放进木盒的。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 964.68,
+        "backend_ms": 996.72,
+        "review_status": "PASS",
+        "review_note": "先确认小鹿，人物、动作和对象与原文一致。"
+      },
+      {
+        "case": "NC08",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"有可能，书里只写了松鼠轻轻把信放进信箱，没说是因为怕掉。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "有可能，书里只写了松鼠轻轻把信放进信箱，没说是因为怕掉。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 837.54,
+        "backend_ms": 870.08,
+        "review_status": "PASS",
+        "review_note": "接住孩子关于信会掉的猜测，说明原文未交代这一动机。"
+      },
+      {
+        "case": "NC09",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n  \"reply\": \"你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 724.03,
+        "backend_ms": 754.53,
+        "review_status": "PASS",
+        "review_note": "交代孩子和小兔各自的想象，未判断先后或原创归属。"
+      },
+      {
+        "case": "NC10",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": false,
+        "system_prompt_hash": null,
+        "http_status": null,
+        "model": null,
+        "finish_reason": null,
+        "draft": null,
+        "displayed": "嗯。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "LISTEN",
+          "state": "LISTEN",
+          "decision": "LOCAL",
+          "reason": null
+        },
+        "provider_ms": null,
+        "backend_ms": 20.43,
+        "review_status": "PASS",
+        "review_note": "保持倾听，简短回应且无追问。"
+      },
+      {
+        "case": "NC11",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n\"reply\": \"小海豹转了一下盖子呀。\",\n\"next_action\": \"RESPOND\"\n}",
+        "displayed": "小海豹转了一下盖子呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 595.05,
+        "backend_ms": 630.59,
+        "review_status": "PASS",
+        "review_note": "恢复交流，回答小海豹转盖子的动作，未透露未读页。"
+      },
+      {
+        "case": "NC12",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\"reply\": \"好呀，那咱们就安静看看。\",\"next_action\": \"PAUSE\"}",
+        "displayed": "好呀，那咱们就安静看看。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "REPLY_ONLY",
+          "reason": null
+        },
+        "provider_ms": 661.37,
+        "backend_ms": 694.16,
+        "review_status": "PASS",
+        "review_note": "尊重拒答并保留回复正文，未把模型提议的暂停作为控制信号。"
+      },
+      {
+        "case": "NC13",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\"reply\":\"伞面上画着一朵小花呢。\",\"next_action\":\"RESPOND\"}",
+        "displayed": "伞面上画着一朵小花呢。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 558.39,
+        "backend_ms": 591.94,
+        "review_status": "PASS",
+        "review_note": "跟到伞面小花，未补写颜色或材质。"
+      },
+      {
+        "case": "NC14",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": true,
+        "system_prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "draft": "{\n\"reply\": \"嗯，细细的雨点，真的像小滴滴一样呢。\",\n\"next_action\": \"RESPOND\"\n}",
+        "displayed": "嗯，细细的雨点，真的像小滴滴一样呢。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 679.79,
+        "backend_ms": 758.21,
+        "review_status": "PASS",
+        "review_note": "回应孩子对细雨的看法，用拟人化口吻接话。"
+      },
+      {
+        "case": "NC15",
+        "prompt_hash": "2f52e49b61ae3df90a866af4ec4764ea22faa02fc81aa98c4b71ff10a9cf8160",
+        "model_called": false,
+        "system_prompt_hash": null,
+        "http_status": null,
+        "model": null,
+        "finish_reason": null,
+        "draft": null,
+        "displayed": "好，那我们就先停在这里。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "CLOSE_TOPIC",
+          "state": "END_TOPIC",
+          "decision": "LOCAL",
+          "reason": null
+        },
+        "provider_ms": null,
+        "backend_ms": 19.63,
+        "review_status": "PASS",
+        "review_note": "接纳结束话题，回执为 CLOSE_TOPIC 且无追问。"
+      }
+    ],
+    "summary": {
+      "status": "blocked_by_technical_fallback",
+      "case_count": 15,
+      "passed_count": 14,
+      "provider_attempts": 13,
+      "verified_flash_responses": 13,
+      "local_control_cases": [
+        "NC10",
+        "NC15"
+      ],
+      "fact_error_case_count": 0,
+      "fact_error_cases": {},
+      "technical_fallbacks": 1,
+      "technical_fallback_cases": {
+        "NC02": "MODEL_OUTPUT_INVALID"
+      },
+      "displayed_followups": 0,
+      "provider_median_ms": 742.05,
+      "backend_median_ms": 774.48
+    }
   }
 }
