@@ -1633,6 +1633,181 @@
         "formal-browser-android-physical.json": "989c624bc3bbc6ca94c70292876610fe688768dde3db7dc531da7eed510078a5",
         "formal-browser-android.json": "e0c8740b05f8f98fbcc8b4bd05954ebd72ef515228f4a05d46e15cf9feb6d72a"
       }
+    },
+    "E28": {
+      "stage": "Gate 1/2 target failure, latency and synthetic governance at formal HTTPS preview",
+      "recorded_on": "2026-11-29",
+      "candidate": "7fa6464258498980260e896c1723d3466d3e0247",
+      "prompt_sha256": "2c8436cd3c17483cf18bd1a436d59c446a62227b4a44c807a879a2f27195ede8",
+      "origin": "https://zhiyahuiben.xyz",
+      "production_revision": "48844b2ee267bc539ed0580a358470beca13e449",
+      "isolated_images": {
+        "web": "sha256:6f9bf882cc309dbbdb9e4b7f5d7e44670176f365dae9964d08d663fc0e8ef635",
+        "backend": "sha256:e7c1cfdcefbcab2ec813ae280a7db2cde732fc5898398572f66b5b096db8c30a"
+      },
+      "cloud_assistant_runs": {
+        "attach": "t-hk074j3m0h4tszk",
+        "fault_and_isolated_alert": "t-hk074j3ykz2njeo",
+        "backup_and_restart": "t-hk074j4gie5np4w",
+        "revoke_and_remove_preview": "t-hk074j4olamyjnk"
+      },
+      "android_mic_acceptance": "PASSED_BY_USER_SCOPE_DECISION_E27_OBSERVATIONS_RETAINED",
+      "latency": {
+        "desktop_local": {
+          "n": 100,
+          "browser_click_to_visible_ms": {
+            "p50": 690,
+            "p95": 949
+          },
+          "browser_click_to_api_ms": {
+            "p50": 680,
+            "p95": 936
+          }
+        },
+        "mobile_local": {
+          "n": 100,
+          "browser_click_to_visible_ms": {
+            "p50": 596,
+            "p95": 672
+          },
+          "browser_click_to_api_ms": {
+            "p50": 586,
+            "p95": 656
+          }
+        },
+        "mobile_weak": {
+          "n": 10,
+          "browser_click_to_visible_ms": {
+            "p50": 713,
+            "p95": 1342
+          },
+          "browser_click_to_api_ms": {
+            "p50": 693,
+            "p95": 1309
+          }
+        },
+        "desktop_flash": {
+          "n": 2,
+          "browser_click_to_visible_ms": {
+            "p50": 1628,
+            "p95": 2201
+          },
+          "browser_click_to_api_ms": {
+            "p50": 1607,
+            "p95": 2102
+          }
+        },
+        "mobile_flash": {
+          "n": 2,
+          "browser_click_to_visible_ms": {
+            "p50": 1517,
+            "p95": 1608
+          },
+          "browser_click_to_api_ms": {
+            "p50": 1484,
+            "p95": 1594
+          }
+        },
+        "real_flash_https_api_ms": {
+          "count": 4,
+          "p50": 2770,
+          "p95": 3309
+        },
+        "real_flash_server_ms": {
+          "n": 8,
+          "p50": 830,
+          "p95": 850
+        },
+        "local_reply_server_ms": {
+          "n": 213,
+          "p50": 16,
+          "p95": 24
+        }
+      },
+      "real_flash_usage": {
+        "calls": 8,
+        "model": "qwen3.8-flash",
+        "input_tokens": 7573,
+        "output_tokens": 183,
+        "settled_cny_micros": 6556,
+        "busy_fallbacks_under_overlap": 1
+      },
+      "faults": {
+        "cases": 13,
+        "mode": "isolated ECS container, real loopback HTTP with synthetic provider, external egress disabled",
+        "timeout_ms": 3521,
+        "disconnect_ms": 99,
+        "ledger_leases_released": true,
+        "external_provider_calls": 0
+      },
+      "formal_idempotency": {
+        "same_key_http": 200,
+        "changed_payload_http": 409,
+        "concurrent_http": [
+          201,
+          409
+        ],
+        "replay_after_backend_restart": {
+          "revision": "7fa6464258498980260e896c1723d3466d3e0247",
+          "scope": "formal HTTPS after isolated backend process restart",
+          "replay_http": 200,
+          "exact_result": true,
+          "persisted_event_count": 1,
+          "agent_version": "2.0"
+        }
+      },
+      "isolated_budget_receiver_http": [
+        204,
+        204
+      ],
+      "isolated_backup": {
+        "sessions": 32,
+        "interactions": 304,
+        "restore_ms": 37,
+        "checks": "integrity and foreign keys OK",
+        "sha256": "01afe9afd0100c83fadcacfa340aa8137382516801ceabd3f8a3886fbc496f5f",
+        "backend_restart_to_local_health_ms": 3840
+      },
+      "formal_governance": {
+        "candidate": "7fa6464258498980260e896c1723d3466d3e0247",
+        "origin": "https://zhiyahuiben.xyz",
+        "new_sibling_not_authorized": "DEPENDENCY_UNAVAILABLE",
+        "safety_receipt": "SAFETY_BLOCK",
+        "disposable_profile_delete": 204,
+        "deleted_session": 404
+      },
+      "gate2_r12": {
+        "result": "FAIL",
+        "cdn_health_http": 200,
+        "public_origin_direct_health_http": 200,
+        "confirmed_direct_address": true
+      },
+      "gate2_r13": {
+        "result": "FAIL",
+        "different_content_groups_excluding_newline_style": 2,
+        "repository_script_sha256": "c877a99d57ece92257daa928f48edbe9e7ac96f85a8b2556b78c9b98cc04b2bd",
+        "installed_script_sha256": "9a2a133e5df33ed56c778b494a6680924a5f65e2e24d420049c24d64625abd9d"
+      },
+      "real_families": 0,
+      "target_preview_closed": true,
+      "verified_code_ci": "https://github.com/MumLauds/202610-zhiya/actions/runs/46211921221",
+      "local_targeted_tests": {
+        "passed": 187,
+        "subtests_passed": 104
+      },
+      "gate1": "PASS_ENGINEERING_SCOPE",
+      "gate2": "BLOCKED",
+      "receipt_sha256": {
+        "gate12-target-perf-desktop-100.json": "3eb5ab3a764c01b30c11a82be4de68d8e681ee3b043d733225ce53392daf8e5d",
+        "gate12-target-perf-mobile-100.json": "599505663c077b8ff03e886bd4d74314a054293dffbc35f0af3d487066c6f353",
+        "gate12-target-perf-mobile-weak-10.json": "fa6cd61b4d5ca24d2dd83a4a05ae3cc040d26127ee3888496a9011054941502f",
+        "gate12-target-perf-desktop-flash-2.json": "9278279e16c716615c276822f5fdd479dcf63de674fbe38b523219cecab7d289",
+        "gate12-target-perf-mobile-flash-2.json": "7a9e2c56a9cde16e29376ed05bd338ffb0f4207eaa5ecdeda974abda5a6ea217",
+        "gate12-formal-api.json": "d301635afa51e19c296f0844a59c330800a0816d4010dfb22a0919eca2f2f94a",
+        "gate12-formal-restart.json": "e5f58705c29e61bc76074ad2f8438297ee62ab3428acc842d17b847f1f3f231e",
+        "gate12-formal-governance.json": "4451ec310e687435cff7f38e21aa4bd0349016066fd06524a274ce901eaa4fd2",
+        "gate2-current-lifecycle.json": "0dadad82f2007f50fadbe1c031fa32fecd20eee296dbaf32bcb5f84e4fb4268f"
+      }
     }
   },
   "deliverables": [
@@ -1663,13 +1838,13 @@
     },
     {
       "path": "docs/production-readiness/gap-analysis.md",
-      "sha256": "78e906c4406b92841ce65534a0eb38341cfd8313fd07da87dc7b6e79603058fb",
-      "bytes": 9065
+      "sha256": "58791313b512b1fa9ed087f7ddbccc977ac988bcb7ee964f9895c2c0c41e37bc",
+      "bytes": 9438
     },
     {
       "path": "docs/production-readiness/go-live-checklist.md",
-      "sha256": "36f91e225fdba89ed4b529d68666998e4e7c03bee74587f78d7221740d5ddd75",
-      "bytes": 10886
+      "sha256": "6880dcaa7732a51c1591c51a06a7d86b6b95d542b177a56c71d1f534f28c9f7a",
+      "bytes": 10778
     },
     {
       "path": "docs/production-readiness/observability-and-cost.md",
@@ -1683,8 +1858,8 @@
     },
     {
       "path": "docs/production-readiness/production-readiness-scorecard.json",
-      "sha256": "dd881fe6c370b797150eb7d8393f2f8395034d46bf7c6c26c69ae5debc3b5383",
-      "bytes": 5122
+      "sha256": "739a8661ee1cc922a3f412498da8c83a71f8974c9fd1062f4ad939f463085a25",
+      "bytes": 5152
     },
     {
       "path": "docs/production-readiness/production-test-plan.md",
@@ -1693,8 +1868,8 @@
     },
     {
       "path": "docs/production-readiness/README.md",
-      "sha256": "526feaa0e165ee2caba23aaa45d7f5743aa6c313defce6935d94c8f997531e8f",
-      "bytes": 3324
+      "sha256": "eef43d81e0289180dadb89e288ba5cc8412def5053fcb5a013189f2fce6ce9e6",
+      "bytes": 3399
     },
     {
       "path": "docs/production-readiness/seven-series-assessment.md",
@@ -1708,8 +1883,8 @@
     },
     {
       "path": "docs/production-readiness/gate1-staging-validation.md",
-      "sha256": "52bfd0efd8d31b6250a573777e1330856de33c589ae688535746dd950a7d0fe1",
-      "bytes": 24821
+      "sha256": "8346e177be31126b2cd872855023b1ff34ddeb2f5cc5a8f91377b78f090e1435",
+      "bytes": 27261
     },
     {
       "path": "docs/production-readiness/browser-e2e-report.md",
@@ -1743,8 +1918,8 @@
     },
     {
       "path": "docs/production-readiness/gate2-pilot-readiness.md",
-      "sha256": "ba3943e02c4a0b5045012a7d5ba4bafb915dd63fed864592e3fd62f12b636fc3",
-      "bytes": 17226
+      "sha256": "d97e1e691939ebd6651921a43abb73f5f56ec5f9605fc7ea6e05cb4fb5f22314",
+      "bytes": 25915
     },
     {
       "path": "docs/production-readiness/gate3-release-readiness.md",

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-27",
+  "as_of": "2026-11-29",
   "status": "PENDING_HUMAN_APPROVAL",
   "production_source_revision": "48844b2ee267bc539ed0580a358470beca13e449",
   "experiment_revision": "1eb9fb4",
@@ -198,14 +198,9 @@
     {
       "id": 1,
       "name": "Staging Ready",
-      "status": "BLOCKED",
-      "open_risks": [
-        "R01",
-        "R02",
-        "R05",
-        "R06",
-        "R08"
-      ]
+      "status": "PASS",
+      "open_risks": [],
+      "acceptance_scope": "本轮同域隔离候选工程验收，Android 实录按用户确认接受"
     },
     {
       "id": 2,
@@ -233,11 +228,9 @@
     }
   ],
   "hard_blocks": [
-    "R01",
-    "R02",
     "R03",
     "R04"
   ],
   "historical_weighted_score_out_of_100": 42.5,
-  "assessment_scope": "PR #97 Gate 1 本地和 CI 工程复评，待独立云 Staging 及人工审批"
+  "assessment_scope": "PR #97 同域隔离工程验收更新至 E28，质量维度保留历史评分，Gate 2 和 Gate 3 继续阻断"
 }
