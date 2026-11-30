@@ -5,7 +5,9 @@ import json
 import logging
 import re
 import sqlite3
+import time
 import unicodedata
+from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import cached_property
@@ -77,8 +79,9 @@ DENIES_EARLIER_MENTION = re.compile(
     r"你(?:刚才|之前|先前)?(?:并)?没(?:有)?(?:说过|提过|提到|讲过))"
 )
 AFFIRMS_EARLIER_MENTION = re.compile(
-    r"你(?:(?:之前|先前|刚才|刚刚|前面|先|上次)(?:也|已经)?(?:说|提|讲)(?:过|了|到)|"
-    r"(?:也|已经)?(?:说|提|讲)过)"
+    r"你(?:(?:之前|先前|刚才|刚刚|前面|先|上次)(?:也|已经)?(?:说|提|讲|想)(?:过|了|到|出来)|"
+    r"(?:也|已经)?(?:说|提|讲|想)过)|"
+    r"(?<!不)是(?:由)?你(?:之前|先前|刚才|刚刚|前面|先|上次)?(?:说|提|讲|想)(?:过|到|出来|起)?的"
 )
 IDEA_SOURCE_QUESTION = re.compile(
     r"(?:这个|那个|这把|那把)?([^，。！？!?；;\s]{2,16}?)是我(?:刚才)?(?:说|想)的"
@@ -266,6 +269,7 @@ class Context:
     _input_projection: InputProjection | None = field(default=None, repr=False)
     provider_blocker: str | None = None
     current_page_quotes: tuple[str, ...] | None = field(default=None, repr=False)
+    consent_generation: str | None = field(default=None, repr=False)
 
     @cached_property
     def input_projection(self) -> InputProjection:
@@ -299,7 +303,8 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
     evidence = BookEvidenceIndex((page, text, source_ref if reviewed_library else None)
                                  for page, text, source_ref in pages)
     material = evidence.context(current, prior, projection.text or "")
-    visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>? AND created_at>=?
+    # Millisecond ties do not establish that an event followed the current grant.
+    visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>? AND created_at>?
         AND event_type IN ('ANSWER','ASK') AND result_status='SUCCESS'
         AND json_extract(response_json,'$.data.agentReceipt.version')=?"""
     visit_params = (session_id, version, current, arrival, history_since, AGENT_VERSION)
@@ -439,6 +444,15 @@ def action_words(text: str) -> str:
     return re.sub(r"(?:了呀|了|啦|呀)$", "", ACTION_COUNT.sub("", text))
 
 
+def action_evidence_clauses(quotes: tuple[str, ...]) -> Iterator[str | None]:
+    for sentence in re.findall(r'[^。！？!?]+(?:[。！？!?]+[”」』"]*)?', "。".join(quotes)):
+        if "？" in sentence or "?" in sentence:
+            yield None  # A question also interrupts adjacent pronoun resolution.
+        else:
+            # Keep speech introductions attached to the quoted clause.
+            yield from re.split(r'[，,。！!；;][”」』"]*', sentence)
+
+
 def repeated_action_supported(actor: str, action: str, current_quotes: tuple[str, ...]) -> bool:
     if not actor or actor in ACTOR_PRONOUNS:
         return False
@@ -446,7 +460,10 @@ def repeated_action_supported(actor: str, action: str, current_quotes: tuple[str
     earlier_match = False
     adjacent_match = False
     elided_object = None
-    for clause in re.split(r"[，,。！？!?；;：:]", "。".join(current_quotes)):
+    for clause in action_evidence_clauses(current_quotes):
+        if clause is None:
+            adjacent_match = False
+            continue
         clause = clause.strip()
         if not clause or EVENT_GAP.fullmatch(clause):
             continue
@@ -599,9 +616,10 @@ class YayaAgent:
         history_since = (consent["granted_at"] or 0) if consent else 0
         context = reading_context(db, row, input_text, arrival, questions, credential=credential,
                                   history_since=history_since)
-        if (context.allow_provider and self.settings.mode != "off"
-                and not ledger.input_consent_active(db, row["profile_id"])):
-            return replace(context, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED")
+        if context.allow_provider and self.settings.mode != "off":
+            if not consent or consent["expires_at"] <= int(time.time() * 1000):
+                return replace(context, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED")
+            return replace(context, consent_generation=consent["consent_generation"])
         return context
 
     def guidance(self, feedback: str, *, child_mode: bool, page_text: str, age_band: str, used=()) -> AgentResult:
@@ -669,6 +687,7 @@ class YayaAgent:
 
         reservation = asyncio.create_task(run_in_threadpool(
             ledger.reserve_or_reason, self.settings, request_id, guardian, session, ceiling, context.child_profile_id,
+            context.consent_generation,
         ))
         try:
             denial = await asyncio.shield(reservation)
@@ -687,13 +706,24 @@ class YayaAgent:
             return record(fallback(denial))
 
         usage = None
+        dispatch_blocker = None
 
         def receive_provider_id(provider_id: str):
             nonlocal usage
             usage = ModelReply("", request_id=provider_id)
 
         async def generate():
-            nonlocal usage
+            nonlocal usage, dispatch_blocker
+            try:
+                active = await run_in_threadpool(
+                    ledger.dispatch_consent_active, context.child_profile_id, context.consent_generation,
+                )
+            except sqlite3.Error:
+                dispatch_blocker = "BUDGET_LEDGER_UNAVAILABLE"
+                return None
+            if not active:
+                dispatch_blocker = "PROFILE_CONSENT_REQUIRED"
+                return None
             try:
                 usage = await self.gateway.generate_detailed(
                     input_text=text, context_text=outbound, system_prompt=PROMPT, json_schema=TURN_SCHEMA,
@@ -707,7 +737,9 @@ class YayaAgent:
 
         try:
             reply = await until_disconnect(generate, disconnected)
-            if reply is None:
+            if dispatch_blocker:
+                outcome = fallback(dispatch_blocker)
+            elif reply is None:
                 outcome = fallback("CLIENT_DISCONNECTED", upstream=usage)
             else:
                 quotes = (*context.material["currentQuotes"],
@@ -725,8 +757,9 @@ class YayaAgent:
             record(fallback("CLIENT_DISCONNECTED", upstream=usage))
             raise
         finally:
-            actual = (self.settings.cost_micros(usage.prompt_tokens, usage.completion_tokens)
-                      if usage and usage.prompt_tokens and usage.completion_tokens is not None else None)
+            actual = 0 if dispatch_blocker else None
+            if usage and usage.prompt_tokens and usage.completion_tokens is not None:
+                actual = self.settings.cost_micros(usage.prompt_tokens, usage.completion_tokens)
             await settle(actual)
             if actual is not None and actual > ceiling:
                 logger.warning("yaya request_id=%s outcome=BUDGET_ESTIMATE_OVERRUN reserved_micros=%d settled_micros=%d",

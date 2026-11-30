@@ -27,6 +27,12 @@ def usage_db(tmp_path, monkeypatch, seed_yaya_consents):
     return path
 
 
+def authorized_context(text, material):
+    with closing(ledger.connect()) as db:
+        generation = ledger.input_consent(db, 3)["consent_generation"]
+    return Context(text, (), material, allow_provider=True, child_profile_id=3, consent_generation=generation)
+
+
 @pytest.mark.parametrize(("value", "micros"), [("0.8", 800_000), ("2.7", 2_700_000), ("1.250001", 1_250_001)])
 def test_rate_unit_and_rounding(value, micros):
     assert rate_micros(value) == micros
@@ -115,8 +121,7 @@ def test_provider_reserves_then_settles_from_usage(usage_db, fault, expected_rea
     async def run():
         async with ModelGateway(model, transport=httpx.MockTransport(provider)) as gateway:
             agent = YayaAgent(settings, gateway)
-            context = Context(child_expression, (), {"currentQuotes": ["松鼠把信放进信箱。"]},
-                              allow_provider=True, child_profile_id=3)
+            context = authorized_context(child_expression, {"currentQuotes": ["松鼠把信放进信箱。"]})
             result = await agent.turn(context, request_id="call", guardian=1, session=2, disconnected=connected)
             if fault in {"timeout", "overrun"}:
                 denied = await agent.turn(context, request_id="next", guardian=1, session=2, disconnected=connected)
@@ -173,7 +178,7 @@ def test_denied_reservations_keep_their_reason_and_do_not_dispatch(usage_db, rea
         )) as gateway:
             material = {"currentQuotes": ["字" * 9000 if reason == "CONTEXT_LIMIT" else "小熊戴着蓝色帽子。"]}
             return await YayaAgent(settings, gateway).turn(
-                Context("帽子是什么颜色？", (), material, allow_provider=True, child_profile_id=3),
+                authorized_context("帽子是什么颜色？", material),
                 request_id="denied", guardian=1, session=2, disconnected=connected,
             )
 
@@ -183,17 +188,37 @@ def test_denied_reservations_keep_their_reason_and_do_not_dispatch(usage_db, rea
         assert db.execute("SELECT call_id FROM yaya_agent_calls").fetchall() == ([("prior",)] if prior_call else [])
 
 
-@pytest.mark.parametrize("change", ["revoked", "expired"])
-def test_stale_context_rechecks_consent_at_reservation(usage_db, change):
+@pytest.mark.parametrize("change", ["revoked", "expired", "regranted", "regranted-after-reservation"])
+def test_stale_context_cannot_dispatch_with_changed_consent(usage_db, monkeypatch, change):
     model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                      model_api_key="synthetic-key", model_name=MODEL)
     settings = YayaSettings(mode="allowlist", guardians=frozenset({1}), model=model, ledger_secret="x" * 32,
                             model_input_profiles=frozenset({(1, 3)}))
-    with closing(sqlite3.connect(usage_db)) as db:
+    with closing(ledger.connect()) as db:
         assert ledger.input_consent_active(db, 3)
-    context = Context("帽子是什么颜色？", (), {"currentQuotes": ["小熊戴着蓝色帽子。"]},
-                      allow_provider=True, child_profile_id=3)
-    if change == "revoked":
+        granted_at = ledger.input_consent(db, 3)["granted_at"]
+    context = authorized_context("帽子是什么颜色？", {
+        "currentQuotes": ["小熊戴着蓝色帽子。"], "recentAssistantReplies": ["刚才我们在看小熊。"],
+    })
+
+    def regrant():
+        ledger.revoke_input_consent(1, 3)
+        # Even grants in the same clock tick must have distinct identities.
+        ledger.grant_input_consent(1, 3, 4_102_444_800_000, now_ms=granted_at)
+
+    if change == "regranted-after-reservation":
+        original_reserve = ledger.reserve_or_reason
+
+        def reserve_then_regrant(*args):
+            result = original_reserve(*args)
+            assert result is None
+            regrant()
+            return result
+
+        monkeypatch.setattr(ledger, "reserve_or_reason", reserve_then_regrant)
+    elif change == "regranted":
+        regrant()
+    elif change == "revoked":
         ledger.revoke_input_consent(1, 3)
     else:
         with closing(sqlite3.connect(usage_db)) as db, db:
@@ -212,7 +237,8 @@ def test_stale_context_rechecks_consent_at_reservation(usage_db, change):
     outcome = asyncio.run(run())
     assert (outcome.decision, outcome.reason) == ("FALLBACK", "PROFILE_CONSENT_REQUIRED")
     with closing(sqlite3.connect(usage_db)) as db:
-        assert db.execute("SELECT count(*) FROM yaya_agent_calls").fetchone() == (0,)
+        rows = db.execute("SELECT settled_micros, lease_until FROM yaya_agent_calls").fetchall()
+    assert rows == ([(0, 0)] if change == "regranted-after-reservation" else [])
 
 
 @pytest.mark.parametrize(("daily", "concurrency"), [(100, 6), (1000, 1)])
@@ -277,8 +303,7 @@ def test_incomplete_body_keeps_provider_id_and_releases_budget_lease(usage_db, c
 
     async def run():
         async with ModelGateway(model, transport=httpx.MockTransport(provider)) as gateway:
-            context = Context("松鼠做了什么？", (), {"currentQuotes": ["松鼠把信放进信箱。"]},
-                              allow_provider=True, child_profile_id=3)
+            context = authorized_context("松鼠做了什么？", {"currentQuotes": ["松鼠把信放进信箱。"]})
             return await YayaAgent(settings, gateway).turn(
                 context, request_id="slow", guardian=1, session=2, disconnected=disconnected,
             )
@@ -317,8 +342,7 @@ def test_cancellation_waits_for_reservation_then_releases_lease(usage_db, monkey
         async with ModelGateway(model, transport=httpx.MockTransport(
             lambda _: pytest.fail("Cancelled reservation reached the provider")
         )) as gateway:
-            context = Context("松鼠做了什么？", (), {"currentQuotes": ["松鼠把信放进信箱。"]},
-                              allow_provider=True, child_profile_id=3)
+            context = authorized_context("松鼠做了什么？", {"currentQuotes": ["松鼠把信放进信箱。"]})
             task = asyncio.create_task(YayaAgent(settings, gateway).turn(
                 context, request_id="cancel-reserve", guardian=1, session=2, disconnected=connected,
             ))

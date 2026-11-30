@@ -414,7 +414,7 @@ def test_yaya2_child_session_keeps_reviewed_short_answer_contract(child_guidance
     mock_turn.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["C4", "NC09", "long-history", "regranted"])
+@pytest.mark.parametrize("case", ["C4", "C4-said", "C4-imagined", "NC09", "long-history", "regranted"])
 def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch, case):
     from app.db import yaya_agent as yaya_db
     from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
@@ -424,7 +424,7 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
     client, headers, path, sid = started_session
     book_imagination = "小兔想象黄色叶子是一床小被子。"
     child_mentioned = case in {"NC09", "long-history"}
-    if case != "C4":
+    if not case.startswith("C4"):
         page_text = "小兔想象一片黄色叶子是一床小被子。"
         history = [("我也觉得它是小被子。", "你也把那片叶子当成可以盖的小被子呀。")]
         question = "那个小被子是我说的还是小兔说的？"
@@ -440,7 +440,12 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
             ("书里也说木盒是月亮船吗？", "书里写的是小兔把黄色叶子想象成一床小被子。"),
         ]
         question = "那个小被子是我说的还是小兔想的？"
-        draft = "你之前提过小被子，书里的小兔也想象过一床小被子呀。"
+        attribution = {
+            "C4": "你之前提过小被子",
+            "C4-said": "小被子是你刚才说的",
+            "C4-imagined": "小被子是你先想到的",
+        }[case]
+        draft = f"{attribution}，书里的小兔也想象过一床小被子呀。"
         expected = f"书里写的是「{book_imagination.rstrip('。')}」。"
     yaya_db.install()
     with closing(sqlite3.connect(path)) as db, db:

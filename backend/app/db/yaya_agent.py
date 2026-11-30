@@ -6,18 +6,21 @@ import math
 import time
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
+from uuid import uuid4
 
 from app.db.connection import connect
 from app.services.yaya_agent_config import AGENT_VERSION, DEFAULT_MODEL_TIMEOUT_SECONDS, YayaSettings
 
 logger = logging.getLogger("zhiya.yaya_agent")
+_ANY_CONSENT_GENERATION = object()
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS yaya_agent_input_consents (
        profile_id INTEGER PRIMARY KEY REFERENCES child_profiles(id) ON DELETE CASCADE,
        expires_at INTEGER NOT NULL CHECK (expires_at > 0),
        granted_at INTEGER,
-       notice_version TEXT
+       notice_version TEXT,
+       consent_generation TEXT
     )""",
     """CREATE TABLE IF NOT EXISTS yaya_agent_budget_warnings (day TEXT PRIMARY KEY)""",
     """CREATE TABLE IF NOT EXISTS yaya_agent_sessions (
@@ -41,6 +44,8 @@ def install_input_consents(db):
         db.execute("ALTER TABLE yaya_agent_input_consents ADD COLUMN granted_at INTEGER")
     if "notice_version" not in columns:
         db.execute("ALTER TABLE yaya_agent_input_consents ADD COLUMN notice_version TEXT")
+    if "consent_generation" not in columns:
+        db.execute("ALTER TABLE yaya_agent_input_consents ADD COLUMN consent_generation TEXT")
 
 
 def install():
@@ -93,11 +98,12 @@ def grant_input_consent(guardian_id: int, profile_id: int, expires_at: int, *,
     with _consent_transaction(connection) as db:
         install_input_consents(db)
         updated = db.execute(
-            """INSERT INTO yaya_agent_input_consents(profile_id, expires_at, granted_at, notice_version)
-               SELECT id, ?, ?, ? FROM child_profiles WHERE id=? AND guardian_id=?
+            """INSERT INTO yaya_agent_input_consents(profile_id, expires_at, granted_at, notice_version, consent_generation)
+               SELECT id, ?, ?, ?, ? FROM child_profiles WHERE id=? AND guardian_id=?
                ON CONFLICT(profile_id) DO UPDATE SET expires_at=excluded.expires_at,
-               granted_at=excluded.granted_at, notice_version=excluded.notice_version""",
-            (expires_at, now if notice_version else None, notice_version, profile_id, guardian_id),
+               granted_at=excluded.granted_at, notice_version=excluded.notice_version,
+               consent_generation=excluded.consent_generation""",
+            (expires_at, now, notice_version, uuid4().hex, profile_id, guardian_id),
         )
         if updated.rowcount != 1:
             raise ValueError("Input consent requires an owned profile")
@@ -114,11 +120,17 @@ def revoke_input_consent(guardian_id: int, profile_id: int, *, connection=None):
         )
 
 
-def input_consent_active(db, profile_id: int) -> bool:
-    return db.execute(
-        "SELECT 1 FROM yaya_agent_input_consents WHERE profile_id=? AND expires_at>?",
+def input_consent_active(db, profile_id: int, generation=_ANY_CONSENT_GENERATION) -> bool:
+    row = db.execute(
+        "SELECT consent_generation FROM yaya_agent_input_consents WHERE profile_id=? AND expires_at>?",
         (profile_id, int(time.time() * 1000)),
-    ).fetchone() is not None
+    ).fetchone()
+    return row is not None and (generation is _ANY_CONSENT_GENERATION or generation == row[0])
+
+
+def dispatch_consent_active(profile_id: int, generation: str | None) -> bool:
+    with closing(connect(timeout=0.2)) as db:
+        return input_consent_active(db, profile_id, generation)
 
 
 def purge_expired(db, settings: YayaSettings, today: date):
@@ -128,7 +140,7 @@ def purge_expired(db, settings: YayaSettings, today: date):
 
 
 def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
-                      ceiling_micros: int, profile_id: int) -> str | None:
+                      ceiling_micros: int, profile_id: int, consent_generation=_ANY_CONSENT_GENERATION) -> str | None:
     """Return a refusal reason, or None after atomically recording a reservation."""
     if ceiling_micros <= 0:
         return "BUDGET_LIMIT"
@@ -137,7 +149,7 @@ def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, se
     with closing(connect(timeout=0.2)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         # Serialize admission with revocation; the earlier reading context can be stale.
-        if not input_consent_active(db, profile_id):
+        if not input_consent_active(db, profile_id, consent_generation):
             return "PROFILE_CONSENT_REQUIRED"
         now = time.time()
         today = datetime.fromtimestamp(now, timezone.utc).date()

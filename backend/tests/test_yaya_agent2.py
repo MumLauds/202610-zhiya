@@ -162,6 +162,18 @@ def test_child_repetition_is_not_confirmation_from_the_book(child, quotes, draft
      "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
     (("小鹿敲了一下木盒。",), ("小鹿又敲了一下木盒。",),
      "咚，小鹿又敲了一下木盒。", "咚，小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。", "小兔问：小鹿又敲了一下木盒？"), (),
+     "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。小鹿又敲了一下木盒？",), (),
+     "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。", "小兔说：小鹿敲了一下木盒。"), (),
+     "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。", "小兔问：是风吗？", "它又敲了一下木盒。"), (),
+     "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。小鹿又敲了一下木盒？小鹿又敲了一下木盒！",), (),
+     "小鹿又敲了一下木盒。", "小鹿又敲了一下木盒。"),
+    (("小鹿敲了一下木盒。小兔问：「小鹿又敲了一下木盒？」小鹿又敲了一下木盒。",), (),
+     "小鹿又敲了一下木盒。", "小鹿又敲了一下木盒。"),
 ])
 def test_repeated_action_requires_same_actor_action_and_object_on_current_page(current, older, draft, expected):
     outcome = project(
@@ -208,8 +220,11 @@ def test_rejects_denial_of_verified_child_phrase(reply):
     assert project(draft, ()).reply == reply
 
 
-def test_child_phrase_can_have_two_confirmed_attributions():
-    reply = "你刚才说过小被子，书里的小兔也把叶子想象成了小被子。"
+@pytest.mark.parametrize("reply", [
+    "你刚才说过小被子，书里的小兔也把叶子想象成了小被子。",
+    "小被子是你刚才说的，书里的小兔也把叶子想象成了小被子。",
+])
+def test_child_phrase_can_have_two_confirmed_attributions(reply):
     draft = ModelReply(json.dumps({"reply": reply, "next_action": "RESPOND"}))
     assert project(draft, (), child_mentioned_phrase=True).reply == reply
 
@@ -440,6 +455,7 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     ("other_version", None),
     ("previous_visit", None),
     ("before_consent", None),
+    ("consent_timestamp_tie", None),
 ])
 def test_idea_attribution_searches_only_confirmed_child_turns_on_current_visit(location, expected):
     row = {"id": 1, "version_id": 11, "current_page_no": 2, "carried_prefix_page_count": 0,
@@ -475,7 +491,7 @@ def test_idea_attribution_searches_only_confirmed_child_turns_on_current_visit(l
             1 if location == "other_page" else 2, status,
             receipt("你看到小被子呀。" if location == "assistant" else "我听见啦。", decision=decision, action=action),
             None if location == "assistant" else old_input,
-            5 if location == "before_consent" else turn_id,
+            {"before_consent": 5, "consent_timestamp_tie": 6, "older": 7}.get(location, turn_id),
         ))
         after = reading_context(db, row, question, 5, (), history_since=6)
     assert after.material["earlierChildPhrase"] == expected
@@ -527,6 +543,8 @@ def test_authorized_provider_receives_minimized_distinct_child_expressions(tmp_p
     yaya_db.install()
     allowed, not_authorized, session, profile = 78012345, 98912345, 89312345, 56412345
     seed_yaya_consents(db_path, (allowed, profile))
+    with closing(yaya_db.connect()) as db:
+        generation = yaya_db.input_consent(db, profile)["consent_generation"]
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-provider-key", model_name=MODEL)
     settings = YayaSettings(mode="allowlist", guardians=frozenset({allowed, not_authorized}), model=config,
@@ -577,7 +595,8 @@ def test_authorized_provider_receives_minimized_distinct_child_expressions(tmp_p
         async with ModelGateway(config, transport=httpx.MockTransport(provider)) as gateway:
             agent = YayaAgent(settings, gateway)
             for i, expression in enumerate(expressions):
-                context = Context(expression, (), material, allow_provider=True, child_profile_id=profile)
+                context = Context(expression, (), material, allow_provider=True, child_profile_id=profile,
+                                  consent_generation=generation)
                 assert local_turn(context) is None
                 result = await agent.turn(context, request_id=f"prompt-{i}", guardian=allowed, session=session,
                                           disconnected=connected)
