@@ -60,6 +60,24 @@ def test_feedback_requires_a_displayable_question(started_session, status, text,
             assert db.execute("SELECT revision FROM reading_sessions WHERE id = ?", (sid,)).fetchone()[0] == 1
 
 
+@pytest.mark.parametrize("excerpt", ["小兔打开雨伞", "尚未翻到的地方", "未经原文支持的猜测"])
+def test_parent_initial_invitation_verifies_current_page_excerpt(started_session, guidance_model, excerpt):
+    client, headers, path, sid = started_session
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_pages SET body_text='尚未翻到的地方。' WHERE version_id=11 AND page_no=2")
+    proposed = f"“{excerpt}”，看到这里你有什么感觉？"
+    guidance_model.return_value = ModelGenerateResult(success=True, text=proposed)
+    response = guidance(client, headers, sid, "invitation")
+    assert response.status_code == 201, response.text
+    result = response.json()["data"]
+    assert result["status"] == "GENERATED"
+    if excerpt == "小兔打开雨伞":
+        assert result["outputText"] == proposed
+    else:
+        assert excerpt not in result["outputText"] and result["outputText"].endswith("？")
+    assert "尚未翻到的地方" not in guidance_model.await_args.args[0].context_text
+
+
 def test_story_question_replay_readback_and_answer_audio(started_session, guidance_model, env, monkeypatch):
     client, headers, path, sid = started_session
     _, other, _ = env
@@ -91,6 +109,7 @@ def test_story_question_replay_readback_and_answer_audio(started_session, guidan
     detail = client.get(url).json()["data"]
     assert detail["session"]["revision"] == 2 and len(detail["events"]) == 2
     assert detail["events"][1]["eventType"] == "ASK" and detail["events"][1]["outputText"] == page_text
+    assert "inputText" not in detail["events"][1]
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT input_text FROM interaction_events WHERE id=?", (answer["interactionEventId"],)).fetchone() == (payload["inputText"],)
         assert db.execute("SELECT knowledge_item_id FROM event_evidence WHERE event_id=?", (answer["interactionEventId"],)).fetchone() == (81,)

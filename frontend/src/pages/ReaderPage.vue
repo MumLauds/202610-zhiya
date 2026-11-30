@@ -4,6 +4,7 @@ import { vModalFocus } from '../components/modalFocus'
 import { approvedBranchesAt } from '../data/readingBranches'
 import FlipBook from '../components/FlipBook.vue'
 import YayaAvatar from '../components/YayaAvatar.vue'
+import ReaderConversation from '../components/ReaderConversation.vue'
 import { synthesize, transcribe } from '../api/voice'
 import { describeApiError } from '../api/client'
 import { readingProfileKey, recordPlanActivity } from '../data/readingPlan'
@@ -165,18 +166,6 @@ const showParentFollowup = computed(() => props.authenticated && !props.session?
 const currentQuestion = computed(() => showParentFollowup.value
   ? latestReadingQuestion(pageEvents.value, guidanceQuestion.value) : guidanceQuestion.value)
 const quietAnswer = computed(() => holdsYayaPrompt(savedAnswer.value, currentQuestion.value))
-const previousAnswer = computed(() => showParentFollowup.value && !questionSkipped.value && !questionBlocked.value
-  && currentQuestion.value?.interactionEventId >= savedAnswer.value?.interactionEventId)
-const answerFollowup = computed(() => {
-  const question = currentQuestion.value
-  return question?.eventType === 'ANSWER' && previousAnswer.value ? question.outputText : ''
-})
-const answerReply = computed(() => {
-  const { replyText, followupQuestion } = savedAnswer.value || {}
-  return replyText && followupQuestion && replyText.endsWith(followupQuestion)
-    ? replyText.slice(0, -followupQuestion.length).trimEnd()
-    : replyText
-})
 const answerViewKey = computed(() => `${props.session?.readingSessionId}:${pageIndex.value}:${currentPage.value?.pageNumber}`)
 const pendingAnswerView = shallowRef(null)
 const replyProgress = useYayaReplyProgress()
@@ -187,9 +176,15 @@ const retryableAnswer = computed(() => props.authenticated && props.session?.mod
   ? timedOutReadingTurn(props.events.at(-1), currentPage.value?.pageNumber) : null)
 const answerPending = computed(() => pendingAnswerView.value?.view === answerViewKey.value
   && !pendingAnswerView.value.isStoryQuestion)
-const answerText = computed(() => {
-  if (props.session?.preview) return previewAnswer.value
-  return props.authenticated ? savedAnswer.value?.inputText : ''
+const conversationEvents = computed(() => {
+  if (props.session?.preview) return [
+    { interactionEventId: 'preview-question', eventType: 'QUESTION', outputText: currentPage.value?.question },
+    ...(previewAnswer.value ? [{
+      interactionEventId: 'preview-answer', eventType: 'ANSWER', inputText: previewAnswer.value,
+      replyText: currentPage.value?.answer,
+    }] : []),
+  ]
+  return pageEvents.value
 })
 const currentBranches = computed(() => approvedBranchesAt(props.book?.branches, currentPage.value?.pageNumber))
 const navigationLocked = computed(() => edgeTurnBusy.value || turnBusy.value || interactionBusy.value || props.syncRequired)
@@ -311,7 +306,7 @@ watch(
     mediaAllowed.value,
     props.syncRequired,
   ],
-  () => { void ensurePageQuestion() },
+  () => { if (!showParentFollowup.value) void ensurePageQuestion() },
   { immediate: true },
 )
 
@@ -860,7 +855,9 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
         </div>
 
         <div class="flipbook-stage">
-          <div class="reader-book-area">
+          <div class="reader-book-area" tabindex="0" aria-label="绘本，可用左右方向键翻页"
+               @keydown.left.self.prevent="pageIndex > 0 && !navigationLocked && turnPage(pageIndex - 1)"
+               @keydown.right.self.prevent="canTurnNext && turnPage(pageIndex + 1)">
             <FlipBook
               ref="flipBook"
               :key="`${session.readingSessionId}-${reviewingHistory}`"
@@ -889,9 +886,6 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
 
       <aside class="reader-side">
         <section class="side-card narration-card">
-          <div v-if="session.status !== 'FINISHED'" class="reader-mascot"><span class="reader-foliage" aria-hidden="true"></span>
-            <YayaAvatar :media="avatarMedia" :speaking="previewSpeaking" :listening="voiceState === 'recording'" :thinking="!!pendingAnswerView || guidanceLoading" />
-          </div>
           <h2><span class="reader-card-icon reader-card-icon--book" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/></svg></span> 阅读模式</h2>
           <div class="reader-mode-options" role="group" aria-label="阅读模式">
             <button type="button" :aria-pressed="!narrationSelected" @click="stopNarration">
@@ -908,30 +902,22 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           <p v-if="audioMessage" class="narration-status" role="status">{{ audioMessage }}</p>
         </section>
         <section class="side-card question-card">
-          <h2><span class="reader-card-icon reader-card-icon--question" aria-hidden="true">?</span> 共读小提问</h2>
-          <p v-if="session.preview">{{ currentPage?.question || '看看这一页，你发现了什么？' }}</p>
-          <p v-else-if="questionSkipped">这一页的提问已跳过，可以继续翻页。</p>
-          <p v-else-if="questionBlocked">{{ latestGuidanceEvent.outputText || '这个问题先请家长和孩子一起聊一聊。' }}</p>
-          <p v-else-if="!quietAnswer && currentQuestion && !answerFollowup">{{ currentQuestion.outputText }}</p>
-          <p v-else-if="guidanceLoading">正在根据这一页生成问题…</p>
-          <p v-else-if="!quietAnswer && !answerFollowup">看看这一页，你发现了什么？</p>
+          <div class="reader-chat-heading">
+            <h2><span class="reader-card-icon reader-card-icon--question" aria-hidden="true">…</span> 和芽芽聊聊</h2>
+            <div v-if="session.status !== 'FINISHED'" class="reader-mascot">
+              <YayaAvatar :media="avatarMedia" :speaking="previewSpeaking" :listening="voiceState === 'recording'" :thinking="!!pendingAnswerView || guidanceLoading" />
+            </div>
+          </div>
+          <ReaderConversation :events="conversationEvents" :visit-key="answerViewKey" />
+          <p v-if="questionSkipped" class="question-saved" role="status">这一页的提问已跳过，可以继续翻页。</p>
+          <p v-else-if="questionBlocked && !latestGuidanceEvent.outputText" class="question-saved" role="status">这个问题先请家长和孩子一起聊一聊。</p>
+          <p v-else-if="guidanceLoading && !currentQuestion" class="question-saved" role="status">芽芽正在想……</p>
+          <p v-else-if="!session.preview && !currentQuestion && !savedAnswer && !storyAnswer && !guidanceError" class="reader-chat-empty">看到什么，想到什么，都可以和芽芽说。</p>
           <p v-if="guidanceError" class="question-error" role="alert">{{ guidanceError }}</p>
-          <p v-if="answerText" class="question-saved"><strong>{{ previousAnswer ? '上一轮回答：' : '孩子的回答：' }}</strong>{{ answerText }}</p>
-          <p v-else-if="savedAnswer" class="question-saved" role="status">本页回答已保存。</p>
-          <div role="status">
-            <p v-if="answerPending" class="question-reply">{{ replyProgressMessage }}</p>
-            <p v-else-if="authenticated && savedAnswer && !isYayaTimeout(savedAnswer)" class="question-reply"><strong>芽芽：</strong>{{ answerReply || '谢谢你分享！' }}</p>
-            <p v-else-if="session.preview && previewAnswer" class="question-reply"><strong>芽芽：</strong>{{ currentPage?.answer || '我们一起看看图里发生了什么吧。' }}</p>
-            <p v-if="!answerPending && answerStatus" class="question-saved">{{ answerStatus }}</p>
-            <p v-if="!quietAnswer && answerFollowup" class="question-followup"><strong>芽芽追问：</strong>{{ answerFollowup }}</p>
-          </div>
+          <p v-if="answerPending || (pendingAnswerView?.isStoryQuestion && !voiceOpen)" class="question-reply" role="status">{{ replyProgressMessage }}</p>
+          <p v-else-if="answerStatus" class="question-saved" role="status">{{ answerStatus }}</p>
           <button v-if="retryableAnswer && !retryableAnswer.question" class="text-button question-retry" type="button" :disabled="!mediaAllowed || recordingBusy || voiceOpen" @click="retryReadingTurn">再试一次</button>
-          <button v-if="guidanceError && !currentQuestion && !questionSkipped && !questionBlocked && !session.preview" class="text-button question-retry" type="button" :disabled="interactionBusy || guidanceLoading || syncRequired" @click="retryQuestion">重新生成本页问题</button>
           <button v-if="(session.preview && previewAnswer) || (authenticated && canPlayYayaReply(savedAnswer, session.revision, events.at(-1)?.interactionEventId))" class="text-button" type="button" :disabled="!canNarratePage || answerPending" @click="playNarration(savedAnswer?.interactionEventId, true)">播放芽芽的回应</button>
-          <div class="question-actions">
-            <button class="secondary feedback-understood" type="button" :disabled="!canSubmitFeedback || guidanceLoading || recordingBusy" @click="submitUnderstanding('UNDERSTOOD')"><span aria-hidden="true">✓</span> 已理解</button>
-            <button class="secondary feedback-unclear" type="button" :disabled="!canSubmitFeedback || guidanceLoading || recordingBusy" @click="submitUnderstanding('NOT_UNDERSTOOD')"><span aria-hidden="true">?</span> 还没懂</button>
-          </div>
           <form class="reader-answer" @submit.prevent="submitInlineAnswer">
             <div class="reader-answer-input">
               <button class="mic-button" type="button" :class="{ recording: voiceState === 'recording' }" :disabled="answerDisabled || voiceState === 'starting' || voiceState === 'processing'" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" @click="recordInlineAnswer">
@@ -943,35 +929,40 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
                   </template>
                 </svg>
               </button>
-              <textarea aria-label="输入孩子的回答" :value="inlineAnswer" placeholder="说一说你的想法，或输入回答…" maxlength="200" rows="1" :disabled="answerDisabled || recordingBusy" @input="setInlineAnswer"></textarea>
+              <textarea aria-label="输入孩子的回答" :value="inlineAnswer" placeholder="说说你的想法……" maxlength="200" rows="1" :disabled="answerDisabled || recordingBusy" @input="setInlineAnswer"></textarea>
+              <button class="primary reader-submit-answer" type="submit" :disabled="answerDisabled || recordingBusy || !inlineAnswer.trim()">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
+                {{ interactionBusy ? '正在保存…' : '告诉芽芽' }}
+              </button>
             </div>
             <div v-if="!voiceOpen && (recordingBusy || childAnswerDraft?.source === 'recording')" class="reader-answer-state">
               <span role="status">{{ voiceState === 'recording' ? '正在录音，点停止后识别' : voiceState === 'starting' ? '正在申请麦克风' : voiceState === 'processing' ? '正在识别' : '请核对转写，修改后再提交' }}</span>
               <button class="text-button" type="button" @click="cancelOrClearInlineRecording">{{ recordingBusy ? '取消录音' : '清除转写' }}</button>
             </div>
             <p v-if="!voiceOpen && voiceError" class="question-error" role="alert">{{ voiceError }}</p>
-            <button class="primary reader-submit-answer" type="submit" :disabled="answerDisabled || recordingBusy || !inlineAnswer.trim()">
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
-              {{ interactionBusy ? '正在保存…' : '提交回答' }}
-            </button>
           </form>
           <div class="question-secondary">
-            <button class="text-button" type="button" :disabled="!canSkipQuestion || recordingBusy" @click="skipQuestion">跳过本页</button>
+            <button class="text-button" type="button" :disabled="!canSkipQuestion || recordingBusy" @click="skipQuestion">先继续看</button>
             <button v-if="!session.preview" class="text-button" type="button" :disabled="!mediaAllowed || guidanceLoading || recordingBusy" @click="openStoryQuestion">问问芽芽</button>
+            <button v-if="!session.preview && !currentQuestion && !questionBlocked && !questionSkipped" class="text-button" type="button" :disabled="!mediaAllowed || guidanceLoading || recordingBusy" @click="retryQuestion">{{ guidanceError ? '重新生成本页问题' : '请芽芽起个头' }}</button>
+            <details v-if="canSubmitFeedback" class="reader-feedback">
+              <summary>阅读反馈</summary>
+              <div>
+                <button class="text-button" type="button" :disabled="guidanceLoading || recordingBusy" @click="submitUnderstanding('UNDERSTOOD')">已理解</button>
+                <button class="text-button" type="button" :disabled="guidanceLoading || recordingBusy" @click="submitUnderstanding('NOT_UNDERSTOOD')">还没懂</button>
+              </div>
+            </details>
           </div>
-          <p v-if="pendingAnswerView?.isStoryQuestion && !voiceOpen" class="question-reply" role="status">{{ replyProgressMessage }}</p>
-          <div v-else-if="storyAnswer" class="question-saved" role="status">
-            <p v-if="!isYayaTimeout(storyAnswer)"><strong>芽芽的回答：</strong>{{ storyAnswer.outputText }}</p>
+          <div v-if="storyAnswer" class="question-saved" role="status">
             <p v-if="describeYayaReceipt(storyAnswer.agentReceipt)" role="status">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
             <button v-if="mediaAllowed && storyAnswer.revision === session.revision && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="secondary" type="button" :disabled="!canNarratePage" @click="playNarration(storyAnswer.interactionEventId)">播放故事回答</button>
           </div>
           <button v-if="retryableAnswer?.question" class="text-button question-retry" type="button" :disabled="!mediaAllowed || recordingBusy || voiceOpen" @click="retryReadingTurn">再试一次</button>
         </section>
-        <section class="side-card parent-tip">
-          <h2><span class="reader-card-icon reader-card-icon--bulb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 17h8m-7 3h6m-3 2h0M9 17v-2c0-1-4-3-4-7a7 7 0 0 1 14 0c0 4-4 6-4 7v2"/></svg></span> 给家长的共读提示</h2>
+        <details v-if="session.mode !== 'CHILD_SOLO'" class="side-card parent-tip">
+          <summary>给家长的共读提示</summary>
           <p>{{ parentTip }}</p>
-          <span class="reader-foliage" aria-hidden="true"></span>
-        </section>
+        </details>
         <section v-if="currentBranches.length" class="side-card branch-card">
           <h2>选一选，故事往哪儿走</h2>
           <p>选择后会保存为本次阅读路线。</p>

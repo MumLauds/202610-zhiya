@@ -51,10 +51,11 @@ async function openReader(fetch, { restore = false } = {}) {
     },
   })
   await flushPromises()
+  if (!restore) await click('请芽芽起个头')
 }
 
 function button(label) {
-  const control = wrapper.findAll('button').find((candidate) => candidate.text() === label)
+  const control = wrapper.findAll('button').find((candidate) => (candidate.attributes('aria-label') || candidate.text()) === label)
   expect(control, 'missing button: ' + label).toBeDefined()
   return control
 }
@@ -73,14 +74,14 @@ function guidanceWrites(fetch) {
 }
 
 async function expectAnswerUnavailable() {
-  const answer = button('孩子回答')
+  const answer = button('录音或编辑回答')
   expect(answer.element.disabled).toBe(true)
   await answer.trigger('click')
   await flushPromises()
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
 }
 
-it('shows a safety block from the automatic API-017 request without opening the answer modal', async () => {
+it('shows a safety block from the requested API-017 prompt without opening the answer modal', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(result(blocked))
   await openReader(fetch)
 
@@ -116,15 +117,15 @@ it('recovers the latest skip from API-013 and only allows a newly generated ques
   await openReader(fetch, { restore: true })
 
   expect(wrapper.text()).toContain(skipNotice)
-  expect(wrapper.text()).not.toContain(question.outputText)
+  expect(wrapper.text()).toContain(question.outputText)
   await expectAnswerUnavailable()
   expect(fetch).toHaveBeenCalledExactlyOnceWith(detailPath, expect.objectContaining({ method: 'GET' }))
-  await click('生成本页共读问题')
+  await click('请芽芽起个头')
 
   expect(wrapper.text()).toContain(fresh.outputText)
-  expect(wrapper.text()).not.toContain(question.outputText)
+  expect(wrapper.text()).toContain(question.outputText)
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-  await click('孩子回答')
+  await click('录音或编辑回答')
   expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
   expect(guidanceWrites(fetch)).toEqual([expect.objectContaining({ feedback: 'INITIAL', expectedRevision: 3 })])
   expect(fetch).toHaveBeenCalledTimes(2)
@@ -136,7 +137,7 @@ it('submits a separate skip after the initial question returns a business 503', 
     .mockResolvedValueOnce(result(skipped))
   await openReader(fetch)
   expect(wrapper.text()).toContain('暂时无法生成问题')
-  await click('跳过')
+  await click('先继续看')
 
   expect(wrapper.text()).toContain(skipNotice)
   await expectAnswerUnavailable()
@@ -159,7 +160,7 @@ it.each([
   await openReader(fetch)
   expect(guidanceWrites(fetch).map(({ feedback }) => feedback)).toEqual(['INITIAL'])
 
-  await click('跳过')
+  await click('先继续看')
   expect(wrapper.text()).toContain(skipNotice)
   resolveInitial(lateResponse())
   await flushPromises()
@@ -184,14 +185,14 @@ it('restores the committed initial question when a concurrent skip returns a rev
     .mockResolvedValueOnce(detail(2, [questionEvent]))
     .mockResolvedValueOnce(result({ ...skipped, revision: 3 }))
   await openReader(fetch)
-  await click('跳过')
+  await click('先继续看')
   resolveInitial(result(question))
   await flushPromises()
 
   expect(wrapper.text()).toContain(question.outputText)
   expect(wrapper.text()).not.toContain(skipNotice)
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-  await click('跳过')
+  await click('先继续看')
 
   expect(wrapper.text()).toContain(skipNotice)
   expect(guidanceWrites(fetch)).toEqual([
@@ -226,7 +227,7 @@ it('persists a real demo skip before the pending first question can commit', asy
     await vi.advanceTimersByTimeAsync(100)
     expect(await lateInitial).toMatchObject({ status: 409, code: 'SESSION_CONFLICT' })
     expect(wrapper.text()).toContain(skipNotice)
-    await expectAnswerUnavailable()
+    expect(button('孩子回答').element.disabled).toBe(true)
 
     const restored = api.get(id)
     await vi.advanceTimersByTimeAsync(0)
@@ -240,7 +241,7 @@ it('persists a real demo skip before the pending first question can commit', asy
     await flushPromises()
 
     expect(wrapper.text()).toContain(skipNotice)
-    await expectAnswerUnavailable()
+    expect(button('孩子回答').element.disabled).toBe(true)
     expect(submitGuidance.mock.calls.map(([, payload]) => payload.feedback)).toEqual(['INITIAL', 'SKIPPED'])
   } finally {
     vi.useRealTimers()
@@ -264,7 +265,7 @@ it('rechecks the committed first question after a concurrent skip fails with a b
     return json({ error: { code: 'DEPENDENCY_UNAVAILABLE', message: '暂时无法跳过' } }, 503)
   })
   await openReader(fetch)
-  await click('跳过')
+  await click('先继续看')
   expect(wrapper.text()).not.toContain(skipNotice)
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
 
@@ -275,7 +276,7 @@ it('rechecks the committed first question after a concurrent skip fails with a b
   expect(restoredRevisions).toContain(2)
   expect(wrapper.text()).toContain(question.outputText)
   expect(wrapper.text()).not.toContain(skipNotice)
-  await click('孩子回答')
+  await click('录音或编辑回答')
   expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
   expect(guidanceWrites(fetch).map(({ feedback }) => feedback)).toEqual(['INITIAL', 'SKIPPED'])
 })

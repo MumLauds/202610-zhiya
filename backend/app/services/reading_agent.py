@@ -692,6 +692,12 @@ INTERACTION_QUESTIONS = {
     "IMAGINATION": "如果换种办法，接下来可能怎样？",
     "LIFE_CONNECTION": "如果在生活里遇到类似情况，你会怎么做？",
 }
+# The model can choose which exact current-page detail to connect with an open invitation.
+OPEN_INVITATIONS = (
+    "你注意到了什么", "看到这里你有什么感觉", "你想接着看看什么",
+    "如果可以添一点你的想象，你想添什么", "这让你想到生活里的什么事",
+)
+ANCHORED_INVITATION = re.compile(r'“([^“”\n]{2,24})”[，：](?:' + "|".join(OPEN_INVITATIONS) + ")？")
 
 
 def _question_key(text: str) -> str:
@@ -1216,6 +1222,13 @@ async def run_agent(model_adapter: ModelAdapter, *, feedback: str, age_band: str
     request = build_prompt("CONTEXT_QUESTION", age_band=age_band, page_text=page_text, items=selected,
                            user_input=INSTRUCTIONS[feedback],
                            output_rule="从本次候选问句中选一句最适合当前页和反馈的问题。只返回它的阿拉伯数字编号。")
+    if not child_mode and feedback != "NOT_UNDERSTOOD" and choices:
+        invitations = "、".join(OPEN_INVITATIONS)
+        request.system_prompt += (
+            "\n也可自行从当页挑一个值得聊的细节，用「“当页原文片段”，邀请语？」输出。"
+            f"引文必须逐字来自当页的一处原句，2 至 24 字。邀请语从以下选用：{invitations}。"
+            "无需再返回编号。以观察、感受、情节、想象或生活联系为交流方向。"
+        )
     if previous_question:
         request.context_text += "\n当前页已保存的问题（仅作参考）：" + previous_question
     if recent:
@@ -1263,6 +1276,11 @@ async def run_agent(model_adapter: ModelAdapter, *, feedback: str, age_band: str
         question = choices.get(number)
         if separator and question and unicodedata.normalize("NFKC", question) != echoed:
             question = None
+    elif not child_mode and feedback != "NOT_UNDERSTOOD" and (invitation := ANCHORED_INVITATION.fullmatch(result.text.strip())):
+        excerpt = invitation[1]
+        question = invitation[0] if any(excerpt in clause for clause in page_clauses(page_text)) else None
+        if question is None:
+            question = next(iter(choices.values()), None)
     elif not child_mode and feedback != "NOT_UNDERSTOOD" and (composed := CONTEXT_QUESTION.fullmatch(result.text.strip())):
         earlier, current, _ = composed.groups()
         if (any(earlier in clause for page in earlier_pages for clause in page_clauses(page))

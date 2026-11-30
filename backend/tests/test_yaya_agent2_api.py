@@ -76,6 +76,7 @@ def test_yaya2_migration_pins_existing_and_new_sessions(started_session, env, mo
     asked = ask.json()["data"]
     assert asked["agentReceipt"]["inputRedacted"] is True
     assert asked["strategyType"] == asked["agentReceipt"]["reason"] == "DEPENDENCY_UNAVAILABLE"
+    assert "inputText" not in client.get(url).json()["data"]["events"][-1]
     blocked_answer = client.post(url + "/events", headers=headers, json={
         **payload, "expectedRevision": asked["revision"], "clientEventId": "redacted-answer",
         "inputText": "我的家庭地址是未来路88号。",
@@ -90,6 +91,13 @@ def test_yaya2_migration_pins_existing_and_new_sessions(started_session, env, mo
     legacy_response = client.post(f"/api/v1/reading-sessions/{legacy}/events", headers=headers, json=payload)
     assert legacy_response.status_code == 201, legacy_response.text
     assert "agentReceipt" not in legacy_response.json()["data"]
+    own_question = "松鼠在做什么？"
+    assert client.post(url + "/questions", headers=headers, json={
+        "pageNumber": 1, "expectedRevision": blocked_answer.json()["data"]["revision"],
+        "clientEventId": "visible-ask", "inputText": own_question,
+    }).status_code == 201
+    assert client.get(url).json()["data"]["events"][-1]["inputText"] == own_question
+    assert other.get(url).status_code == 404
     new_legacy = client.post("/api/v1/reading-sessions", headers=headers, json={
         "childProfileId": profile["childProfileId"], "storyVersionId": 21, "mode": "PARENT_CHILD",
     }).json()["data"]["readingSessionId"]
@@ -401,6 +409,76 @@ def test_yaya2_loopback_http_session_and_replay(started_session, monkeypatch):
             server.should_exit = True
             worker.join(timeout=5)
         assert not worker.is_alive()
+
+
+def test_yaya2_companion_stays_on_the_visit_across_twelve_turns(started_session, monkeypatch):
+    from app.db import yaya_agent as ledger
+    from app.services.yaya_agent import YayaAgent
+    from app.services.yaya_agent_config import MODEL, YayaSettings
+
+    client, headers, path, sid = started_session
+    ledger.install()
+    with closing(sqlite3.connect(path)) as db, db:
+        guardian, child = db.execute("""SELECT p.guardian_id,p.id FROM reading_sessions r
+            JOIN child_profiles p ON p.id=r.profile_id WHERE r.id=?""", (sid,)).fetchone()
+        db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
+        db.execute("UPDATE story_pages SET body_text=? WHERE version_id=11 AND page_no=1",
+                   ("小兔打开雨伞，走到小熊身边。小熊戴着蓝色帽子。",))
+        db.execute("UPDATE story_pages SET body_text=? WHERE version_id=11 AND page_no=2", ("未读页出现银色火车。",))
+    ledger.grant_input_consent(guardian, child, int(time.time() * 1000) + 60_000,
+                               notice_version=ledger.YAYA_CONSENT_NOTICE_VERSION)
+    config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                      model_api_key="synthetic-companion-test", model_name=MODEL)
+    generate = AsyncMock()
+    agent = YayaAgent(YayaSettings(mode="default", model=config, ledger_secret="x" * 32),
+                      SimpleNamespace(generate_detailed=generate))
+    monkeypatch.setitem(client.app.state._state, "yaya_agent", agent)
+
+    cases = [
+        ("我看到一把伞！", "RESPOND", "小兔打开了雨伞。"),
+        ("蓝色！", "RESPOND", "小熊戴着蓝色帽子。"),
+        ("我有点心疼小熊。", "RESPOND", "你好像有点心疼小熊呀。"),
+        ("我想把雨伞变成小帐篷。", "RESPOND", "那帐篷可以收留一点想象中的雨声。"),
+        ("里面还住着雨点。", "RESPOND", "小帐篷现在有了一群小住客。"),
+        ("谁走到小熊身边？", "RESPOND", "小兔走到小熊身边。"),
+        ("我不太确定。", "RESPOND", "可以再看一小会儿。"),
+        ("小兔戴着红帽子。", "RESPOND", "书里戴蓝色帽子的是小熊。"),
+        ("你先别问，等我看一看。", "LISTEN", None),
+        ("还在看。", "LISTEN", None),
+        ("好了，我还想看看是谁打开伞。", "RESPOND", "书里是小兔打开了雨伞。"),
+        ("我不想接着聊。", "CLOSE_TOPIC", None),
+    ]
+    route = f"/api/v1/reading-sessions/{sid}"
+    model_turns, revision = 0, 1
+    for step, (child_text, action, reply) in enumerate(cases):
+        ask = step == 5
+        if reply is not None:
+            generate.return_value = ModelReply(json.dumps({"reply": reply, "next_action": "RESPOND"}), "synthetic", 20, 8)
+            model_turns += 1
+        payload = {"inputText": child_text, "pageNumber": 1, "expectedRevision": revision, "clientEventId": f"companion-{step}"}
+        if not ask:
+            payload["eventType"] = "ANSWER"
+        response = client.post(route + ("/questions" if ask else "/events"), headers=headers, json=payload)
+        assert response.status_code == 201, (step, response.text)
+        data = response.json()["data"]
+        shown = data.get("replyText", data.get("outputText"))
+        receipt = data["agentReceipt"]
+        assert receipt["action"] == action and receipt["reason"] is None, (step, receipt)
+        assert generate.await_count == model_turns
+        if reply is not None:
+            assert shown == reply and shown != child_text and "？" not in shown
+            outbound = generate.await_args.kwargs["context_text"]
+            assert "未读页出现银色火车" not in outbound
+            assert generate.await_args.kwargs["input_text"] == child_text
+        else:
+            assert receipt["decision"] == "LOCAL" and "？" not in shown
+        revision = data["revision"]
+
+    events = client.get(route).json()["data"]["events"]
+    assert [event["inputText"] for event in events if event["eventType"] in {"ANSWER", "ASK"}] == [
+        child_text for child_text, _, _ in cases
+    ]
+    assert all(event["eventType"] != "QUESTION" for event in events)
 
 
 def test_yaya2_child_session_keeps_reviewed_short_answer_contract(child_guidance_session, monkeypatch):

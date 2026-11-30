@@ -1,4 +1,4 @@
-import { isYayaTimeout, mergeReadingReceipt } from '../../src/data/readingQuestions.js'
+import { mergeReadingReceipt } from '../../src/data/readingQuestions.js'
 import { ApiError } from '../api/client.js'
 import { createClientEventId } from './ids.js'
 
@@ -283,7 +283,8 @@ export class ReadingSessionMachine {
       apply: (data) => {
         this.session = { ...this.session, revision: Math.max(this.session.revision, data.revision) }
         const event = { ...data, pageNumber, eventType: 'ASK' }
-        if (isYayaTimeout(event) && !event.agentReceipt.inputRedacted) event.inputText = inputText
+        if (event.agentReceipt?.version === '2.0' && !event.agentReceipt.inputRedacted
+            && event.agentReceipt.reason !== 'SAFETY_BLOCK') event.inputText = inputText
         this.events = mergeReadingReceipt(this.events, event)
       },
       result: true,

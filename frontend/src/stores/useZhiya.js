@@ -27,7 +27,7 @@ import {
 import { approveStoryVersion, generateStory } from '../api/storyWorkshop'
 import { previewBooks, mapApiBook } from '../data/preview'
 import { canContinueStory, countReadPages } from '../data/readingProgress'
-import { isYayaTimeout, mergeReadingReceipt } from '../data/readingQuestions'
+import { mergeReadingReceipt } from '../data/readingQuestions'
 import { readingCreationKey } from '../data/readingCreation'
 import { parseMobileRoute } from '../data/mobileRoute'
 
@@ -1902,7 +1902,8 @@ function appendReadingInteraction(operation, result) {
     session.revision = result.revision
   } else if (operation.kind === 'ask') {
     event = { ...result, eventType: 'ASK', pageNumber: operation.payload.pageNumber }
-    if (isYayaTimeout(event) && !event.agentReceipt.inputRedacted) event.inputText = operation.payload.inputText
+    if (event.agentReceipt?.version === '2.0' && !event.agentReceipt.inputRedacted
+        && event.agentReceipt.reason !== 'SAFETY_BLOCK') event.inputText = operation.payload.inputText
   } else if (operation.kind === 'answer') {
     event = {
       interactionEventId: result.interactionEventId,

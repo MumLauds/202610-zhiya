@@ -106,6 +106,10 @@ def browser_checks(origin, client, profile, voice, wires):
         route = f"/reading-sessions/{sid}"
         assert started.value.status == 201
         result["desktop"].append("create_start")
+        expect(page.get_by_role("heading", name="和芽芽聊聊")).to_be_visible()
+        expect(page.get_by_role("button", name="请芽芽起个头")).to_be_visible()
+        assert not any(event["eventType"] == "QUESTION"
+                       for event in client.get(origin + "/api/v1" + route).json()["data"]["events"])
 
         def type_answer(text, action, displayed):
             editor = page.get_by_label("输入孩子的回答")
@@ -113,9 +117,9 @@ def browser_checks(origin, client, profile, voice, wires):
             editor.fill(text)
             before = time.perf_counter()
             with page.expect_response(is_write(route + "/events", "ANSWER")) as answered:
-                page.get_by_role("button", name="提交回答", exact=True).click()
+                page.get_by_role("button", name="告诉芽芽", exact=True).click()
             receipt = require_receipt(answered.value, action)
-            expect(page.locator(".question-reply").filter(has_text=displayed)).to_be_visible()
+            expect(page.locator(".reader-conversation li > p").last).to_contain_text(displayed)
             result["browser_response_ms_local"].append(round(1000 * (time.perf_counter() - before), 1))
             return receipt
 
@@ -191,12 +195,9 @@ def browser_checks(origin, client, profile, voice, wires):
         assert mobile_start.value.status == 201
 
         def answer_mobile(text, action, reason=None):
-            handset.get_by_role("button", name="孩子回答", exact=True).click()
-            dialog = handset.get_by_role("dialog")
-            dialog.get_by_role("button", name="改用文字输入").click()
-            dialog.locator("textarea").fill(text)
+            handset.get_by_label("输入孩子的回答").fill(text)
             with handset.expect_response(is_write(mobile_route + "/events", "ANSWER")) as response:
-                dialog.get_by_role("button", name="确认回答").click()
+                handset.get_by_role("button", name="告诉芽芽", exact=True).click()
             data = require_receipt(response.value, action)
             assert data["agentReceipt"]["reason"] == reason
 

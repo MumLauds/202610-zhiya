@@ -441,7 +441,12 @@ def session_event_object(event: sqlite3.Row, *, include_answer: bool) -> dict:
         if event["feedback"] is not None:
             data["feedback"] = event["feedback"]
     if include_answer and event["saved_id"] == event["id"] and event["agent_receipt"]:
-        data["agentReceipt"] = json.loads(event["agent_receipt"])
+        receipt = json.loads(event["agent_receipt"])
+        data["agentReceipt"] = receipt
+        if (event["event_type"] == "ASK" and receipt.get("version") == "2.0"
+                and not receipt.get("inputRedacted") and receipt.get("reason") != "SAFETY_BLOCK"
+                and event["input_text"] is not None):
+            data["inputText"] = event["input_text"]
     return data
 
 
