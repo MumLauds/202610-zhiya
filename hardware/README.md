@@ -21,6 +21,7 @@
 ## 目录与构建
 
 H06 离线绘本模式通过 `-D ZHIYA_H06=ON` 开启。默认构建保留 H02 检查界面。参见 [H06 设计](docs/h06-reader-design.md) 与 [构建和实板验收](docs/h06-bringup.md)。
+H07 提供板载音频诊断模式，采用独立编译开关。[音频设计](docs/audio-design.md) · [构建与实板验收](docs/audio-bringup.md)
 
 | 路径 | 用途 |
 | --- | --- |
