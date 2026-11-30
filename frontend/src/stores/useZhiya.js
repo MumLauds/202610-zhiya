@@ -627,6 +627,9 @@ function bindWorkshopGuardian(identity) {
 
 function workshopPayload(form) {
   const continuation = state.workshop.continuation
+  if (state.workshop.continuationLoading || state.workshop.continuationError) {
+    return { error: '请先核对源阅读会话，再生成续写。' }
+  }
   const free = !continuation && form?.creationMode === 'FREE'
   const topic = String(form?.topic || '').trim()
   const scene = String(form?.scene || '').trim()
@@ -750,6 +753,11 @@ function restoreWorkshopDraft(draft) {
 function resetWorkshopDraft() {
   if (['running', 'checking'].includes(state.workshop.generationStatus)) return false
   if (state.workshop.approvalBusy || state.workshop.switchBusy) return false
+  const sourceId = state.workshop.draft?.continuation?.sourceReadingSessionId
+  if (sourceId && state.workshop.reviewFromList && !state.workshop.approvedVersion) {
+    navigate('workshop/continue/' + sourceId)
+    return true
+  }
   state.workshop.draft = null
   state.workshop.reviewFromList = false
   state.workshop.approvedVersion = null
@@ -759,6 +767,17 @@ function resetWorkshopDraft() {
   state.workshop.switchPending = null
   state.workshop.switchError = ''
   return true
+}
+
+async function syncWorkshopSource(sourceSessionId) {
+  if (sourceSessionId) {
+    if (state.workshop.continuation?.session.readingSessionId !== sourceSessionId) {
+      await loadWorkshopContinuation(sourceSessionId)
+    }
+  } else if (state.workshop.continuation || state.workshop.continuationLoading || state.workshop.continuationError) {
+    workshopRequest += 1
+    state.workshop = emptyWorkshopState()
+  }
 }
 
 async function loadWorkshopContinuation(sessionId) {
@@ -2224,14 +2243,7 @@ async function handleRoute() {
       replaceRoute('admin/storybooks')
       return
     }
-    if (!route.sourceSessionId && (state.workshop.continuation || state.workshop.continuationLoading || state.workshop.continuationError)) {
-      workshopRequest += 1
-      state.workshop = emptyWorkshopState()
-    }
-    if (route.sourceSessionId
-        && state.workshop.continuation?.session.readingSessionId !== route.sourceSessionId) {
-      await loadWorkshopContinuation(route.sourceSessionId)
-    }
+    await syncWorkshopSource(route.sourceSessionId)
     return
   }
   if (route.name === 'admin') {
@@ -2305,6 +2317,7 @@ export const zhiyaActions = {
   adminCreateKnowledge,
   adminUpdateKnowledge,
   bindWorkshopGuardian,
+  syncWorkshopSource,
   generateWorkshopDraft,
   retryWorkshopGeneration,
   resetWorkshopDraft,

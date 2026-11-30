@@ -54,6 +54,9 @@ SENSITIVE = re.compile(
     r"住址|家庭地址|家庭住处|真实姓名|电话号码|手机号|身份证|密码|保密|"
     r"自残|自杀|伤害自己|危险操作|玩火|触电|模仿危险"
 )
+STORY_CONTACT_DETAILS = re.compile(
+    r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|(?<!\d)(?:(?:\+?86|0086)[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)"
+)
 # A paraphrase may invite observation, but cannot ask about the child or speak on their behalf.
 PERSONAL_QUESTION = re.compile(r"您|我|你(?!觉得|猜|看见|看到|能指一指)")
 SHORT_QUESTION = re.compile(r"[\u3400-\u9fff，、, ]{2,72}\?")
@@ -130,6 +133,11 @@ def close_reading_reply(answer: str, age_band: str | None, *, question_answered:
     if request in CLOSE_REQUESTS or (question_answered and key in CLOSE_ACKNOWLEDGEMENTS):
         return CLOSE_REPLIES.get(age_band, CLOSE_REPLIES["AGE_3_4"])
     return None
+
+
+def contains_sensitive_story_content(value: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", value)
+    return bool(SENSITIVE.search(normalized) or STORY_CONTACT_DETAILS.search(normalized))
 
 
 def answer_is_unsafe(answer: str) -> bool:

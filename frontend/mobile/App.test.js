@@ -106,6 +106,43 @@ describe('mobile live mode', () => {
     expect(wrapper.get('.approved-panel h2').text()).toBe('故事已经可以阅读了')
   })
 
+  it('reloads the source and regenerates a reopened continuation inside the original tab', async () => {
+    window.history.replaceState(null, '', '#original')
+    login('workshop-continuation')
+    const draft = { ...story, versionNumber: 2, status: 'PENDING_REVIEW',
+      continuation: { sourceReadingSessionId: 55, sourceRevision: 2, sourceVisitedPageNumbers: [1], resumePageNumber: 2 },
+      checkResults: { structurePassed: true, safetyPassed: true, licensePassed: true } }
+    let submitted
+    mountApp(async (path, options) => {
+      if (path === '/api/v1/auth/sessions/current') return json({ accountId: 8, role: 'GUARDIAN' })
+      if (path === '/api/v1/child-profiles') return json({ items: [child] })
+      if (path.startsWith('/api/v1/story-generations?')) return json({ items: [draft], hasMore: false })
+      if (path === '/api/v1/story-generations/700') return json(draft)
+      if (path === '/api/v1/reading-sessions/55') return json({ session: {
+        ...session(55, 699), mode: 'PARENT_CHILD', sourceType: 'ORIGINAL', childProfileId: 7,
+        currentPage: 2, visitedPageNumbers: [1, 2], revision: 8,
+      } })
+      if (path === '/api/v1/story-versions/699') return json({ ...story, storyVersionId: 699, status: 'APPROVED_PRIVATE' })
+      if (path === '/api/v1/story-generations' && options.method === 'POST') {
+        submitted = JSON.parse(options.body)
+        return json(draft, 201)
+      }
+      return json({ items: [] })
+    }, { publicSite: true })
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await wrapper.get('.creation-status').trigger('click')
+    await flushPromises()
+    await wrapper.get('.draft-reset').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('.continuation-card').text()).toContain('第 3 页'))
+    expect(wrapper.get('.bottom-nav button.active').text()).toContain('原创故事')
+    expect(submitted).toBeUndefined()
+    await wrapper.get('.workshop-form').trigger('submit')
+    await flushPromises()
+    expect(submitted).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: 8 })
+    expect(submitted).not.toHaveProperty('ageBand')
+  })
+
   it('does not show the former guardian’s workshop response after the mobile account changes', async () => {
     window.history.replaceState(null, '', '#original')
     login('workshop-first')

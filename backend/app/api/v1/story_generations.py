@@ -25,7 +25,7 @@ from app.services.image_generation import (
     generate_story_illustrations,
     image_generation_settings,
 )
-from app.services.reading_agent import SENSITIVE
+from app.services.reading_agent import contains_sensitive_story_content
 from app.services.story_media import (
     GENERATED_PAGE_LICENSE,
     TEMPLATE_PAGE_LICENSE,
@@ -44,17 +44,9 @@ router = APIRouter(prefix="/api/v1")
 logger = logging.getLogger("zhiya.story_generations")
 PATH = "/api/v1/story-generations"
 SCOPE = "STORY_GENERATION"
-CONTACT_DETAILS = re.compile(
-    r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|(?<!\d)(?:(?:\+?86|0086)[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)"
-)
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 PageText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 IllustrationScene = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240, pattern=r"^[^\r\n]+$")]
-
-
-def contains_sensitive_content(value: str) -> bool:
-    normalized = unicodedata.normalize("NFKC", value)
-    return bool(SENSITIVE.search(normalized) or CONTACT_DETAILS.search(normalized))
 
 
 class StoryCreationSpec(BaseModel):
@@ -204,7 +196,7 @@ def reserve_generation(request, payload, digest, image_settings: ImageSettings |
             payload.topic, payload.scene, payload.creativeBrief, *(payload.characters or []),
             *(page["body_text"] for page in carried_pages),
         )
-        if any(contains_sensitive_content(value) for value in inputs if value):
+        if any(contains_sensitive_story_content(value) for value in inputs if value):
             return fail_execution(
                 db, request, owner, SCOPE, owner, None, payload.clientRequestId, digest,
                 422, "VALIDATION_ERROR", "绘本输入未通过内容检查", source_session_id=source_id,
@@ -290,7 +282,7 @@ async def generate_text(request, payload, source, carried_pages, total, decision
         *draft.imageCharacters, *draft.imageCharacters.values(),
         *(name for cast in draft.imageCast for name in cast),
     )
-    if any(contains_sensitive_content(value) for value in generated_text):
+    if any(contains_sensitive_story_content(value) for value in generated_text):
         raise ValueError("generated draft did not pass content checks")
     if len(draft.pages) != count or len(set(draft.choices)) != (2 if decision else 0):
         raise ValueError("generated draft does not match page plan")

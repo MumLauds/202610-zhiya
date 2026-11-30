@@ -176,6 +176,28 @@ describe('workshop state and API sequencing', () => {
     expect(state.workshop.generationStatus).toBe('review')
   })
 
+  it.each([true, false])('resets a reopened continuation through its source session (readable: %s)', async (readable) => {
+    await open()
+    const restored = { ...draft, continuation: { sourceReadingSessionId: 55, sourceRevision: 2, resumePageNumber: 3 } }
+    expect(actions.restoreWorkshopDraft(restored)).toBe(true)
+    if (readable) books.getStoryVersion.mockResolvedValue({ ...draft, status: 'APPROVED_PRIVATE' })
+    else reading.getReadingSession.mockRejectedValue(new ApiError('源会话不可用', { status: 404 }))
+    expect(actions.resetWorkshopDraft()).toBe(true)
+    expect(window.location.hash).toBe('#workshop/continue/55')
+    await actions.syncRoute()
+    expect(reading.getReadingSession).toHaveBeenCalledWith(55)
+    expect(storyWorkshop.generateStory).not.toHaveBeenCalled()
+    expect(await actions.generateWorkshopDraft(form)).toBe(readable)
+    if (readable) {
+      const [request] = storyWorkshop.generateStory.mock.calls[0]
+      expect(request).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: sourceSession.revision })
+      expect(request).not.toHaveProperty('ageBand')
+    } else {
+      expect(state.workshop.continuationError).toBeTruthy()
+      expect(storyWorkshop.generateStory).not.toHaveBeenCalled()
+    }
+  })
+
   it('approves a reopened draft and switches a continuation using its frozen revision', async () => {
     await open()
     const restored = { ...draft, continuation: { sourceReadingSessionId: 55, sourceRevision: 2, resumePageNumber: 3 } }

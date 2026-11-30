@@ -3,7 +3,6 @@
 import json
 import sqlite3
 import time
-import unicodedata
 from functools import cache
 from typing import Literal
 
@@ -12,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.v1.auth import Principal, authorized_db, error
 from app.core.config import ROOT
-from app.services.reading_agent import SENSITIVE
+from app.services.reading_agent import contains_sensitive_story_content
 from app.services.story_media import (
     GENERATED_PAGE_LICENSE,
     SEED_COVER_SOURCE_REF,
@@ -351,7 +350,7 @@ def _verify_version_for_approval(db, version_row, owner: int) -> str | None:
     title = (version_row["title"] or "").strip()
     if not title or not (version_row["license_note"] or "").strip():
         return "绘本标题或授权说明为空"
-    if SENSITIVE.search(unicodedata.normalize("NFKC", title)):
+    if contains_sensitive_story_content(title):
         return "绘本标题未通过安全检查"
     pages = db.execute(
         "SELECT * FROM story_pages WHERE version_id = ? ORDER BY page_no", (version_row["id"],)
@@ -365,7 +364,7 @@ def _verify_version_for_approval(db, version_row, owner: int) -> str | None:
         body = (p["body_text"] or "").strip()
         if not body:
             return "存在空白正文页面"
-        if SENSITIVE.search(unicodedata.normalize("NFKC", body)):
+        if contains_sensitive_story_content(body):
             return "存在未通过安全检查的页面正文"
         nxt = p["default_next_page_number"]
         if nxt is not None and nxt not in page_map:
@@ -379,7 +378,7 @@ def _verify_version_for_approval(db, version_row, owner: int) -> str | None:
         if b["review_status"] == "REJECTED":
             return "存在已驳回的分支选项"
         label = (b["choice_label"] or "").strip()
-        if not label or SENSITIVE.search(unicodedata.normalize("NFKC", label)):
+        if not label or contains_sensitive_story_content(label):
             return "存在空白或未通过安全检查的分支选项"
         by_from.setdefault(b["from_page_no"], []).append(b)
     if version_row["branching"] == 0:

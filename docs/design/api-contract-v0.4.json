@@ -1987,6 +1987,7 @@
         ],
         "scene": "森林",
         "branching": true,
+        "length": "STANDARD",
         "clientRequestId": "gen-001"
       },
       "successStatus": 201,
@@ -2060,10 +2061,18 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "4～6个页面节点；branching=true时1～2决策节点，每节点至少两选项；branching=false时无决策节点且branches为空；所有路径4～6页且无环；响应含checkResults。新草稿coverRef取第一张可用的内页资源键，无可用图片时为null。续写另带sourceReadingSessionId，固定前文，按新增页数选择适龄授权插画。自定义媒体目录中缺少或暂不可读的可选模板插画按页返回imageRef=null。可选布尔字段generateIllustrations为true时启用FR-19可选扩展，文本模型在原请求中为每个新增页另给单场景画面描述。生图使用独立画面描述、主题、场景及故事模型明确声明的当页出场角色及共享外观。角色标签供文本模型确定角色关系，家人需要具体化到当页亲属。服务端固定图片并在AI页返回imageSource=AI_GENERATED，经API-024预览，API-026审核沿用同一张图。false或省略沿用模板及原幂等摘要。生图预算45秒，整次请求占位115秒；未配置或生成失败返回可重试503，不创建草稿，已开始的原请求只重放其结果。续写请求同时提交expectedRevision，年龄由源会话档案确定而无需传ageBand；服务端短事务固定源版本、当前路径和revision，已读前缀按阅读顺序映射为新版本1..k页且保留文字与配图，resumePageNumber=k+1。整本仍为4～6个节点，不能满足范围时422 CONTINUATION_LIMIT。返回不可由客户端改写的continuation对象，家长同时预览继续点。生成及批准不结束旧会话。调用前按STORY_GENERATION范围占位。有限续写属于本期FR-17 P1验收范围；经API-026审核后由API-011原子切换，覆盖TC-FR17-04/05，审批状态见common.deliveryScope。普通原创及阅读主链路无需触发续写。",
+      "constraints": "新书默认 QUICK，须提供 topic、characters 和 scene；FREE 须提供去除首尾空白后 1～200 字符的 creativeBrief。两种模式均可附 tone（温暖、幽默、奇幻、冒险、宁静）和 length（SHORT 或 STANDARD）。短篇单线 4 页、有分支 5 页，标准篇 6 页；省略长度沿用原页数规则。续写沿用快速模式原规格，不接受 creativeBrief、tone 和 length。4～6个页面节点；branching=true时1～2决策节点，每节点至少两选项；branching=false时无决策节点且branches为空；所有路径4～6页且无环；响应含checkResults。新草稿coverRef取第一张可用的内页资源键，无可用图片时为null。续写另带sourceReadingSessionId，固定前文，按新增页数选择适龄授权插画。自定义媒体目录中缺少或暂不可读的可选模板插画按页返回imageRef=null。可选布尔字段generateIllustrations为true时启用FR-19可选扩展，文本模型在原请求中为每个新增页另给单场景画面描述。生图使用独立画面描述、主题、场景及故事模型明确声明的当页出场角色及共享外观。角色标签供文本模型确定角色关系，家人需要具体化到当页亲属。服务端固定图片并在AI页返回imageSource=AI_GENERATED，经API-024预览，API-026审核沿用同一张图。false或省略沿用模板及原幂等摘要。生图预算45秒，整次请求占位115秒；未配置或生成失败返回可重试503，不创建草稿，已开始的原请求只重放其结果。续写请求同时提交expectedRevision，年龄由源会话档案确定而无需传ageBand；服务端短事务固定源版本、当前路径和revision，已读前缀按阅读顺序映射为新版本1..k页且保留文字与配图，resumePageNumber=k+1。整本仍为4～6个节点，不能满足范围时422 CONTINUATION_LIMIT。返回不可由客户端改写的continuation对象，家长同时预览继续点。生成及批准不结束旧会话。调用前按STORY_GENERATION范围占位。有限续写属于本期FR-17 P1验收范围；经API-026审核后由API-011原子切换，覆盖TC-FR17-04/05，审批状态见common.deliveryScope。普通原创及阅读主链路无需触发续写。",
       "interfaceId": "API-025",
       "uniqueKey": "POST /api/v1/story-generations",
       "additionalExamples": [
+        {
+          "name": "自由创作",
+          "request": {
+            "creationMode": "FREE", "ageBand": "AGE_4_5",
+            "creativeBrief": "小海獭把蓝纽扣送给迷路的小螃蟹。",
+            "tone": "温暖", "length": "SHORT", "branching": false, "clientRequestId": "gen-free-001"
+          }
+        },
         {
           "name": "从当前亲子会话续写",
           "request": {
@@ -2137,6 +2146,54 @@
           "deliveryScope": "本期FR-17 P1；TC-FR17-04/05"
         }
       ]
+    },
+    {
+      "interfaceId": "API-025a",
+      "uniqueKey": "GET /api/v1/story-generations",
+      "method": "GET",
+      "path": "/api/v1/story-generations",
+      "permission": "已认证家长，仅限自己名下的原创绘本",
+      "ownerRole": "领域智能体",
+      "requestContentType": null,
+      "queryExample": {"page": 1, "status": "PENDING_REVIEW"},
+      "requestExample": null,
+      "successStatus": 200,
+      "responseExample": {
+        "data": {"items": [{"storybookId": 201, "storyVersionId": 301, "versionNumber": 1, "title": "海边的小礼物",
+                            "status": "PENDING_REVIEW", "ageMin": 4, "ageMax": 5, "coverRef": "asset-301-page-1"}],
+                 "page": 1, "hasMore": false},
+        "requestId": "req-demo"
+      },
+      "constraints": "page 从 1 开始，默认 1。每页 12 项，按创建时间及版本 ID 倒序。status 可省略或取 DRAFT、PENDING_REVIEW、APPROVED_PRIVATE；coverRef 可为空，图片按 API-024 鉴权。",
+      "errors": "401 未登录；403 非家长；422 查询参数无效；503 数据库不可用。"
+    },
+    {
+      "interfaceId": "API-025b",
+      "uniqueKey": "GET /api/v1/story-generations/{version_id}",
+      "method": "GET",
+      "path": "/api/v1/story-generations/{version_id}",
+      "permission": "已认证家长，仅限本人待审核草稿",
+      "ownerRole": "领域智能体",
+      "requestContentType": null,
+      "queryExample": null,
+      "requestExample": null,
+      "successStatus": 200,
+      "responseExample": {
+        "data": {
+          "storybookId": 201, "storyVersionId": 301, "versionNumber": 1, "status": "PENDING_REVIEW",
+          "title": "海边的小礼物", "author": null, "ageMin": 4, "ageMax": 5, "ageBand": "AGE_4_5", "coverRef": "asset-301-page-1",
+          "pages": [
+            {"pageNumber": 1, "text": "小海獭捡起一颗蓝纽扣。", "imageRef": "asset-301-page-1", "defaultNextPageNumber": 2},
+            {"pageNumber": 2, "text": "它遇见了小螃蟹。", "imageRef": null, "defaultNextPageNumber": 3},
+            {"pageNumber": 3, "text": "它们一起找到了石头小屋。", "imageRef": null, "defaultNextPageNumber": 4},
+            {"pageNumber": 4, "text": "它把蓝纽扣送给新朋友。", "imageRef": null, "defaultNextPageNumber": null}
+          ],
+          "branches": [], "checkResults": {"structurePassed": true, "safetyPassed": true, "licensePassed": true}
+        },
+        "requestId": "req-demo"
+      },
+      "constraints": "version_id 为正整数。恢复时重新检查标题、正文、全部分支和配图，返回待审核版本及已有续写快照。家长确认后通过 API-026 提交批准。",
+      "errors": "401 未登录；403 非家长；404 非本人待审核版本或来源已撤回；422 路径参数或草稿检查失败；503 媒体或数据库不可用。"
     },
     {
       "method": "POST",

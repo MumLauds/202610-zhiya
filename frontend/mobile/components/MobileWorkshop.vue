@@ -3,8 +3,8 @@ import { nextTick, ref, watch } from 'vue'
 import WorkshopPage from '../../src/pages/WorkshopPage.vue'
 import { zhiya, zhiyaActions } from '../../src/stores/useZhiya'
 
-const props = defineProps({ request: { type: Function, required: true }, activeProfile: Object })
-const emit = defineEmits(['start-story', 'continue-story'])
+const props = defineProps({ request: { type: Function, required: true }, activeProfile: Object, sourceSessionId: Number })
+const emit = defineEmits(['start-story', 'continue-story', 'navigate'])
 const status = ref('checking')
 const retry = ref(0)
 const section = ref(null)
@@ -29,6 +29,10 @@ watch([() => props.request, retry], async ([request], _, onCleanup) => {
   }
 }, { immediate: true })
 
+watch([status, () => props.sourceSessionId], ([current, sourceId]) => {
+  if (current === 'ready') void zhiyaActions.syncWorkshopSource(sourceId)
+})
+
 watch(() => zhiya.workshop.draft?.storyVersionId, async () => {
   if (zhiya.workshop.generationStatus !== 'review') return
   await nextTick()
@@ -43,12 +47,12 @@ function openShelf() {
 <template>
   <div ref="section">
     <WorkshopPage v-if="status === 'ready'" embedded :workshop="zhiya.workshop" :auth="zhiya.auth"
-      :active-profile="activeProfile" :generate-action="zhiyaActions.generateWorkshopDraft"
+      :active-profile="activeProfile" :source-session-id="sourceSessionId" :generate-action="zhiyaActions.generateWorkshopDraft"
       :retry-generation-action="zhiyaActions.retryWorkshopGeneration" :reset-action="zhiyaActions.resetWorkshopDraft"
       :approve-action="zhiyaActions.approveWorkshopDraft" :restore-draft-action="zhiyaActions.restoreWorkshopDraft"
       :open-shelf-action="openShelf"
       :continue-reading-action="() => zhiyaActions.switchWorkshopContinuation(id => emit('continue-story', id))"
-      @start-story="version => emit('start-story', version.storyVersionId)" />
+      @start-story="version => emit('start-story', version.storyVersionId)" @navigate="tab => emit('navigate', tab)" />
     <p v-else-if="status === 'checking'" role="status">正在打开创作工坊…</p>
     <section v-else-if="status === 'sign-in'" class="info-panel">
       <h1>创作工坊</h1>

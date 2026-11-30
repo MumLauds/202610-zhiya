@@ -36,6 +36,7 @@ const books = demoBooks.books.map((book) => ({
 const { publicSite } = defineProps({ publicSite: Boolean })
 const mode = ref(publicSite ? 'live' : 'demo')
 const activeTab = ref('home')
+const workshopSourceId = ref(null)
 const selectedBook = ref(books[0])
 const detailBook = ref(null)
 const detailOrigin = ref('library')
@@ -153,6 +154,7 @@ function applyRoute() {
   if (handledHash === hash) return
   handledHash = hash
   const route = parseMobileRoute(hash)
+  workshopSourceId.value = route.sourceSessionId || null
   const routeId = ++navigation
   if (readerConfig.value?.mode === 'live') invalidateHistory()
   readerConfig.value = detailBook.value = null
@@ -605,7 +607,8 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
 
       <template v-else-if="activeTab === 'original'">
         <MobileWorkshop v-if="mode === 'live' && workshopAccountRequest" :request="workshopAccountRequest"
-          :active-profile="activeProfile" @start-story="versionId => startLive({ versionId })"
+          :active-profile="activeProfile" :source-session-id="workshopSourceId" @navigate="selectTab"
+          @start-story="versionId => startLive({ versionId })"
           @continue-story="restoreId => startLive({ restoreId })" />
         <template v-else>
           <section class="inner-page-head"><div><p class="eyebrow">原创故事</p><h1>只属于你们的故事</h1></div></section>

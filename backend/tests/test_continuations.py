@@ -58,6 +58,23 @@ def _deny_image_read(monkeypatch, path):
     monkeypatch.setattr(Path, "read_bytes", read)
 
 
+def test_workshop_contract_includes_live_operations_and_free_creation_example():
+    from app.api.v1.story_generations import StoryCreationSpec
+
+    contract = SCHEMA.parents[1] / "docs/design/api-contract-v0.4.json"
+    endpoints = {row["interfaceId"]: row for row in json.loads(contract.read_text(encoding="utf-8"))["endpoints"]}
+    paths = app.openapi()["paths"]
+    for key, method, path in (("API-025", "POST", "/api/v1/story-generations"),
+                              ("API-025a", "GET", "/api/v1/story-generations"),
+                              ("API-025b", "GET", "/api/v1/story-generations/{version_id}")):
+        entry = endpoints[key]
+        assert (entry["method"], entry["path"]) == (method, path)
+        assert method.lower() in paths[path]
+    examples = [row["request"] for row in endpoints["API-025"]["additionalExamples"]]
+    free, = [StoryCreationSpec.model_validate(example) for example in examples if example.get("creationMode") == "FREE"]
+    assert free.creativeBrief and free.tone and free.length
+
+
 def test_studio_creation_modes_and_private_listing(cont_env, monkeypatch):
     parent, other, _, _ = cont_env
     contexts = []
@@ -197,6 +214,32 @@ def test_generation_rejects_sensitive_model_output(cont_env, monkeypatch, caplog
             "SELECT status, response_body FROM request_executions WHERE client_request_id = 'private-output'"
         ).fetchone()
         assert status == "FAILED" and private_text not in receipt
+
+
+@pytest.mark.parametrize("field", ["title", "page", "choice"])
+def test_legacy_draft_contacts_block_restore_and_approval(cont_env, field):
+    parent, _, path, _ = cont_env
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET status='PENDING_REVIEW', reviewed_by_id=NULL, reviewed_at=NULL WHERE id=301")
+        if field == "title":
+            db.execute("UPDATE story_versions SET title='sample@example.invalid' WHERE id=301")
+        elif field == "page":
+            db.execute("UPDATE story_pages SET body_text='１３８ ００００ ００００' WHERE version_id=301 AND page_no=1")
+        else:
+            db.execute("UPDATE story_versions SET branching=1 WHERE id=301")
+            db.execute("INSERT INTO story_pages (version_id,page_no,body_text,image_ref) VALUES (301,5,'回家','none')")
+            db.execute("UPDATE story_pages SET default_next_page_number=5 WHERE version_id=301 AND page_no=4")
+            db.execute("UPDATE story_pages SET default_next_page_number=NULL WHERE version_id=301 AND page_no=2")
+            db.executemany("""INSERT INTO story_branches (version_id,from_page_no,next_page_no,choice_label,review_status)
+                              VALUES (301,2,?,?,'PENDING')""", [(3, "sample@example.invalid"), (4, "去森林")])
+    restored = parent.get("/api/v1/story-generations/301")
+    approved = parent.post("/api/v1/story-versions/301/approvals", headers=headers,
+                           json={"versionNumber": 1, "reviewedAllBranches": True})
+    for response in (restored, approved):
+        assert response.status_code == 422 and response.json()["error"]["code"] == "VALIDATION_ERROR"
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT status FROM story_versions WHERE id=301").fetchone() == ("PENDING_REVIEW",)
 
 
 def test_creation_listing_paginates_owner_versions_and_keeps_legacy_drafts_queryable(cont_env):
