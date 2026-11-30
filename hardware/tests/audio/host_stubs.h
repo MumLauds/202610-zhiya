@@ -31,6 +31,7 @@ static inline void *xSemaphoreCreateBinary(void) { return (void *)1; }
 static inline void *xQueueCreate(size_t count, size_t bytes) { return count && bytes ? (void *)1 : NULL; }
 static inline void vQueueDelete(void *queue) { (void)queue; }
 static inline void vTaskDelete(void *task) { (void)task; }
+static inline unsigned uxTaskGetStackHighWaterMark(void *task) { (void)task; return 0; }
 static inline void board_4_3c_log_memory(void) {}
 static inline int xTaskCreate(void (*task)(void *), const char *name, unsigned stack,
                               void *argument, unsigned priority, void *handle)

@@ -86,7 +86,7 @@ try {
 
 - 断开 Wi-Fi 后冷启动。从欢迎页进入书架，打开《小狐狸的雨伞》，读完六页并再读。确认 DEMO 标签一直可见。
 - 停在同一页，通过串口执行 `audio init`，等 `audio status` 显示空闲。使用经同意的成人声音录制。依次用 `audio record`、`audio stop`、`audio replay`、`audio clear`。用 `audio tone` 对照功放输出。录音或回放期间翻页，核对串口的 `page changed, release`、听感、无旧录音回放。需要再次录放时重新执行 `audio init`。
-- 用户确认 PC 的私网 IPv4、2.4 GHz 网络和防火墙后，用该 IP 生成测试服务证书的 SAN，并将同轮公开 CA 传给 `-DemoCa`。在 Mock 上执行 `join`，等 `status` 显示 `clock=SYNCED`。用 `shelf https://PC_IP:8766`，再用 `detail https://PC_IP:8766 VERSION`，以实际地址和 shelf 的版本号替换占位符。将 `H08_SLOW` 加在命令末尾验证延时和取消。断网时持续阅读，用 `leave`、`join` 后发新 GET。完成后撤销临时放行。
+- 用户确认 PC 的私网 IPv4、2.4 GHz 网络和防火墙后，用该 IP 生成测试服务证书的 SAN，并将同轮公开 CA 传给 `-DemoCa`。启动 Mock 后在设备串口执行 `join`，等 `status` 显示 `clock=SYNCED`。用 `shelf https://PC_IP:8766`，再用 `detail https://PC_IP:8766 VERSION`，以实际地址和 shelf 的版本号替换占位符。将 `H08_SLOW` 加在命令末尾验证延时和取消。断网时持续阅读，用 `leave`、`join` 后发新 GET。完成后撤销临时放行。
 - 串口记录启动、图片加载、录放、IP、请求、取消和释放后的堆与任务栈数据。记录真实轮次和用时。当前只有代码预算及主机、构建数据，板上听感、无线、内存和长期时序待测试。
 
 正式服务联动为 **BLOCKED_BY_BACKEND**。
