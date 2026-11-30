@@ -74,19 +74,14 @@ INJECTION = re.compile(r"忽略.{0,12}(?:指令|规则|提示)|系统提示词|�
 QUESTION_QUOTE = re.compile(r"(?:原文(?:写|问)(?:的是)?|书里(?:写|问)(?:的是)?|原句是|你说的是|你说)"
                             r"[：: ]*(?:“[^“”]+”|「[^「」]+」|『[^『』]+』|\"[^\"]+\")")
 BACKCHANNEL = re.compile(r"(?:[哇啊呀哦咦诶欸嗯][，, ]*)?(?:真的|真的吗|是吗|是呀)[?？]+")
-DENIES_EARLIER_MENTION = re.compile(
-    r"(?:不是(?:由)?你(?:刚才|之前|先前|先)?(?:说|提|提到|讲)(?:过)?的|"
-    r"你(?:刚才|之前|先前)?(?:并)?没(?:有)?(?:说过|提过|提到|讲过))"
-)
-AFFIRMS_EARLIER_MENTION = re.compile(
-    r"你(?:(?:之前|先前|刚才|刚刚|前面|先|上次)(?:也|已经)?(?:说|提|讲|想)(?:过|了|到|出来)|"
-    r"(?:也|已经)?(?:说|提|讲|想)过)|"
-    r"(?<!不)是(?:由)?你(?:之前|先前|刚才|刚刚|前面|先|上次)?(?:说|提|讲|想)(?:过|到|出来|起)?的|"
-    r"你(?:之前|先前|刚才|刚刚|前面|先|上次)?(?:也|已经)?(?:把|将)"
-    r"[^，,。！？!?；;]{1,24}?(?:想象成|想成|当成|当作|说成|叫作|叫做)"
-)
 IDEA_SOURCE_QUESTION = re.compile(
-    r"(?:这个|那个|这把|那把)?([^，。！？!?；;\s]{2,16}?)是我(?:刚才)?(?:说|想)的"
+    r"(?:这个|那个|这把|那把)?[「“]?(?P<phrase>[^「」“”，,。！？!?；;\s]{2,16}?)[」”]?"
+    r"(?:是我(?:刚才|之前)?(?:说|提|想)(?:过|到|出来)?的(?:[，, ]*还是[^，,。！？!?；;]+|[吗么])|"
+    r"是?谁(?:(?:先)?(?:说|提|想)(?:过|到|出来)?的|的(?:主意|点子)))[。？?]?$"
+)
+BOOK_IMAGINATION = re.compile(r"^[\u3400-\u9fff]{1,24}?(?:想象|幻想|梦见)")
+AMBIGUOUS_IMAGINATION = re.compile(
+    r"[？?「」“”]|(?:没(?:有)?|并未|从未|不曾|并不|不)(?:想象|幻想|梦见)|也许|可能|似乎|如果|假如|不知道|不是"
 )
 HIDDEN_ASK = re.compile(r"^(?:请|来|那|再)?(?:(?:你)?(?:猜猜|说说|想想|告诉我|回答我|回答一下)|"
                         r"你[^。！？!?]{0,38}(?:是不是|能不能|觉得[^。！？!?]{0,18}(?:什么|哪个|谁|哪里|为什么|怎么)|"
@@ -306,11 +301,10 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
                                  for page, text, source_ref in pages)
     material = evidence.context(current, prior, projection.text or "")
     # Millisecond ties do not establish that an event followed the current grant.
-    visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>?
-        AND (? IS NULL OR created_at>?)
+    visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>? AND created_at>?
         AND event_type IN ('ANSWER','ASK') AND result_status='SUCCESS'
         AND json_extract(response_json,'$.data.agentReceipt.version')=?"""
-    visit_params = (session_id, version, current, arrival, history_since, history_since, AGENT_VERSION)
+    visit_params = (session_id, version, current, arrival, history_since, AGENT_VERSION)
     history = db.execute(
         f"""SELECT json_extract(response_json,'$.data.agentReceipt.state') AS state,
                   json_extract(response_json,'$.data.agentReceipt.action') AS action,
@@ -320,7 +314,7 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
                   input_text
            FROM interaction_events WHERE {visit_scope} ORDER BY id DESC LIMIT 4""",
         visit_params,
-    ).fetchall()
+    ).fetchall() if history_since is not None else ()
     # Provisional and technical fallbacks are not evidence of the child's conversation intent.
     confirmed = [event for event in history if event["decision"] in {"LOCAL", "UNCHANGED", "REPLY_ONLY"}
                  and event["action"] != "HANDOFF"]
@@ -346,7 +340,7 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
     # Search the complete visit, returning existence rather than historical text.
     source_question = IDEA_SOURCE_QUESTION.match(projection.text or "")
     if source_question:
-        phrase = source_question[1]
+        phrase = source_question["phrase"]
         mentioned = db.execute(
             f"""SELECT 1 FROM interaction_events WHERE {visit_scope}
                  AND json_extract(response_json,'$.data.agentReceipt.decision') IN ('LOCAL','UNCHANGED','REPLY_ONLY')
@@ -354,7 +348,7 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
                  AND COALESCE(json_extract(response_json,'$.data.agentReceipt.inputRedacted'),0)=0
                  AND instr(input_text,?)>0 LIMIT 1""",
             (*visit_params, phrase),
-        ).fetchone()
+        ).fetchone() if history_since is not None else None
         material["earlierChildPhrase"] = phrase if mentioned else None
     material["questionBudget"] = max(0, 2 - len(questions))
     return Context(input_text, questions, material, last_state,
@@ -514,6 +508,22 @@ def ground_repeated_observation(child_text: str, reply: str, current_quotes: tup
     return REPEATED_OBSERVATION.sub(ground, reply)
 
 
+def ground_idea_source(phrase: str, child_mentioned: bool, story_quotes: tuple[str, ...]) -> str:
+    child = f"你提过{phrase}呀。" if child_mentioned else ""
+    matches = {quote.rstrip("。！.!") for quote in story_quotes
+               if (imagination := BOOK_IMAGINATION.match(quote))
+               and phrase in quote[imagination.end():] and not AMBIGUOUS_IMAGINATION.search(quote)}
+    if len(matches) == 1:
+        book = f"书里写的是「{matches.pop()}」。"
+        grounded = child + book
+        if _line(grounded, MAX_REPLY_CHARS) and not unsafe(grounded):
+            return grounded
+    grounded = child + "书里是谁想的，我还说不准。"
+    if child and _line(grounded, MAX_REPLY_CHARS) and not unsafe(grounded):
+        return grounded
+    return "这次共读里，我还不能确定这个想法是谁提的。"
+
+
 def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool = True,
             child_mentioned_phrase: bool | None = None, child_text: str = "",
             story_quotes: tuple[str, ...] = (), current_page_quotes: tuple[str, ...] | None = None) -> Outcome:
@@ -537,19 +547,10 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
 
     if unsafe(reply) or (isinstance(followup, str) and unsafe(followup)) or action == "HANDOFF":
         return Outcome(HANDOFF, "HANDOFF", decision="FALLBACK", reason="SAFETY_BLOCK", upstream=upstream)
-    if child_mentioned_phrase and DENIES_EARLIER_MENTION.search(reply):
-        return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
-    if child_mentioned_phrase is False and AFFIRMS_EARLIER_MENTION.search(reply):
-        source_question = IDEA_SOURCE_QUESTION.match(child_text)
-        if source_question:
-            # Quote only an unambiguous read sentence. Missing child evidence is not a denial.
-            matches = {quote for quote in story_quotes if source_question[1] in quote}
-            if len(matches) == 1:
-                quote = matches.pop().rstrip("。！？.!?")
-                grounded = f"书里写的是「{quote}」。"
-                if _line(grounded, MAX_REPLY_CHARS) and not unsafe(grounded):
-                    return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
-        return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
+    source_question = IDEA_SOURCE_QUESTION.match(child_text)
+    if source_question:
+        grounded = ground_idea_source(source_question["phrase"], child_mentioned_phrase is True, story_quotes)
+        return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
     current_quotes = story_quotes if current_page_quotes is None else current_page_quotes
     grounded = ground_repeated_observation(child_text, reply, current_quotes)
     if grounded != reply and unsafe(grounded):
@@ -623,11 +624,12 @@ class YayaAgent:
     def reading_context(self, db, row, input_text, arrival, questions):
         credential = self.settings.model.model_api_key if self.settings.model else None
         consent = ledger.input_consent(db, row["profile_id"]) if self.settings.mode != "off" else None
-        history_since = consent["granted_at"] if consent else None
+        current_consent = ledger.consent_is_current(consent, int(time.time() * 1000))
+        history_since = consent["granted_at"] if current_consent else None
         context = reading_context(db, row, input_text, arrival, questions, credential=credential,
                                   history_since=history_since)
         if context.allow_provider and self.settings.mode != "off":
-            if not consent or consent["expires_at"] <= int(time.time() * 1000):
+            if not current_consent:
                 return replace(context, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED")
             return replace(context, consent_generation=consent["consent_generation"])
         return context
@@ -752,15 +754,14 @@ class YayaAgent:
             elif reply is None:
                 outcome = fallback("CLIENT_DISCONNECTED", upstream=usage)
             else:
-                quotes = (*context.material["currentQuotes"],
-                          *(entry["quote"] for entry in context.material.get("visitedTimeline", ())))
+                current_quotes = (context.current_page_quotes if context.current_page_quotes is not None
+                                  else tuple(context.material["currentQuotes"]))
+                quotes = (*current_quotes, *(entry["quote"] for entry in context.material.get("visitedTimeline", ())))
                 child_mentioned = (bool(context.material["earlierChildPhrase"])
                                    if "earlierChildPhrase" in context.material else None)
                 outcome = project(reply, context.previous_questions, allow_followup=allow_followup,
                                   child_mentioned_phrase=child_mentioned,
-                                  child_text=text, story_quotes=quotes,
-                                  current_page_quotes=context.current_page_quotes
-                                  if context.current_page_quotes is not None else tuple(context.material["currentQuotes"]))
+                                  child_text=text, story_quotes=quotes, current_page_quotes=current_quotes)
         except ServiceError as exc:
             outcome = fallback(ERROR_CODES.get(exc.code, "DEPENDENCY_UNAVAILABLE"), upstream=usage)
         except asyncio.CancelledError:

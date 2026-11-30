@@ -6,12 +6,14 @@ import math
 import time
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
+from sqlite3 import Row
 from uuid import uuid4
 
 from app.db.connection import connect
 from app.services.yaya_agent_config import AGENT_VERSION, DEFAULT_MODEL_TIMEOUT_SECONDS, YayaSettings
 
 logger = logging.getLogger("zhiya.yaya_agent")
+YAYA_CONSENT_NOTICE_VERSION = "yaya-parent-v2"
 _ANY_CONSENT_GENERATION = object()
 
 SCHEMA = (
@@ -76,7 +78,20 @@ def pinned(db, session_id: int) -> bool:
 def input_consent(db, profile_id: int):
     if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='yaya_agent_input_consents'").fetchone():
         return None
-    return db.execute("SELECT * FROM yaya_agent_input_consents WHERE profile_id=?", (profile_id,)).fetchone()
+    cursor = db.execute("SELECT * FROM yaya_agent_input_consents WHERE profile_id=?", (profile_id,))
+    cursor.row_factory = Row
+    row = cursor.fetchone()
+    return dict(row) if row is not None else None
+
+
+def consent_is_current(consent: dict | None, now_ms: int) -> bool:
+    if not consent:
+        return False
+    granted_at, expires_at = consent.get("granted_at"), consent.get("expires_at")
+    generation = consent.get("consent_generation")
+    return (type(granted_at) is int and type(expires_at) is int and 0 < granted_at <= now_ms < expires_at
+            and consent.get("notice_version") == YAYA_CONSENT_NOTICE_VERSION
+            and isinstance(generation, str) and bool(generation.strip()))
 
 
 @contextmanager
@@ -90,11 +105,11 @@ def _consent_transaction(connection):
 
 
 def grant_input_consent(guardian_id: int, profile_id: int, expires_at: int, *,
-                        notice_version: str | None = None, connection=None, now_ms: int | None = None):
+                        notice_version: str, connection=None, now_ms: int | None = None):
     """Register an already-approved, expiring consent on the owned profile."""
     now = int(time.time() * 1000) if now_ms is None else now_ms
-    if expires_at <= now:
-        raise ValueError("Input consent expiry must be in the future")
+    if now <= 0 or expires_at <= now or notice_version != YAYA_CONSENT_NOTICE_VERSION:
+        raise ValueError("Input consent requires a current notice and a valid authorization period")
     with _consent_transaction(connection) as db:
         install_input_consents(db)
         updated = db.execute(
@@ -121,14 +136,14 @@ def revoke_input_consent(guardian_id: int, profile_id: int, *, connection=None):
 
 
 def input_consent_active(db, profile_id: int, generation=_ANY_CONSENT_GENERATION) -> bool:
-    row = db.execute(
-        "SELECT consent_generation FROM yaya_agent_input_consents WHERE profile_id=? AND expires_at>?",
-        (profile_id, int(time.time() * 1000)),
-    ).fetchone()
-    return row is not None and (generation is _ANY_CONSENT_GENERATION or generation == row[0])
+    consent = input_consent(db, profile_id)
+    return (consent_is_current(consent, int(time.time() * 1000))
+            and (generation is _ANY_CONSENT_GENERATION or generation == consent["consent_generation"]))
 
 
 def dispatch_consent_active(profile_id: int, generation: str | None) -> bool:
+    if not isinstance(generation, str) or not generation:
+        return False
     with closing(connect(timeout=0.2)) as db:
         return input_consent_active(db, profile_id, generation)
 
@@ -140,7 +155,14 @@ def purge_expired(db, settings: YayaSettings, today: date):
 
 
 def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
-                      ceiling_micros: int, profile_id: int, consent_generation=_ANY_CONSENT_GENERATION) -> str | None:
+                      ceiling_micros: int, profile_id: int, consent_generation: str | None) -> str | None:
+    if not isinstance(consent_generation, str) or not consent_generation:
+        return "PROFILE_CONSENT_REQUIRED"
+    return _reserve(settings, call_id, guardian_id, session_id, ceiling_micros, profile_id, consent_generation)
+
+
+def _reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
+             ceiling_micros: int, profile_id: int, consent_generation) -> str | None:
     """Return a refusal reason, or None after atomically recording a reservation."""
     if ceiling_micros <= 0:
         return "BUDGET_LIMIT"
@@ -195,7 +217,7 @@ def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, se
 
 def reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
             ceiling_micros: int, profile_id: int) -> bool:
-    return reserve_or_reason(settings, call_id, guardian_id, session_id, ceiling_micros, profile_id) is None
+    return _reserve(settings, call_id, guardian_id, session_id, ceiling_micros, profile_id, _ANY_CONSENT_GENERATION) is None
 
 
 def settle(call_id: str, actual_micros: int | None):

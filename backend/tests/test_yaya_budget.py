@@ -204,7 +204,8 @@ def test_stale_context_cannot_dispatch_with_changed_consent(usage_db, monkeypatc
     def regrant():
         ledger.revoke_input_consent(1, 3)
         # Even grants in the same clock tick must have distinct identities.
-        ledger.grant_input_consent(1, 3, 4_102_444_800_000, now_ms=granted_at)
+        ledger.grant_input_consent(1, 3, 4_102_444_800_000,
+                                   notice_version=ledger.YAYA_CONSENT_NOTICE_VERSION, now_ms=granted_at)
 
     if change == "regranted-after-reservation":
         original_reserve = ledger.reserve_or_reason
@@ -241,6 +242,29 @@ def test_stale_context_cannot_dispatch_with_changed_consent(usage_db, monkeypatc
     assert rows == ([(0, 0)] if change == "regranted-after-reservation" else [])
 
 
+@pytest.mark.parametrize("invalid", ["unversioned", "old-notice", "future", "no-generation", "missing-snapshot"])
+def test_reservation_and_dispatch_require_current_consent_metadata(usage_db, invalid):
+    with closing(ledger.connect()) as db, db:
+        generation = ledger.input_consent(db, 3)["consent_generation"]
+        if invalid == "unversioned":
+            db.execute("UPDATE yaya_agent_input_consents SET granted_at=NULL, notice_version=NULL WHERE profile_id=3")
+        elif invalid == "old-notice":
+            db.execute("UPDATE yaya_agent_input_consents SET notice_version='yaya-parent-v1' WHERE profile_id=3")
+        elif invalid == "future":
+            db.execute("UPDATE yaya_agent_input_consents SET granted_at=expires_at-1 WHERE profile_id=3")
+        elif invalid == "no-generation":
+            db.execute("UPDATE yaya_agent_input_consents SET consent_generation=NULL WHERE profile_id=3")
+            generation = None
+        else:
+            generation = None
+        assert ledger.input_consent_active(db, 3) is (invalid == "missing-snapshot")
+    assert ledger.reserve_or_reason(YayaSettings(), "bad-consent", 1, 2, 100, 3,
+                                    generation) == "PROFILE_CONSENT_REQUIRED"
+    assert not ledger.dispatch_consent_active(3, generation)
+    with closing(sqlite3.connect(usage_db)) as db:
+        assert db.execute("SELECT COUNT(*) FROM yaya_agent_calls").fetchone() == (0,)
+
+
 @pytest.mark.parametrize(("daily", "concurrency"), [(100, 6), (1000, 1)])
 def test_parallel_reservation_is_atomic(usage_db, daily, concurrency):
     settings = YayaSettings(daily_micros=daily, concurrency=concurrency)
@@ -264,7 +288,9 @@ def test_configured_deadline_keeps_the_session_lease_until_settled(usage_db, mon
     monkeypatch.setattr(ledger, "time", SimpleNamespace(time=lambda: now[0]))
     assert ledger.reserve(settings, "first", 1, 2, 100, profile_id=3)
     now[0] += 7.5
-    assert ledger.reserve_or_reason(settings, "overlap", 1, 2, 100, 3) == "AGENT_BUSY"
+    with closing(ledger.connect()) as db:
+        generation = ledger.input_consent(db, 3)["consent_generation"]
+    assert ledger.reserve_or_reason(settings, "overlap", 1, 2, 100, 3, generation) == "AGENT_BUSY"
     with closing(sqlite3.connect(usage_db)) as db:
         assert db.execute("SELECT COUNT(*) FROM yaya_agent_calls").fetchone() == (1,)
     ledger.settle("first", None)

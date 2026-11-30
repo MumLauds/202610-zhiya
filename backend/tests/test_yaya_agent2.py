@@ -222,9 +222,10 @@ def test_protocol_only_projects_complete_safe_response():
 ])
 def test_rejects_denial_of_verified_child_phrase(reply):
     draft = ModelReply(json.dumps({"reply": reply, "next_action": "RESPOND"}))
-    rejected = project(draft, (), child_mentioned_phrase=True)
-    assert rejected.reason == "MODEL_OUTPUT_INVALID"
-    assert rejected.reply != reply
+    projected = project(draft, (), child_mentioned_phrase=True, child_text="那个小被子是我说的还是小兔想的？",
+                        story_quotes=("小兔想象黄色叶子是一床小被子。",))
+    assert projected.reply == "你提过小被子呀。书里写的是「小兔想象黄色叶子是一床小被子」。"
+    assert projected.decision == "REPLY_ONLY" and projected.reason is None
     assert project(draft, ()).reply == reply
 
 
@@ -232,21 +233,53 @@ def test_rejects_denial_of_verified_child_phrase(reply):
     "你刚才说过小被子，书里的小兔也把叶子想象成了小被子。",
     "小被子是你刚才说的，书里的小兔也把叶子想象成了小被子。",
     "你之前把黄色叶子想成了小被子，书里的小兔也有这个想法。",
+    "你和小兔都想到了，你是第一个想到的呀。",
 ])
 def test_child_phrase_can_have_two_confirmed_attributions(reply):
     draft = ModelReply(json.dumps({"reply": reply, "next_action": "RESPOND"}))
-    assert project(draft, (), child_mentioned_phrase=True).reply == reply
+    projected = project(draft, (), child_mentioned_phrase=True, child_text="那个小被子是谁想的？",
+                        story_quotes=("小兔想象黄色叶子是一床小被子。",))
+    assert projected.reply == "你提过小被子呀。书里写的是「小兔想象黄色叶子是一床小被子」。"
+    assert projected.decision == "REPLY_ONLY"
 
 
-@pytest.mark.parametrize("quotes", [(), ("小兔提起小被子。", "小熊梦到小被子。")])
+@pytest.mark.parametrize("reply", [
+    "你之前提过小被子。",
+    "小被子是你刚才说的。",
+    "你也有这个想法。",
+    "你也想到过小被子。",
+    "这个点子也是你想出来的。",
+    "你和小兔都想到了。",
+    "这也是你的主意。",
+    "你之前把黄色叶子想成了小被子。",
+])
+def test_unverified_child_source_is_projected_independently_of_the_draft(reply):
+    draft = ModelReply(json.dumps({"reply": reply, "next_action": "ASK_FOLLOWUP",
+                                   "followup_question": "你是先想到小被子的人吗？"}))
+    result = project(draft, (), child_mentioned_phrase=False,
+                     child_text="那个「小被子」是我说的，还是小兔想的？",
+                     story_quotes=("小兔想象黄色叶子是一床小被子。",))
+    assert result.reply == "书里写的是「小兔想象黄色叶子是一床小被子」。"
+    assert (result.decision, result.reason, result.followup) == ("REPLY_ONLY", None, None)
+
+
+@pytest.mark.parametrize("quotes", [
+    (), ("小兔提起小被子。", "小熊梦到小被子。"),
+    ("小兔想象黄色叶子是一床小被子。", "小熊梦见一床小被子。"),
+    ("小兔没有想象小被子。", "小熊梦见小被子了吗？"),
+    ("小被子旁边的小兔想象了一只小鸟。", "如果小兔想象叶子是小被子。"),
+])
 def test_unverified_child_attribution_needs_unambiguous_book_evidence(quotes):
     child = "那个小被子是我说的还是小兔说的？"
     reply = "你之前提过小被子。"
     draft = ModelReply(json.dumps({"reply": reply, "next_action": "RESPOND"}))
     outcome = project(draft, (), child_mentioned_phrase=False, child_text=child, story_quotes=quotes)
-    assert outcome.reason == "MODEL_OUTPUT_INVALID"
-    assert outcome.reply != reply
+    assert outcome.reply == "这次共读里，我还不能确定这个想法是谁提的。"
+    assert outcome.reason is None
+    known = project(draft, (), child_mentioned_phrase=True, child_text=child, story_quotes=quotes)
+    assert known.reply == "你提过小被子呀。书里是谁想的，我还说不准。"
     assert project(draft, (), child_text="小被子暖不暖？").reply == reply
+    assert project(draft, (), child_text="这个小被子是我想的！").reply == reply
 
 
 def test_cloud_imagination_keeps_reply_when_followup_budget_is_spent():
@@ -361,17 +394,17 @@ def test_yaya_input_consent_belongs_to_a_live_profile(tmp_path, monkeypatch):
     yaya_db.install()
     expiry = 4_102_444_800_000
     with pytest.raises(ValueError, match="owned profile"):
-        yaya_db.grant_input_consent(2, 3, expiry)
-    yaya_db.grant_input_consent(1, 3, expiry)
+        yaya_db.grant_input_consent(2, 3, expiry, notice_version=yaya_db.YAYA_CONSENT_NOTICE_VERSION)
+    yaya_db.grant_input_consent(1, 3, expiry, notice_version=yaya_db.YAYA_CONSENT_NOTICE_VERSION)
     with closing(connect()) as db, db:
         assert yaya_db.input_consent_active(db, 3)
         db.execute("UPDATE yaya_agent_input_consents SET expires_at=1 WHERE profile_id=3")
         assert not yaya_db.input_consent_active(db, 3)
-    yaya_db.grant_input_consent(1, 3, expiry)
+    yaya_db.grant_input_consent(1, 3, expiry, notice_version=yaya_db.YAYA_CONSENT_NOTICE_VERSION)
     yaya_db.revoke_input_consent(1, 3)
     with closing(connect()) as db:
         assert not yaya_db.input_consent_active(db, 3)
-    yaya_db.grant_input_consent(1, 3, expiry)
+    yaya_db.grant_input_consent(1, 3, expiry, notice_version=yaya_db.YAYA_CONSENT_NOTICE_VERSION)
     with closing(connect()) as db, db:
         db.execute("DELETE FROM child_profiles WHERE id=3")
         db.execute("INSERT INTO child_profiles VALUES (3, 1)")
@@ -387,7 +420,7 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
             CREATE TABLE story_pages (version_id INTEGER, page_no INTEGER, body_text TEXT);
             CREATE TABLE interaction_events (id INTEGER, session_id INTEGER, version_id INTEGER, page_no INTEGER,
                                              event_type TEXT, result_status TEXT, response_json TEXT, input_text TEXT,
-                                             created_at INTEGER DEFAULT 0);
+                                             created_at INTEGER DEFAULT 1);
             INSERT INTO story_pages VALUES (11,1,'松鼠打开信箱。'), (11,2,'松鼠轻轻放好信。'),
                                            (11,3,'纸风车开始转动。'), (12,1,'其他绘本的猫。');
             INSERT INTO interaction_events (id,session_id,version_id,page_no,event_type,result_status,response_json,input_text) VALUES
@@ -414,12 +447,13 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
         ])
         db.execute("UPDATE interaction_events SET event_type='ASK' WHERE id=8")
         row = {"id": 1, "version_id": 11, "current_page_no": 2, "carried_prefix_page_count": 0, "source_type": "LIBRARY", "profile_id": 4}
-        result = reading_context(db, row, "这是谁？", 5, ())
+        result = reading_context(db, row, "这是谁？", 5, (), history_since=0)
         question = "那个小翅膀是我说的还是小熊说的？"
-        with_history = reading_context(db, row, question, 5, ())
-        after_return = reading_context(db, row, question, 8, ())
-        other_session = reading_context(db, {**row, "id": 2}, question, 5, ())
-        original_story = reading_context(db, {**row, "source_type": "ORIGINAL"}, question, 5, ())
+        with_history = reading_context(db, row, question, 5, (), history_since=0)
+        no_grant = reading_context(db, row, question, 5, ())
+        after_return = reading_context(db, row, question, 8, (), history_since=0)
+        other_session = reading_context(db, {**row, "id": 2}, question, 5, (), history_since=0)
+        original_story = reading_context(db, {**row, "source_type": "ORIGINAL"}, question, 5, (), history_since=0)
         for idx, state, action, decision in [(11, "LISTEN", "LISTEN", "LOCAL"), (12, "PAUSE", "PAUSE", "FALLBACK")]:
             response = {"data": {"agentReceipt": {"version": "2.0", "state": state,
                                                    "action": action, "decision": decision},
@@ -428,9 +462,9 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
                 (id,session_id,version_id,page_no,event_type,result_status,response_json,input_text)
                 VALUES (?, 1, 11, 2, 'ANSWER', 'SUCCESS', ?, ?)""",
                        (idx, json.dumps(response), "这是小气球。" if decision == "FALLBACK" else None))
-        resumable_source = reading_context(db, row, "那个小气球是我说的还是小熊说的？", 5, ())
-        resumed = reading_context(db, row, "好了，就刚才那一下。", 5, ())
-        revisited = reading_context(db, row, "这一页讲什么？", 12, ())
+        resumable_source = reading_context(db, row, "那个小气球是我说的还是小熊说的？", 5, (), history_since=0)
+        resumed = reading_context(db, row, "好了，就刚才那一下。", 5, (), history_since=0)
+        revisited = reading_context(db, row, "这一页讲什么？", 12, (), history_since=0)
     material = json.dumps(result.material, ensure_ascii=False)
     assert "松鼠打开信箱" in material and "松鼠轻轻放好信" in material
     assert "纸风车" not in material and "其他绘本" not in material and "PAUSE" not in material
@@ -441,6 +475,8 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     assert result.allow_provider and result.provider_blocker is None
     assert not original_story.allow_provider and original_story.provider_blocker == "BOOK_SOURCE_NOT_ALLOWED"
     assert with_history.material["earlierChildPhrase"] == "小翅膀"
+    assert no_grant.material["earlierChildPhrase"] is None and no_grant.last_state is None
+    assert not no_grant.material["recentActions"] and "recentAssistantReplies" not in no_grant.material
     assert "我想给叶子装" not in json.dumps(with_history.material, ensure_ascii=False)
     assert "earlierChildPhrase" not in result.material
     assert all(context.material["earlierChildPhrase"] is None for context in (after_return, other_session))

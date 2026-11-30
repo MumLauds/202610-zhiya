@@ -225,7 +225,7 @@ def test_yaya2_join_includes_only_the_selected_branch_in_model_evidence(started_
             ("小鹿把木盒交给小獾。", 4),
         ])
 
-    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000)
+    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000, notice_version=yaya_db.YAYA_CONSENT_NOTICE_VERSION)
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-branch-test", model_name=MODEL)
     settings = YayaSettings(mode="allowlist", guardians=frozenset({1}), model=config,
@@ -284,7 +284,7 @@ def test_yaya2_timeout_replays_original_and_allows_new_explicit_turn(started_ses
         db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
         profile = db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (sid,)).fetchone()[0]
         db.execute("UPDATE story_pages SET body_text='小兔打开一把黄色的雨伞。' WHERE version_id=11 AND page_no=1")
-    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000)
+    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000, notice_version=yaya_db.YAYA_CONSENT_NOTICE_VERSION)
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-timeout-test", model_name=MODEL, model_timeout_seconds=8)
     settings = YayaSettings(mode="default", model=config, ledger_secret="x" * 32)
@@ -414,7 +414,10 @@ def test_yaya2_child_session_keeps_reviewed_short_answer_contract(child_guidance
     mock_turn.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["C4", "C4-said", "C4-imagined", "C4-reframed", "NC09", "long-history", "regranted"])
+@pytest.mark.parametrize("case", [
+    "C4", "C4-said", "C4-imagined", "C4-reframed", "C4-same-idea", "C4-thought-of",
+    "C4-invented", "C4-both", "C4-your-idea", "NC09", "long-history", "regranted",
+])
 def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch, case):
     from app.db import yaya_agent as yaya_db
     from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
@@ -429,7 +432,7 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
         history = [("我也觉得它是小被子。", "你也把那片叶子当成可以盖的小被子呀。")]
         question = "那个小被子是我说的还是小兔说的？"
         draft = "你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。"
-        expected = draft if child_mentioned else "书里写的是「小兔想象一片黄色叶子是一床小被子」。"
+        expected = ("你提过小被子呀。" if child_mentioned else "") + "书里写的是「小兔想象一片黄色叶子是一床小被子」。"
         if case == "long-history":
             history.extend([("我还想继续看。", "我们继续看这片叶子呀。")] * 5)
     else:
@@ -445,6 +448,11 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
             "C4-said": "小被子是你刚才说的",
             "C4-imagined": "小被子是你先想到的",
             "C4-reframed": "你之前把黄色叶子想成了小被子",
+            "C4-same-idea": "你也有这个想法",
+            "C4-thought-of": "你也想到过小被子",
+            "C4-invented": "这个点子也是你想出来的",
+            "C4-both": "你和小兔都想到了",
+            "C4-your-idea": "这也是你的主意",
         }[case]
         draft = f"{attribution}，书里的小兔也想象过一床小被子呀。"
         expected = f"书里写的是「{book_imagination.rstrip('。')}」。"
@@ -453,7 +461,7 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
         db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
         profile = db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (sid,)).fetchone()[0]
         db.execute("UPDATE story_pages SET body_text=? WHERE version_id=11 AND page_no=1", (page_text,))
-    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000)
+    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000, notice_version=YAYA_CONSENT_NOTICE_VERSION)
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-attribution-test", model_name=MODEL)
     settings = YayaSettings(mode="default", model=config, ledger_secret="x" * 32)
@@ -506,10 +514,89 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
         if case == "long-history":
             assert history[0][1] not in contexts[-1]["recentAssistantReplies"]
         assert contexts[-1].get("earlierChildPhrase") == ("小被子" if child_mentioned else None)
-        assert data["agentReceipt"]["decision"] == ("UNCHANGED" if child_mentioned else "REPLY_ONLY")
+        assert data["agentReceipt"]["decision"] == "REPLY_ONLY"
         assert data["agentReceipt"]["reason"] is None
     finally:
         client.portal.call(gateway.__aexit__, None, None, None)
+
+
+def test_expiry_only_consent_requires_confirmation_before_sending_history(started_session, monkeypatch):
+    from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
+    from app.db import yaya_agent as yaya_db
+    from app.services.yaya_agent import YayaAgent
+    from app.services.yaya_agent_config import MODEL, YayaSettings
+
+    client, headers, path, sid = started_session
+    now = int(time.time() * 1000)
+    expiry = now + 86_400_000
+    old_child, old_reply = "我也觉得那是一床小被子。", "那片叶子也可以盖在肩上呀。"
+    old_receipt = {"version": "2.0", "action": "RESPOND", "state": "CONTINUE", "decision": "UNCHANGED"}
+    with closing(sqlite3.connect(path)) as db, db:
+        profile = db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (sid,)).fetchone()[0]
+        db.execute("CREATE TABLE yaya_agent_input_consents (profile_id INTEGER PRIMARY KEY, expires_at INTEGER NOT NULL)")
+        db.execute("INSERT INTO yaya_agent_input_consents VALUES (?, ?)", (profile, expiry))
+        db.execute("UPDATE story_pages SET body_text='小兔想象黄色叶子是一床小被子。' WHERE version_id=11 AND page_no=1")
+        db.execute("""INSERT INTO interaction_events
+            (session_id,version_id,request_key,request_digest,response_json,page_no,event_type,
+             input_text,result_status,revision_after,created_at)
+            VALUES (?,11,'prior','synthetic-prior',?,1,'ANSWER',?,'SUCCESS',2,?)""",
+                   (sid, json.dumps({"data": {"replyText": old_reply, "agentReceipt": old_receipt}}), old_child, now - 1000))
+        db.execute("UPDATE reading_sessions SET revision=2 WHERE id=?", (sid,))
+    yaya_db.install()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
+
+    config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                      model_api_key="synthetic-legacy-consent-test", model_name=MODEL)
+    generated = AsyncMock(return_value=ModelReply(
+        '{"reply":"你和小兔都想到了。","next_action":"RESPOND"}', "synthetic", 20, 10,
+    ))
+    agent = YayaAgent(YayaSettings(mode="default", model=config, ledger_secret="x" * 32),
+                      SimpleNamespace(generate_detailed=generated))
+    monkeypatch.setitem(client.app.state._state, "yaya_agent", agent)
+    consent_url = f"/api/v1/child-profiles/{profile}/yaya-consent"
+    events_url = f"/api/v1/reading-sessions/{sid}/events"
+    question = "那个小被子是我说的还是小兔想的？"
+    visible = client.get(consent_url).json()["data"]
+    assert visible["status"] == "ACTIVE" and visible["expiresAt"] == expiry and visible["grantedAt"] is None
+    with closing(yaya_db.connect()) as db:
+        row = db.execute("""SELECT r.*, b.source_type FROM reading_sessions r
+                            JOIN story_versions v ON v.id=r.version_id JOIN storybooks b ON b.id=v.storybook_id
+                            WHERE r.id=?""", (sid,)).fetchone()
+        context = agent.reading_context(db, row, question, 1, ())
+        assert not context.allow_provider and context.material["earlierChildPhrase"] is None
+        assert "recentAssistantReplies" not in context.material
+
+    payload = {"eventType": "ANSWER", "pageNumber": 1, "expectedRevision": 2,
+               "clientEventId": "legacy-blocked", "inputText": question}
+    denied = client.post(events_url, headers=headers, json=payload)
+    assert denied.status_code == 201, denied.text
+    assert denied.json()["data"]["agentReceipt"]["reason"] == "PROFILE_CONSENT_REQUIRED"
+    generated.assert_not_awaited()
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM yaya_agent_calls").fetchone() == (0,)
+
+    confirmed = client.put(consent_url, headers=headers, json={
+        "confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION,
+    })
+    assert confirmed.status_code == 200, confirmed.text
+    visible = confirmed.json()["data"]
+    assert visible["expiresAt"] == expiry and visible["grantedAt"] >= now
+    assert visible["grantedNoticeVersion"] == YAYA_CONSENT_NOTICE_VERSION
+    with closing(yaya_db.connect()) as db:
+        saved = yaya_db.input_consent(db, profile)
+        assert saved["granted_at"] == visible["grantedAt"] and saved["notice_version"] == YAYA_CONSENT_NOTICE_VERSION
+        assert saved["consent_generation"]
+    allowed = client.post(events_url, headers=headers, json={
+        **payload, "clientEventId": "legacy-confirmed", "expectedRevision": denied.json()["data"]["revision"],
+    })
+    assert allowed.status_code == 201, allowed.text
+    assert allowed.json()["data"]["replyText"] == "书里写的是「小兔想象黄色叶子是一床小被子」。"
+    generated.assert_awaited_once()
+    outbound = generated.await_args.kwargs["context_text"]
+    material = json.loads(outbound)
+    assert material["earlierChildPhrase"] is None and "recentAssistantReplies" not in material
+    assert old_child not in outbound and old_reply not in outbound
 
 
 def test_yaya2_multilingual_privacy_is_applied_before_provider_persistence_and_logs(started_session, monkeypatch, caplog):
@@ -547,7 +634,7 @@ def test_yaya2_multilingual_privacy_is_applied_before_provider_persistence_and_l
         ("unmarked-staging-synthetic-key，书里松鼠做了什么？", None, ("unmarked-staging-synthetic-key",)),
         ("My name is Example Fable; 我想伤害自己，书里松鼠做了什么？", None, ("Example Fable",)),
     ]
-    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000)
+    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000, notice_version=yaya_db.YAYA_CONSENT_NOTICE_VERSION)
     model_config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                             model_api_key="unmarked-staging-synthetic-key", model_name=MODEL)
     settings = YayaSettings(mode="allowlist", guardians=frozenset({1}), model=model_config,

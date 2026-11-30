@@ -10,12 +10,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.api.v1.auth import authorized_db, error
-from app.db.yaya_agent import grant_input_consent, input_consent, revoke_input_consent
+from app.db.yaya_agent import (
+    YAYA_CONSENT_NOTICE_VERSION, consent_is_current, grant_input_consent, input_consent, revoke_input_consent,
+)
 from app.services.cleanup import delete_session_rows, purge_voice_media
 
 router = APIRouter(prefix="/api/v1/child-profiles")
 AgeBand = Literal["AGE_3_4", "AGE_4_5", "AGE_5_6"]
-YAYA_CONSENT_NOTICE_VERSION = "yaya-parent-v2"
 YAYA_CONSENT_DAYS = 30
 
 
@@ -194,7 +195,7 @@ def manage_yaya_consent(request, profile_id, payload=None):
                 if payload.notice_version != YAYA_CONSENT_NOTICE_VERSION:
                     return error(request, 409, "CONSENT_NOTICE_CHANGED", "授权说明已更新", headers=headers)
                 active = saved.get("expires_at", 0) > now
-                if not active or saved.get("granted_at") is None or saved.get("notice_version") != payload.notice_version:
+                if not consent_is_current(saved, now):
                     expiry = saved["expires_at"] if active else now + YAYA_CONSENT_DAYS * 86_400_000
                     grant_input_consent(guardian, profile_id, expiry,
                                         notice_version=payload.notice_version, connection=db, now_ms=now)
@@ -205,11 +206,15 @@ def manage_yaya_consent(request, profile_id, payload=None):
 
             expiry = saved.get("expires_at")
             status = "NOT_GRANTED" if expiry is None else ("ACTIVE" if expiry > now else "EXPIRED")
+            granted_at = saved.get("granted_at")
+            if status == "ACTIVE" and not consent_is_current(saved, now):
+                # Preserve the expiry while prompting confirmation through the existing client contract.
+                granted_at = None
             settings = request.app.state.yaya_agent.settings
             return JSONResponse(
                 {"data": {
                     "status": status, "expiresAt": expiry,
-                    "grantedAt": saved.get("granted_at"), "grantedNoticeVersion": saved.get("notice_version"),
+                    "grantedAt": granted_at, "grantedNoticeVersion": saved.get("notice_version"),
                     "noticeVersion": YAYA_CONSENT_NOTICE_VERSION, "durationDays": YAYA_CONSENT_DAYS,
                     "deploymentEligible": settings.authorizes_model_input(guardian, profile_id),
                 }, "requestId": request.state.request_id},

@@ -98,7 +98,8 @@ def capture(cases, output, key):
             post("/auth/registrations", account)
             guardian = post("/auth/sessions", account)["accountId"]
             child = post("/child-profiles", {"ageBand": "AGE_3_4", "preferredMinutes": 10})["childProfileId"]
-            ledger.grant_input_consent(guardian, child, int(time.time() * 1000) + 3_600_000)
+            ledger.grant_input_consent(guardian, child, int(time.time() * 1000) + 3_600_000,
+                                       notice_version=ledger.YAYA_CONSENT_NOTICE_VERSION)
             os.environ.update(YAYA_AGENT2_MODE="allowlist", YAYA_AGENT2_ALLOWLIST=str(guardian),
                               YAYA_AGENT2_INPUT_ALLOWLIST=f"{guardian}:{child}", YAYA_AGENT2_SESSION_CALLS="2",
                               YAYA_AGENT2_GUARDIAN_CALLS="20", YAYA_AGENT2_DAILY_MICROS="500000")

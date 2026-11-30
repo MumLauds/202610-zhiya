@@ -125,7 +125,8 @@ def measure(output, *, compare):
                 post("/auth/registrations", account)
                 guardian = post("/auth/sessions", account)["data"]["accountId"]
                 profile = post("/child-profiles", {"ageBand": "AGE_3_4", "preferredMinutes": 10})["data"]["childProfileId"]
-                ledger.grant_input_consent(guardian, profile, time.time_ns() // 1_000_000 + 3_600_000)
+                ledger.grant_input_consent(guardian, profile, time.time_ns() // 1_000_000 + 3_600_000,
+                                           notice_version=ledger.YAYA_CONSENT_NOTICE_VERSION)
                 os.environ.update(YAYA_AGENT2_ALLOWLIST=str(guardian),
                                   YAYA_AGENT2_INPUT_ALLOWLIST=f"{guardian}:{profile}")
                 settings = YayaSettings.from_env()

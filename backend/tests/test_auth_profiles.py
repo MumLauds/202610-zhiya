@@ -177,7 +177,7 @@ def test_yaya_consent_lifecycle_requires_owner_and_explicit_confirmation(client)
     assert guardian.delete(route, headers=headers).json()["data"]["status"] == "NOT_GRANTED"
 
 
-@pytest.mark.parametrize("older_notice", [None, "yaya-parent-v1"])
+@pytest.mark.parametrize("older_notice", [None, "yaya-parent-v1", YAYA_CONSENT_NOTICE_VERSION])
 def test_confirm_active_legacy_consent_preserves_expiry_and_records_notice_once(client, older_notice):
     guardian, path = client
     headers = register_and_login(guardian)
@@ -195,11 +195,15 @@ def test_confirm_active_legacy_consent_preserves_expiry_and_records_notice_once(
             db.execute("UPDATE yaya_agent_input_consents SET granted_at=1, notice_version=?", (older_notice,))
     before = guardian.get(route).json()["data"]
     assert before["status"] == "ACTIVE" and before["grantedNoticeVersion"] == older_notice
+    assert before["expiresAt"] == expires_at and before["grantedAt"] is None
     payload = {"confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION}
     confirmed = guardian.put(route, headers=headers, json=payload).json()["data"]
     assert confirmed["expiresAt"] == expires_at and confirmed["grantedAt"] is not None
     assert 1 < confirmed["grantedAt"] < expires_at and confirmed["grantedNoticeVersion"] == YAYA_CONSENT_NOTICE_VERSION
     assert guardian.put(route, headers=headers, json=payload).json()["data"] == confirmed
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT consent_generation FROM yaya_agent_input_consents WHERE profile_id=?",
+                          (child,)).fetchone()[0]
 
 
 def test_database_unavailable_and_login_limit(client, monkeypatch, tmp_path):

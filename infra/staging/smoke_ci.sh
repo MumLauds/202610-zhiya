@@ -68,7 +68,8 @@ _, profile = [int(part) for part in os.environ["YAYA_AGENT2_INPUT_ALLOWLIST"].sp
 assert settings.enrolls(local_only) and settings.authorizes_model_input(allowed, profile)
 assert not settings.authorizes_model_input(local_only, profile)
 assert not settings.authorizes_model_input(allowed, profile+1)
-ledger.grant_input_consent(allowed, profile, int(time.time() * 1000) + 3_600_000)
+ledger.grant_input_consent(allowed, profile, int(time.time() * 1000) + 3_600_000,
+                           notice_version=ledger.YAYA_CONSENT_NOTICE_VERSION)
 with closing(sqlite3.connect(os.environ["ZHIYA_DB_PATH"])) as db:
     assert ledger.input_consent_active(db, profile)
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -95,10 +96,11 @@ echo "PASS: revoking consent on the allowlisted profile blocks the existing sess
 # Restore consent so removing the profile from the allowlist is the only blocker.
 "${compose[@]}" exec -T backend python - <<'PYTHON'
 import os, time
-from app.db.yaya_agent import grant_input_consent
+from app.db.yaya_agent import YAYA_CONSENT_NOTICE_VERSION, grant_input_consent
 
 guardian, profile = map(int, os.environ["YAYA_AGENT2_INPUT_ALLOWLIST"].split(":"))
-grant_input_consent(guardian, profile, int(time.time() * 1000) + 3_600_000)
+grant_input_consent(guardian, profile, int(time.time() * 1000) + 3_600_000,
+                    notice_version=YAYA_CONSENT_NOTICE_VERSION)
 PYTHON
 export YAYA_AGENT2_INPUT_ALLOWLIST=
 "${compose[@]}" up -d --wait --wait-timeout 120 --no-build backend

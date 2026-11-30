@@ -14,6 +14,7 @@ def seed_yaya_consents():
             db.execute("CREATE TABLE child_profiles (id INTEGER PRIMARY KEY, guardian_id INTEGER NOT NULL)")
             db.executemany("INSERT INTO child_profiles (guardian_id, id) VALUES (?, ?)", guardian_profiles)
         for guardian, profile in guardian_profiles:
-            ledger.grant_input_consent(guardian, profile, 4_102_444_800_000)
+            ledger.grant_input_consent(guardian, profile, 4_102_444_800_000,
+                                       notice_version=ledger.YAYA_CONSENT_NOTICE_VERSION, now_ms=1)
 
     return seed
