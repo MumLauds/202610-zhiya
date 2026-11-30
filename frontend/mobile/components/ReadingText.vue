@@ -15,6 +15,7 @@ const emit = defineEmits(['play'])
     :class="{ 'reading-text--playable': playable }"
     :type="playable ? 'button' : undefined"
     :aria-label="(playable ? '朗读本页：' : '') + tokens.map((token) => token.char).join('')"
+    data-ui-sound="none"
     @click="playable && emit('play')"
   >
     <span

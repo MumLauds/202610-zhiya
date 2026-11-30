@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
 import { ReadingSessionsApi } from '../api/readingSessions'
 import ReaderView from './ReaderView.vue'
+import { playUiSound, setUiSpeechActivity } from '../../src/utils/uiSound'
+
+vi.mock('../../src/utils/uiSound', () => ({ playUiSound: vi.fn(), setUiSpeechActivity: vi.fn() }))
 
 const book = {
   title: '共读测试',
@@ -86,6 +89,37 @@ async function clickButton(label) {
 }
 
 describe('ReaderView session recovery and interaction', () => {
+  it('plays one page sound after a confirmed horizontal swipe and after revisiting', async () => {
+    let finishWrite
+    const addEvent = vi.fn().mockReturnValue(new Promise(resolve => { finishWrite = resolve }))
+    await openReader({ sessionApi: { addEvent } })
+    const page = wrapper.get('.page-visual')
+    const point = (clientX, clientY) => ({ identifier: 1, clientX, clientY })
+    async function swipe(end) {
+      await page.trigger('touchstart', { touches: [point(220, 100)] })
+      await page.trigger('touchend', { touches: [], changedTouches: [end] })
+    }
+    await swipe(point(199, 245))
+    expect(addEvent).not.toHaveBeenCalled()
+    await swipe(point(110, 103))
+    expect(addEvent).toHaveBeenCalledOnce()
+    expect(playUiSound).not.toHaveBeenCalled()
+    finishWrite({ data: { revision: 3, interactionEventId: 81 } })
+    await flushPromises()
+    expect(playUiSound.mock.calls).toEqual([['pageFlip']])
+    await clickButton('上一页')
+    expect(playUiSound.mock.calls).toEqual([['pageFlip'], ['pageFlip']])
+  })
+
+  it('does not sound a page turn for a rejected mobile write', async () => {
+    const addEvent = vi.fn().mockRejectedValue(new ApiError('此页不可用', { status: 422 }))
+    await openReader({ sessionApi: { addEvent } })
+    await clickButton('下一页 →')
+    expect(addEvent).toHaveBeenCalledOnce()
+    expect(wrapper.get('.page-scene').text()).toBe('第一页')
+    expect(playUiSound).not.toHaveBeenCalled()
+  })
+
   it('restores a retried ASK only in the story answer card', async () => {
     const snapshot = { ...inProgress, mode: 'CHILD_SOLO' }
     const reply = { interactionEventId: 12, revision: 2, status: 'GENERATED',
@@ -170,6 +204,7 @@ describe('ReaderView session recovery and interaction', () => {
 
     await clickButton('下一页 →')
     await clickButton('回到第一页')
+    expect(playUiSound.mock.calls).toEqual([['pageFlip'], ['pageFlip']])
     expect(wrapper.get('.page-scene').text()).toBe('第一页')
     expect(wrapper.text()).not.toContain(oldAnswer.outputText)
     expect(wrapper.text()).not.toContain('播放芽芽的回答')
@@ -224,6 +259,7 @@ describe('ReaderView session recovery and interaction', () => {
       sessionApi: { finish: api.finish.bind(api), get: api.get.bind(api) },
     })
     await clickButton('完成阅读')
+    expect(playUiSound.mock.calls).toEqual([['success']])
     const facts = () => wrapper.get('.summary-facts').findAll('dd').map(item => item.text())
     expect(facts()).toEqual(['3', '5', 'PENDING'])
 
@@ -291,7 +327,9 @@ describe('ReaderView session recovery and interaction', () => {
     expect(wrapper.get('.page-scene').text()).toBe('第二页')
     expect(synthesizePage).not.toHaveBeenCalled()
 
+    expect(wrapper.get('button.reading-text').attributes('data-ui-sound')).toBe('none')
     await wrapper.get('button.reading-text').trigger('click')
+    expect(playUiSound.mock.calls).toEqual([['pageFlip']])
     expect(synthesizePage).toHaveBeenCalledOnce()
     expect(play).not.toHaveBeenCalled()
     resolveAudio({ data: { audioUrl: '/page-two.mp3' } })
@@ -1037,7 +1075,10 @@ describe('guardian short-answer acknowledgement', () => {
       sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: receipt }) } })
     await clickButton('孩子回答')
     await clickButton('开始录音')
+    expect(setUiSpeechActivity).toHaveBeenLastCalledWith(false, true)
+    expect(wrapper.get('.record-button').attributes('data-ui-sound')).toBe('none')
     await wrapper.get('.record-button').trigger('click')
+    expect(setUiSpeechActivity).toHaveBeenLastCalledWith(false, false)
     await clickButton('提交转写')
     expect(transcribe).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       file: expect.any(Blob), readingSessionId: 42, pageNumber: 1, revision: 2,

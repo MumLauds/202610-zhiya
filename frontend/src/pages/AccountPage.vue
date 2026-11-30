@@ -1,10 +1,11 @@
 <script setup>
 import { vModalFocus } from '../components/modalFocus'
+import { playUiSound } from '../utils/uiSound'
 import YayaConsentPanel from '../components/YayaConsentPanel.vue'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
 import { ageLabels } from '../data/preview'
-import { readPlan, readingProfileKey, useReadingPlanProgress, storePlan } from '../data/readingPlan'
+import { isValidReadingPlan, readPlan, readingProfileKey, useReadingPlanProgress, storePlan } from '../data/readingPlan'
 import { countReadPages } from '../data/readingProgress'
 
 const props = defineProps({
@@ -33,12 +34,15 @@ const emit = defineEmits(['navigate', 'detail', 'select-profile', 'sign-out', 's
 const editing = ref(false)
 const saving = ref(false)
 const saveError = ref('')
+let accountActive = true
+onBeforeUnmount(() => { accountActive = false })
 const deleteTarget = ref(null)
 const deleteBusy = ref(false)
 const deleteError = ref('')
 const emptyProfile = { childProfileId: null, nickname: '', ageBand: 'AGE_4_5', interests: '', preferredMinutes: 15 }
 const form = reactive({ ...emptyProfile })
 const plan = reactive(readPlan(null))
+let lastPlanSaved
 const planMessage = ref('')
 
 const nav = [
@@ -57,6 +61,7 @@ const planKey = computed(() => readingProfileKey(props.auth.accountId, activePro
 const planProgress = useReadingPlanProgress(planKey)
 watch([planKey, () => activeProfile.value?.preferredMinutes], ([key, minutes]) => {
   Object.assign(plan, readPlan(key, minutes))
+  lastPlanSaved = undefined
   planMessage.value = ''
 }, { immediate: true })
 const profileAction = computed(() => props.profiles.length ? '选择儿童档案' : '添加儿童档案')
@@ -85,8 +90,21 @@ function growthValue(metric) {
   return props.totals[metric]
 }
 
+async function selectChild(id) {
+  const changed = activeProfile.value?.childProfileId !== id
+  emit('select-profile', id)
+  await nextTick()
+  if (changed && accountActive && props.activeProfileId === id) void playUiSound('select')
+}
+
+function navigateSection(section) {
+  if (section !== props.section) void playUiSound('navigate')
+  emit('navigate', `account/${section}`)
+}
+
 function openNew() {
   if (saving.value) return
+  if (!editing.value || form.childProfileId !== null) void playUiSound('open')
   saveError.value = ''
   Object.assign(form, emptyProfile)
   editing.value = true
@@ -94,6 +112,7 @@ function openNew() {
 
 function openEdit(profile) {
   if (saving.value) return
+  if (!editing.value || form.childProfileId !== profile.childProfileId) void playUiSound('open')
   saveError.value = ''
   Object.assign(form, {
     childProfileId: profile.childProfileId,
@@ -116,9 +135,11 @@ async function saveProfile() {
     preferredMinutes: Number(form.preferredMinutes),
   }
   try {
-    await props.saveProfileAction({ id: form.childProfileId, payload })
+    const saved = await props.saveProfileAction({ id: form.childProfileId, payload })
+    if (saved && accountActive) void playUiSound('success')
     editing.value = false
   } catch (error) {
+    if (accountActive && error.status !== 422) void playUiSound('error')
     saveError.value = describeApiError(error)
   } finally {
     saving.value = false
@@ -126,7 +147,12 @@ async function saveProfile() {
 }
 
 function savePlan() {
-  planMessage.value = storePlan(planKey.value, plan)
+  const valid = isValidReadingPlan(plan)
+  const saved = valid && storePlan(planKey.value, plan)
+  const draft = JSON.stringify(plan)
+  if (valid && (!saved || draft !== lastPlanSaved)) void playUiSound(saved ? 'success' : 'error')
+  if (saved) lastPlanSaved = draft
+  planMessage.value = saved
     ? '计划已保存，首页已使用新的阅读目标。'
     : '未能保存，请检查目标范围和浏览器存储。'
 }
@@ -204,7 +230,7 @@ async function confirmDelete() {
           <div class="account-avatar">{{ auth.nickname?.slice(0, 1) || '知' }}</div>
           <div><strong>{{ auth.nickname }}</strong><small>{{ auth.account || '本地预览账号' }}</small></div>
         </div>
-        <button class="pill child-switch" type="button" @click="emit('navigate', 'account/children')">
+        <button class="pill child-switch" type="button" data-ui-sound="none" @click="navigateSection('children')">
           <span>{{ activeProfile ? `${activeProfile.nickname || '宝贝'} · ${ageLabels[activeProfile.ageBand] || '年龄段暂缺'}` : profileAction }}</span><span class="child-switch-arrow" aria-hidden="true">⌄</span>
         </button>
         <nav class="account-nav" aria-label="个人中心功能">
@@ -214,7 +240,7 @@ async function confirmDelete() {
             class="account-nav-button"
             :class="{ active: section === key }"
             type="button"
-            @click="emit('navigate', `account/${key}`)"
+            data-ui-sound="none" @click="navigateSection(key)"
           >
             <span class="account-nav-icon">{{ glyph }}</span>{{ label }}
           </button>
@@ -236,7 +262,7 @@ async function confirmDelete() {
         <template v-if="section === 'children'">
           <div class="account-title">
             <div><h1>我的宝贝</h1><p>记录孩子的成长，让每一次阅读都更有意义。</p></div>
-            <button class="primary" type="button" :disabled="!auth.authenticated || profilesLoading || Boolean(profilesError)" @click="openNew">＋ 添加孩子</button>
+            <button class="primary" type="button" :disabled="!auth.authenticated || profilesLoading || Boolean(profilesError)" data-ui-sound="none" @click="openNew">＋ 添加孩子</button>
           </div>
           <div v-if="profiles.length" class="child-grid">
             <article v-for="profile in profiles" :key="profile.childProfileId" class="account-card child-card" :class="{ active: profile.childProfileId === activeProfileId }">
@@ -245,13 +271,13 @@ async function confirmDelete() {
               <p>档案 #{{ profile.childProfileId }} · {{ ageLabels[profile.ageBand] || '年龄段暂缺' }} · 每日 {{ profile.preferredMinutes }} 分钟</p>
               <div class="book-meta"><span v-for="interest in profile.interests" :key="interest">{{ interest }}</span></div>
               <div class="card-actions">
-                <button class="secondary" type="button" @click="emit('select-profile', profile.childProfileId)">切换</button>
-                <button class="secondary" type="button" @click="openEdit(profile)">编辑</button>
+                <button class="secondary" type="button" data-ui-sound="none" @click="selectChild(profile.childProfileId)">切换</button>
+                <button class="secondary" type="button" data-ui-sound="none" @click="openEdit(profile)">编辑</button>
                 <button class="danger" type="button" :disabled="deleteBusy || (saving && form.childProfileId === profile.childProfileId)" @click="askDeleteProfile(profile)">删除档案</button>
               </div>
             </article>
           </div>
-          <div v-else-if="!profilesError" class="empty-state"><div><h2>还没有儿童档案</h2><p>登录后添加孩子，才能创建真实阅读会话。</p><button class="primary" type="button" @click="openNew">添加孩子</button></div></div>
+          <div v-else-if="!profilesError" class="empty-state"><div><h2>还没有儿童档案</h2><p>登录后添加孩子，才能创建真实阅读会话。</p><button class="primary" type="button" data-ui-sound="none" @click="openNew">添加孩子</button></div></div>
 
           <form v-if="editing" class="account-card profile-form" @submit.prevent="saveProfile">
             <h2>{{ form.childProfileId ? '编辑档案' : '添加孩子' }}</h2>
@@ -341,7 +367,7 @@ async function confirmDelete() {
               <h1>{{ activeProfile?.nickname || '孩子' }}的阅读空间</h1>
               <p v-if="!activeProfile">{{ profileAction }}后开始个性化阅读</p>
               <p v-else-if="activeProfile.interests?.length">{{ activeProfile.interests.join(' · ') }}</p>
-              <button class="secondary" type="button" @click="emit('navigate', 'account/children')">管理儿童档案</button>
+              <button class="secondary" type="button" data-ui-sound="none" @click="navigateSection('children')">管理儿童档案</button>
             </div>
             <div class="hero-illustration"><img src="/assets/reader-scene.svg" alt=""></div>
           </section>

@@ -51,7 +51,7 @@ const hasOutput = computed(() => Boolean(props.result?.outputText))
         class="button button-ghost button-small"
         type="button"
         :disabled="pending || answerAudioLoading"
-        @click="emit('play-answer')"
+        data-ui-sound="none" @click="emit('play-answer')"
       >
         {{ answerAudioLoading ? '音频准备中…' : '播放回答音频' }}
       </button>
@@ -77,7 +77,7 @@ const hasOutput = computed(() => Boolean(props.result?.outputText))
           :disabled="pending" @click="emit('reload-answer-options')">重新获取答题选项</button>
         <p v-else-if="!pending && !childAnswerOptions?.length" class="muted">本页暂无可提交的答题选项</p>
       </template>
-      <button v-else class="button button-soft" type="button" :disabled="pending || (!quiet && Boolean(result) && !questionReady)" @click="emit('answer')">
+      <button v-else class="button button-soft" type="button" :disabled="pending || (!quiet && Boolean(result) && !questionReady)" data-ui-sound="none" @click="emit('answer')">
         孩子回答
       </button>
       <button v-if="!quiet" class="button button-soft" type="button" :disabled="pending || !questionReady" @click="emit('not-understood')">

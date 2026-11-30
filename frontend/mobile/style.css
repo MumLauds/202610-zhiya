@@ -204,7 +204,7 @@ h1, h2, h3, p { margin-top: 0; }
 .reader-progress { height: 3px; background: #edf0e7; }
 .reader-progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--leaf), #7eb68a); transition: width .3s ease; }
 .reader-content { display: grid; gap: 18px; padding: 18px; }
-.page-card { overflow: hidden; border: 1px solid var(--line); border-radius: 28px; background: #fff; }
+.page-card { touch-action: pan-y pinch-zoom; overflow: hidden; border: 1px solid var(--line); border-radius: 28px; background: #fff; }
 .page-visual { position: relative; overflow: hidden; background: #e8eee4; }
 .page-visual img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
 .page-scene { position: absolute; left: 14px; bottom: 14px; padding: .38rem .65rem; color: #fff; background: rgba(26, 48, 34, .72); border-radius: 999px; backdrop-filter: blur(8px); font-size: .7rem; }

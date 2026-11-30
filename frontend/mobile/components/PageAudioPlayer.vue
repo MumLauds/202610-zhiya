@@ -42,7 +42,7 @@ function formatTime(value) {
 
 <template>
   <div class="audio-card">
-    <button class="audio-play" type="button" :disabled="disabled || !src" :aria-label="audio.playing.value ? '暂停朗读' : '播放朗读'" @click="toggle">
+    <button class="audio-play" type="button" :disabled="disabled || !src" :aria-label="audio.playing.value ? '暂停朗读' : '播放朗读'" data-ui-sound="none" @click="toggle">
       {{ audio.playing.value ? 'Ⅱ' : '▶' }}
     </button>
     <div class="audio-meta">

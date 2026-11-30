@@ -1,4 +1,5 @@
 import { computed, reactive, readonly } from 'vue'
+import { playUiSound } from '../utils/uiSound'
 import { ApiError, createClientEventId, describeApiError, readCsrfCookie } from '../api/client'
 import { checkHealth, currentIdentity, login, logout, parentUnlock, register } from '../api/auth'
 import {
@@ -1975,6 +1976,7 @@ async function writeReading(operation) {
     if (terminalUnknown && !state.readingSyncRequired) {
       setToast('已按服务器记录同步进度，请根据当前页面决定是否继续。')
     } else {
+      if (['page', 'branch', 'finish'].includes(operation.kind) && ![409, 422].includes(error.status)) void playUiSound('error')
       setToast(`${describeApiError(error)}${state.readingSyncRequired ? ' 请使用“确认并同步进度”。' : ''}`, 'error')
     }
     return false

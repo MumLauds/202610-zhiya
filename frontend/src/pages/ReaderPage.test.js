@@ -5,6 +5,9 @@ import flipBookScript from '../../public/vendor/openpageflip/index.iife.js?raw'
 import ReaderPage from './ReaderPage.vue'
 import { synthesize, transcribe } from '../api/voice'
 import { readPlanProgress, recordPlanActivity } from '../data/readingPlan'
+import { playUiSound, setUiSpeechActivity } from '../utils/uiSound'
+
+vi.mock('../utils/uiSound', () => ({ playUiSound: vi.fn(), setUiSpeechActivity: vi.fn() }))
 
 vi.mock('../api/voice', () => ({ synthesize: vi.fn(), transcribe: vi.fn() }))
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
@@ -50,8 +53,11 @@ async function receiveUnconfirmedTranscript() {
   transcribe.mockResolvedValueOnce({ text: '小免在哪里？', status: 'RECOGNIZED', reliable: false })
   render()
   await startRecording()
+  expect(wrapper.get('.mic-button').attributes('data-ui-sound')).toBe('none')
+  expect(setUiSpeechActivity).toHaveBeenLastCalledWith(false, true)
   await wrapper.get('.mic-button').trigger('click')
   await flushPromises()
+  expect(setUiSpeechActivity).toHaveBeenLastCalledWith(false, false)
   return wrapper.get('.reader-answer')
 }
 
@@ -1096,11 +1102,13 @@ describe('reader state and visual progress', () => {
     expect(record).toHaveBeenCalledTimes(1)
     expect(record).toHaveBeenCalledWith(3)
     expect(showPage).toHaveBeenLastCalledWith(0)
+    expect(playUiSound).not.toHaveBeenCalled()
     await wrapper.setProps({ session: { ...initialSession, currentPage: 3, revision: 2, visitedPageNumbers: [1, 3] } })
     pending.resolve(true)
     await flushPromises()
     expect(showPage).toHaveBeenLastCalledWith(1)
     expect(wrapper.findComponent({ name: 'FlipBook' }).props('startPage')).toBe(1)
+    expect(playUiSound.mock.calls).toEqual([['pageFlip']])
   })
 
   it('keeps the visual turn during confirmation and restores the widget on rejection', async () => {
@@ -1116,6 +1124,7 @@ describe('reader state and visual progress', () => {
     expect(showPage).toHaveBeenLastCalledWith(0)
     expect(wrapper.findComponent({ name: 'FlipBook' }).props('startPage')).toBe(0)
     expect(editor.element.value).toBe('还没提交的回答')
+    expect(playUiSound).not.toHaveBeenCalled()
   })
 
   it.each(['IN_PROGRESS', 'FINISHED', 'INTERRUPTED'])('keeps the revisit hint consistent with media controls in %s sessions', async (status) => {

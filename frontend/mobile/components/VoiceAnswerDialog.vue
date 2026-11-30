@@ -136,7 +136,7 @@ function formatDuration(seconds) {
           :class="{ 'is-recording': recorder.recording.value }"
           type="button"
           :disabled="recorder.busy.value"
-          @click="toggleRecording"
+          data-ui-sound="none" @click="toggleRecording"
         >
           <span class="record-dot" />
           {{ recorder.recording.value ? `停止录音 ${formatDuration(elapsedSeconds)}` : recorder.state.value === 'requesting' ? '等待麦克风权限…' : '开始录音' }}

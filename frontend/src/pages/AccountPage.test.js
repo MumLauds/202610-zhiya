@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import AccountPage from './AccountPage.vue'
 import { recordPlanActivity } from '../data/readingPlan'
+import { playUiSound } from '../utils/uiSound'
+
+vi.mock('../utils/uiSound', () => ({ playUiSound: vi.fn() }))
 
 const render = (section, overrides = {}) => mount(AccountPage, {
   props: {
@@ -14,6 +17,34 @@ const render = (section, overrides = {}) => mount(AccountPage, {
 })
 
 afterEach(() => localStorage.clear())
+
+it('plays profile and plan success only after writes, leaving invalid input silent', async () => {
+  let acknowledge
+  const saveProfileAction = vi.fn(() => new Promise(resolve => { acknowledge = resolve }))
+  const profile = render('children', { auth: { authenticated: true }, saveProfileAction })
+  const plan = render('plan')
+  try {
+    await profile.get('.account-title button').trigger('click')
+    expect(playUiSound.mock.calls).toEqual([['open']])
+    await profile.get('.profile-form').trigger('submit')
+    expect(playUiSound.mock.calls).toEqual([['open']])
+    acknowledge({ childProfileId: 13 })
+    await flushPromises()
+    expect(playUiSound.mock.calls).toEqual([['open'], ['success']])
+    const minutes = plan.get('.plan-form input')
+    await minutes.setValue('0')
+    await plan.get('.plan-form').trigger('submit')
+    expect(playUiSound).toHaveBeenCalledTimes(2)
+    await minutes.setValue('18')
+    await plan.get('.plan-form').trigger('submit')
+    expect(playUiSound).toHaveBeenLastCalledWith('success')
+    await plan.get('.plan-form').trigger('submit')
+    expect(playUiSound).toHaveBeenCalledTimes(3)
+  } finally {
+    profile.unmount()
+    plan.unmount()
+  }
+})
 
 it('shows the owned profile consent controls and requires an unchecked confirmation', async () => {
   const consent = { status: 'NOT_GRANTED', expiresAt: null, noticeVersion: 'yaya-parent-v2', durationDays: 30, deploymentEligible: true }

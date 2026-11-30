@@ -27,10 +27,13 @@ export function readPlan(key, preferredMinutes = 15) {
   return plan
 }
 
+export function isValidReadingPlan(plan) {
+  return Object.entries(limits).every(([field, max]) =>
+    Number.isInteger(plan[field]) && plan[field] >= 1 && plan[field] <= max)
+}
+
 export function storePlan(key, plan) {
-  if (Object.entries(limits).some(([field, max]) =>
-    !Number.isInteger(plan[field]) || plan[field] < 1 || plan[field] > max)) return false
-  return writeStored(planKey(key), plan)
+  return isValidReadingPlan(plan) && writeStored(planKey(key), plan)
 }
 
 function dayKey(date) {

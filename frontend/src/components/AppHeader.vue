@@ -1,5 +1,7 @@
 <script setup>
 import { computed } from 'vue'
+import UiSoundSettings from './UiSoundSettings.vue'
+import { playUiSound } from '../utils/uiSound'
 
 const props = defineProps({
   route: { type: Object, required: true },
@@ -22,6 +24,12 @@ const items = computed(() => props.auth.role === 'ADMIN'
     ]
   : readerItems)
 
+function navigate(path) {
+  const hash = location.hash || (props.route.name === 'home' ? '#home' : '')
+  if (hash !== `#${path}`) void playUiSound('navigate')
+  emit('navigate', path)
+}
+
 function current(path) {
   if (path === 'home') return ['home'].includes(props.route.name)
   if (path.startsWith('admin')) return props.route.name === 'admin'
@@ -35,7 +43,7 @@ function current(path) {
 <template>
   <header class="site-header">
     <div class="page-width header-inner">
-      <button class="brand-button" type="button" aria-label="返回知芽绘本首页" @click="emit('navigate', 'home')">
+      <button class="brand-button" type="button" aria-label="返回知芽绘本首页" data-ui-sound="none" @click="navigate('home')">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-copy"><strong>知芽绘本</strong><small>AI 亲子共读</small></span>
       </button>
@@ -47,14 +55,15 @@ function current(path) {
           :class="{ active: current(item.path) }"
           :aria-current="current(item.path) ? 'page' : undefined"
           type="button"
-          @click="emit('navigate', item.path)"
+          data-ui-sound="none" @click="navigate(item.path)"
         >
           <img class="nav-icon" :src="item.icon" alt="">
           <span>{{ item.label }}</span>
         </button>
       </nav>
       <div class="header-spacer" />
-      <button class="avatar-button" type="button" aria-label="打开账号" @click="emit('navigate', auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/storybooks' : 'account/overview') : 'auth')">
+      <UiSoundSettings />
+      <button class="avatar-button" type="button" aria-label="打开账号" data-ui-sound="none" @click="navigate(auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/storybooks' : 'account/overview') : 'auth')">
         {{ auth.nickname?.slice(0, 1) || '知' }}
       </button>
     </div>
