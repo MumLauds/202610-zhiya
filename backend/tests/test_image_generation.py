@@ -134,7 +134,7 @@ def test_image_settings_reuse_only_an_official_speech_workspace(monkeypatch):
     assert settings.endpoint == (
         "https://workspace.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
     )
-    assert settings.model == "qwen-image-3.0-pro"
+    assert settings.model == "qwen-image-2.1-turbo"
     monkeypatch.setenv("TTS_API_URL", "https://workspace.cn-beijing.maas.aliyuncs.com.invalid/voice/synthesis")
     assert image_generation.image_generation_settings() is None
 

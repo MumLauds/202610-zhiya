@@ -115,7 +115,10 @@ describe('original story workshop', () => {
 
   it('submits free creation using the written story idea and real length settings', async () => {
     const wrapper = render()
+    const blankScene = wrapper.get('.blank-book-scene').element
     await wrapper.findAll('.studio-modes button')[1].trigger('click')
+    expect(wrapper.get('.blank-book-scene').element).toBe(blankScene)
+    expect(wrapper.get('.workshop-blank .eyebrow').text()).toBe('你的故事空白页')
     await wrapper.get('#workshop-free-brief').setValue('小海獭把蓝纽扣送给迷路的小螃蟹。')
     const [tone, length] = wrapper.findAll('.studio-selects select')
     await tone.setValue('温暖')

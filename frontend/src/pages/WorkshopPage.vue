@@ -620,26 +620,7 @@ function branchTarget(branch) {
           </section>
         </article>
 
-        <div v-else-if="studioVisible" class="workshop-blank studio-blank">
-          <img class="studio-open-book" src="/assets/workshop-open-book.webp" alt="" width="1150" height="767">
-          <h2>开始打造属于孩子的原创故事</h2>
-          <p>{{ isFree ? '写下想到的角色和情节，生成后在这里预览故事草稿。' : '设置故事要素，点击「生成原创草稿」，就能在这里预览故事。' }}</p>
-          <dl class="studio-facts" aria-label="当前创作设置">
-            <div><AccountIcon name="users" /><dt>适读年龄</dt><dd>{{ selectedAge }}</dd></div>
-            <div><AccountIcon name="layers" /><dt>预计篇幅</dt><dd>{{ pageLabel }}</dd></div>
-            <div><AccountIcon name="sprout" /><dt>故事主题</dt><dd>{{ previewTopic }}</dd></div>
-            <div><AccountIcon name="book" /><dt>配图方式</dt><dd>{{ fields.generateIllustrations ? 'AI 配图' : '授权模板' }}</dd></div>
-          </dl>
-          <div class="studio-next">
-            <h3><AccountIcon name="spark" />生成后你可以</h3>
-            <ul>
-              <li><AccountIcon name="book" />预览正文和配图</li>
-              <li><AccountIcon name="layers" />检查剧情分支</li>
-              <li><AccountIcon name="shield" />审核后存入私人书架</li>
-            </ul>
-          </div>
-        </div>
-        <div v-else class="workshop-blank">
+        <div v-else class="workshop-blank" :class="{ 'studio-blank': studioVisible }">
           <div class="blank-book-scene" aria-hidden="true">
             <div class="paper-sheet back"><span /></div>
             <div class="paper-sheet middle"><span /></div>
@@ -653,13 +634,33 @@ function branchTarget(branch) {
             <span class="scene-leaf leaf-two" />
           </div>
           <p class="eyebrow">你的故事空白页</p>
-          <h2>设置一个孩子熟悉的世界</h2>
-          <p>这里会展示生成的标题、4–6 页正文、配图、剧情选项与内容检查结果。只有你确认后，故事才会进入阅读。</p>
-          <div class="blank-facts">
-            <span><strong>{{ selectedAge }}</strong>适龄故事</span>
-            <span><strong>{{ pageLabel }}</strong>完整结构</span>
-            <span><strong>{{ form.topic }}</strong>故事主题</span>
-          </div>
+          <template v-if="studioVisible">
+            <h2>开始打造属于孩子的原创故事</h2>
+            <p>{{ isFree ? '写下想到的角色和情节，生成后在这里预览故事草稿。' : '设置故事要素，点击「生成原创草稿」，就能在这里预览故事。' }}</p>
+            <dl class="studio-facts" aria-label="当前创作设置">
+              <div><AccountIcon name="users" /><dt>适读年龄</dt><dd>{{ selectedAge }}</dd></div>
+              <div><AccountIcon name="layers" /><dt>预计篇幅</dt><dd>{{ pageLabel }}</dd></div>
+              <div><AccountIcon name="sprout" /><dt>故事主题</dt><dd>{{ previewTopic }}</dd></div>
+              <div><AccountIcon name="book" /><dt>配图方式</dt><dd>{{ fields.generateIllustrations ? 'AI 配图' : '授权模板' }}</dd></div>
+            </dl>
+            <div class="studio-next">
+              <h3><AccountIcon name="spark" />生成后你可以</h3>
+              <ul>
+                <li><AccountIcon name="book" />预览正文和配图</li>
+                <li><AccountIcon name="layers" />检查剧情分支</li>
+                <li><AccountIcon name="shield" />审核后存入私人书架</li>
+              </ul>
+            </div>
+          </template>
+          <template v-else>
+            <h2>设置一个孩子熟悉的世界</h2>
+            <p>这里会展示生成的标题、4–6 页正文、配图、剧情选项与内容检查结果。只有你确认后，故事才会进入阅读。</p>
+            <div class="blank-facts">
+              <span><strong>{{ selectedAge }}</strong>适龄故事</span>
+              <span><strong>{{ pageLabel }}</strong>完整结构</span>
+              <span><strong>{{ form.topic }}</strong>故事主题</span>
+            </div>
+          </template>
         </div>
       </section>
     </div>
