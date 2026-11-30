@@ -9,6 +9,7 @@ import VoiceAnswerDialog from './VoiceAnswerDialog.vue'
 import { useAudioController } from '../composables/useAudioController'
 import { useReadingSession } from '../composables/useReadingSession'
 import { approvedBranchesAt } from '../../src/data/readingBranches'
+import { canContinueStory } from '../../src/data/readingProgress'
 import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion, timedOutReadingTurn } from '../../src/data/readingQuestions'
 import { useYayaReplyProgress } from '../../src/components/useYayaReplyProgress'
 
@@ -23,7 +24,7 @@ const props = defineProps({
   initialSnapshot: { type: Object, default: null },
   exitLabel: { type: String, default: '返回绘本馆' },
 })
-const emit = defineEmits(['exit', 'finished', 'session'])
+const emit = defineEmits(['exit', 'finished', 'session', 'continue-story'])
 
 const session = useReadingSession({
   api: props.sessionApi,
@@ -87,6 +88,13 @@ const currentPageNumber = computed(() => reviewing.value ? visited.value[visitIn
   : (session.state.session?.currentPage ?? props.book.pages[0]?.page ?? 1))
 const isChildMode = computed(() => props.mode === 'live' && session.state.session?.mode === 'CHILD_SOLO')
 const isParentReading = computed(() => props.mode === 'live' && session.state.session?.mode === 'PARENT_CHILD')
+const canContinue = computed(() => {
+  if (!isParentReading.value) return false
+  const current = session.state.session
+  // New sessions do not include sourceType. Only guardian-owned originals can be APPROVED_PRIVATE.
+  const sourceType = current.sourceType ?? (props.book.status === 'APPROVED_PRIVATE' ? 'ORIGINAL' : null)
+  return canContinueStory({ ...current, sourceType }, props.book)
+})
 const parentVisitIndex = computed(() => isParentReading.value ? lastVisitIndex.value : null)
 const currentVisitEvents = computed(() => {
   const events = session.state.events
@@ -715,6 +723,9 @@ function exitReading() {
           <button v-for="branch in branchChoices" :key="branch.branchId" class="button button-soft" type="button"
             :disabled="navigationPending || session.state.syncRequired" @click="chooseBranch(branch.branchId)">{{ branch.choiceLabel }}</button>
         </section>
+        <button v-if="canContinue" class="button button-ghost" type="button"
+          :disabled="foregroundBusy || pending || session.state.syncRequired || reviewing"
+          @click="emit('continue-story', session.state.session.readingSessionId)">续写这个故事</button>
         <nav class="page-navigation" aria-label="翻页">
           <button class="button button-ghost" type="button" :disabled="navigationPending || visitIndex <= 0" @click="goPrevious">上一页</button>
           <button v-if="!branchChoices.length" class="button button-primary" type="button" :disabled="navigationPending" @click="goNext">

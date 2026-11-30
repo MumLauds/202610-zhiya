@@ -41,6 +41,49 @@ afterEach(() => {
 })
 
 describe('mobile live mode', () => {
+  it('opens the native workshop with the current session when the reader requests a continuation', async () => {
+    login('continue-from-reader')
+    window.history.replaceState(null, '', '#reader/55')
+    const snapshot = { ...session(55, 700), mode: 'PARENT_CHILD', sourceType: 'ORIGINAL', childProfileId: child.childProfileId }
+    const fetch = mountApp(async path => {
+      if (path === '/api/v1/child-profiles') return json({ items: [child] })
+      if (path === '/api/v1/auth/sessions/current') return json({ accountId: 8, role: 'GUARDIAN' })
+      if (path === '/api/v1/reading-sessions/55') return json({ session: snapshot, events: [], report: null })
+      if (path === '/api/v1/story-versions/700') return json({ ...story, status: 'APPROVED_PRIVATE' })
+      return json({ items: [] })
+    }, { publicSite: true })
+    await flushPromises()
+    wrapper.getComponent(ReaderView).vm.$emit('continue-story', 55)
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(location.hash).toBe('#workshop/continue/55')
+    expect(wrapper.get('.bottom-nav button.active').text()).toBe('原创故事')
+    expect(wrapper.get('.continuation-card').text()).toContain('第 2 页')
+    expect(wrapper.get('.continuation-card').text()).toContain(child.nickname)
+    expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false)
+  })
+
+  it('keeps the continuation address when the mobile workshop asks for sign-in', async () => {
+    window.history.replaceState(null, '', '#workshop/continue/55')
+    mountApp(async path => {
+      if (path === '/api/v1/auth/sessions/current') return json(null, 401)
+      return json({ items: [] })
+    })
+    await wrapper.get('.mode-mini').trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    const href = wrapper.get('.mobile-main a').attributes('href')
+    expect(new URL(href, location.origin).searchParams.get('mobileRoute')).toBe('#workshop/continue/55')
+  })
+
+  it('preserves the same continuation address when the mobile profile request expires', async () => {
+    const replace = vi.fn()
+    vi.stubGlobal('location', { hash: '#workshop/continue/55', replace })
+    mountApp(async path => path === '/api/v1/child-profiles' ? json(null, 401) : json({ items: [] }), { publicSite: true })
+    await flushPromises()
+    expect(replace).toHaveBeenCalledWith('/?entry=mobile&mobileRoute=%23workshop%2Fcontinue%2F55#auth')
+  })
+
   it('runs the workshop inside the original-story tab through approval and native reading', async () => {
     login('workshop-csrf')
     const draft = { ...story, versionNumber: 1, title: '海边的蓝纽扣', ageBand: child.ageBand, status: 'PENDING_REVIEW',

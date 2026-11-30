@@ -13,3 +13,10 @@ export function parseMobileRoute(hash = '') {
   }
   return { name: 'home', hash: '' }
 }
+
+export function mobileSignInUrl(hash) {
+  const route = parseMobileRoute(hash)
+  const params = new URLSearchParams({ entry: 'mobile' })
+  if (route.hash) params.set('mobileRoute', route.hash)
+  return `/?${params}#auth`
+}

@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { ageLabels } from '../src/data/bookMetadata'
 import { countReadPages } from '../src/data/readingProgress'
 import { accountSections } from '../src/data/accountSections'
-import { parseMobileRoute } from '../src/data/mobileRoute'
+import { mobileSignInUrl, parseMobileRoute } from '../src/data/mobileRoute'
 import AccountIcon from '../src/components/AccountIcon.vue'
 import ProfileAvatar from '../src/components/ProfileAvatar.vue'
 import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
@@ -136,6 +136,9 @@ function recordRecent(book) {
 }
 function selectTab(tab) {
   goTo(`#${tab}`)
+}
+function openWorkshopContinuation(sessionId) {
+  if (!syncAccount() && validId(sessionId)) goTo(`#workshop/continue/${sessionId}`)
 }
 function chooseBook(book) { selectedBook.value = book }
 function openBookDetail(book, origin = activeTab.value) {
@@ -354,11 +357,10 @@ async function loadProfiles() {
   } catch (error) {
     if (!scopeIsCurrent(scope)) return
     if (publicSite && error.status === 401) {
-      const params = new URLSearchParams({ entry: 'mobile' })
-      if (activeTab.value === 'original') params.set('mobileRoute', '#original')
-      window.location.replace(`/?${params}#auth`)
+      window.location.replace(mobileSignInUrl(activeTab.value === 'original' ? window.location.hash : ''))
+    } else {
+      profilesError.value = error.message
     }
-    else profilesError.value = error.message
   } finally {
     if (scopeIsCurrent(scope)) profilesPending.value = false
   }
@@ -514,7 +516,8 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
     />
   </main>
   <ReaderView v-else-if="readerConfig" :key="readerConfig.key" :book="readerConfig.book" :mode="readerConfig.mode" :session-api="readerConfig.sessionApi" :voice-api="readerConfig.voiceApi" :child-profile-id="readerConfig.childProfileId" :story-version-id="readerConfig.storyVersionId" :initial-session-id="readerConfig.initialSessionId" :initial-snapshot="readerConfig.initialSnapshot"
-    :exit-label="readerOrigin === 'original' ? '返回创作工坊' : '返回绘本馆'" @exit="exitReader" @session="rememberReadingRoute" @finished="handleReadingFinished" />
+    :exit-label="readerOrigin === 'original' ? '返回创作工坊' : '返回绘本馆'" @exit="exitReader" @session="rememberReadingRoute"
+    @finished="handleReadingFinished" @continue-story="openWorkshopContinuation" />
 
   <div v-else class="library-shell">
     <header v-if="activeTab !== 'detail'" class="app-header">
@@ -607,7 +610,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
 
       <template v-else-if="activeTab === 'original'">
         <MobileWorkshop v-if="mode === 'live' && workshopAccountRequest" :request="workshopAccountRequest"
-          :active-profile="activeProfile" :source-session-id="workshopSourceId" @navigate="selectTab"
+          :active-profile="activeProfile" :profiles="profiles" :source-session-id="workshopSourceId" @navigate="selectTab"
           @start-story="versionId => startLive({ versionId })"
           @continue-story="restoreId => startLive({ restoreId })" />
         <template v-else>
