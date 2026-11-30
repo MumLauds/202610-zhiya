@@ -171,6 +171,12 @@ def test_repeated_action_requires_same_actor_action_and_object_on_current_page(c
     assert outcome.reply == expected
 
 
+def test_repetition_projection_preserves_output_safety():
+    draft = ModelReply(json.dumps({"reply": "小熊吞又药啦。", "next_action": "RESPOND"}))
+    outcome = project(draft, (), child_text="又一下！", current_page_quotes=("小熊看向窗外。",))
+    assert outcome.reason == "SAFETY_BLOCK"
+
+
 def test_protocol_only_projects_complete_safe_response():
     reply = "小兔把雨伞打开了。"
     draft = {"reply": reply, "next_action": "ASK_FOLLOWUP", "followup_question": "伞是什么颜色？"}

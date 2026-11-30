@@ -525,6 +525,8 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
         return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
     current_quotes = story_quotes if current_page_quotes is None else current_page_quotes
     grounded = ground_repeated_observation(child_text, reply, current_quotes)
+    if grounded != reply and unsafe(grounded):
+        return Outcome(HANDOFF, "HANDOFF", decision="FALLBACK", reason="SAFETY_BLOCK", upstream=upstream)
     # Keep the spans aligned so any surviving reply comes verbatim from the draft.
     attributed = QUESTION_QUOTE.sub(lambda quote: "述" * len(quote[0]), grounded)
     for piece in re.finditer(r"[^。！？!?；;]+[？?！!]*", attributed):
