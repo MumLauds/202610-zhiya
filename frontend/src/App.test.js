@@ -65,7 +65,8 @@ it('opens cold-start growth history before the saved bookshelf selection is rest
 
   expect(listStorybooks.mock.calls.map(([query]) => query.page)).toEqual([1])
   expect(wrapper.get('.top-nav [aria-current="page"]').text()).toBe('个人中心')
-  const growthNav = wrapper.findAll('.top-nav button').find(button => button.text() === '成长记录')
+  expect(wrapper.get('.top-nav').text()).not.toContain('成长记录')
+  const growthNav = wrapper.findAll('.account-nav button').find(button => button.text() === '成长记录')
   await growthNav.trigger('click')
   await flushPromises()
   expect(wrapper.get('.family-history-table tbody tr').text()).toContain('#11')
