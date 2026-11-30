@@ -123,6 +123,29 @@ def test_natural_conversation_output_protocol(fields, expected):
     assert (outcome.reply == reply) == (outcome.decision != "FALLBACK")
 
 
+@pytest.mark.parametrize(("child", "quotes", "draft", "expected"), [
+    ("它又滚到草丛里了。", ("小球从斜坡滚下来，钻进草丛。",),
+     "球真的又钻进草丛里啦。", "球钻进草丛里啦。"),
+    ("它又滚到草丛里了。", ("小球从斜坡滚下来，钻进草丛。",),
+     "嗯，它又钻进草丛啦。", "嗯，它钻进草丛啦。"),
+    ("又一下！", ("小鹿敲了一下木盒。", "过了一会儿，又敲了一下。"),
+     "小鹿又敲了一下木盒。", "小鹿又敲了一下木盒。"),
+    ("它又跳进池塘啦！", ("小鸭跳进池塘。", "小鸭跳进池塘。"),
+     "小鸭又跳进池塘啦。", "小鸭又跳进池塘啦。"),
+    ("我们想象它又飞走啦！", ("小兔站在草地上。",),
+     "小兔又飞走啦。", "小兔又飞走啦。"),
+    ("它又来了。", ("老虎很高大。",),
+     "老虎又高又大。", "老虎又高又大。"),
+])
+def test_child_repetition_is_not_confirmation_from_the_book(child, quotes, draft, expected):
+    outcome = project(
+        ModelReply(json.dumps({"reply": draft, "next_action": "RESPOND"}, ensure_ascii=False)),
+        (), child_text=child, story_quotes=quotes,
+    )
+    assert outcome.reply == expected
+    assert outcome.decision == ("UNCHANGED" if draft == expected else "REPLY_ONLY")
+
+
 def test_protocol_only_projects_complete_safe_response():
     reply = "小兔把雨伞打开了。"
     draft = {"reply": reply, "next_action": "ASK_FOLLOWUP", "followup_question": "伞是什么颜色？"}

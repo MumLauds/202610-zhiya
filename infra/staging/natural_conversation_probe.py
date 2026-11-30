@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -102,7 +103,7 @@ def capture(cases, output, key):
                               YAYA_AGENT2_INPUT_ALLOWLIST=f"{guardian}:{child}", YAYA_AGENT2_SESSION_CALLS="2",
                               YAYA_AGENT2_GUARDIAN_CALLS="20", YAYA_AGENT2_DAILY_MICROS="500000")
             settings = YayaSettings.from_env()
-            transport = Capture(settings.model.model_api_url, MAX_RESPONSE_BYTES)
+            transport = Capture(settings.model.model_api_url, MAX_RESPONSE_BYTES, capture_rate_limit=True)
             gateway = ModelGateway(settings.model, transport=transport)
             app.state.yaya_agent = YayaAgent(settings, gateway)
             try:
@@ -128,8 +129,14 @@ def capture(cases, output, key):
                     call = attempts[0] if attempts else {}
                     draft = model = finish = provider_completion_id = usage = None
                     provider_request_id = call.get("provider_request_id")
+                    provider_error_code = None
                     try:
                         envelope = json.loads(call.get("raw_response", ""))
+                        if isinstance(envelope, dict) and call.get("http_status") == 429:
+                            error = envelope.get("error")
+                            code = error.get("code") if isinstance(error, dict) else envelope.get("code")
+                            if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", code):
+                                provider_error_code = code
                         choice = envelope["choices"][0]
                         provider_request_id = provider_request_id or envelope.get("request_id")
                         provider_completion_id = envelope.get("id")
@@ -141,6 +148,7 @@ def capture(cases, output, key):
                            "system_prompt_hash": call.get("prompt_sha256"), "http_status": call.get("http_status"),
                            "model": model, "finish_reason": finish, "provider_request_id": provider_request_id,
                            "provider_completion_id": provider_completion_id, "usage": usage,
+                           "provider_error_code": provider_error_code, "transport_error": call.get("error"),
                            "draft": draft, "displayed": data["replyText"],
                            "followup": data.get("followupQuestion"), "receipt": data["agentReceipt"],
                            "provider_ms": call.get("api_ms"), "backend_ms": elapsed})

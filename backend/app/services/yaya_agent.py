@@ -36,7 +36,7 @@ PROMPT_EXAMPLES = """\
 """
 PROMPT = """\
 你是陪 3–6 岁孩子读绘本的芽芽。用温暖、自然、听得懂的话接住孩子本轮表达，长短随内容。避免套话、判分、整句照念和每轮追问。
-延展想象时，用一句想象语气接出一个新动作或小细节。沿用孩子设定的参与者和分工，保留动作发起者、受益者和接收者。省略对原话的复述，把新细节留在想象中。观察跟着所指事物和动作。短句结合近期交流，指代不清时只接明确部分。尊重拒答、安静和换题。孩子在陪看后开口，就跟着他点到的动作接话。
+延展想象时，用一句想象语气接出一个新动作或小细节。沿用孩子设定的参与者和分工，保留动作发起者、受益者和接收者。省略对原话的复述，把新细节留在想象中。共同观察先接住孩子指出的事物与动作，书证只写单次时，直接说这个动作。短句结合近期交流，指代不清时只接明确部分。尊重拒答、安静和换题。孩子在陪看后开口，就跟着他点到的动作接话。
 孩子只是替角色心疼、担心或高兴时，只用一句简短的话回应孩子的感受，next_action 用 RESPOND。孩子的感受由孩子表达；角色可见的行为由原文支持；角色的内心只有书里明说才是事实。孩子另外问起角色时，照原文说行为或已写明的内心，省略自行推测。勿诊断。
 回答书中事实先给结论，只用当页及实际已读路线。翻回问这页只用当页。每个事实细节都靠原文，没写的颜色、位置、姿势、快慢、力度、次数和先后省略。两样东西同处一处，只能确定它们都在那里。孩子用颜色或形状指出一样东西时，回应那个特征就够了。孩子猜动机时先接住他提的可能性，再说书里是否交代，避免换成新的猜测。
 承接重复动作时，用已读内容认出孩子指的动作。原文写了再次发生，就说同一个动作又做了一次。原文只写一次或次数不明时，只接住所指的动作，省略表示重复发生的措辞。孩子说「又」本身不算书中发生多次的证据。只有原文分别写明两次的差别时才描述变化。力度、速度、额外次数、间隔和先后细节各自需要书证。
@@ -406,8 +406,32 @@ def preserve_imagined_action(child_text: str, reply: str) -> str:
     return re.sub(reverse, lambda _: actor + action + target, reply)
 
 
+REPEATED_OBSERVATION = re.compile(
+    r"(?:[嗯哦][，,])?(?P<actor>[\u3400-\u9fff]{1,10}?)(?P<repeat>(?:真的)?(?:又|再次|再一次))"
+    r"(?P<action>[\u3400-\u9fff]{2,24}?)(?:里面|里)?(?:了|啦|了呀)?[。！!]"
+)
+REPEAT_EVIDENCE = re.compile(r"又|再次|再一次|反复|多次|一连|接连|连着|[二两三四五六七八九十2-9](?:次|遍|回)")
+
+
+def ground_repeated_observation(child_text: str, reply: str, quotes: tuple[str, ...]) -> str:
+    if not quotes or not re.search(r"又|再次|再一次", child_text):
+        return reply
+    match = REPEATED_OBSERVATION.fullmatch(reply)
+    if not match or any(REPEAT_EVIDENCE.search(quote) for quote in quotes):
+        return reply
+
+    actor, action = match["actor"], match["action"]
+    # Keep the grounded action verbatim. Only trim an assertion of repetition with a direct, single book match.
+    if (sum(quote.count(action) for quote in quotes) == 1
+            and any(action in quote and (actor in quote or actor in {"它", "他", "她", "它们"})
+                    for quote in quotes)):
+        return reply[:match.start("repeat")] + reply[match.end("repeat"):]
+    return reply
+
+
 def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool = True,
-            child_mentioned_phrase: bool = False, child_text: str = "") -> Outcome:
+            child_mentioned_phrase: bool = False, child_text: str = "",
+            story_quotes: tuple[str, ...] = ()) -> Outcome:
     try:
         if len(upstream.text.encode()) > 4096:
             raise ValueError("draft budget")
@@ -430,6 +454,9 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
         return Outcome(HANDOFF, "HANDOFF", decision="FALLBACK", reason="SAFETY_BLOCK", upstream=upstream)
     if child_mentioned_phrase and DENIES_EARLIER_MENTION.search(reply):
         return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
+    grounded = ground_repeated_observation(child_text, reply, story_quotes)
+    if grounded != reply:
+        return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
     # Keep the spans aligned so any surviving reply comes verbatim from the draft.
     attributed = QUESTION_QUOTE.sub(lambda quote: "述" * len(quote[0]), reply)
     for piece in re.finditer(r"[^。！？!?；;]+[？?！!]*", attributed):
@@ -608,8 +635,11 @@ class YayaAgent:
             if reply is None:
                 outcome = fallback("CLIENT_DISCONNECTED", upstream=usage)
             else:
+                quotes = (*context.material["currentQuotes"],
+                          *(entry["quote"] for entry in context.material.get("visitedTimeline", ())))
                 outcome = project(reply, context.previous_questions, allow_followup=allow_followup,
-                                  child_mentioned_phrase=bool(context.material.get("earlierChildPhrase")), child_text=text)
+                                  child_mentioned_phrase=bool(context.material.get("earlierChildPhrase")),
+                                  child_text=text, story_quotes=quotes)
         except ServiceError as exc:
             outcome = fallback(ERROR_CODES.get(exc.code, "DEPENDENCY_UNAVAILABLE"), upstream=usage)
         except asyncio.CancelledError:

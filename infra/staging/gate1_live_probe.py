@@ -1,6 +1,7 @@
 """Opt-in Gate 1 capture using the real Beijing gateway with a fresh synthetic database."""
 
 import argparse
+import asyncio
 import json
 import os
 import runpy
@@ -59,9 +60,10 @@ class CapturedStream(httpx.AsyncByteStream):
 
 
 class Capture(httpx.AsyncHTTPTransport):
-    def __init__(self, endpoint, limit):
+    def __init__(self, endpoint, limit, *, capture_rate_limit=False):
         super().__init__(retries=0, trust_env=False)
         self.endpoint, self.limit, self.calls = endpoint, limit, []
+        self.capture_rate_limit = capture_rate_limit
 
     async def handle_async_request(self, request):
         if request.method != "POST" or str(request.url) != self.endpoint:
@@ -80,20 +82,22 @@ class Capture(httpx.AsyncHTTPTransport):
             raise
         row.update(http_status=response.status_code, _start=started,
                    provider_request_id=response.headers.get("x-request-id") or response.headers.get("x-dashscope-request-id"))
-        if response.status_code in {401, 403}:
+        if response.status_code in {401, 403} or (self.capture_rate_limit and response.status_code == 429):
             # The gateway returns on HTTP errors without reading their bodies.
             # Keep a bounded provider diagnostic for this opted-in private capture.
             body = bytearray()
             try:
-                async for chunk in response.stream:
-                    body.extend(chunk[:4096 - len(body)])
-                    if len(body) >= 4096:
-                        break
-            except httpx.TransportError:
+                async with asyncio.timeout(0.5):
+                    async for chunk in response.stream:
+                        body.extend(chunk[:4096 - len(body)])
+                        if len(body) >= 4096:
+                            break
+            except (httpx.TransportError, TimeoutError):
                 pass
             finally:
                 await response.aclose()
             row["raw_response"] = body.decode("utf-8", errors="replace")
+            row["api_ms"] = round(1000 * (time.perf_counter() - row.pop("_start")), 2)
             return httpx.Response(response.status_code, headers=response.headers)
         response.stream = CapturedStream(response.stream, row, self.limit)
         return response
