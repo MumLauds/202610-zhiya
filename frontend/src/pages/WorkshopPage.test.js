@@ -51,6 +51,7 @@ function render(overrides = {}, props = {}) {
       retryGenerationAction: vi.fn(async () => true),
       resetAction: vi.fn(() => true),
       approveAction: vi.fn(async () => true),
+      restoreDraftAction: vi.fn(() => true),
       openShelfAction: vi.fn(async () => true),
       continueReadingAction: vi.fn(async () => true),
       ...props,
@@ -59,6 +60,59 @@ function render(overrides = {}, props = {}) {
 }
 
 describe('original story workshop', () => {
+  it('restores the submitted free form when returning during generation', () => {
+    const pendingGeneration = { creationMode: 'FREE', ageBand: 'AGE_5_6', creativeBrief: '小海獭划船',
+      tone: '温暖', length: 'STANDARD', branching: false, generateIllustrations: true }
+    const wrapper = render({ generationStatus: 'running', pendingGeneration })
+    expect(wrapper.findAll('.studio-modes button')[1].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('#workshop-free-brief').element.value).toBe('小海獭划船')
+    expect(wrapper.get('.workshop-loading-state').text()).toContain('5–6 岁 · 自由创作')
+    expect(wrapper.findAll('.studio-selects select').map(select => select.element.value)).toEqual(['温暖', 'STANDARD'])
+    expect(wrapper.get('input[type="checkbox"]').element.checked).toBe(false)
+    expect(wrapper.props('generateAction')).not.toHaveBeenCalled()
+  })
+
+  it('opens a persisted pending row after reloading with an empty workshop', async () => {
+    const list = vi.spyOn(workshopApi, 'listCreations').mockResolvedValue({ items: [draft], hasMore: false })
+    const detail = vi.spyOn(workshopApi, 'getReviewDraft').mockResolvedValue(draft)
+    const restoreDraftAction = vi.fn(() => true)
+    const wrapper = render({}, { restoreDraftAction })
+    try {
+      await wrapper.findAll('.studio-modes button')[2].trigger('click')
+      await flushPromises()
+      await wrapper.get('.creation-list li button').trigger('click')
+      await flushPromises()
+      expect(detail).toHaveBeenCalledWith(31, expect.any(AbortSignal))
+      expect(restoreDraftAction).toHaveBeenCalledWith(draft)
+    } finally {
+      wrapper.unmount()
+      list.mockRestore()
+      detail.mockRestore()
+    }
+  })
+
+  it('discards a late draft response after the guardian leaves the list', async () => {
+    const list = vi.spyOn(workshopApi, 'listCreations').mockResolvedValue({ items: [draft] })
+    let finish
+    const detail = vi.spyOn(workshopApi, 'getReviewDraft').mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = render()
+    try {
+      const modes = wrapper.findAll('.studio-modes button')
+      await modes[2].trigger('click')
+      await flushPromises()
+      await wrapper.get('.creation-list li button').trigger('click')
+      await modes[0].trigger('click')
+      finish(draft)
+      await flushPromises()
+      expect(detail.mock.calls[0][1].aborted).toBe(true)
+      expect(wrapper.props('restoreDraftAction')).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      list.mockRestore()
+      detail.mockRestore()
+    }
+  })
+
   it('submits free creation using the written story idea and real length settings', async () => {
     const wrapper = render()
     await wrapper.findAll('.studio-modes button')[1].trigger('click')

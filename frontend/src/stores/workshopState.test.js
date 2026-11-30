@@ -176,6 +176,20 @@ describe('workshop state and API sequencing', () => {
     expect(state.workshop.generationStatus).toBe('review')
   })
 
+  it('approves a reopened draft and switches a continuation using its frozen revision', async () => {
+    await open()
+    const restored = { ...draft, continuation: { sourceReadingSessionId: 55, sourceRevision: 2, resumePageNumber: 3 } }
+    expect(actions.restoreWorkshopDraft(restored)).toBe(true)
+    expect(state.workshop.draft).toEqual(restored)
+    storyWorkshop.approveStoryVersion.mockResolvedValue({ ...restored, status: 'APPROVED_PRIVATE' })
+    expect(await actions.approveWorkshopDraft()).toBe(true)
+    expect(await actions.switchWorkshopContinuation()).toBe(true)
+    expect(reading.createReadingSession).toHaveBeenCalledWith(expect.objectContaining({
+      storyVersionId: 31, childProfileId: 7, sourceReadingSessionId: 55, expectedRevision: 2,
+    }))
+    expect(storyWorkshop.generateStory).not.toHaveBeenCalled()
+  })
+
   it('approves the reviewed version and exposes the approved private result', async () => {
     await open()
     storyWorkshop.approveStoryVersion.mockResolvedValue({

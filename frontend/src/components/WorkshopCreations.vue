@@ -1,11 +1,11 @@
 <script setup>
 import { ref, watch } from 'vue'
-import { listCreations } from '../api/storyWorkshop'
+import { getReviewDraft, listCreations } from '../api/storyWorkshop'
 import { describeApiError } from '../api/client'
 import AccountIcon from './AccountIcon.vue'
 
-const props = defineProps({ accountId: Number, currentDraftId: Number, approvedVersionId: Number })
-const emit = defineEmits(['open-current'])
+const props = defineProps({ accountId: Number, currentDraftId: Number, approvedVersionId: Number, reviewDisabled: Boolean })
+const emit = defineEmits(['open-draft'])
 const filters = [
   { value: '', label: '全部' },
   { value: 'DRAFT', label: '创作中' },
@@ -19,9 +19,15 @@ const items = ref([])
 const hasMore = ref(false)
 const loading = ref(false)
 const error = ref('')
+const openingId = ref(null)
+const reviewError = ref('')
+let listController
 
 watch([status, page, retry, () => props.accountId, () => props.currentDraftId, () => props.approvedVersionId], async (_, __, onCleanup) => {
   const controller = new AbortController()
+  listController = controller
+  openingId.value = null
+  reviewError.value = ''
   onCleanup(() => controller.abort())
   items.value = []
   hasMore.value = false
@@ -38,6 +44,21 @@ watch([status, page, retry, () => props.accountId, () => props.currentDraftId, (
     if (!controller.signal.aborted) loading.value = false
   }
 }, { immediate: true })
+
+async function openDraft(id) {
+  if (openingId.value || props.reviewDisabled) return
+  const { signal } = listController
+  openingId.value = id
+  reviewError.value = ''
+  try {
+    const draft = await getReviewDraft(id, signal)
+    if (!signal.aborted && !props.reviewDisabled) emit('open-draft', draft)
+  } catch (failure) {
+    if (!signal.aborted) reviewError.value = describeApiError(failure)
+  } finally {
+    if (!signal.aborted) openingId.value = null
+  }
+}
 
 function chooseStatus(value) {
   status.value = value
@@ -59,10 +80,12 @@ function chooseStatus(value) {
       <li v-for="item in items" :key="item.storyVersionId">
         <AccountIcon name="book" />
         <div><strong>{{ item.title }}</strong><small>第 {{ item.versionNumber }} 版 · {{ item.ageMin }}–{{ item.ageMax }} 岁</small></div>
-        <button v-if="item.storyVersionId === currentDraftId && item.status === 'PENDING_REVIEW'" type="button" class="secondary" @click="emit('open-current')">继续审核</button>
+        <button v-if="item.status === 'PENDING_REVIEW'" type="button" class="secondary" :disabled="reviewDisabled || !!openingId"
+          @click="openDraft(item.storyVersionId)">{{ openingId === item.storyVersionId ? '正在打开…' : '继续审核' }}</button>
         <small v-else>{{ filters.find(filter => filter.value === item.status)?.label }}</small>
       </li>
     </ul>
+    <p v-if="reviewError" role="alert">{{ reviewError }}</p>
     <div v-if="page > 1 || hasMore" class="creations-pages">
       <button class="secondary" type="button" :disabled="loading || page === 1" @click="page--">上一页</button>
       <button class="secondary" type="button" :disabled="loading || !hasMore" @click="page++">下一页</button>

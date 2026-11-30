@@ -14,6 +14,7 @@ const props = defineProps({
   retryGenerationAction: { type: Function, required: true },
   resetAction: { type: Function, required: true },
   approveAction: { type: Function, required: true },
+  restoreDraftAction: { type: Function, required: true },
   openShelfAction: { type: Function, required: true },
   continueReadingAction: { type: Function, required: true },
 })
@@ -51,8 +52,16 @@ function initialForm() {
 
 const form = reactive(initialForm())
 const freeForm = reactive(initialForm())
-const studioMode = ref('quick')
-const lastCreationMode = ref('quick')
+const pending = props.workshop.pendingGeneration
+const initialMode = pending?.creationMode === 'FREE' ? 'free' : 'quick'
+if (pending) {
+  const target = initialMode === 'free' ? freeForm : form
+  for (const field of Object.keys(target)) {
+    if (field in pending) target[field] = Array.isArray(pending[field]) ? [...pending[field]] : pending[field]
+  }
+}
+const studioMode = ref(initialMode)
+const lastCreationMode = ref(initialMode)
 const customCharacter = ref('')
 const customCharacterOpen = ref(false)
 const localError = ref('')
@@ -81,10 +90,11 @@ const submitLabel = computed(() => {
   if (generationUnknown.value) return '确认生成结果'
   return isContinuation.value ? '生成续写草稿' : '生成原创草稿'
 })
-const continuationPageCount = computed(() => continuation.value?.session?.visitedPageNumbers?.length || 0)
+const continuationPageCount = computed(() => draft.value?.continuation?.sourceVisitedPageNumbers?.length
+  || continuation.value?.session?.visitedPageNumbers?.length || 0)
 const continuationCanBranch = computed(() => !isContinuation.value || continuationPageCount.value <= 3)
 const continuationCanGenerate = computed(() => !isContinuation.value || continuationPageCount.value <= 5)
-const resumePageNumber = computed(() => continuation.value?.resumePageNumber || 1)
+const resumePageNumber = computed(() => draft.value?.continuation?.resumePageNumber || continuation.value?.resumePageNumber || 1)
 const draftCover = computed(() => draft.value?.coverRef || draft.value?.pages?.find((page) => page.imageRef)?.imageRef)
 const pageByNumber = computed(() => new Map((draft.value?.pages || []).map((page) => [page.pageNumber, page])))
 const branchesByPage = computed(() => {
@@ -106,7 +116,7 @@ const checks = computed(() => {
 })
 const allChecksPassed = computed(() => checks.value.every((item) => item.passed))
 const selectedAge = computed(() => {
-  const ageBand = isContinuation.value ? continuation.value.profile?.ageBand : fields.value.ageBand
+  const ageBand = draft.value?.ageBand || (isContinuation.value ? continuation.value.profile?.ageBand : fields.value.ageBand)
   return ageOptions.find(item => item.value === ageBand)?.label || '适龄范围'
 })
 const pageLabel = computed(() => {
@@ -123,7 +133,7 @@ const editStatusLabel = computed(() => {
 })
 
 watch(() => props.activeProfile?.ageBand, (ageBand) => {
-  if (studioVisible.value && ageOptions.some(age => age.value === ageBand)) {
+  if (studioVisible.value && !formLocked.value && ageOptions.some(age => age.value === ageBand)) {
     form.ageBand = ageBand
     freeForm.ageBand = ageBand
   }
@@ -218,7 +228,7 @@ function startApprovedStory() {
   if (!approvedVersion.value) return
   emit('start-story', {
     ...approvedVersion.value,
-    ageBand: fields.value.ageBand || props.activeProfile?.ageBand || '',
+    ageBand: approvedVersion.value.ageBand || fields.value.ageBand || props.activeProfile?.ageBand || '',
     topics: draft.value?.topics || [previewTopic.value],
   })
 }
@@ -265,7 +275,7 @@ function branchTarget(branch) {
       </aside>
     </header>
 
-    <div class="workshop-workspace" :class="{ 'studio-workspace': studioVisible, 'show-creations': showCreations }">
+    <div class="workshop-workspace" :class="{ 'studio-workspace': studioVisible, 'show-creations': showCreations || props.workshop.reviewFromList }">
       <nav v-if="studioVisible" class="studio-modes" aria-label="创作工坊">
         <div>
           <button v-for="mode in studioModes" :key="mode.value" type="button" :aria-pressed="studioMode === mode.value"
@@ -274,7 +284,7 @@ function branchTarget(branch) {
           </button>
         </div>
       </nav>
-      <aside v-if="!showCreations" id="workshop-conditions" class="workshop-form-card" tabindex="-1">
+      <aside v-if="!showCreations && !props.workshop.reviewFromList" id="workshop-conditions" class="workshop-form-card" tabindex="-1">
         <div class="workshop-card-heading">
           <span v-if="studioVisible" class="studio-form-icon" aria-hidden="true"><AccountIcon name="edit" /></span>
           <div>
@@ -463,7 +473,9 @@ function branchTarget(branch) {
 
       <section class="workshop-stage" aria-live="polite">
         <WorkshopCreations v-if="showCreations" :account-id="auth.accountId" :current-draft-id="draft?.storyVersionId"
-          :approved-version-id="approvedVersion?.storyVersionId" @open-current="selectMode(lastCreationMode)" />
+          :approved-version-id="approvedVersion?.storyVersionId"
+          :review-disabled="generationBusy || generationUnknown || props.workshop.approvalBusy || props.workshop.switchBusy"
+          @open-draft="opened => props.restoreDraftAction(opened) && selectMode(lastCreationMode)" />
         <div v-else-if="generationBusy" class="workshop-state workshop-loading-state">
           <div class="story-spinner" aria-hidden="true"><span /><span /><span /></div>
           <p class="eyebrow">正在组织故事</p>
@@ -505,14 +517,14 @@ function branchTarget(branch) {
               </div>
             </div>
             <div class="draft-heading-actions">
-              <span v-if="isContinuation" class="draft-continuation-badge">从第 {{ resumePageNumber }} 页续写</span>
+              <span v-if="draft.continuation || isContinuation" class="draft-continuation-badge">从第 {{ resumePageNumber }} 页续写</span>
               <button v-if="!approvedVersion || !isContinuation" class="text-button" type="button" :disabled="props.workshop.approvalBusy" @click="resetDraft">
                 {{ approvedVersion ? '再创作一本' : '重新设置条件' }}
               </button>
             </div>
           </header>
 
-          <div v-if="isContinuation" class="carried-prefix-note">
+          <div v-if="draft.continuation || isContinuation" class="carried-prefix-note">
             <strong>前文已保留</strong>
             前 {{ continuationPageCount }} 个已读页面沿用原文和冻结配图；从第 {{ resumePageNumber }} 页开始是新增内容。
           </div>
@@ -527,8 +539,8 @@ function branchTarget(branch) {
             <article v-for="page in draft.pages" :key="page.pageNumber" class="review-page">
               <figure>
                 <img loading="lazy" :src="pageImage(page)" :alt="`第 ${page.pageNumber} 页${page.imageSource === 'AI_GENERATED' ? ' AI 插画' : '配图'}`">
-                <span v-if="isContinuation && page.pageNumber < resumePageNumber" class="page-origin">保留前文</span>
-                <span v-else-if="isContinuation" class="page-origin new">续写内容</span>
+                <span v-if="(draft.continuation || isContinuation) && page.pageNumber < resumePageNumber" class="page-origin">保留前文</span>
+                <span v-else-if="draft.continuation || isContinuation" class="page-origin new">续写内容</span>
               </figure>
               <div class="review-page-copy">
                 <span>第 {{ page.pageNumber }} 页<span v-if="page.imageSource === 'AI_GENERATED'"> · AI 插画</span></span>

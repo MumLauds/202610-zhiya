@@ -7,6 +7,11 @@ export async function listCreations({ status, page, signal }) {
   return result.data
 }
 
+export async function getReviewDraft(versionId, signal) {
+  const result = await apiRequest(`/story-generations/${versionId}`, { signal })
+  return result.data
+}
+
 export async function generateStory(payload) {
   const result = await apiRequest('/story-generations', {
     method: 'POST',

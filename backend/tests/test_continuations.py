@@ -102,6 +102,25 @@ def test_studio_creation_modes_and_private_listing(cont_env, monkeypatch):
     assert parent.get(path, params={"status": "DRAFT"}).json()["data"]["items"] == []
     assert other.get(path).json()["data"]["items"] == []
 
+    for payload in (quick, free):
+        for i, contact in enumerate(("parent@example.invalid", "１３８００００００００", "138-0000-0000", "+8613800000000")):
+            blocked = parent.post(path, headers=headers, json={
+                **payload, "creativeBrief": f"小熊把信寄到{contact}", "clientRequestId": f"{payload['clientRequestId']}-{i}",
+            })
+            assert blocked.status_code == 422
+    assert len(contexts) == 2
+
+    review_path = f"{path}/{versions[1]}"
+    assert other.get(review_path).status_code == 404
+    restored = parent.get(review_path).json()["data"]
+    for field in ("pages", "branches", "checkResults", "coverRef", "storyVersionId", "versionNumber"):
+        assert restored[field] == version[field]
+    assert restored["ageBand"] == "AGE_4_5"
+    approved = parent.post(f"/api/v1/story-versions/{versions[1]}/approvals", headers=headers,
+                           json={"versionNumber": restored["versionNumber"], "reviewedAllBranches": True})
+    assert approved.status_code == 200
+    assert parent.get(review_path).status_code == 404
+
 
 @pytest.mark.parametrize(("advance_source", "locked"), [(False, False), (True, False), (False, True)],
                          ids=["switch", "stale-source", "locked-illustration"])
@@ -166,6 +185,9 @@ def test_generation_approval_and_continuation_switch(cont_env, monkeypatch, tmp_
     Image.new("RGB", (2, 2), "red").save(third_image)
     assert client.get(preview_url).content == preview_bytes
     assert other.get(preview_url).status_code == 404
+    restored = client.get(f"/api/v1/story-generations/{version}").json()["data"]
+    assert restored["continuation"] == data["continuation"]
+    assert client.get(f"/api/v1/media/{restored['pages'][2]['imageRef']}").content == preview_bytes
     assert model_contexts[0]["previousPages"] == ["v1第1页", "v1第2页"]
     assert model_contexts[0]["ageBand"] == "AGE_4_5"
     replay = client.post("/api/v1/story-generations", headers=headers, json=payload)
@@ -837,6 +859,7 @@ def test_story_generation_validation_limits_and_mode_guards(cont_env, monkeypatc
             "mode": "CHILD_SOLO", "allowedStoryVersionIds": [399], "timeLimitSeconds": 300,
         }).status_code == 200
         assert child_client.get(preview_url).status_code == 404
+        assert child_client.get(f"/api/v1/story-generations/{ok_branch.json()['data']['storyVersionId']}").status_code == 403
         child_csrf = {"X-CSRF-Token": child_client.cookies["zhiya_csrf"]}
         forbidden = child_client.post("/api/v1/story-generations", headers=child_csrf, json={
             "ageBand": "AGE_4_5", "topic": "互助", "characters": ["小兔"], "scene": "森林",

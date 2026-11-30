@@ -10,13 +10,13 @@ import unicodedata
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.api.v1.auth import authorized_db, error
 from app.api.v1.reading_sessions import MAX_ID, fail_execution, replay_execution, request_digest
-from app.api.v1.storybooks import AGES, AgeBand, _verify_version_for_approval
+from app.api.v1.storybooks import AGES, AgeBand, _verify_version_for_approval, owned_generation_version, version_object
 from app.schemas.agent import ModelGenerateRequest
 from app.services.image_generation import (
     IMAGE_GENERATION_SECONDS,
@@ -34,6 +34,7 @@ from app.services.story_media import (
     ensure_generation_illustrations_readable,
     ensure_media_dependencies,
     ensure_version_pages_media,
+    freeze_approval_page_media,
     page_image_ref_from_manifest,
     pin_generation_illustrations,
 )
@@ -43,6 +44,9 @@ router = APIRouter(prefix="/api/v1")
 logger = logging.getLogger("zhiya.story_generations")
 PATH = "/api/v1/story-generations"
 SCOPE = "STORY_GENERATION"
+CONTACT_DETAILS = re.compile(
+    r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|(?<!\d)(?:(?:\+?86|0086)[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)"
+)
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 PageText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 IllustrationScene = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240, pattern=r"^[^\r\n]+$")]
@@ -191,10 +195,12 @@ def reserve_generation(request, payload, digest, image_settings: ImageSettings |
                     409, "CONTINUATION_STALE", "源会话进度不可用", source_session_id=source_id,
                 )
             carried_pages = [source_pages[number] for number in prefix]
-        if any(value and SENSITIVE.search(unicodedata.normalize("NFKC", value)) for value in (
+        inputs = (
             payload.topic, payload.scene, payload.creativeBrief, *(payload.characters or []),
             *(page["body_text"] for page in carried_pages),
-        )):
+        )
+        normalized = (unicodedata.normalize("NFKC", value) for value in inputs if value)
+        if any(SENSITIVE.search(text) or CONTACT_DETAILS.search(text) for text in normalized):
             return fail_execution(
                 db, request, owner, SCOPE, owner, None, payload.clientRequestId, digest,
                 422, "VALIDATION_ERROR", "绘本输入未通过内容检查", source_session_id=source_id,
@@ -474,6 +480,27 @@ def list_creations(request: Request, status: Literal["DRAFT", "PENDING_REVIEW", 
                     "requestId": request.state.request_id}
     except sqlite3.Error:
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法读取创作记录", retryable=True)
+
+
+@router.get("/story-generations/{version_id}")
+def get_review_draft(request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
+    try:
+        with authorized_db(request, guardian_only=True, cache_write=True) as (db, principal, failure):
+            if failure:
+                return failure
+            row = owned_generation_version(db, principal.guardian_id, version_id)
+            if row is None or row["status"] != "PENDING_REVIEW":
+                return error(request, 404, "RESOURCE_NOT_FOUND", "待审核草稿不可用")
+            reason = _verify_version_for_approval(db, row, principal.guardian_id)
+            if reason:
+                return error(request, 422, "VALIDATION_ERROR", reason)
+            # Older drafts may first bind their illustrations when the guardian previews them.
+            frozen = freeze_approval_page_media(db, row)
+            draft = version_object(db, dict(row, approved_page_media_json=frozen), principal, for_review=True)
+            draft["checkResults"] = {"structurePassed": True, "safetyPassed": True, "licensePassed": True}
+            return {"data": draft, "requestId": request.state.request_id}
+    except (sqlite3.Error, MediaDependencyError):
+        return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法读取草稿", retryable=True)
 
 
 @router.post("/story-generations", status_code=201)

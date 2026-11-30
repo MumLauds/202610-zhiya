@@ -14,6 +14,7 @@ from app.api.v1.auth import Principal, authorized_db, error
 from app.core.config import ROOT
 from app.services.reading_agent import SENSITIVE
 from app.services.story_media import (
+    GENERATED_PAGE_LICENSE,
     SEED_COVER_SOURCE_REF,
     MediaDependencyError,
     cover_ref_from_manifest,
@@ -57,19 +58,23 @@ def page_object(db: sqlite3.Connection, page_row, *, manifest: dict | None = Non
     }
 
 
-def version_object(db, row, principal: Principal):
+def version_object(db, row, principal: Principal, *, for_review: bool = False):
     pages = db.execute(
         "SELECT * FROM story_pages WHERE version_id = ? ORDER BY page_no", (row["id"],)
     ).fetchall()
     branches = db.execute(
-        "SELECT * FROM story_branches WHERE version_id = ? AND review_status = 'APPROVED' ORDER BY id",
-        (row["id"],),
+        "SELECT * FROM story_branches WHERE version_id = ? AND (review_status = 'APPROVED' OR ?) ORDER BY id",
+        (row["id"], for_review),
     ).fetchall()
     source_type = row["storybook_source_type"] if "storybook_source_type" in row.keys() else (
         db.execute("SELECT source_type FROM storybooks WHERE id = ?", (row["storybook_id"],)).fetchone()["source_type"]
     )
     manifest = pin_version_media(db, row, source_type=source_type, pages=pages)
     page_items = [page_object(db, p, manifest=manifest) for p in pages]
+    if for_review:
+        for page, item in zip(pages, page_items):
+            if item["imageRef"] and page["image_license_note"] == GENERATED_PAGE_LICENSE:
+                item["imageSource"] = "AI_GENERATED"
     cover = cover_ref_from_manifest(row["id"], manifest)
     if cover is None and source_type == "ORIGINAL":
         cover = next((page["imageRef"] for page in page_items if page["imageRef"]), None)

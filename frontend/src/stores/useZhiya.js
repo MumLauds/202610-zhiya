@@ -68,6 +68,7 @@ function emptyWorkshopState() {
   return {
     draft: null,
     generationStatus: 'idle',
+    reviewFromList: false,
     generationError: '',
     pendingGeneration: null,
     approvalBusy: false,
@@ -723,10 +724,19 @@ async function retryWorkshopGeneration() {
   return runWorkshopGeneration(request, true)
 }
 
+function restoreWorkshopDraft(draft) {
+  const workshop = state.workshop
+  if (!hasGuardianSession() || draft.status !== 'PENDING_REVIEW' || workshop.pendingGeneration
+      || workshop.approvalBusy || workshop.switchBusy) return false
+  state.workshop = { ...emptyWorkshopState(), draft, generationStatus: 'review', reviewFromList: true }
+  return true
+}
+
 function resetWorkshopDraft() {
   if (['running', 'checking'].includes(state.workshop.generationStatus)) return false
   if (state.workshop.approvalBusy || state.workshop.switchBusy) return false
   state.workshop.draft = null
+  state.workshop.reviewFromList = false
   state.workshop.approvedVersion = null
   state.workshop.generationStatus = 'idle'
   state.workshop.generationError = ''
@@ -872,24 +882,28 @@ async function switchWorkshopContinuation() {
   const target = workshop.approvedVersion
   const continuation = workshop.continuation
   if (workshop.switchBusy) return false
-  if (!target?.continuation || !continuation?.session) {
+  if (!target?.continuation) {
     state.workshop.switchError = '当前版本不含可切换的续写快照。'
     return false
   }
-  const payload = state.workshop.switchPending || {
-    childProfileId: continuation.session.childProfileId,
-    storyVersionId: target.storyVersionId,
-    mode: 'PARENT_CHILD',
-    sourceReadingSessionId: continuation.session.readingSessionId,
-    expectedRevision: target.continuation.sourceRevision,
-    clientRequestId: createClientEventId('switch'),
-  }
+  const sourceId = target.continuation.sourceReadingSessionId
   const samePage = currentWorkshopPage()
-  state.workshop.switchPending = payload
   state.workshop.switchBusy = true
   state.workshop.switchError = ''
   try {
-    const session = await createReadingSession(payload)
+    if (!workshop.switchPending) {
+      const source = continuation?.session || (await getReadingSession(sourceId)).session
+      if (!samePage() || state.workshop !== workshop) return false
+      workshop.switchPending = {
+        childProfileId: source.childProfileId,
+        storyVersionId: target.storyVersionId,
+        mode: 'PARENT_CHILD',
+        sourceReadingSessionId: sourceId,
+        expectedRevision: target.continuation.sourceRevision,
+        clientRequestId: createClientEventId('switch'),
+      }
+    }
+    const session = await createReadingSession(workshop.switchPending)
     if (!samePage() || state.workshop !== workshop) return false
     state.workshop.switchPending = null
     state.currentSession = session
@@ -907,7 +921,7 @@ async function switchWorkshopContinuation() {
       || error.status === 504
     if (!unresolved) state.workshop.switchPending = null
     if (error.code === 'CONTINUATION_STALE') {
-      if (await loadWorkshopContinuation(continuation.session.readingSessionId) && samePage()) {
+      if (await loadWorkshopContinuation(sourceId) && samePage()) {
         setToast('源会话进度已更新，请核对前文后重新生成续写。')
       }
       return false
@@ -2274,6 +2288,7 @@ export const zhiyaActions = {
   generateWorkshopDraft,
   retryWorkshopGeneration,
   resetWorkshopDraft,
+  restoreWorkshopDraft,
   loadWorkshopContinuation,
   approveWorkshopDraft,
   openApprovedPrivateShelf,
