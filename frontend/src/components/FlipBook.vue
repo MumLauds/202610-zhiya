@@ -191,6 +191,7 @@ defineExpose({
               class="page-narration-text"
               title="点击朗读本页"
               @pointerdown="startNarrationPointer"
+              data-ui-sound="none"
               @click.stop="narratePage"
             >{{ page.text }}</button>
             <template v-else>{{ page.text }}</template>

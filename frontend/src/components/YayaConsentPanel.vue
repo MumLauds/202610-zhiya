@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
 import { apiRequest, describeApiError } from '../api/client'
 import { vModalFocus } from './modalFocus'
+import { playUiSound } from '../utils/uiSound'
 
 const props = defineProps({
   profileId: { type: Number, required: true },
@@ -27,6 +28,7 @@ const error = ref('')
 function openNotice(event) {
   // Pointer activation does not focus buttons in every browser.
   event.currentTarget.focus({ preventScroll: true })
+  if (!noticeOpen.value) void playUiSound('open')
   noticeOpen.value = true
 }
 
@@ -48,9 +50,11 @@ async function submit(method = 'GET') {
       body: method === 'PUT' ? { confirmed: true, noticeVersion } : undefined,
     })
     consent.value = data
+    if (method !== 'GET' && !lifetime.signal.aborted) void playUiSound('success')
   } catch (cause) {
     if (!lifetime.signal.aborted) {
       consent.value = null
+      if (method !== 'GET' && cause.status !== 422) void playUiSound('error')
       error.value = describeApiError(cause)
     }
   } finally {
@@ -78,10 +82,10 @@ onUnmounted(() => lifetime.abort())
     </template>
     <div class="consent-actions">
       <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"
-              aria-haspopup="dialog" @click="openNotice">
+              aria-haspopup="dialog" data-ui-sound="none" @click="openNotice">
         {{ canConfirm ? (active ? '查看说明并补确认' : '了解并授权') : '查看授权说明' }}
       </button>
-      <button v-if="active" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
+      <button v-if="active" type="button" :disabled="pending" data-ui-sound="none" @click="submit('DELETE')">撤回授权</button>
     </div>
     <button v-if="!pending" class="consent-refresh" type="button" @click="submit()">刷新状态</button>
   </section>

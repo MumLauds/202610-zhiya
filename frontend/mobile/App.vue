@@ -4,6 +4,8 @@ import { ageLabels } from '../src/data/bookMetadata'
 import { countReadPages } from '../src/data/readingProgress'
 import { parseMobileRoute } from '../src/data/mobileRoute'
 import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
+import UiSoundSettings from '../src/components/UiSoundSettings.vue'
+import { playUiSound } from '../src/utils/uiSound'
 import demoBooks from './data/demo-books.json'
 import ReaderView from './components/ReaderView.vue'
 import ReadingSummary from './components/ReadingSummary.vue'
@@ -124,6 +126,11 @@ function recordRecent(book) {
 }
 function selectTab(tab) {
   goTo(`#${tab}`)
+}
+function navigateTab(tab) {
+  const hash = window.location.hash || '#home'
+  selectTab(tab)
+  if (hash !== `#${tab}`) void playUiSound('navigate')
 }
 function chooseBook(book) { selectedBook.value = book }
 function openBookDetail(book, origin = activeTab.value) {
@@ -476,13 +483,14 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
 
   <div v-else class="library-shell">
     <header v-if="activeTab !== 'detail'" class="app-header">
-      <button class="brand-lockup app-brand" type="button" aria-label="返回首页" @click="selectTab('home')">
+      <button class="brand-lockup app-brand" type="button" aria-label="返回首页" data-ui-sound="none" @click="navigateTab('home')">
         <span class="brand-mark">芽</span><span><strong>知芽</strong><small>亲子共读</small></span>
       </button>
       <div class="app-header-actions">
         <button class="icon-action" type="button" aria-label="搜索绘本" @click="openSearch">⌕</button>
-        <button v-if="!publicSite" class="mode-mini" type="button" @click="mode = mode === 'demo' ? 'live' : 'demo'">{{ mode === 'demo' ? '演示' : '实机' }}</button>
-        <button class="avatar-button" type="button" aria-label="家长中心" @click="selectTab('profile')">{{ mode === 'demo' ? '禾' : activeProfile?.nickname?.charAt(0) || '家' }}</button>
+        <button v-if="!publicSite" class="mode-mini" type="button" data-ui-sound="toggle" @click="mode = mode === 'demo' ? 'live' : 'demo'">{{ mode === 'demo' ? '演示' : '实机' }}</button>
+        <UiSoundSettings />
+        <button class="avatar-button" type="button" aria-label="家长中心" data-ui-sound="none" @click="navigateTab('profile')">{{ mode === 'demo' ? '禾' : activeProfile?.nickname?.charAt(0) || '家' }}</button>
       </div>
     </header>
 
@@ -493,7 +501,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <p v-if="profilesPending" role="status">正在读取儿童档案…</p>
         <div v-else-if="profilesError" role="alert">{{ profilesError }} <button type="button" @click="loadProfiles">重试</button></div>
         <label v-else-if="profiles.length" class="family-profile">儿童档案
-          <select v-model="childProfileId" :disabled="readerPending">
+          <select v-model="childProfileId" :disabled="readerPending" @change="childProfileId && playUiSound('select')">
             <option disabled :value="null">请选择孩子</option>
             <option v-for="(profile, index) in profiles" :key="profile.childProfileId" :value="profile.childProfileId">{{ profile.nickname || ('孩子 ' + (index + 1)) }}</option>
           </select>
@@ -508,7 +516,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <section class="ranking-section">
           <div class="ranking-head">
             <div><p class="eyebrow">知芽精选</p><h1>今日推荐</h1></div>
-            <button class="text-button" type="button" @click="selectTab('library')">完整榜单 →</button>
+            <button class="text-button" type="button" data-ui-sound="none" @click="navigateTab('library')">完整榜单 →</button>
           </div>
           <div class="ranking-grid">
             <button v-for="book in rankedBooks" :key="book.storyVersionId" class="ranking-item" type="button" @click="openBookDetail(book, 'home')">
@@ -518,7 +526,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
           </div>
         </section>
         <section class="recent-section">
-          <div class="ranking-head compact-head"><div><p class="eyebrow">继续上次</p><h1>最近阅读</h1></div><button class="text-button" type="button" @click="selectTab('library')">查看全部 →</button></div>
+          <div class="ranking-head compact-head"><div><p class="eyebrow">继续上次</p><h1>最近阅读</h1></div><button class="text-button" type="button" data-ui-sound="none" @click="navigateTab('library')">查看全部 →</button></div>
           <div v-if="recentBooks.length" class="recent-grid">
             <button v-for="book in recentBooks" :key="book.storyVersionId" class="recent-book" type="button" @click="openBookDetail(book, 'home')">
               <img :src="book.cover" :alt="book.title"><span><strong>{{ book.title }}</strong><small>{{ book.age }} · {{ book.themes[0] }}</small></span>
@@ -526,7 +534,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
           </div>
           <div v-else class="recent-empty">
             <span>叶</span><p>打开一本绘本后，最近阅读会出现在这里。</p>
-            <button class="button button-ghost button-small" type="button" @click="selectTab('library')">去选一本</button>
+            <button class="button button-ghost button-small" type="button" data-ui-sound="none" @click="navigateTab('library')">去选一本</button>
           </div>
         </section>
       </template>
@@ -589,7 +597,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
           <button v-if="moreHistory && !historyPending" class="button button-ghost" type="button" @click="loadHistory">{{ historyError ? '重试' : '加载更多记录' }}</button>
         </template>
         <div v-else-if="demoRecords.length" class="record-list"><article v-for="record in demoRecords" :key="record.id" class="record-card"><img :src="record.cover" :alt="record.title"><div><strong>{{ record.title }}</strong><span>{{ record.date }} · {{ record.pages }} 页 · rev {{ record.revision }}</span><p>{{ record.summary || '本次没有可展示的小结内容。' }}</p></div></article></div>
-        <div v-else class="empty-state"><span>叶</span><strong>还没有阅读记录</strong><p>完成一次阅读后，记录会出现在这里。</p><button class="button button-primary button-small" type="button" @click="selectTab('library')">去绘本馆</button></div>
+        <div v-else class="empty-state"><span>叶</span><strong>还没有阅读记录</strong><p>完成一次阅读后，记录会出现在这里。</p><button class="button button-primary button-small" type="button" data-ui-sound="none" @click="navigateTab('library')">去绘本馆</button></div>
       </template>
 
       <template v-else-if="activeTab === 'detail'">
@@ -612,7 +620,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             <img :src="book.cover" :alt="book.title"><strong>{{ book.title }}</strong><small>{{ book.age }} · {{ book.themes[0] }}</small>
           </button>
         </div>
-        <div v-else class="empty-state"><span>书</span><strong>书架还是空的</strong><p>在绘本详情页点击“加入书架”。</p><button class="button button-primary button-small" type="button" @click="selectTab('library')">去绘本馆</button></div>
+        <div v-else class="empty-state"><span>书</span><strong>书架还是空的</strong><p>在绘本详情页点击“加入书架”。</p><button class="button button-primary button-small" type="button" data-ui-sound="none" @click="navigateTab('library')">去绘本馆</button></div>
       </template>
 
       <template v-else-if="activeTab === 'profile'">
@@ -627,17 +635,17 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         </article>
         <YayaConsentPanel v-if="mode === 'live' && activeProfile" :key="activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
         <section class="settings-list">
-          <button v-if="mode === 'demo'" class="setting-row" type="button" @click="selectTab('shelf')"><span>我的书架</span><b>{{ shelfBooks.length }} 本 →</b></button>
-          <button class="setting-row" type="button" @click="selectTab('growth')"><span>阅读记录</span><b>{{ mode === 'demo' ? `${recordCount} 条 →` : '查看 →' }}</b></button>
+          <button v-if="mode === 'demo'" class="setting-row" type="button" data-ui-sound="none" @click="navigateTab('shelf')"><span>我的书架</span><b>{{ shelfBooks.length }} 本 →</b></button>
+          <button class="setting-row" type="button" data-ui-sound="none" @click="navigateTab('growth')"><span>阅读记录</span><b>{{ mode === 'demo' ? `${recordCount} 条 →` : '查看 →' }}</b></button>
           <a v-if="mode === 'live'" class="setting-row" href="/#account/children">管理儿童档案 →</a>
           <div v-else class="setting-row"><span>运行模式</span><b>{{ mode === 'demo' ? '原型演示' : '实机接口' }}</b></div>
-          <button v-if="!publicSite" class="setting-row" type="button" @click="mode = mode === 'demo' ? 'live' : 'demo'"><span>切换模式</span><b>当前：{{ mode === 'demo' ? '演示' : '实机' }} →</b></button>
+          <button v-if="!publicSite" class="setting-row" type="button" data-ui-sound="toggle" @click="mode = mode === 'demo' ? 'live' : 'demo'"><span>切换模式</span><b>当前：{{ mode === 'demo' ? '演示' : '实机' }} →</b></button>
         </section>
       </template>
     </main>
 
     <nav v-if="activeTab !== 'detail'" class="bottom-nav" aria-label="主导航">
-      <button v-for="item in navItems" :key="item.id" :class="{ active: activeTab === item.id || (activeTab === 'shelf' && item.id === 'profile') }" type="button" @click="selectTab(item.id)">
+      <button v-for="item in navItems" :key="item.id" :class="{ active: activeTab === item.id || (activeTab === 'shelf' && item.id === 'profile') }" type="button" data-ui-sound="none" @click="navigateTab(item.id)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon" /></svg><span>{{ item.label }}</span>
       </button>
     </nav>

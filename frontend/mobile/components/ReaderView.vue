@@ -11,6 +11,7 @@ import { useReadingSession } from '../composables/useReadingSession'
 import { approvedBranchesAt } from '../../src/data/readingBranches'
 import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion, timedOutReadingTurn } from '../../src/data/readingQuestions'
 import { useYayaReplyProgress } from '../../src/components/useYayaReplyProgress'
+import { playUiSound, setUiSpeechActivity } from '../../src/utils/uiSound'
 
 const props = defineProps({
   book: { type: Object, required: true },
@@ -76,6 +77,7 @@ let answerAudioRequest = null
 let requestGeneration = 0
 let pageRequestGeneration = 0
 let active = true
+let swipeStart = null
 
 const visited = computed(() => session.state.session?.visitedPageNumbers ?? [])
 const historyIndex = ref(null)
@@ -196,6 +198,7 @@ onBeforeUnmount(() => {
   clearTimeout(pageAudioExpiryTimer)
   pageRequestGeneration += 1
   requestGeneration += 1
+  setUiSpeechActivity(false, false)
 })
 
 onMounted(async () => {
@@ -304,6 +307,24 @@ async function retryStart() {
   try { await session.start() } catch { /* the same session remains available for recovery */ }
 }
 
+function startSwipe(event) {
+  swipeStart = event.touches.length === 1 && !event.target.closest('button, a, input, select, textarea')
+    ? event.touches[0] : null
+}
+
+function endSwipe(event) {
+  const start = swipeStart
+  swipeStart = null
+  const end = event.changedTouches[0]
+  if (!start || event.touches.length || start.identifier !== end?.identifier) return
+  const dx = end.clientX - start.clientX
+  const dy = end.clientY - start.clientY
+  if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+  // A swipe browses pages. Finishing the book still requires the explicit button.
+  if (dx > 0) goPrevious()
+  else if (!isLastPage.value) void goNext()
+}
+
 async function goNext() {
   if (navigationPending.value || !session.state.session || branchChoices.value.length) return
   answerAudio.stop()
@@ -316,12 +337,16 @@ async function goNext() {
   if (reviewing.value) {
     const nextIndex = visitIndex.value + 1
     historyIndex.value = nextIndex < lastVisitIndex.value ? nextIndex : null
+    void playUiSound('pageFlip')
     return
   }
   foregroundBusy.value = true
   try {
-    await session.changePage(next)
-  } catch {
+    const before = currentPageNumber.value
+    const saved = await session.changePage(next)
+    if (saved && active && before !== next && currentPageNumber.value === next) void playUiSound('pageFlip')
+  } catch (error) {
+    if (active && ![409, 422].includes(error.status)) void playUiSound('error')
     // Conflict recovery is reported through `session.notice`.
   } finally {
     foregroundBusy.value = false
@@ -333,8 +358,11 @@ async function chooseBranch(branchId) {
   answerAudio.stop()
   foregroundBusy.value = true
   try {
-    await session.chooseBranch(branchId)
-  } catch {
+    const before = currentPageNumber.value
+    const saved = await session.chooseBranch(branchId)
+    if (saved && active && currentPageNumber.value !== before) void playUiSound('pageFlip')
+  } catch (error) {
+    if (active && ![409, 422].includes(error.status)) void playUiSound('error')
     // Keep the same session and show its authoritative progress or error.
   } finally {
     foregroundBusy.value = false
@@ -345,6 +373,7 @@ function goPrevious() {
   if (navigationPending.value || visitIndex.value <= 0) return
   answerAudio.stop()
   historyIndex.value = visitIndex.value - 1
+  void playUiSound('pageFlip')
 }
 
 async function finishReading() {
@@ -352,9 +381,11 @@ async function finishReading() {
   answerAudio.stop()
   foregroundBusy.value = true
   try {
-    await session.finish()
+    const saved = await session.finish()
+    if (saved && active && session.state.session?.status === 'FINISHED') void playUiSound('success')
     emit('finished', { book: props.book, session: session.state.session, report: session.state.report })
-  } catch {
+  } catch (error) {
+    if (active && ![409, 422].includes(error.status)) void playUiSound('error')
     // Error is rendered from the composable state.
   } finally {
     foregroundBusy.value = false
@@ -396,6 +427,7 @@ async function openAnswerDialog(question = false) {
     cancelPageAudioRequest()
     pagePlayer.value?.stop()
     stopAnswerAudio()
+    if (!showAnswerDialog.value && active) void playUiSound('yaya')
     showAnswerDialog.value = true
   }
 }
@@ -568,6 +600,10 @@ function exitReading() {
   answerAudio.stop()
   emit('exit')
 }
+
+watch([() => Boolean(answerAudio.playingElement.value || pagePlayer.value?.playingElement), recording], ([playing, capturing]) => {
+  setUiSpeechActivity(playing, capturing)
+}, { flush: 'sync' })
 </script>
 
 <template>
@@ -613,7 +649,12 @@ function exitReading() {
 
       <p v-else-if="session.state.session.status !== 'IN_PROGRESS' || !currentPage || session.state.session.storyVersionId !== book.storyVersionId">本次会话或对应书页不可用，请返回绘本馆。</p>
       <template v-else>
-        <article class="page-card">
+        <article
+          class="page-card"
+          @touchstart.passive="startSwipe"
+          @touchend.passive="endSwipe"
+          @touchcancel="swipeStart = null"
+        >
           <div class="page-visual">
             <img :src="currentPage.image || book.cover" :alt="`${book.title} 第 ${currentPageIndex + 1} 页`" fetchpriority="high" />
             <span class="page-scene">{{ currentPage.scene || `第 ${currentPageIndex + 1} 幕` }}</span>
@@ -622,7 +663,7 @@ function exitReading() {
             <YayaAvatar class="mobile-yaya" :media="answerAudio.playingElement.value || pagePlayer?.playingElement" :thinking="pending" :listening="recording" />
             <div v-if="currentPage.tokens.some((token) => token.pinyin)" class="page-heading">
               <p class="eyebrow">逐字拼音 · {{ showPinyin ? '已显示' : '已隐藏' }}</p>
-              <button class="text-button" type="button" @click="showPinyin = !showPinyin">
+              <button class="text-button" type="button" data-ui-sound="toggle" @click="showPinyin = !showPinyin">
                 {{ showPinyin ? '隐藏拼音' : '显示拼音' }}
               </button>
             </div>
@@ -638,7 +679,7 @@ function exitReading() {
               class="button button-ghost button-small page-audio-request"
               type="button"
               :disabled="pageAudioLoading || !textCanPlay"
-              @click="playPageText"
+              data-ui-sound="none" @click="playPageText"
             >
               {{ pageAudioLoading ? '音频准备中…' : '播放本页朗读' }}
             </button>
@@ -687,7 +728,7 @@ function exitReading() {
             <p v-else-if="savedReply && !isYayaTimeout(savedAnswer)" class="answer-confirmation guardian-answer-reply">
               <strong>芽芽：</strong>{{ savedReply }}
             </p>
-            <button v-if="canPlayYayaReply(savedAnswer, revision, session.state.events.at(-1)?.interactionEventId)" type="button" class="button button-ghost" :disabled="pending || answerAudioLoading" @click="playAnswerAudio(savedAnswer, true)">播放芽芽的回应</button>
+            <button v-if="canPlayYayaReply(savedAnswer, revision, session.state.events.at(-1)?.interactionEventId)" type="button" class="button button-ghost" :disabled="pending || answerAudioLoading" data-ui-sound="none" @click="playAnswerAudio(savedAnswer, true)">播放芽芽的回应</button>
             <p v-if="answerStatus && (!replyProgressMessage || submittingQuestion)" class="answer-confirmation" role="status">{{ answerStatus }}</p>
           </div>
           <button v-if="retryableTurn && !retryableTurn.question" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
@@ -697,11 +738,11 @@ function exitReading() {
           <template v-if="session.state.session.mode === 'CHILD_SOLO'">
             <button v-for="question in ['这一页发生了什么？', '故事里有谁？']" :key="question" type="button" class="button button-soft" :disabled="navigationPending || session.state.syncRequired" @click="askShortQuestion(question)">{{ question }}</button>
           </template>
-          <button v-else class="button button-soft" type="button" :disabled="pending || session.state.syncRequired" @click="openAnswerDialog(true)">提出本页问题</button>
+          <button v-else class="button button-soft" type="button" :disabled="pending || session.state.syncRequired" data-ui-sound="none" @click="openAnswerDialog(true)">提出本页问题</button>
           <p v-if="replyProgressMessage && submittingQuestion && !showAnswerDialog" role="status">{{ replyProgressMessage }}</p>
           <p v-else-if="storyAnswer && !isYayaTimeout(storyAnswer)">{{ storyAnswer.outputText }}</p>
           <p v-if="(!replyProgressMessage || !submittingQuestion) && describeYayaReceipt(storyAnswer?.agentReceipt)" role="status">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
-          <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="button button-ghost" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">{{ answerAudioLoading ? '回答音频准备中…' : '播放芽芽的回答' }}</button>
+          <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="button button-ghost" type="button" :disabled="answerAudioLoading" data-ui-sound="none" @click="playAnswerAudio(storyAnswer)">{{ answerAudioLoading ? '回答音频准备中…' : '播放芽芽的回答' }}</button>
           <button v-if="retryableTurn?.question" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
         </section>
 
@@ -712,11 +753,11 @@ function exitReading() {
         <section v-if="branchChoices.length" class="interaction-card" aria-labelledby="mobile-branch-title">
           <h2 id="mobile-branch-title">选择接下来的故事</h2>
           <button v-for="branch in branchChoices" :key="branch.branchId" class="button button-soft" type="button"
-            :disabled="navigationPending || session.state.syncRequired" @click="chooseBranch(branch.branchId)">{{ branch.choiceLabel }}</button>
+            :disabled="navigationPending || session.state.syncRequired" data-ui-sound="none" @click="chooseBranch(branch.branchId)">{{ branch.choiceLabel }}</button>
         </section>
         <nav class="page-navigation" aria-label="翻页">
-          <button class="button button-ghost" type="button" :disabled="navigationPending || visitIndex <= 0" @click="goPrevious">上一页</button>
-          <button v-if="!branchChoices.length" class="button button-primary" type="button" :disabled="navigationPending" @click="goNext">
+          <button class="button button-ghost" type="button" :disabled="navigationPending || visitIndex <= 0" data-ui-sound="none" @click="goPrevious">上一页</button>
+          <button v-if="!branchChoices.length" class="button button-primary" type="button" :disabled="navigationPending" data-ui-sound="none" @click="goNext">
             {{ navigationPending ? '同步中…' : (isLastPage ? '完成阅读' : '下一页 →') }}
           </button>
         </nav>

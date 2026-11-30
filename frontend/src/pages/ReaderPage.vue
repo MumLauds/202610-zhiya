@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { playUiSound, setUiSpeechActivity } from '../utils/uiSound'
 import { vModalFocus } from '../components/modalFocus'
 import { approvedBranchesAt } from '../data/readingBranches'
 import FlipBook from '../components/FlipBook.vue'
@@ -57,6 +58,7 @@ const autoGuidanceKey = ref('')
 const previewAnswer = ref('')
 const voiceOpen = ref(false)
 const voiceState = ref('idle')
+let readerActive = true
 const voiceError = ref('')
 const childAnswerDraft = ref(null)
 const storyQuestionDraft = ref(null)
@@ -338,6 +340,7 @@ async function onPageChange({ storyIndex }) {
   if (storyIndex <= progressIndex.value) {
     childAnswerDraft.value = null
     showIndex(storyIndex)
+    void playUiSound('pageFlip')
     return
   }
   if (rereading.value || props.session.status !== 'IN_PROGRESS') {
@@ -346,9 +349,15 @@ async function onPageChange({ storyIndex }) {
   }
   // The completed fold stays visible while the server confirms the page.
   turnBusy.value = true
+  const sessionId = props.session.readingSessionId
   try {
-    await props.recordPage(target.pageNumber)
+    const saved = await props.recordPage(target.pageNumber)
+    await nextTick()
+    if (saved && readerActive && props.session?.readingSessionId === sessionId && props.session.currentPage === target.pageNumber) {
+      void playUiSound('pageFlip')
+    }
   } catch (error) {
+    if (readerActive && ![409, 422].includes(error.status)) void playUiSound('error')
     audioMessage.value = describeApiError(error)
   } finally {
     showIndex(progressIndex.value)
@@ -380,7 +389,11 @@ async function finishReading() {
   turnBusy.value = true
   try {
     if (!await props.completeReading()) audioMessage.value = '暂未确认阅读完成，请核对进度后重试。'
-  } catch (error) { audioMessage.value = describeApiError(error) }
+    else if (readerActive) void playUiSound('success')
+  } catch (error) {
+    if (readerActive && ![409, 422].includes(error.status)) void playUiSound('error')
+    audioMessage.value = describeApiError(error)
+  }
   finally { turnBusy.value = false }
 }
 
@@ -634,6 +647,7 @@ function openStoryQuestion() {
   if (!mediaAllowed.value || recordingBusy.value) return
   stopNarration()
   cancelRecording()
+  if (!voiceOpen.value) void playUiSound('yaya')
   voiceOpen.value = true
   voiceState.value = 'idle'
   storyQuestionDraft.value = null
@@ -675,8 +689,13 @@ async function chooseStoryBranch(branch) {
   interactionBusy.value = true
   guidanceError.value = ''
   try {
+    const { readingSessionId, currentPage } = props.session
     const saved = await props.chooseBranch(branch.branchId)
+    await nextTick()
     if (!saved) guidanceError.value = '故事分支尚未确认，请检查提示后重试。'
+    else if (readerActive && props.session?.readingSessionId === readingSessionId && props.session.currentPage !== currentPage) {
+      void playUiSound('pageFlip')
+    }
   } finally {
     interactionBusy.value = false
   }
@@ -826,7 +845,17 @@ watch([
   stopNarration()
   closeVoice()
 })
-onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarration(); closeVoice() })
+watch([audioStatus, voiceState], ([status, voice]) => {
+  setUiSpeechActivity(status === 'playing', voice === 'starting' || voice === 'recording')
+}, { flush: 'sync' })
+onBeforeUnmount(() => {
+  readerActive = false
+  clearPendingAnswer()
+  clearPreparedAudio()
+  stopNarration()
+  closeVoice()
+  setUiSpeechActivity(false, false)
+})
 </script>
 
 <template>
@@ -846,8 +875,8 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             <p v-if="rereading && session.status === 'IN_PROGRESS'">回看期间仅阅读文字和插图；返回当前进度后可继续朗读与录音。</p>
             <button v-if="syncRequired" class="secondary" type="button" :disabled="turnBusy" @click="refreshProgress">确认并同步进度</button>
             <button v-else-if="session.status === 'CREATED' && !childSetup" class="secondary" type="button" :disabled="syncRequired" @click="emit('retry-start')">重试同步阅读</button>
-            <button v-if="session.status === 'IN_PROGRESS'" class="secondary" type="button" :disabled="!canFinish" @click="finishReading">结束本次阅读</button>
-            <button v-else-if="session.status === 'FINISHED'" class="secondary" type="button" @click="completionOpen = true">查看小结</button>
+            <button v-if="session.status === 'IN_PROGRESS'" class="secondary" type="button" :disabled="!canFinish" data-ui-sound="none" @click="finishReading">结束本次阅读</button>
+            <button v-else-if="session.status === 'FINISHED'" class="secondary" type="button" data-ui-sound="open" @click="completionOpen = true">查看小结</button>
             <button v-if="canSetChildMode" class="secondary" type="button" :disabled="navigationLocked" @click="openChildMode">设置并进入儿童模式</button>
             <button
               v-if="authenticated && !session.preview && canContinueStory(session, book)"
@@ -876,15 +905,15 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
               @narrate="playNarration()"
               @error="audioMessage = $event"
             />
-            <button class="reader-edge reader-edge--previous" type="button" :disabled="pageIndex === 0 || navigationLocked" @click="turnPage(pageIndex - 1)">
+            <button class="reader-edge reader-edge--previous" type="button" :disabled="pageIndex === 0 || navigationLocked" data-ui-sound="none" @click="turnPage(pageIndex - 1)">
               <span aria-hidden="true">‹</span><span class="sr-only">上一页</span>
             </button>
-            <button class="reader-edge reader-edge--next" type="button" :disabled="!canTurnNext" @click="turnPage(pageIndex + 1)">
+            <button class="reader-edge reader-edge--next" type="button" :disabled="!canTurnNext" data-ui-sound="none" @click="turnPage(pageIndex + 1)">
               <span aria-hidden="true">›</span><span class="sr-only">下一页</span>
             </button>
           </div>
         </div>
-        <button v-if="atLastPage && !completionOpen" class="primary reader-finish-action" type="button" :disabled="!canFinish" @click="completionOpen = true">完成本次共读</button>
+        <button v-if="atLastPage && !completionOpen" class="primary reader-finish-action" type="button" :disabled="!canFinish" data-ui-sound="open" @click="completionOpen = true">完成本次共读</button>
       </section>
 
       <aside class="reader-side">
@@ -894,12 +923,12 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           </div>
           <h2><span class="reader-card-icon reader-card-icon--book" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/></svg></span> 阅读模式</h2>
           <div class="reader-mode-options" role="group" aria-label="阅读模式">
-            <button type="button" :aria-pressed="!narrationSelected" @click="stopNarration">
+            <button type="button" :aria-pressed="!narrationSelected" data-ui-sound="none" @click="stopNarration">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/></svg>
               <span>亲子共读<small>（自由阅读）</small></span>
               <span v-if="!narrationSelected" class="mode-check" aria-hidden="true">✓</span>
             </button>
-            <button class="reader-narration-button" type="button" :aria-pressed="narrationSelected" :disabled="!canNarratePage" @click="playNarration()">
+            <button class="reader-narration-button" type="button" :aria-pressed="narrationSelected" :disabled="!canNarratePage" data-ui-sound="none" @click="playNarration()">
               <span class="mode-play-icon" aria-hidden="true">{{ narrationSelected ? 'Ⅱ' : '▶' }}</span>
               <span>{{ audioStatus === 'playing' && narrationSelected ? '暂停朗读' : audioStatus === 'loading' && narrationSelected ? '取消朗读' : '朗读' }}<small>（听绘本朗读）</small></span>
               <span v-if="narrationSelected" class="mode-check" aria-hidden="true">✓</span>
@@ -927,14 +956,14 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           </div>
           <button v-if="retryableAnswer && !retryableAnswer.question" class="text-button question-retry" type="button" :disabled="!mediaAllowed || recordingBusy || voiceOpen" @click="retryReadingTurn">再试一次</button>
           <button v-if="guidanceError && !currentQuestion && !questionSkipped && !questionBlocked && !session.preview" class="text-button question-retry" type="button" :disabled="interactionBusy || guidanceLoading || syncRequired" @click="retryQuestion">重新生成本页问题</button>
-          <button v-if="(session.preview && previewAnswer) || (authenticated && canPlayYayaReply(savedAnswer, session.revision, events.at(-1)?.interactionEventId))" class="text-button" type="button" :disabled="!canNarratePage || answerPending" @click="playNarration(savedAnswer?.interactionEventId, true)">播放芽芽的回应</button>
+          <button v-if="(session.preview && previewAnswer) || (authenticated && canPlayYayaReply(savedAnswer, session.revision, events.at(-1)?.interactionEventId))" class="text-button" type="button" :disabled="!canNarratePage || answerPending" data-ui-sound="none" @click="playNarration(savedAnswer?.interactionEventId, true)">播放芽芽的回应</button>
           <div class="question-actions">
             <button class="secondary feedback-understood" type="button" :disabled="!canSubmitFeedback || guidanceLoading || recordingBusy" @click="submitUnderstanding('UNDERSTOOD')"><span aria-hidden="true">✓</span> 已理解</button>
             <button class="secondary feedback-unclear" type="button" :disabled="!canSubmitFeedback || guidanceLoading || recordingBusy" @click="submitUnderstanding('NOT_UNDERSTOOD')"><span aria-hidden="true">?</span> 还没懂</button>
           </div>
           <form class="reader-answer" @submit.prevent="submitInlineAnswer">
             <div class="reader-answer-input">
-              <button class="mic-button" type="button" :class="{ recording: voiceState === 'recording' }" :disabled="answerDisabled || voiceState === 'starting' || voiceState === 'processing'" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" @click="recordInlineAnswer">
+              <button class="mic-button" type="button" :class="{ recording: voiceState === 'recording' }" :disabled="answerDisabled || voiceState === 'starting' || voiceState === 'processing'" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" data-ui-sound="none" @click="recordInlineAnswer">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                   <rect v-if="voiceState === 'recording'" x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>
                   <template v-else>
@@ -957,13 +986,13 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           </form>
           <div class="question-secondary">
             <button class="text-button" type="button" :disabled="!canSkipQuestion || recordingBusy" @click="skipQuestion">跳过本页</button>
-            <button v-if="!session.preview" class="text-button" type="button" :disabled="!mediaAllowed || guidanceLoading || recordingBusy" @click="openStoryQuestion">问问芽芽</button>
+            <button v-if="!session.preview" class="text-button" type="button" :disabled="!mediaAllowed || guidanceLoading || recordingBusy" data-ui-sound="none" @click="openStoryQuestion">问问芽芽</button>
           </div>
           <p v-if="pendingAnswerView?.isStoryQuestion && !voiceOpen" class="question-reply" role="status">{{ replyProgressMessage }}</p>
           <div v-else-if="storyAnswer" class="question-saved" role="status">
             <p v-if="!isYayaTimeout(storyAnswer)"><strong>芽芽的回答：</strong>{{ storyAnswer.outputText }}</p>
             <p v-if="describeYayaReceipt(storyAnswer.agentReceipt)" role="status">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
-            <button v-if="mediaAllowed && storyAnswer.revision === session.revision && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="secondary" type="button" :disabled="!canNarratePage" @click="playNarration(storyAnswer.interactionEventId)">播放故事回答</button>
+            <button v-if="mediaAllowed && storyAnswer.revision === session.revision && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="secondary" type="button" :disabled="!canNarratePage" data-ui-sound="none" @click="playNarration(storyAnswer.interactionEventId)">播放故事回答</button>
           </div>
           <button v-if="retryableAnswer?.question" class="text-button question-retry" type="button" :disabled="!mediaAllowed || recordingBusy || voiceOpen" @click="retryReadingTurn">再试一次</button>
         </section>
@@ -982,7 +1011,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
               class="secondary"
               type="button"
               :disabled="!mediaAllowed || interactionBusy || guidanceLoading"
-              @click="chooseStoryBranch(branch)"
+              data-ui-sound="none" @click="chooseStoryBranch(branch)"
             >
               {{ branch.choiceLabel }}
             </button>
@@ -1023,7 +1052,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           <p v-if="audioMessage" role="status">{{ audioMessage }}</p>
           <div class="question-actions">
             <button v-if="syncRequired" class="secondary" type="button" :disabled="turnBusy" @click="refreshProgress">核对阅读进度</button>
-            <button v-else class="primary" type="button" :disabled="!canFinish" @click="finishReading">{{ turnBusy ? '正在保存…' : '完成阅读并生成小结' }}</button>
+            <button v-else class="primary" type="button" :disabled="!canFinish" data-ui-sound="none" @click="finishReading">{{ turnBusy ? '正在保存…' : '完成阅读并生成小结' }}</button>
             <button class="secondary" type="button" :disabled="turnBusy" @click="completionOpen = false">继续阅读</button>
           </div>
         </template>
@@ -1052,7 +1081,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           </div>
           <p>确认问题后提交，芽芽会根据本页内容回答。</p>
           <div class="modal-actions">
-            <button class="secondary" type="button" :disabled="interactionBusy" @click="toggleRecording">{{ transcript.source === 'typed' ? '开始录音' : '重新录音' }}</button>
+            <button class="secondary" type="button" :disabled="interactionBusy" data-ui-sound="none" @click="toggleRecording">{{ transcript.source === 'typed' ? '开始录音' : '重新录音' }}</button>
             <button v-if="transcript.status === 'draft'" class="primary" type="button" :disabled="!transcript.text.trim()" @click="confirmTranscript">{{ transcript.source === 'typed' ? '确认文字' : '确认转写' }}</button>
             <template v-else>
               <button class="secondary" type="button" :disabled="interactionBusy" @click="closeStoryQuestion">关闭</button>
@@ -1062,7 +1091,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
         </template>
         <template v-else>
           <div class="voice-center">
-            <button class="mic-button" :class="{ recording: voiceState === 'recording' }" :disabled="['starting', 'processing'].includes(voiceState)" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" type="button" @click="toggleRecording">
+            <button class="mic-button" :class="{ recording: voiceState === 'recording' }" :disabled="['starting', 'processing'].includes(voiceState)" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" type="button" data-ui-sound="none" @click="toggleRecording">
               {{ voiceState === 'recording' ? '■' : '◉' }}
             </button>
             <h3>{{ voiceState === 'recording' ? '正在录音，点停止后识别' : voiceState === 'starting' ? '正在申请麦克风' : voiceState === 'processing' ? '正在识别' : '点一下，说出你的回答' }}</h3>

@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [vue(mode === 'test' ? { template: { transformAssetUrls: { includeAbsolute: false } } } : {}), mode === 'public' && {
     name: 'public-site-assets',
     async writeBundle({ dir }) {
-      for (const name of ['assets', 'vendor']) {
+      for (const name of ['assets', 'vendor', 'audio']) {
         await cp(resolve('public', name), resolve(dir, name), { recursive: true })
       }
     },
