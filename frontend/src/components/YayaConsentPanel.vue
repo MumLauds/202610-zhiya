@@ -2,10 +2,12 @@
 import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
 import { apiRequest, describeApiError } from '../api/client'
 import { vModalFocus } from './modalFocus'
+import AccountIcon from './AccountIcon.vue'
 
 const props = defineProps({
   profileId: { type: Number, required: true },
   request: { type: Function, default: apiRequest },
+  compact: Boolean,
 })
 
 // Change both the notice and its version whenever the disclosed data handling changes.
@@ -19,6 +21,8 @@ const needsConfirmation = computed(() => !active.value || consent.value.grantedA
   || consent.value.grantedNoticeVersion !== noticeVersion)
 const canConfirm = computed(() => consent.value?.noticeVersion === noticeVersion && needsConfirmation.value)
 const dialogTitle = useId()
+const detailsId = useId()
+const detailsOpen = ref(false)
 const noticeOpen = ref(false)
 const confirmed = ref(false)
 const pending = ref(false)
@@ -65,25 +69,34 @@ onUnmounted(() => lifetime.abort())
 </script>
 
 <template>
-  <section class="yaya-consent" aria-label="芽芽智能共读授权">
-    <h2>芽芽智能共读授权</h2>
+  <section class="yaya-consent" :class="{ 'yaya-consent--compact': compact }" aria-label="芽芽智能共读授权">
+    <h3 v-if="compact"><AccountIcon name="robot" /> 芽芽智能共读</h3>
+    <h2 v-else>芽芽智能共读授权</h2>
     <p v-if="pending && !consent" role="status">正在查询授权状态…</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <template v-if="consent">
-      <p role="status">当前状态：<strong>{{ labels[consent.status] }}</strong></p>
-      <p v-if="active && needsConfirmation">请补确认当前说明，原到期时间保持不变。</p>
-      <p v-else>新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
-      <p v-if="consent.expiresAt">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(consent.expiresAt) }}</p>
-      <p v-if="consent.deploymentEligible === false">此档案的智能回应暂未开通。</p>
-    </template>
-    <div class="consent-actions">
-      <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"
-              aria-haspopup="dialog" @click="openNotice">
-        {{ canConfirm ? (active ? '查看说明并补确认' : '了解并授权') : '查看授权说明' }}
-      </button>
-      <button v-if="active" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
+    <p v-if="consent" class="consent-state" :data-state="consent.status" role="status">
+      <span v-if="!compact">当前状态：</span><AccountIcon v-else :name="active ? 'check' : 'info'" /><strong>{{ labels[consent.status] || '暂时无法确认' }}</strong>
+    </p>
+    <p v-else-if="compact && !pending" class="consent-state" role="status"><AccountIcon name="info" /> 暂时无法确认</p>
+    <button v-if="compact" class="consent-manage" type="button" :aria-expanded="detailsOpen" :aria-controls="detailsId" @click="detailsOpen = !detailsOpen">
+      {{ detailsOpen ? '收起授权管理' : '管理授权' }} <AccountIcon :name="detailsOpen ? 'down' : 'chevron'" />
+    </button>
+    <div v-if="!compact || detailsOpen" :id="detailsId" class="consent-details">
+      <p v-if="error" role="alert">{{ error }}</p>
+      <template v-if="consent">
+        <p v-if="active && needsConfirmation">请补确认当前说明，原到期时间保持不变。</p>
+        <p v-else>新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
+        <p v-if="consent.expiresAt">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(consent.expiresAt) }}</p>
+        <p v-if="consent.deploymentEligible === false">此档案的智能回应暂未开通。</p>
+      </template>
+      <div class="consent-actions">
+        <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"
+                aria-haspopup="dialog" @click="openNotice">
+          {{ canConfirm ? (active ? '查看说明并补确认' : '了解并授权') : '查看授权说明' }}
+        </button>
+        <button v-if="active" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
+      </div>
+      <button v-if="!pending" class="consent-refresh" type="button" @click="submit()">刷新状态</button>
     </div>
-    <button v-if="!pending" class="consent-refresh" type="button" @click="submit()">刷新状态</button>
   </section>
 
   <Teleport to="body">
@@ -127,7 +140,7 @@ onUnmounted(() => lifetime.abort())
 
 <style scoped>
 .yaya-consent { display: grid; gap: .7rem; padding: 1rem; border: 1px solid #d8dfd4; border-radius: 1rem; background: #fffdf8; color: #263b31; }
-.yaya-consent h2, .yaya-consent p, .consent-dialog h2, .consent-dialog h3,
+.yaya-consent h2, .yaya-consent h3, .yaya-consent p, .consent-dialog h2, .consent-dialog h3,
 .consent-dialog p, .consent-notice dl, .consent-notice dd { margin: 0; }
 .yaya-consent h2 { font-size: 1.1rem; }
 .consent-notice a { color: #275d44; text-decoration: underline; justify-self: start; }
@@ -136,6 +149,15 @@ onUnmounted(() => lifetime.abort())
 .yaya-consent .consent-primary, .consent-dialog .consent-primary { background: #355f49; border-color: #355f49; color: #fff; }
 .consent-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .yaya-consent .consent-refresh { border-color: transparent; text-decoration: underline; }
+.consent-details { display: grid; gap: .65rem; min-width: 0; }
+.yaya-consent--compact { background: #f8f1e6; border-color: transparent; padding: .9rem; }
+.yaya-consent--compact h3, .yaya-consent--compact .consent-state, .consent-manage { display: flex; align-items: center; gap: .45rem; }
+.yaya-consent--compact h3 { font-size: 1rem; }
+.yaya-consent--compact svg { flex: none; width: 1.15rem; height: 1.15rem; }
+.yaya-consent--compact .consent-state { color: #79511e; }
+.yaya-consent--compact .consent-state[data-state="ACTIVE"] { color: #356345; }
+.yaya-consent--compact .consent-manage { min-height: 2.5rem; border-radius: 999px; }
+.yaya-consent--compact .consent-details { font-size: .85rem; border-top: 1px solid #eadecc; padding-top: .65rem; }
 .consent-backdrop { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 1rem; background: #18292080; }
 .consent-dialog { width: min(100%, 35rem); max-height: calc(100dvh - 2rem); display: flex; flex-direction: column; overflow: hidden; border-radius: 1.25rem; background: #fffdf8; color: #263b31; box-shadow: 0 12px 40px #15281f30; }
 .consent-dialog h2 { padding: 1.25rem 1.25rem .6rem; font-size: 1.25rem; }

@@ -18,11 +18,11 @@ describe('primary navigation state', () => {
     expect(wrapper.text()).not.toContain('亲子时光')
   })
 
-  it('highlights only growth records on the growth page', () => {
+  it('keeps the personal center highlighted on its growth page', () => {
     const wrapper = render({ name: 'account', section: 'growth' })
     const active = wrapper.findAll('.nav-button.active')
     expect(active).toHaveLength(1)
-    expect(active[0].text()).toBe('成长记录')
+    expect(active[0].text()).toBe('个人中心')
   })
 
   it('opens the workshop as a primary guardian destination', () => {

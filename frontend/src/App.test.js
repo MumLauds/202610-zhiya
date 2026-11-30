@@ -16,7 +16,7 @@ const book = { storyVersionId: 88, title: '书架上的绘本', status: 'PUBLISH
 const firstPage = Array.from({ length: 30 }, (_, i) => ({ ...book, storyVersionId: i + 1, title: '绘本' + (i + 1) }))
 const missing = () => new ApiError('资源不可用', { status: 404, code: 'RESOURCE_NOT_FOUND' })
 const uncertainDelete = () => new ApiError('连接中断', { code: 'REQUEST_OUTCOME_UNKNOWN' })
-const historyRow = (readingSessionId, visitedPageNumbers) => ({ readingSessionId, storyVersionId: 88, status: 'FINISHED', visitedPageNumbers, revision: 2 })
+const historyRow = (readingSessionId, visitedPageNumbers) => ({ readingSessionId, storyVersionId: 88, status: 'FINISHED', mode: 'PARENT_CHILD', visitedPageNumbers, revision: 2 })
 let wrapper
 
 function holdBookshelfPage(pageToHold) {
@@ -64,8 +64,8 @@ it('opens cold-start growth history before the saved bookshelf selection is rest
   await open('account/growth')
 
   expect(listStorybooks.mock.calls.map(([query]) => query.page)).toEqual([1])
-  const growthNav = wrapper.get('.top-nav [aria-current="page"]')
-  expect(growthNav.text()).toBe('成长记录')
+  expect(wrapper.get('.top-nav [aria-current="page"]').text()).toBe('个人中心')
+  const growthNav = wrapper.findAll('.top-nav button').find(button => button.text() === '成长记录')
   await growthNav.trigger('click')
   await flushPromises()
   expect(wrapper.get('.recent-item').text()).toContain('阅读记录 #11')
@@ -87,6 +87,17 @@ it('opens the saved summary from a finished history row', async () => {
   await vi.waitFor(() => expect(wrapper.text()).toContain('今天读了第一页'))
   expect(getReadingSession).toHaveBeenCalledWith(11)
   expect(createReadingSession).not.toHaveBeenCalled()
+})
+
+it('restores the server account ID and session list on a direct bookshelf visit', async () => {
+  listReadingSessions.mockResolvedValue([{
+    ...historyRow(11, [1]), currentPage: 1, status: 'IN_PROGRESS',
+  }])
+  await open('account/shelf')
+  expect(wrapper.get('.account-person').text()).toContain('账号 ID 1')
+  const resume = wrapper.findAll('button').find(button => button.text() === '继续阅读')
+  expect(resume.exists()).toBe(true)
+  expect(listReadingSessions).toHaveBeenCalledOnce()
 })
 
 it('opens cold-start book details after identity verification while the bookshelf restores', async () => {
@@ -649,7 +660,7 @@ it('keeps the second shelf page until the guardian selects a replacement for a d
   expect(wrapper.find('.child-card.active').exists()).toBe(false)
   expect(createReadingSession).toHaveBeenCalledTimes(1)
   const chosen = wrapper.findAll('.child-card').find((card) => card.get('h2').text() === '小禾')
-  await chosen.get('button').trigger('click')
+  await chosen.findAll('button').find(button => button.text() === '切换使用').trigger('click')
   await button('绘本馆').trigger('click')
   await vi.waitFor(() => expect(wrapper.find('.library-feature-copy h2').text()).toBe('绘本32'))
   await button('开始阅读').trigger('click')
@@ -1089,30 +1100,30 @@ it.each(['overview', 'growth'])('shows unknown totals on %s after a profile dele
   listProfiles.mockResolvedValueOnce([{ childProfileId: 7 }, { childProfileId: 8 }]).mockResolvedValue([{ childProfileId: 8 }])
   listReadingSessions.mockResolvedValueOnce([historyRow(11, [1]), ...survivors])
   await open('account/' + section)
-  const values = () => wrapper.findAll('.stat-card strong').slice(0, 3).map(el => el.text())
+  const values = () => wrapper.findAll('.stat-card').filter(card => !card.text().includes('当前档案')).map(card => card.get('strong').text())
   const route = async (part) => {
     window.history.replaceState({}, '', '/#account/' + part)
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     await flushPromises()
   }
-  expect(values()).toEqual(['2', '1', '3'])
+  expect(values()).toEqual(section === 'overview' ? ['2', '1', '3'] : ['2', '2', '1', '3'])
   await route('children')
   listReadingSessions.mockRejectedValue(new ApiError('暂不可用', { status: 503 }))
   await wrapper.get('.child-card button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
   await flushPromises()
   await route(section)
-  expect(values()).toEqual(['待更新', '待更新', '待更新'])
+  expect(values()).toEqual(Array(section === 'overview' ? 3 : 4).fill('待更新'))
   let finishHistory
   listReadingSessions.mockReturnValueOnce(new Promise(resolve => { finishHistory = resolve }))
   await wrapper.get('.account-data-error button').trigger('click')
-  expect(values()).toEqual(['读取中', '读取中', '读取中'])
+  expect(values()).toEqual(Array(section === 'overview' ? 3 : 4).fill('读取中'))
   finishHistory(survivors)
   await flushPromises()
-  expect(values()).toEqual(['1', '1', '2'])
+  expect(values()).toEqual(section === 'overview' ? ['1', '1', '2'] : ['1', '1', '1', '2'])
   listReadingSessions.mockResolvedValueOnce([])
   await route(section)
-  expect(values()).toEqual(['0', '0', '0'])
+  expect(values()).toEqual(Array(section === 'overview' ? 3 : 4).fill('0'))
   expect(deleteProfile).toHaveBeenCalledOnce()
 })
 
@@ -1257,7 +1268,7 @@ it.each([
   if (reply === 'unknown') deleteProfile.mockRejectedValueOnce(uncertainDelete())
   await open('account/children')
   const editingCard = wrapper.findAll('.child-card').find(card => card.text().includes('档案 #' + editedId))
-  await editingCard.findAll('button').find(button => button.text() === '编辑').trigger('click')
+  await editingCard.findAll('button').find(button => button.text() === '编辑档案').trigger('click')
   await wrapper.get('form.profile-form input').setValue('未保存的草稿')
   await wrapper.get('.child-card button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')

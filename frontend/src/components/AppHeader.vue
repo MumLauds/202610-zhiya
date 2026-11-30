@@ -27,8 +27,7 @@ function current(path) {
   if (path.startsWith('admin')) return props.route.name === 'admin'
   if (path === 'library') return ['library', 'detail', 'reader'].includes(props.route.name)
   if (path === 'workshop') return props.route.name === 'workshop'
-  if (path === 'account/growth') return props.route.name === 'account' && props.route.section === 'growth'
-  return props.route.name === 'account' && props.route.section !== 'growth'
+  return path === 'account/overview' && props.route.name === 'account'
 }
 </script>
 

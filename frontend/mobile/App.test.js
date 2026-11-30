@@ -165,7 +165,7 @@ describe('mobile live mode', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'zhiya.account', storageArea: localStorage }))
     await flushPromises()
     expect(wrapper.find('select').exists()).toBe(false)
-    expect(wrapper.get('a[href="/#account/children"]').text()).toContain('创建')
+    expect(wrapper.get('a[href="/?entry=mobile#account/children"]').text()).toContain('创建')
     expect(wrapper.get('.library-phone-card').element.disabled).toBe(true)
   })
 
@@ -181,6 +181,10 @@ describe('mobile live mode', () => {
     await wrapper.get('select').setValue('25')
     expect(wrapper.get('.profile-card').text()).toContain('乐乐')
     expect(wrapper.get('.profile-card').text()).toContain('5–6 岁 · 音乐')
+    expect(localStorage.getItem('zhiya.activeProfileId')).toBe('25')
+    expect(wrapper.findAll('.mobile-family-links a').map(link => link.attributes('href'))).toEqual(
+      ['overview', 'profile', 'children', 'shelf', 'growth', 'plan'].map(section => '/?entry=mobile#account/' + section),
+    )
     await wrapper.findAll('.bottom-nav button')[2].trigger('click')
     expect(wrapper.get('a[href="/#workshop"]').text()).toBe('前往创作工坊')
     expect(wrapper.find('input').exists()).toBe(false)

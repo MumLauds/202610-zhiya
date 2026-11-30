@@ -1022,7 +1022,7 @@ async function refreshIdentity() {
     state.currentSession = null
     state.currentBook = null
     state.sessionLoading = false
-    state.auth.accountId = null
+    state.auth.accountId = identity.accountId
     state.auth.account = localStorage.getItem('zhiya.account') || (verifying ? state.auth.account : '')
     if (verifying && state.auth.account) localStorage.setItem('zhiya.account', state.auth.account)
     state.auth.status = 'authenticated'
@@ -1128,7 +1128,7 @@ async function signIn(account, password) {
     if (!readingSameRoute || (!state.sessionLoading && state.currentSession?.readingSessionId !== route.sessionId)) {
       await syncRoute()
     }
-  } else if (route.name === 'account' && ['growth', 'overview'].includes(route.section)) {
+  } else if (route.name === 'account' && ['growth', 'overview', 'shelf'].includes(route.section)) {
     if (!state.sessionsLoaded && !state.sessionsLoading) await syncRoute()
   } else if (location.hash === entryHash) {
     if (route.name === 'workshop') {
@@ -2220,7 +2220,7 @@ async function handleRoute() {
     if (route.previewVersionId || state.auth.authenticated) await loadReaderRoute()
   } else if (route.name === 'child') {
     if (state.auth.status === 'child' && !state.childMode) await restoreChildMode(route.sessionId)
-  } else if (route.name === 'account' && ['growth', 'overview'].includes(route.section)) {
+  } else if (route.name === 'account' && ['growth', 'overview', 'shelf'].includes(route.section)) {
     await loadSessions()
   }
 }

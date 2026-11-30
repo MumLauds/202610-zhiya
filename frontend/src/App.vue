@@ -17,6 +17,7 @@ const AdminPage = defineAsyncComponent({ loader: () => import('./pages/AdminPage
 const WorkshopPage = defineAsyncComponent({ loader: () => import('./pages/WorkshopPage.vue'), loadingComponent: loadingPage, errorComponent: unavailablePage })
 const state = zhiya
 const publicSite = import.meta.env.MODE === 'public'
+const mobileAccountEntry = new URLSearchParams(window.location.search).get('entry') === 'mobile'
 const selectedBook = computed(() =>
   state.books.find((book) => book.id === state.selectedBookId) || state.books[0] || null,
 )
@@ -190,6 +191,13 @@ onBeforeUnmount(() => {
       :sessions-error="state.sessionsError"
       :books="state.books"
       :totals="totals"
+      :books-loading="state.booksLoading"
+      :books-error="state.booksSource === 'api' || !state.booksLoading ? state.booksError : ''"
+      :more-books="Boolean(state.nextBooksPage)"
+      :recommendations="state.recommendations"
+      :recommendations-loading="state.recommendationsLoading"
+      :recommendations-error="state.recommendationsError"
+      :mobile-entry="mobileAccountEntry"
       :totals-loaded="state.sessionsLoaded"
       :loading="state.sessionsLoading"
       @navigate="zhiyaActions.navigate"
@@ -203,8 +211,10 @@ onBeforeUnmount(() => {
       :reload-account-data-action="zhiyaActions.reloadProfiles"
       @reload-sessions="zhiyaActions.loadSessions()"
       @more-sessions="zhiyaActions.loadSessions({ append: true })"
+      @reload-books="zhiyaActions.loadBooks()"
+      @more-books="zhiyaActions.loadMoreBooks()"
+      @reload-recommendations="zhiyaActions.loadRecommendations()"
       @sign-out="zhiyaActions.signOut"
-      @start="startBook"
     />
     <AdminPage
       v-else-if="state.route.name === 'admin'"

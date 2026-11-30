@@ -17,19 +17,25 @@ function writeStored(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true } catch { return false }
 }
 
+export function defaultPlan(preferredMinutes = 15) {
+  return { minutes: preferredMinutes, books: 1, weekly: 5 }
+}
+
 export function readPlan(key, preferredMinutes = 15) {
-  const plan = { minutes: preferredMinutes, books: 1, weekly: 5 }
+  const plan = defaultPlan(preferredMinutes)
   const saved = readStored(planKey(key)) ?? readStored('zhiya.plan')
   for (const [field, limit] of Object.entries(limits)) {
     const value = saved?.[field]
     if (Number.isInteger(value) && value >= 1 && value <= limit) plan[field] = value
   }
+  if (typeof saved?.topics === 'string' && saved.topics.length <= 120) plan.topics = saved.topics
   return plan
 }
 
 export function storePlan(key, plan) {
   if (Object.entries(limits).some(([field, max]) =>
     !Number.isInteger(plan[field]) || plan[field] < 1 || plan[field] > max)) return false
+  if (plan.topics !== undefined && (typeof plan.topics !== 'string' || plan.topics.length > 120)) return false
   return writeStored(planKey(key), plan)
 }
 
@@ -54,20 +60,27 @@ function duration(day) {
   return (day?.milliseconds ?? 0) + measured
 }
 
-export function readPlanProgress(key, now = new Date()) {
+export function readPlanProgress(key, now = new Date(), includeWeek = false) {
   const activity = key ? readStored(activityKey(key)) ?? {} : {}
   const today = dayKey(now)
   const day = activity[today]
-  const monday = dayKey(weekStart(now))
-  return {
+  const monday = weekStart(now)
+  const didRead = date => date <= today && (duration(activity[date]) > 0 || Boolean(activity[date]?.completed?.length))
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(monday)
+    date.setDate(monday.getDate() + index)
+    const key = dayKey(date)
+    return { key, date, read: didRead(key), today: key === today }
+  })
+  const progress = {
     minutes: Math.floor(duration(day) / 60000),
     books: day?.completed?.length ?? 0,
-    weekly: Object.entries(activity).filter(([date, entry]) =>
-      date >= monday && date <= today && (duration(entry) > 0 || entry.completed?.length)).length,
+    weekly: week.filter(date => date.read).length,
   }
+  return includeWeek ? { ...progress, week } : progress
 }
 
-export function useReadingPlanProgress(profileKey) {
+export function useReadingPlanProgress(profileKey, includeWeek = false) {
   const now = shallowRef(new Date())
   let midnightTimer
 
@@ -95,7 +108,7 @@ export function useReadingPlanProgress(profileKey) {
     window.removeEventListener('storage', syncActivity)
   })
 
-  return computed(() => readPlanProgress(profileKey.value, now.value))
+  return computed(() => readPlanProgress(profileKey.value, now.value, includeWeek))
 }
 
 function mergeInterval(intervals, start, end) {

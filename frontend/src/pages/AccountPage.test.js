@@ -6,7 +6,7 @@ import { recordPlanActivity } from '../data/readingPlan'
 const render = (section, overrides = {}) => mount(AccountPage, {
   props: {
     section,
-    auth: { nickname: '家长甲', account: 'guardian' },
+    auth: { nickname: '家长甲', account: 'guardian', authenticated: true },
     totals: {},
     saveProfileAction: vi.fn(),
     ...overrides,
@@ -24,10 +24,10 @@ it('shows the owned profile consent controls and requires an unchecked confirmat
   vi.stubGlobal('fetch', fetch)
   const wrapper = render('children', { profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
   try {
-    await wrapper.findAll('.child-card button').find(button => button.text() === '编辑').trigger('click')
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
     expect(panel.get('[role=status]').text()).toContain('未授权')
+    await panel.get('.consent-manage').trigger('click')
     expect(panel.text()).not.toContain('智能回应暂未开通')
     const opener = panel.get('button[aria-haspopup=dialog]')
     await opener.trigger('click')
@@ -54,7 +54,7 @@ it('shows the owned profile consent controls and requires an unchecked confirmat
     expect(panel.text()).not.toContain('智能回应暂未开通')
     expect(panel.text()).toContain('有效至')
     expect(document.body.querySelector('.consent-dialog')).toBeNull()
-    expect(wrapper.get('form.profile-form').exists()).toBe(true)
+    expect(wrapper.find('form.profile-form').exists()).toBe(false)
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
@@ -70,9 +70,9 @@ it.each([null, 'yaya-parent-v1'])('can confirm an active legacy notice (%s) and 
   vi.stubGlobal('fetch', fetch)
   const wrapper = render('children', { profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
   try {
-    await wrapper.findAll('.child-card button').find(button => button.text() === '编辑').trigger('click')
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
+    await panel.get('.consent-manage').trigger('click')
     expect(panel.text()).toContain('撤回授权')
     await panel.get('button[aria-haspopup=dialog]').trigger('click')
     const dialog = new DOMWrapper(document.body.querySelector('.consent-dialog'))
@@ -139,6 +139,46 @@ it('displays account identity without a nickname form and still emits sign-out',
     expect(nickname.element.readOnly && account.element.readOnly).toBe(true)
     await wrapper.get('.profile-form button').trigger('click')
     expect(wrapper.emitted('sign-out')).toHaveLength(1)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('shows each child’s authorization state on its own card', async () => {
+  vi.stubGlobal('fetch', vi.fn(async path => {
+    if (path.includes('/14/')) return Response.json({ error: { message: '暂时不可用' } }, { status: 503 })
+    const status = path.includes('/13/') ? 'EXPIRED' : 'ACTIVE'
+    return Response.json({ data: { status, noticeVersion: 'yaya-parent-v2', durationDays: 30 } })
+  }))
+  const wrapper = render('children', {
+    profiles: [12, 13, 14].map(childProfileId => ({ childProfileId })),
+  })
+  try {
+    await flushPromises()
+    expect(wrapper.findAll('.consent-state').map(item => item.text())).toEqual(['已授权', '已过期', '暂时无法确认'])
+    await wrapper.findAll('.consent-manage')[2].trigger('click')
+    expect(wrapper.findAll('.child-card')[2].get('[role=alert]').exists()).toBe(true)
+    expect(wrapper.findAll('.child-card')[0].find('[role=alert]').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('saves local topics and distinguishes saved plans from restored defaults', async () => {
+  const wrapper = render('plan', {
+    auth: { accountId: 8 }, activeProfileId: 2,
+    profiles: [{ childProfileId: 2, preferredMinutes: 12 }],
+  })
+  try {
+    const fields = () => wrapper.findAll('.plan-form input').map(({ element }) => element.value)
+    await wrapper.get('.plan-form input').setValue('25')
+    await wrapper.get('.plan-form textarea').setValue('动物、森林')
+    await wrapper.get('.plan-form').trigger('submit')
+    expect(JSON.parse(localStorage.getItem('zhiya.plan.8.2'))).toMatchObject({ minutes: 25, topics: '动物、森林' })
+    await wrapper.get('.family-plan-footer button.secondary').trigger('click')
+    expect(fields()).toEqual(['12', '1', '5'])
+    expect(JSON.parse(localStorage.getItem('zhiya.plan.8.2')).minutes).toBe(25)
   } finally {
     wrapper.unmount()
   }

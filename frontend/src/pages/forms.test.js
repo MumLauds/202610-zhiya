@@ -41,8 +41,8 @@ describe('forms wait for completion', () => {
   it('keeps profile editor open while saving and on error, then closes on success', async () => {
     const request = deferred()
     const save = vi.fn().mockReturnValueOnce(request.promise).mockResolvedValueOnce({ childProfileId: 2 })
-    const wrapper = render(AccountPage, { section: 'children', auth: { nickname: '家长' }, totals: { read: 0, pages: 0, sessions: 0 }, saveProfileAction: save })
-    await wrapper.findAll('button').find((button) => button.text() === '添加孩子').trigger('click')
+    const wrapper = render(AccountPage, { section: 'children', auth: { nickname: '家长', authenticated: true }, totals: { read: 0, pages: 0, sessions: 0 }, saveProfileAction: save })
+    await wrapper.findAll('button').find((button) => button.text() === '新增档案').trigger('click')
     await wrapper.find('form input').setValue('小芽')
     await wrapper.find('form').trigger('submit')
     await wrapper.find('form').trigger('submit')
@@ -156,7 +156,7 @@ describe('forms wait for completion', () => {
       reloadAccountDataAction: reload,
     })
     expect(wrapper.get('[role="alert"]').text()).toContain('服务暂不可用')
-    expect(wrapper.findAll('button').find((button) => button.text() === '＋ 添加孩子').element.disabled).toBe(true)
+    expect(wrapper.findAll('button').find((button) => button.text() === '新增档案').element.disabled).toBe(true)
     await wrapper.findAll('button').find((button) => button.text() === '重新读取家长资料').trigger('click')
     expect(reload).toHaveBeenCalledTimes(1)
   })
@@ -239,8 +239,10 @@ describe('account display labels', () => {
     expect(wrapper.get('.child-card').text()).toContain('4–5 岁')
     for (const section of ['overview', 'growth']) {
       await wrapper.setProps({ section })
-      const labels = wrapper.findAll('.recent-item').map((item) => item.text())
-      for (const [index, label] of ['未开始', '阅读中', '已完成', '已中断'].entries()) {
+      const labels = wrapper.findAll(section === 'overview' ? '.account-reading-card' : '.recent-item').map(item => item.text())
+      const expected = ['未开始', '阅读中', '已完成', '已中断']
+      expect(labels).toHaveLength(section === 'overview' ? 3 : 4)
+      for (const [index, label] of expected.slice(0, labels.length).entries()) {
         expect(labels[index]).toContain(label)
         expect(labels[index]).not.toContain(statuses[index])
       }
