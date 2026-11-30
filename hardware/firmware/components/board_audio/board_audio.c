@@ -492,6 +492,7 @@ static void audio_task(void *argument)
     release_result = audio_hw_release();
     clear_recording(&worker);
     free(worker.recording);
+    ESP_LOGI(TAG, "Audio worker stack_free=%u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     board_4_3c_log_memory();
     xSemaphoreGive(worker_done);
     vTaskDelete(NULL);

@@ -9,7 +9,7 @@ static int chip;
 static uint32_t flash;
 static bool psram;
 static esp_err_t bsp_error, worker_error;
-static unsigned bsp_calls, ui, worker, locked, flash_checks, psram_checks;
+static unsigned bsp_calls, ui, worker, locked, flash_checks, psram_checks, serial_starts;
 
 void test_log(const char *tag, const char *format, ...) { (void)tag; (void)format; }
 const char *esp_err_to_name(esp_err_t error) { (void)error; return "error"; }
@@ -53,6 +53,12 @@ esp_err_t reader_media_start(void)
     worker = 6;
     return worker_error;
 }
+void h08_diagnostics_run(void)
+{
+    assert(!locked && ui == 6 && worker == 6);
+    ++serial_starts;
+}
+
 esp_err_t board_audio_init(void)
 {
     assert(locked == 1 && ui == 7 && !worker);
@@ -66,14 +72,14 @@ static void reset(void)
     flash = 16U * 1024U * 1024U;
     psram = true;
     bsp_error = worker_error = ESP_OK;
-    bsp_calls = ui = worker = locked = flash_checks = psram_checks = 0;
+    bsp_calls = ui = worker = locked = flash_checks = psram_checks = serial_starts = 0;
 }
 
 static void check_self_test_failure(void)
 {
     app_main();
     assert(flash_checks == 1 && psram_checks == 1);
-    assert(bsp_calls == 0 && ui == 0 && worker == 0 && locked == 0);
+    assert(bsp_calls == 0 && ui == 0 && worker == 0 && locked == 0 && serial_starts == 0);
 }
 
 int main(void)
@@ -93,13 +99,18 @@ int main(void)
     reset();
     bsp_error = ESP_ERR_NO_MEM;
     app_main();
-    assert(bsp_calls == 1 && ui == 0 && worker == 0 && locked == 0);
+    assert(bsp_calls == 1 && ui == 0 && worker == 0 && locked == 0 && serial_starts == 0);
 
     for (unsigned fail = 0; fail <= 1; ++fail) {
         reset();
         worker_error = fail ? ESP_ERR_NO_MEM : ESP_OK;
         app_main();
         assert(bsp_calls == 1 && ui == EXPECTED_UI && worker == EXPECTED_WORKER && locked == 0);
+#ifdef ZHIYA_COMBINED_MODE
+        assert(serial_starts == 1);
+#else
+        assert(serial_starts == 0);
+#endif
     }
     printf("PASS boot UI %u: self-test, BSP failure, one startup, worker success/failure\n", ui);
     return 0;

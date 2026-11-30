@@ -106,6 +106,9 @@ static void media_task(void *argument)
         for (unsigned slot = 0; slot < READER_MEDIA_SLOTS; ++slot) {
             result.pixels[slot] = decode_asset(request.assets[slot], work, WORK_BYTES);
         }
+#ifdef ZHIYA_COMBINED_MODE
+        ESP_LOGI(TAG, "JPEG worker stack_free=%u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+#endif
         xQueueSend(results, &result, portMAX_DELAY);
     }
 }

@@ -8,6 +8,7 @@
 | 单本离线读六页 | 主工程，`H06_SINGLE` | `-D ZHIYA_H06=ON -D ZHIYA_H06_BOOKS=1` |
 | 三本离线读 17 页 | 主工程，`H06_THREE` | `-D ZHIYA_H06=ON` 默认三本，也可显式选 3 |
 | 板载音频诊断 | 主工程，`H07` | `-D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.h07'` |
+| 单本组合演示 | 主工程，`DEMO_COMBINED` | 使用新模式参数 |
 | 网络诊断 | `hardware/firmware/diagnostics/h08`，`H08_DIAG` | 可省略模式，测试 CA 参数保持 `ZHIYA_H08_DEMO_CA` |
 
 主工程使用 `-D ZHIYA_MODE=<模式>`。每个模式使用新的 build 和 sdkconfig。旧手工写入的 H07 sdkconfig 请改用表中的入口。CMake 检测到模式冲突、未知值或错误的 H07 Kconfig 标记会中止配置。
@@ -19,7 +20,7 @@ $out = Join-Path $env:TEMP ('zhiya-int-' + [Guid]::NewGuid().ToString('N').Subst
 & ./hardware/tools/build-integration.ps1 -Out $out -DemoCa $publicCa
 ```
 
-脚本从当前 Git 提交提取源码，每个模式独立配置和构建。成功时 `artifacts.txt` 包含实际命令、版本、应用、ELF、MAP、分区、烧录参数和 SHA-256。H08 实板 HTTPS 在实板负责人的授权网络内执行。生成测试 CA 和配置 Mock 服务的步骤见 [H08 独立验收](h08-bringup.md)。
+脚本从当前 Git 提交提取源码，每个模式独立配置和构建。成功时 `artifacts.txt` 包含实际命令、版本、应用、ELF、MAP、分区、烧录参数和 SHA-256。H08 和组合实板 HTTPS 在实板负责人的授权网络内执行。生成测试 CA 和配置 Mock 服务的步骤见 [H08 独立验收](h08-bringup.md)。
 
 ## 主机回归
 
@@ -35,6 +36,8 @@ python hardware/tests/audio/test_audio.py --cc $cc
 python hardware/tests/network/test_network.py --cc $cc --idf $env:IDF_PATH
 python hardware/tests/integration/test_boot.py --cc $cc
 python hardware/tests/integration/test_modes.py
+python hardware/tests/integration/test_demo.py --cc $cc
+python hardware/tests/reader/test_reader.py --cc $cc --combined
 git diff --check
 ```
 
@@ -53,7 +56,14 @@ if ($mode -eq 'H08_DIAG') { $project = Join-Path $project 'diagnostics/h08' }
 $build = Join-Path $case 'build'
 Push-Location $project
 try {
-    idf.py -B $build -D "SDKCONFIG=$case/sdkconfig" -p $port flash monitor
+    Push-Location $build
+    try {
+        python -m esptool --chip esp32s3 --port $port write_flash '@flash_args'
+        if ($LASTEXITCODE -ne 0) { throw 'Flash failed' }
+    } finally {
+        Pop-Location
+    }
+    idf.py -B $build -D "SDKCONFIG=$case/sdkconfig" -p $port monitor
 } finally {
     Pop-Location
 }
@@ -71,5 +81,12 @@ try {
 | I06 组合音频 | 主动开始录放，切页或离开停止旧音频 | NOT_TESTED |
 | I07 组合网络 | 同时翻页与可信 Mock GET，恢复后新请求 | NOT_TESTED |
 | I08 资源及故障 | 20 轮混合、10 次断网恢复、30 分钟趋势 | NOT_TESTED |
+
+## 组合诊断
+
+- 断开 Wi-Fi 后冷启动。从欢迎页进入书架，打开《小狐狸的雨伞》，读完六页并再读。确认 DEMO 标签一直可见。
+- 停在同一页，通过串口执行 `audio init`，等 `audio status` 显示空闲。使用经同意的成人声音录制。依次用 `audio record`、`audio stop`、`audio replay`、`audio clear`。用 `audio tone` 对照功放输出。录音或回放期间翻页，核对串口的 `page changed, release`、听感、无旧录音回放。需要再次录放时重新执行 `audio init`。
+- 用户确认 PC 的私网 IPv4、2.4 GHz 网络和防火墙后，用该 IP 生成测试服务证书的 SAN，并将同轮公开 CA 传给 `-DemoCa`。在 Mock 上执行 `join`，等 `status` 显示 `clock=SYNCED`。用 `shelf https://PC_IP:8766`，再用 `detail https://PC_IP:8766 VERSION`，以实际地址和 shelf 的版本号替换占位符。将 `H08_SLOW` 加在命令末尾验证延时和取消。断网时持续阅读，用 `leave`、`join` 后发新 GET。完成后撤销临时放行。
+- 串口记录启动、图片加载、录放、IP、请求、取消和释放后的堆与任务栈数据。记录真实轮次和用时。当前只有代码预算及主机、构建数据，板上听感、无线、内存和长期时序待测试。
 
 正式服务联动为 **BLOCKED_BY_BACKEND**。

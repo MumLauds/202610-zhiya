@@ -4,6 +4,9 @@
 #if defined(ZHIYA_READER_MODE)
 #include "reader_media.h"
 #include "reader_ui.h"
+#ifdef ZHIYA_COMBINED_MODE
+#include "h08_diagnostics.h"
+#endif
 #elif defined(ZHIYA_AUDIO_DIAG_MODE)
 #include "board_audio.h"
 #include "h07_audio_ui.h"
@@ -25,6 +28,9 @@ void app_main(void)
             ESP_LOGW("zhiya_boot", "H06 media unavailable: %s", esp_err_to_name(err));
         }
     }
+#ifdef ZHIYA_COMBINED_MODE
+    h08_diagnostics_run();
+#endif
 #elif defined(ZHIYA_AUDIO_DIAG_MODE)
     if (zhiya_board_boot(h07_audio_ui_create) != ESP_OK) {
         return;

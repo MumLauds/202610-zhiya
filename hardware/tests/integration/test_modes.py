@@ -42,6 +42,13 @@ class ModeTest(unittest.TestCase):
         self.rejects("use fresh build and sdkconfig paths", "-DZHIYA_MODE=H06_SINGLE",
                      "-DZHIYA_CONFIGURED_MODE=H02")
 
+    def test_ca_only_in_network_mode(self):
+        self.rejects("requires DEMO_COMBINED", "-DZHIYA_H08_DEMO_CA=test.pem")
+
+    def test_combined_cannot_inherit_legacy_h07_mode(self):
+        self.rejects("conflicts with the legacy", "-DZHIYA_MODE=DEMO_COMBINED",
+                     "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.h07")
+
     def test_h08_stays_standalone(self):
         self.rejects("only supports H08_DIAG", "-DZHIYA_MODE=H07",
                      project=FIRMWARE / "diagnostics/h08")

@@ -20,7 +20,7 @@
 
 ## 目录与构建
 
-默认构建启动 H02。H06 单本、H06 三本和 H07 通过 `-D ZHIYA_MODE=...` 选择。H08 保留独立诊断工程。各模式的命令、兼容入口和实板验收见 [集成验收手册](docs/hw-integration-bringup.md)。
+默认构建启动 H02。H06 单本、H06 三本和 H07 通过 `-D ZHIYA_MODE=...` 选择。H08 保留独立诊断工程。`DEMO_COMBINED` 运行单本离线阅读与串口音频、网络诊断。各模式的命令、兼容入口和实板验收见 [集成验收手册](docs/hw-integration-bringup.md)。
 
 [H06 设计](docs/h06-reader-design.md) · [H07 音频设计](docs/audio-design.md) · [H08 网络设计](docs/h08-network-design.md) · [集成设计](docs/hw-integration-design.md)
 

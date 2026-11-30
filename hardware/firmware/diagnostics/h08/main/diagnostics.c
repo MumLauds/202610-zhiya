@@ -4,7 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include "board_boot.h"
+#include "h08_diagnostics.h"
+#ifdef ZHIYA_COMBINED_MODE
+#include "demo_audio.h"
+#include "demo_mock.h"
+#else
 #include "h02_test_ui.h"
+#endif
 #include "device_api.h"
 #include "device_wifi.h"
 #include "driver/usb_serial_jtag.h"
@@ -92,10 +98,19 @@ static void network(void *ignored)
     for (;;) {
         job_t job;
         xQueueReceive(jobs, &job, portMAX_DELAY);
+#ifdef ZHIYA_COMBINED_MODE
+        const bool secure = true;
+#else
         const bool secure = strncmp(job.url, "https://", 8) == 0;
+#endif
         device_request_t request = {
             .url = job.url, .mode = secure ? DEVICE_DEMO_HTTPS : DEVICE_DEMO_HTTP,
-            .method = job.body[0] ? DEVICE_POST : DEVICE_GET, .kind = DEVICE_JSON_RESPONSE,
+#ifdef ZHIYA_COMBINED_MODE
+            .method = DEVICE_GET,
+#else
+            .method = job.body[0] ? DEVICE_POST : DEVICE_GET,
+#endif
+            .kind = DEVICE_JSON_RESPONSE,
             .body = job.body, .body_size = strlen(job.body),
             .mock_scenario = job.scenario[0] ? job.scenario : NULL, .timeout_ms = 8000,
         };
@@ -122,6 +137,22 @@ static void network(void *ignored)
     }
 }
 
+static esp_err_t start_network(void)
+{
+    if (jobs) { return ESP_OK; }
+    const esp_err_t err = device_wifi_init();
+    if (err != ESP_OK) { return err; }
+    jobs = xQueueCreate(1, sizeof(job_t));
+    replies = xQueueCreate(1, sizeof(reply_t));
+    if (!jobs || !replies || xTaskCreate(network, "h08_http", 12288, NULL, 4, NULL) != pdPASS) {
+        if (jobs) { vQueueDelete(jobs); }
+        if (replies) { vQueueDelete(replies); }
+        jobs = replies = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
 static bool safe_token(const char *s, size_t max)
 {
     if (!s || !*s || strlen(s) > max) { return false; }
@@ -136,7 +167,7 @@ static void poll_diagnostics(void)
 {
     device_wifi_poll();
     reply_t reply;
-    if (xQueueReceive(replies, &reply, 0) != pdPASS || reply.id != active) { return; }
+    if (!replies || xQueueReceive(replies, &reply, 0) != pdPASS || reply.id != active) { return; }
     active = 0;
     device_result_t *r = &reply.result;
     if (r->status == DEVICE_OK && request_canceled(&reply.id)) {
@@ -186,12 +217,17 @@ static bool read_line(char *line, size_t capacity)
 
 static void join(void)
 {
+#if defined(ZHIYA_COMBINED_MODE) && !defined(ZHIYA_H08_HAVE_DEMO_CA)
+    puts("[DEMO Mock] network unavailable without an embedded test CA");
+    return;
+#endif
     char ssid[33] = "", password[64] = "";
     fputs("SSID (hidden): ", stdout);
     if (read_line(ssid, sizeof(ssid))) {
         fputs("\nPassword (hidden, blank for open AP): ", stdout);
         if (read_line(password, sizeof(password))) {
-            const esp_err_t err = device_wifi_join(ssid, password);
+            esp_err_t err = start_network();
+            if (err == ESP_OK) { err = device_wifi_join(ssid, password); }
             printf("\n[H08] join=%s\n", esp_err_to_name(err));
         }
     }
@@ -215,6 +251,14 @@ static bool submit(operation_t kind, const char *base, const char *id_arg, const
                    const char *key, const char *scenario)
 {
     if (active) { puts("[H08] request busy"); return true; }
+#ifdef ZHIYA_COMBINED_MODE
+    if ((kind != SHELF && kind != DETAIL) || !demo_mock_origin_allowed(base) ||
+        (scenario && strcmp(scenario, "H08_SLOW") != 0)) {
+        puts("[DEMO Mock] use a private IPv4 HTTPS origin and shelf/detail");
+        return true;
+    }
+#endif
+    if (!jobs) { puts("[H08] use join first"); return true; }
     const char *authority = base && strncmp(base, "http://", 7) == 0 ? base + 7 :
                             base && strncmp(base, "https://", 8) == 0 ? base + 8 : NULL;
     if (!authority || !*authority || strpbrk(authority, "/?#@") ||
@@ -291,43 +335,55 @@ static void command(char *line)
     }
     if (argc >= 2 && argc <= 3 && strcmp(cmd, "shelf") == 0 && submit(SHELF, argv[1], NULL, NULL, NULL, argv[2])) { return; }
     if (argc >= 3 && argc <= 4 && strcmp(cmd, "detail") == 0 && submit(DETAIL, argv[1], argv[2], NULL, NULL, argv[3])) { return; }
+#ifdef ZHIYA_COMBINED_MODE
+    if (argc == 2 && strcmp(cmd, "audio") == 0) { demo_audio_command(argv[1]); return; }
+    puts("[DEMO] join | status | cancel | leave | audio COMMAND");
+    puts("shelf HTTPS_ORIGIN [H08_SLOW] | detail HTTPS_ORIGIN VERSION [H08_SLOW]");
+#else
     if (argc >= 3 && argc <= 4 && strcmp(cmd, "session") == 0 && submit(SESSION, argv[1], argv[2], NULL, NULL, argv[3])) { return; }
     if (argc >= 4 && argc <= 5 && strcmp(cmd, "create") == 0 && submit(CREATE, argv[1], argv[2], NULL, argv[3], argv[4])) { return; }
     if (argc >= 5 && argc <= 6 && strcmp(cmd, "start") == 0 && submit(START, argv[1], argv[2], argv[3], argv[4], argv[5])) { return; }
     puts("[H08 DEMO] join | status | cancel | leave");
     puts("shelf ORIGIN [FAULT] | detail ORIGIN VERSION [FAULT] | session ORIGIN ID [FAULT]");
     puts("create ORIGIN VERSION KEY [FAULT] | start ORIGIN ID REVISION KEY [FAULT]");
+#endif
 }
 
-void app_main(void)
+void h08_diagnostics_run(void)
 {
-    if (zhiya_board_boot(h02_test_ui_create) != ESP_OK) {
-        return;
-    }
     usb_serial_jtag_driver_config_t serial = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     esp_err_t err = usb_serial_jtag_driver_install(&serial);
-    if (err == ESP_OK) {
-        usb_serial_jtag_vfs_use_driver();
-        setvbuf(stdout, NULL, _IONBF, 0);
-        esp_log_level_set("wifi", ESP_LOG_WARN);
-        err = device_wifi_init();
-    }
     if (err != ESP_OK) {
-        ESP_LOGE("h08", "Diagnostic initialization failed: %s", esp_err_to_name(err));
+        ESP_LOGE("h08", "Serial initialization failed: %s", esp_err_to_name(err));
         return;
     }
-    jobs = xQueueCreate(1, sizeof(job_t));
-    replies = xQueueCreate(1, sizeof(reply_t));
-    if (!jobs || !replies || xTaskCreate(network, "h08_http", 12288, NULL, 4, NULL) != pdPASS) {
-        if (jobs) { vQueueDelete(jobs); }
-        if (replies) { vQueueDelete(replies); }
-        ESP_LOGE("h08", "Diagnostic task allocation failed");
+    usb_serial_jtag_vfs_use_driver();
+    setvbuf(stdout, NULL, _IONBF, 0);
+    esp_log_level_set("wifi", ESP_LOG_WARN);
+#ifdef ZHIYA_COMBINED_MODE
+    puts("[DEMO] Offline reader ready. Serial input is hidden. Type help for diagnostics.");
+#else
+    err = start_network();
+    if (err != ESP_OK) {
+        ESP_LOGE("h08", "Diagnostic initialization failed: %s", esp_err_to_name(err));
+        usb_serial_jtag_vfs_use_nonblocking();
+        usb_serial_jtag_driver_uninstall();
         return;
     }
     puts("[H08 DEMO] Ready. Serial input is hidden. Type help for commands.");
+#endif
     char line[550];
     while (true) {
         if (read_line(line, sizeof(line))) { command(line); }
         mbedtls_platform_zeroize(line, sizeof(line));
     }
 }
+
+#ifndef ZHIYA_COMBINED_MODE
+void app_main(void)
+{
+    if (zhiya_board_boot(h02_test_ui_create) == ESP_OK) {
+        h08_diagnostics_run();
+    }
+}
+#endif

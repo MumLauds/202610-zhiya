@@ -7,6 +7,9 @@
 #include "esp_log.h"
 #include "reader_core.h"
 #include "reader_media.h"
+#ifdef ZHIYA_COMBINED_MODE
+#include "demo_audio.h"
+#endif
 
 LV_FONT_DECLARE(h06_reader_font);
 extern const reader_catalog_t reader_demo;
@@ -279,6 +282,9 @@ static void render(void)
     if (++generation == 0) {
         ++generation;
     }
+#ifdef ZHIYA_COMBINED_MODE
+    demo_audio_page_changed(generation);
+#endif
     request = (reader_media_request_t){.generation = generation};
     char line[96];
     switch (scene) {

@@ -124,7 +124,7 @@ class MediaPackTest(unittest.TestCase):
         self.assertLess(len(bundle), len(original))
 
 
-def run_ui_regression(cc, jobs, work, core, catalog):
+def run_ui_regression(cc, jobs, work, core, catalog, combined):
     firmware = ROOT / "hardware/firmware"
     lvgl = firmware / "managed_components/lvgl__lvgl"
     version = (lvgl / "lv_version.h").read_text(encoding="utf-8")
@@ -143,6 +143,8 @@ def run_ui_regression(cc, jobs, work, core, catalog):
         "#define ESP_LOGI(tag, ...) do { (void)(tag); if (0) fprintf(stderr, __VA_ARGS__); } while (0)\n"
     )
     common = [cc, "-std=c11", "-O1", "-DLV_CONF_SKIP"]
+    if combined:
+        common.append("-DZHIYA_COMBINED_MODE=1")
     for directory in (lvgl, work, core / "include", firmware / "main"):
         common.extend(("-I", str(directory)))
     sources = sorted((lvgl / "src").rglob("*.c")) + [
@@ -168,6 +170,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--combined", action="store_true", help="Exercise the combined page-generation hook")
     args = parser.parse_args()
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(MediaPackTest))
     if not result.wasSuccessful():
@@ -185,7 +188,7 @@ def main():
                             "-I", str(core / "include"), str(core / "reader_core.c"),
                             str(source), str(HERE / "reader_core_test.c"), "-o", str(program)], check=True)
             subprocess.run([str(program)], check=True)
-        run_ui_regression(args.cc, args.jobs, path, core, source)
+        run_ui_regression(args.cc, args.jobs, path, core, source, args.combined)
     return 0
 
 

@@ -1,10 +1,31 @@
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 
+static void track_free(void *pointer);
+#define free track_free
 #include "reader_ui.c"
+#undef free
 
 static lv_indev_t *input;
 static lv_indev_data_t pointer;
+static uint16_t *stale_pixels;
+static unsigned stale_frees;
+static reader_media_result_t queued_media;
+static bool media_ready;
+#ifdef ZHIYA_COMBINED_MODE
+static uint32_t audio_generation;
+void demo_audio_page_changed(uint32_t page) { audio_generation = page; }
+#endif
+
+static void track_free(void *pixels)
+{
+    if (stale_pixels && pixels == stale_pixels) {
+        ++stale_frees;
+        stale_pixels = NULL;
+    }
+    free(pixels);
+}
 
 void board_4_3c_log_memory(void) {}
 
@@ -16,8 +37,12 @@ bool reader_media_request(const reader_media_request_t *media)
 
 bool reader_media_receive(reader_media_result_t *result)
 {
-    (void)result;
-    return false;
+    if (!media_ready) {
+        return false;
+    }
+    *result = queued_media;
+    media_ready = false;
+    return true;
 }
 
 static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
@@ -107,8 +132,24 @@ static void reading_regression(void)
     tick(NULL);
     drag(250, 200, 65, 0, 70);
     assert(reader_current(&session)->number == 1 && !turn_cooling);
+    const uint32_t previous_generation = generation;
+    stale_pixels = malloc(sizeof(*stale_pixels));
+    assert(stale_pixels);
+    queued_media = (reader_media_result_t){.generation = previous_generation, .pixels = {stale_pixels}};
+    media_ready = true;
     tap(190, 440, 40);
-    assert(reader_current(&session)->number == 2);
+    assert(reader_current(&session)->number == 2 && generation != previous_generation);
+    assert(stale_frees == 1 && !media_ready && !pictures[0].pixels);
+#ifdef ZHIYA_COMBINED_MODE
+    assert(audio_generation == generation);
+#endif
+    queued_media = (reader_media_result_t){.generation = generation};
+    media_ready = true;
+    tick(NULL);
+    assert(!pictures[0].pixels && pictures[0].caption);
+    assert(strcmp(lv_label_get_text(pictures[0].caption), "图片暂不可用") == 0);
+    assert(reader_current(&session)->text[0]);
+    puts("PASS inactive media is freed; a low-memory result keeps text and the placeholder");
     drag(250, 200, -70, 0, 200);
     tap(190, 440, 49);
     assert(reader_current(&session)->number == 2);
