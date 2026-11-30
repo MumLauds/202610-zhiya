@@ -48,7 +48,7 @@ def test_voice_routes_fail_closed_without_business_authentication():
         "/api/v1/admin/storybooks", "/api/v1/admin/story-versions/{version_id}",
         "/api/v1/admin/knowledge-items", "/api/v1/admin/knowledge-items/{knowledge_id}",
         "/api/v1/story-versions/{version_id}/approvals", "/api/v1/recommendations",
-        "/api/v1/story-generations",
+        "/api/v1/story-generations", "/api/v1/story-generations/{version_id}",
         "/api/v1/reading-sessions", "/api/v1/reading-sessions/{session_id}",
         "/api/v1/reading-sessions/{session_id}/mode-settings",
         "/api/v1/reading-sessions/{session_id}/events",
