@@ -56,13 +56,19 @@ watch(() => zhiya.workshop.draft?.storyVersionId, async () => {
 function openShelf() {
   window.location.assign('/?entry=mobile#account/shelf')
 }
+
+function resetDraft() {
+  if (!zhiyaActions.resetWorkshopDraft()) return false
+  if (props.sourceSessionId) void zhiyaActions.loadWorkshopContinuation(props.sourceSessionId)
+  return true
+}
 </script>
 
 <template>
   <div ref="section">
     <WorkshopPage v-if="status === 'ready'" embedded :workshop="workshop" :auth="zhiya.auth"
       :active-profile="activeProfile" :source-session-id="sourceSessionId" :generate-action="zhiyaActions.generateWorkshopDraft"
-      :retry-generation-action="zhiyaActions.retryWorkshopGeneration" :reset-action="zhiyaActions.resetWorkshopDraft"
+      :retry-generation-action="zhiyaActions.retryWorkshopGeneration" :reset-action="resetDraft"
       :approve-action="zhiyaActions.approveWorkshopDraft" :restore-draft-action="zhiyaActions.restoreWorkshopDraft"
       :open-shelf-action="openShelf"
       :continue-reading-action="() => zhiyaActions.switchWorkshopContinuation(id => emit('continue-story', id))"

@@ -74,6 +74,19 @@ describe('mobile live mode', () => {
     await flushPromises()
     const generation = fetch.mock.calls.find(([path, options]) => path === '/api/v1/story-generations' && options.method === 'POST')
     expect(JSON.parse(generation[1].body)).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: 4 })
+
+    window.history.back()
+    await vi.waitFor(() => expect(wrapper.findComponent(ReaderView).exists()).toBe(true))
+    Object.assign(snapshot, { currentPage: 4, visitedPageNumbers: [4, 9, 4], revision: 5 })
+    wrapper.getComponent(ReaderView).vm.$emit('continue-story', 55)
+    await flushPromises()
+    await wrapper.get('.draft-reset').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.continuation-card').text()).toContain('第 4 页')
+    await wrapper.get('.workshop-form').trigger('submit')
+    await flushPromises()
+    const latest = fetch.mock.calls.filter(([path, options]) => path === '/api/v1/story-generations' && options.method === 'POST').at(-1)
+    expect(JSON.parse(latest[1].body)).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: 5 })
   })
 
   it('keeps the continuation address when the mobile workshop asks for sign-in', async () => {
