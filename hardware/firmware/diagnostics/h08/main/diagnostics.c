@@ -3,7 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "board_4_3c.h"
+#include "board_boot.h"
+#include "h02_test_ui.h"
 #include "device_api.h"
 #include "device_wifi.h"
 #include "driver/usb_serial_jtag.h"
@@ -16,7 +17,6 @@
 #include "lwip/sockets.h"
 #include "mbedtls/platform_util.h"
 
-void h08_board_boot(void);
 #ifdef ZHIYA_H08_HAVE_DEMO_CA
 extern const unsigned char ca_begin[] asm("_binary_h08_demo_ca_pem_start");
 extern const unsigned char ca_end[] asm("_binary_h08_demo_ca_pem_end");
@@ -301,7 +301,9 @@ static void command(char *line)
 
 void app_main(void)
 {
-    h08_board_boot();
+    if (zhiya_board_boot(h02_test_ui_create) != ESP_OK) {
+        return;
+    }
     usb_serial_jtag_driver_config_t serial = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
     esp_err_t err = usb_serial_jtag_driver_install(&serial);
     if (err == ESP_OK) {

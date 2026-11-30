@@ -1,11 +1,9 @@
 get_filename_component(board_main "${CMAKE_CURRENT_LIST_DIR}/../../../main" ABSOLUTE)
-idf_component_register(SRCS "diagnostics.c" "${board_main}/app_main.c" "${board_main}/h02_test_ui.c"
+idf_component_register(SRCS "diagnostics.c" "${board_main}/board_boot.c" "${board_main}/h02_test_ui.c"
     "${board_main}/h02_title_font.c"
+    PRIV_INCLUDE_DIRS "${board_main}"
     PRIV_REQUIRES device_api board_4_3c esp_hw_support esp_psram esp_system log spi_flash
                   esp_driver_usb_serial_jtag heap mbedtls lwip)
-# Reuse the verified baseline boot path without editing the shared app_main.c.
-set_source_files_properties("${board_main}/app_main.c" PROPERTIES COMPILE_DEFINITIONS "app_main=h08_board_boot")
-
 if(ZHIYA_H08_DEMO_CA)
     file(SIZE "${ZHIYA_H08_DEMO_CA}" ca_size)
     if(ca_size GREATER 8192)

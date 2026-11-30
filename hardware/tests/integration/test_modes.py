@@ -1,0 +1,54 @@
+"""Reject incompatible CMake inputs before IDF changes a project or sdkconfig."""
+
+import argparse
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+FIRMWARE = Path(__file__).resolve().parents[2] / "firmware"
+
+
+class ModeTest(unittest.TestCase):
+    cmake = "cmake"
+
+    def rejects(self, message, *defines, project=FIRMWARE):
+        with tempfile.TemporaryDirectory(prefix="zhiya-mode-") as build:
+            result = subprocess.run(
+                [self.cmake, "-S", str(project), "-B", build, *defines],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+            )
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(message, result.stdout)
+
+    def test_unknown_mode(self):
+        self.rejects("Unknown ZHIYA_MODE", "-DZHIYA_MODE=H99")
+
+    def test_invalid_legacy_boolean(self):
+        self.rejects("must be a boolean", "-DZHIYA_H06=maybe")
+
+    def test_invalid_book_selection(self):
+        self.rejects("must be 1 or 3", "-DZHIYA_H06=ON", "-DZHIYA_H06_BOOKS=2")
+
+    def test_reader_and_audio_conflict(self):
+        self.rejects("H06 and H07 legacy options conflict", "-DZHIYA_H06=ON",
+                     "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.h07")
+
+    def test_explicit_and_legacy_conflict(self):
+        self.rejects("conflicts with the legacy", "-DZHIYA_MODE=H07", "-DZHIYA_H06=ON")
+
+    def test_mode_change_requires_fresh_build(self):
+        self.rejects("use fresh build and sdkconfig paths", "-DZHIYA_MODE=H06_SINGLE",
+                     "-DZHIYA_CONFIGURED_MODE=H02")
+
+    def test_h08_stays_standalone(self):
+        self.rejects("only supports H08_DIAG", "-DZHIYA_MODE=H07",
+                     project=FIRMWARE / "diagnostics/h08")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cmake", default="cmake")
+    ModeTest.cmake = parser.parse_args().cmake
+    unittest.main(argv=[__file__, "-v"])

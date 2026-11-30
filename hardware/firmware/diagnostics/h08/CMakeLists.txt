@@ -1,9 +1,18 @@
 cmake_minimum_required(VERSION 3.16)
 
+if((DEFINED ZHIYA_MODE AND NOT ZHIYA_MODE STREQUAL "H08_DIAG") OR
+   ZHIYA_H06 OR DEFINED ZHIYA_H06_BOOKS)
+    message(FATAL_ERROR "The H08 diagnostic project only supports H08_DIAG")
+endif()
+
 get_filename_component(ZHIYA_FIRMWARE "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 set(EXTRA_COMPONENT_DIRS "${ZHIYA_FIRMWARE}/components/board_4_3c" "${ZHIYA_FIRMWARE}/components/device_api")
 set(SDKCONFIG_DEFAULTS "${ZHIYA_FIRMWARE}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.h08")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+set(lock_seed "${CMAKE_CURRENT_LIST_DIR}/dependencies.lock")
+set(lock_copy "${CMAKE_BINARY_DIR}/dependencies.lock")
+configure_file("${lock_seed}" "${lock_copy}" COPYONLY)
+idf_build_set_property(DEPENDENCIES_LOCK "${lock_copy}")
 idf_build_set_property(MINIMAL_BUILD ON)
 project(zhiya_h08)
 
@@ -11,3 +20,9 @@ idf_build_get_property(idf_version IDF_VER)
 if(NOT IDF_TARGET STREQUAL "esp32s3" OR NOT idf_version STREQUAL "v5.5.5")
     message(FATAL_ERROR "H08 requires ESP32-S3 and ESP-IDF v5.5.5")
 endif()
+file(SHA256 "${lock_seed}" expected_lock)
+file(SHA256 "${lock_copy}" actual_lock)
+if(NOT expected_lock STREQUAL actual_lock)
+    message(FATAL_ERROR "The component manager changed ${lock_copy}; review against ${lock_seed}")
+endif()
+message(STATUS "Zhiya firmware mode: H08_DIAG")

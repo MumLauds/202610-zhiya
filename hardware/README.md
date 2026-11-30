@@ -20,8 +20,9 @@
 
 ## 目录与构建
 
-H06 离线绘本模式通过 `-D ZHIYA_H06=ON` 开启。默认构建保留 H02 检查界面。参见 [H06 设计](docs/h06-reader-design.md) 与 [构建和实板验收](docs/h06-bringup.md)。
-H07 提供板载音频诊断模式，采用独立编译开关。[音频设计](docs/audio-design.md) · [构建与实板验收](docs/audio-bringup.md)
+默认构建启动 H02。H06 单本、H06 三本和 H07 通过 `-D ZHIYA_MODE=...` 选择。H08 保留独立诊断工程。各模式的命令、兼容入口和实板验收见 [集成验收手册](docs/hw-integration-bringup.md)。
+
+[H06 设计](docs/h06-reader-design.md) · [H07 音频设计](docs/audio-design.md) · [H08 网络设计](docs/h08-network-design.md) · [集成设计](docs/hw-integration-design.md)
 
 | 路径 | 用途 |
 | --- | --- |
@@ -30,7 +31,7 @@ H07 提供板载音频诊断模式，采用独立编译开关。[音频设计](d
 | `firmware/sdkconfig.defaults` | N16R8、USB Serial/JTAG 和自定义分区的构建基线 |
 | `firmware/partitions.csv` | NVS、PHY 数据和 4 MiB 工厂应用分区 |
 | `firmware/components/board_4_3c/` | 4.3C RGB LCD、IO 扩展器、GT911 和 LVGL 板级接口 |
-| `firmware/dependencies.lock` | ESP-IDF Component Manager 解析的 LVGL 9.2.0 及校验摘要 |
+| `firmware/dependencies.lock`、`firmware/dependencies.lock.audio` | LVGL 9.2.0 及音频模式额外使用的 esp_codec_dev 1.6.2 |
 | `docs/bringup.md` | Windows 11 安装、构建、烧录、串口验收与排查 |
 | `docs/board-pin-map.md` | 引脚、时序、驱动来源、内存预算及实板状态 |
 | `assets/generated/` | H03 封面：20 本 × THUMBNAIL/DETAIL，共 40 张 JPEG 与封面 manifest |
