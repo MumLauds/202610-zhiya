@@ -461,7 +461,9 @@ def list_creations(request: Request, status: Literal["DRAFT", "PENDING_REVIEW", 
             if failure:
                 return failure
             rows = db.execute(
-                """SELECT v.id, v.storybook_id, v.version_no, v.title, v.status, v.age_min, v.age_max
+                """SELECT v.id, v.storybook_id, v.version_no, v.title, v.status, v.age_min, v.age_max,
+                          (SELECT MIN(p.page_no) FROM story_pages p WHERE p.version_id = v.id
+                           AND p.image_ref <> '' AND p.image_license_note IS NOT NULL) AS cover_page
                    FROM story_versions v JOIN storybooks b ON b.id = v.storybook_id
                    WHERE b.owner_guardian_id = ? AND b.source_type = 'ORIGINAL'
                      AND v.status IN ('DRAFT', 'PENDING_REVIEW', 'APPROVED_PRIVATE')
@@ -475,7 +477,9 @@ def list_creations(request: Request, status: Literal["DRAFT", "PENDING_REVIEW", 
             ).fetchall()
             items = [{"storyVersionId": row["id"], "storybookId": row["storybook_id"],
                       "versionNumber": row["version_no"], "title": row["title"], "status": row["status"],
-                      "ageMin": row["age_min"], "ageMax": row["age_max"]} for row in rows[:page_size]]
+                      "ageMin": row["age_min"], "ageMax": row["age_max"],
+                      "coverRef": f"asset-{row['id']}-page-{row['cover_page']}" if row["cover_page"] else None,
+                     } for row in rows[:page_size]]
             return {"data": {"items": items, "page": page, "hasMore": len(rows) > page_size},
                     "requestId": request.state.request_id}
     except sqlite3.Error:

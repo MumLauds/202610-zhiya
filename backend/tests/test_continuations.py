@@ -98,6 +98,9 @@ def test_studio_creation_modes_and_private_listing(cont_env, monkeypatch):
     pending = parent.get(path, params={"status": "PENDING_REVIEW"}).json()["data"]["items"]
     assert [item["storyVersionId"] for item in pending] == versions[::-1]
     assert all("pages" not in item for item in pending)
+    assert pending[0]["coverRef"] == version["coverRef"]
+    assert parent.get(f"/api/v1/media/{pending[0]['coverRef']}?variant=thumbnail").status_code == 200
+    assert other.get(f"/api/v1/media/{pending[0]['coverRef']}?variant=thumbnail").status_code == 404
     assert parent.get(path, params={"status": "APPROVED_PRIVATE"}).json()["data"]["items"][0]["storyVersionId"] == 301
     assert parent.get(path, params={"status": "DRAFT"}).json()["data"]["items"] == []
     assert other.get(path).json()["data"]["items"] == []
