@@ -111,6 +111,8 @@ def test_studio_creation_modes_and_private_listing(cont_env, monkeypatch):
     assert len(contexts) == 2
 
     review_path = f"{path}/{versions[1]}"
+    with TestClient(parent.app, base_url="https://testserver") as anonymous:
+        assert anonymous.get(review_path).status_code == 401
     assert other.get(review_path).status_code == 404
     restored = parent.get(review_path).json()["data"]
     for field in ("pages", "branches", "checkResults", "coverRef", "storyVersionId", "versionNumber"):
