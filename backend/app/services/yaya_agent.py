@@ -265,6 +265,7 @@ class Context:
     child_profile_id: int | None = field(default=None, repr=False)
     _input_projection: InputProjection | None = field(default=None, repr=False)
     provider_blocker: str | None = None
+    current_page_quotes: tuple[str, ...] | None = field(default=None, repr=False)
 
     @cached_property
     def input_projection(self) -> InputProjection:
@@ -272,7 +273,7 @@ class Context:
 
 
 def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str, ...], *,
-                    credential: str | None = None) -> Context:
+                    credential: str | None = None, history_since: int = 0) -> Context:
     current, session_id, version = row["current_page_no"], row["id"], row["version_id"]
     # Only actual arrival events through the current visit and the carried, authorized prefix qualify.
     # A branch event stores its source in page_no and its actual destination in the saved response.
@@ -295,23 +296,26 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
     ).fetchall()
     reviewed_library = row["source_type"] == "LIBRARY"
     projection = InputProjection(None, True) if credential and credential in input_text else project_input(input_text)
-    material = BookEvidenceIndex((page, text, source_ref if reviewed_library else None)
-                                 for page, text, source_ref in pages).context(
-                                     current, prior, projection.text or "")
+    evidence = BookEvidenceIndex((page, text, source_ref if reviewed_library else None)
+                                 for page, text, source_ref in pages)
+    material = evidence.context(current, prior, projection.text or "")
+    visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>? AND created_at>=?
+        AND event_type IN ('ANSWER','ASK') AND result_status='SUCCESS'
+        AND json_extract(response_json,'$.data.agentReceipt.version')=?"""
+    visit_params = (session_id, version, current, arrival, history_since, AGENT_VERSION)
     history = db.execute(
-        """SELECT json_extract(response_json,'$.data.agentReceipt.state') AS state,
+        f"""SELECT json_extract(response_json,'$.data.agentReceipt.state') AS state,
                   json_extract(response_json,'$.data.agentReceipt.action') AS action,
                   json_extract(response_json,'$.data.agentReceipt.decision') AS decision,
                   json_extract(response_json,'$.data.replyText') AS reply_text,
                   json_extract(response_json,'$.data.followupQuestion') AS followup,
                   input_text
-           FROM interaction_events WHERE session_id=? AND version_id=? AND page_no=? AND id>?
-             AND event_type IN ('ANSWER','ASK') AND result_status='SUCCESS'
-             AND json_extract(response_json,'$.data.agentReceipt.version')=? ORDER BY id DESC LIMIT 4""",
-        (session_id, version, current, arrival, AGENT_VERSION),
+           FROM interaction_events WHERE {visit_scope} ORDER BY id DESC LIMIT 4""",
+        visit_params,
     ).fetchall()
     # Provisional and technical fallbacks are not evidence of the child's conversation intent.
-    confirmed = [event for event in history if event["decision"] in {"LOCAL", "UNCHANGED", "REPLY_ONLY"}]
+    confirmed = [event for event in history if event["decision"] in {"LOCAL", "UNCHANGED", "REPLY_ONLY"}
+                 and event["action"] != "HANDOFF"]
     last_state = confirmed[0]["state"] if confirmed else None
     material["recentActions"] = [item["action"] for item in reversed(confirmed) if item["action"] in STATES]
     if last_state in {"LISTEN", "PAUSE", "END_TOPIC"}:
@@ -331,17 +335,24 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
             recent_replies.append(reply)
     if recent_replies:
         material["recentAssistantReplies"] = recent_replies[-2:]
-    # A source question can reuse words already in the current turn, without sending earlier input.
+    # Search the complete visit, returning existence rather than historical text.
     source_question = IDEA_SOURCE_QUESTION.match(projection.text or "")
     if source_question:
         phrase = source_question[1]
-        material["earlierChildPhrase"] = (
-            phrase if any(phrase in (item["input_text"] or "") for item in confirmed) else None
-        )
+        mentioned = db.execute(
+            f"""SELECT 1 FROM interaction_events WHERE {visit_scope}
+                 AND json_extract(response_json,'$.data.agentReceipt.decision') IN ('LOCAL','UNCHANGED','REPLY_ONLY')
+                 AND json_extract(response_json,'$.data.agentReceipt.action') <> 'HANDOFF'
+                 AND COALESCE(json_extract(response_json,'$.data.agentReceipt.inputRedacted'),0)=0
+                 AND instr(input_text,?)>0 LIMIT 1""",
+            (*visit_params, phrase),
+        ).fetchone()
+        material["earlierChildPhrase"] = phrase if mentioned else None
     material["questionBudget"] = max(0, 2 - len(questions))
     return Context(input_text, questions, material, last_state,
                    reviewed_library, row["profile_id"], projection,
-                   provider_blocker=None if reviewed_library else "BOOK_SOURCE_NOT_ALLOWED")
+                   provider_blocker=None if reviewed_library else "BOOK_SOURCE_NOT_ALLOWED",
+                   current_page_quotes=evidence.quotes.get(current, ()))
 
 
 @dataclass(frozen=True)
@@ -414,31 +425,71 @@ def preserve_imagined_action(child_text: str, reply: str) -> str:
 
 
 REPEATED_OBSERVATION = re.compile(
-    r"(?:[嗯哦][，,])?(?P<actor>[\u3400-\u9fff]{1,10}?)(?P<repeat>(?:真的)?(?:又|再次|再一次))"
-    r"(?P<action>[\u3400-\u9fff]{2,24}?)(?:里面|里)?(?:了|啦|了呀)?[。！!]"
+    r"(?<![^，,。！!；;])(?P<actor>[\u3400-\u9fff]{0,10}?)(?P<repeat>(?:真的)?(?:再一次|再次|又))"
+    r"(?P<action>[\u3400-\u9fff]{2,24})(?=[，,。！!；;])"
 )
-REPEAT_EVIDENCE = re.compile(r"又|再次|再一次|反复|多次|一连|接连|连着|[二两三四五六七八九十2-9](?:次|遍|回)")
+REPEAT_PREFIX = re.compile(r"^(?:又|再一次|再次)")
+ACTION_COUNT = re.compile(r"了?(?P<count>一|(?:第)?[两二三四五六七八九十2-9])[下次遍回声]")
+EVENT_GAP = re.compile(r"过了一会儿|过了片刻|一会儿后|片刻后|随后|接着|然后|后来|这时")
+ACTOR_PRONOUNS = ("它们", "他们", "她们", "它", "他", "她")
+IMAGINED_REPETITION = re.compile(r"(?:我(?:在)?|我们|咱们)想象|想象一下|假如|如果|我(?:想)?让|在[^。！？]{0,12}故事里")
 
 
-def ground_repeated_observation(child_text: str, reply: str, quotes: tuple[str, ...]) -> str:
-    if not quotes or not re.search(r"又|再次|再一次", child_text):
+def action_words(text: str) -> str:
+    return re.sub(r"(?:了呀|了|啦|呀)$", "", ACTION_COUNT.sub("", text))
+
+
+def repeated_action_supported(actor: str, action: str, current_quotes: tuple[str, ...]) -> bool:
+    if not actor or actor in ACTOR_PRONOUNS:
+        return False
+    target_action = action_words(action)
+    earlier_match = False
+    adjacent_match = False
+    elided_object = None
+    for clause in re.split(r"[，,。！？!?；;：:]", "。".join(current_quotes)):
+        clause = clause.strip()
+        if not clause or EVENT_GAP.fullmatch(clause):
+            continue
+        if clause.startswith(actor):
+            predicate = REPEAT_PREFIX.sub("", clause[len(actor):])
+            if action_words(predicate) == target_action:
+                count = ACTION_COUNT.search(predicate)
+                if earlier_match or (count and count["count"] != "一" and count.end() < len(predicate)):
+                    return True
+                earlier_match = adjacent_match = True
+                elided_object = (action_words(predicate[:count.start()])
+                                 if count and count.end() < len(predicate) else None)
+                continue
+        if adjacent_match:
+            # Carry an omitted actor or object only from the adjacent, fully matched action.
+            pronoun = next((word for word in ACTOR_PRONOUNS if clause.startswith(word)), "")
+            repeated = REPEAT_PREFIX.match(clause[len(pronoun):])
+            if repeated:
+                predicate = action_words(clause[len(pronoun) + repeated.end():])
+                if predicate and predicate in (target_action, elided_object):
+                    return True
+        adjacent_match = False
+    return False
+
+
+def ground_repeated_observation(child_text: str, reply: str, current_quotes: tuple[str, ...]) -> str:
+    if IMAGINED_REPETITION.search(child_text):
         return reply
-    match = REPEATED_OBSERVATION.fullmatch(reply)
-    if not match or any(REPEAT_EVIDENCE.search(quote) for quote in quotes):
-        return reply
 
-    actor, action = match["actor"], match["action"]
-    # Keep the grounded action verbatim. Only trim an assertion of repetition with a direct, single book match.
-    if (sum(quote.count(action) for quote in quotes) == 1
-            and any(action in quote and (actor in quote or actor in {"它", "他", "她", "它们"})
-                    for quote in quotes)):
-        return reply[:match.start("repeat")] + reply[match.end("repeat"):]
-    return reply
+    def ground(match):
+        actor, action = match["actor"], match["action"]
+        if re.fullmatch(r"又.{1,2}又.{1,2}", match["repeat"] + action):
+            return match[0]  # Parallel description, as in 又高又大.
+        if repeated_action_supported(actor, action, current_quotes):
+            return match[0]
+        return actor + action
+
+    return REPEATED_OBSERVATION.sub(ground, reply)
 
 
 def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool = True,
             child_mentioned_phrase: bool | None = None, child_text: str = "",
-            story_quotes: tuple[str, ...] = ()) -> Outcome:
+            story_quotes: tuple[str, ...] = (), current_page_quotes: tuple[str, ...] | None = None) -> Outcome:
     try:
         if len(upstream.text.encode()) > 4096:
             raise ValueError("draft budget")
@@ -472,20 +523,21 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
                 if _line(grounded, MAX_REPLY_CHARS) and not unsafe(grounded):
                     return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
         return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
-    grounded = ground_repeated_observation(child_text, reply, story_quotes)
-    if grounded != reply:
-        return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
+    current_quotes = story_quotes if current_page_quotes is None else current_page_quotes
+    grounded = ground_repeated_observation(child_text, reply, current_quotes)
     # Keep the spans aligned so any surviving reply comes verbatim from the draft.
-    attributed = QUESTION_QUOTE.sub(lambda quote: "述" * len(quote[0]), reply)
+    attributed = QUESTION_QUOTE.sub(lambda quote: "述" * len(quote[0]), grounded)
     for piece in re.finditer(r"[^。！？!?；;]+[？?！!]*", attributed):
         clause = piece[0].strip().lstrip("，,：: ")
         hidden_question = HIDDEN_ASK.match(clause) and not REFLECTIVE_EXCLAMATION.fullmatch(clause)
         if not BACKCHANNEL.fullmatch(clause) and (re.search(r"[?？]", clause) or hidden_question):
-            body = reply[:piece.start()].rstrip()
+            body = grounded[:piece.start()].rstrip()
             if (not attributed[piece.end():].strip("。！？!? ")
                     and body.endswith(("。", "！", ".", "!")) and _complete_reply(body)):
                 return Outcome(body, decision="REPLY_ONLY", reason="QUESTION_FORMAT", upstream=upstream)
             return fallback("QUESTION_FORMAT", upstream=upstream)
+    if grounded != reply:
+        return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
     if action == "ASK_FOLLOWUP" and (
         not allow_followup or not _line(followup, 60) or not _complete_reply(followup)
         or not re.fullmatch(r"[^。！？!?；;]+[?？]", followup.strip())
@@ -541,7 +593,10 @@ class YayaAgent:
 
     def reading_context(self, db, row, input_text, arrival, questions):
         credential = self.settings.model.model_api_key if self.settings.model else None
-        context = reading_context(db, row, input_text, arrival, questions, credential=credential)
+        consent = ledger.input_consent(db, row["profile_id"]) if self.settings.mode != "off" else None
+        history_since = (consent["granted_at"] or 0) if consent else 0
+        context = reading_context(db, row, input_text, arrival, questions, credential=credential,
+                                  history_since=history_since)
         if (context.allow_provider and self.settings.mode != "off"
                 and not ledger.input_consent_active(db, row["profile_id"])):
             return replace(context, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED")
@@ -659,7 +714,9 @@ class YayaAgent:
                                    if "earlierChildPhrase" in context.material else None)
                 outcome = project(reply, context.previous_questions, allow_followup=allow_followup,
                                   child_mentioned_phrase=child_mentioned,
-                                  child_text=text, story_quotes=quotes)
+                                  child_text=text, story_quotes=quotes,
+                                  current_page_quotes=context.current_page_quotes
+                                  if context.current_page_quotes is not None else tuple(context.material["currentQuotes"]))
         except ServiceError as exc:
             outcome = fallback(ERROR_CODES.get(exc.code, "DEPENDENCY_UNAVAILABLE"), upstream=usage)
         except asyncio.CancelledError:

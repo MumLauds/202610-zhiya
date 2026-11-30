@@ -146,6 +146,31 @@ def test_child_repetition_is_not_confirmation_from_the_book(child, quotes, draft
     assert outcome.decision == ("UNCHANGED" if draft == expected else "REPLY_ONLY")
 
 
+@pytest.mark.parametrize(("current", "older", "draft", "expected"), [
+    (("小鹿敲了一下木盒。",), (), "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。",), ("小熊又推开了门。",), "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。过了一会儿，它又敲了一下木盒。",), (),
+     "小鹿又敲了一下木盒。", "小鹿又敲了一下木盒。"),
+    (("小鹿敲了两下木盒。",), (), "小鹿又敲了一下木盒。", "小鹿又敲了一下木盒。"),
+    (("小鹿敲了一下木盒。", "小熊也敲了一下木盒。", "小熊又敲了一下木盒。"), (),
+     "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。", "小鹿又敲了一下铁盒。"), (),
+     "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。", "小熊敲了一下铁盒。", "它又敲了一下。"), (),
+     "它又敲了一下木盒。", "它敲了一下木盒。"),
+    (("小鹿敲了一下木盒。", "小熊敲了一下铁盒。", "它又敲了一下木盒。"), (),
+     "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
+    (("小鹿敲了一下木盒。",), ("小鹿又敲了一下木盒。",),
+     "咚，小鹿又敲了一下木盒。", "咚，小鹿敲了一下木盒。"),
+])
+def test_repeated_action_requires_same_actor_action_and_object_on_current_page(current, older, draft, expected):
+    outcome = project(
+        ModelReply(json.dumps({"reply": draft, "next_action": "RESPOND"})), (),
+        child_text="又一下！", story_quotes=(*current, *older), current_page_quotes=current,
+    )
+    assert outcome.reply == expected
+
+
 def test_protocol_only_projects_complete_safe_response():
     reply = "小兔把雨伞打开了。"
     draft = {"reply": reply, "next_action": "ASK_FOLLOWUP", "followup_question": "伞是什么颜色？"}
@@ -331,10 +356,11 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
             INSERT INTO story_versions VALUES (11,NULL),(12,NULL);
             CREATE TABLE story_pages (version_id INTEGER, page_no INTEGER, body_text TEXT);
             CREATE TABLE interaction_events (id INTEGER, session_id INTEGER, version_id INTEGER, page_no INTEGER,
-                                             event_type TEXT, result_status TEXT, response_json TEXT, input_text TEXT);
+                                             event_type TEXT, result_status TEXT, response_json TEXT, input_text TEXT,
+                                             created_at INTEGER DEFAULT 0);
             INSERT INTO story_pages VALUES (11,1,'松鼠打开信箱。'), (11,2,'松鼠轻轻放好信。'),
                                            (11,3,'纸风车开始转动。'), (12,1,'其他绘本的猫。');
-            INSERT INTO interaction_events VALUES
+            INSERT INTO interaction_events (id,session_id,version_id,page_no,event_type,result_status,response_json,input_text) VALUES
                 (1, 1, 11, 1, 'STARTED', 'SUCCESS', '{}', NULL),
                 (2, 2, 11, 3, 'PAGE_CHANGED', 'SUCCESS', '{}', NULL),
                 (3, 1, 12, 1, 'PAGE_CHANGED', 'SUCCESS', '{}', NULL),
@@ -343,7 +369,9 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
                 (6, 2, 11, 2, 'ANSWER', 'SUCCESS', '{"data":{"agentReceipt":{"version":"2.0","state":"PAUSE","action":"PAUSE"}}}', NULL),
                 (7, 1, 11, 2, 'ANSWER', 'SUCCESS', '{"data":{"agentReceipt":{"version":"2.0","state":"LISTEN","action":"LISTEN"}}}', NULL);
         """)
-        db.executemany("INSERT INTO interaction_events VALUES (?, ?, ?, ?, 'ANSWER', 'SUCCESS', ?, ?)", [
+        db.executemany("""INSERT INTO interaction_events
+            (id,session_id,version_id,page_no,event_type,result_status,response_json,input_text)
+            VALUES (?, ?, ?, ?, 'ANSWER', 'SUCCESS', ?, ?)""", [
             (8, 1, 11, 2, json.dumps({"data": {"agentReceipt": {
                 "version": "2.0", "state": "CONTINUE", "action": "RESPOND", "decision": "UNCHANGED"},
                 "replyText": "叶子添上小翅膀就像一架小小飞船。"}}, ensure_ascii=False), "我想给叶子装两扇小翅膀。"),
@@ -366,7 +394,9 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
             response = {"data": {"agentReceipt": {"version": "2.0", "state": state,
                                                    "action": action, "decision": decision},
                                  "replyText": "技术回退正文。" if decision == "FALLBACK" else "嗯。"}}
-            db.execute("INSERT INTO interaction_events VALUES (?, 1, 11, 2, 'ANSWER', 'SUCCESS', ?, ?)",
+            db.execute("""INSERT INTO interaction_events
+                (id,session_id,version_id,page_no,event_type,result_status,response_json,input_text)
+                VALUES (?, 1, 11, 2, 'ANSWER', 'SUCCESS', ?, ?)""",
                        (idx, json.dumps(response), "这是小气球。" if decision == "FALLBACK" else None))
         resumable_source = reading_context(db, row, "那个小气球是我说的还是小熊说的？", 5, ())
         resumed = reading_context(db, row, "好了，就刚才那一下。", 5, ())
@@ -389,6 +419,62 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     assert resumable_source.material["earlierChildPhrase"] is None
     assert "技术回退正文" not in json.dumps(resumed.material, ensure_ascii=False)
     assert "listeningState" not in revisited.material
+
+
+@pytest.mark.parametrize(("location", "expected"), [
+    ("recent", "小被子"),
+    ("older", "小被子"),
+    ("assistant", None),
+    ("fallback", None),
+    ("fallback_receipt", None),
+    ("failed", None),
+    ("blocked", None),
+    ("other_page", None),
+    ("other_session", None),
+    ("other_version", None),
+    ("previous_visit", None),
+    ("before_consent", None),
+])
+def test_idea_attribution_searches_only_confirmed_child_turns_on_current_visit(location, expected):
+    row = {"id": 1, "version_id": 11, "current_page_no": 2, "carried_prefix_page_count": 0,
+           "source_type": "LIBRARY", "profile_id": 4}
+    question = "那个小被子是我说的还是小熊说的？"
+
+    def receipt(reply, *, decision="UNCHANGED", action="RESPOND"):
+        return json.dumps({"data": {"replyText": reply, "agentReceipt": {
+            "version": "2.0", "state": "CONTINUE", "decision": decision, "action": action,
+        }}})
+
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.executescript("""
+            CREATE TABLE story_versions (id INTEGER, source_ref TEXT);
+            INSERT INTO story_versions VALUES (11,NULL);
+            CREATE TABLE story_pages (version_id INTEGER, page_no INTEGER, body_text TEXT);
+            INSERT INTO story_pages VALUES (11,2,'小熊看向窗外。');
+            CREATE TABLE interaction_events (id INTEGER, session_id INTEGER, version_id INTEGER, page_no INTEGER,
+                event_type TEXT, result_status TEXT, response_json TEXT, input_text TEXT, created_at INTEGER);
+            INSERT INTO interaction_events VALUES (5, 1, 11, 2, 'PAGE_CHANGED', 'SUCCESS', '{}', NULL, 5);
+        """)
+        db.executemany("INSERT INTO interaction_events VALUES (?, 1, 11, 2, 'ANSWER', 'SUCCESS', ?, ?, ?)", [
+            (number, receipt("小熊看着窗户。"), "看看窗户。", number) for number in range(8, 14)
+        ])
+        turn_id = {"recent": 14, "previous_visit": 4}.get(location, 6)
+        status = {"failed": "FAILED", "fallback": "FALLBACK"}.get(location, "SUCCESS")
+        decision = "FALLBACK" if location in {"fallback", "fallback_receipt"} else "UNCHANGED"
+        action = "HANDOFF" if location == "blocked" else "RESPOND"
+        old_input = "我觉得黄色叶子可以当一床小被子。"
+        db.execute("INSERT INTO interaction_events VALUES (?, ?, ?, ?, 'ANSWER', ?, ?, ?, ?)", (
+            turn_id, 2 if location == "other_session" else 1, 12 if location == "other_version" else 11,
+            1 if location == "other_page" else 2, status,
+            receipt("你看到小被子呀。" if location == "assistant" else "我听见啦。", decision=decision, action=action),
+            None if location == "assistant" else old_input,
+            5 if location == "before_consent" else turn_id,
+        ))
+        after = reading_context(db, row, question, 5, (), history_since=6)
+    assert after.material["earlierChildPhrase"] == expected
+    assert len(after.material["recentActions"]) == 4
+    assert old_input not in json.dumps(after.material, ensure_ascii=False)
 
 
 def test_local_guidance_uses_current_safe_excerpt_and_fixed_child_question():

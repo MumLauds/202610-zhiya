@@ -414,20 +414,24 @@ def test_yaya2_child_session_keeps_reviewed_short_answer_contract(child_guidance
     mock_turn.assert_not_called()
 
 
-@pytest.mark.parametrize("child_mentioned", [False, True], ids=["C4", "NC09"])
-def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch, child_mentioned):
+@pytest.mark.parametrize("case", ["C4", "NC09", "long-history", "regranted"])
+def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch, case):
     from app.db import yaya_agent as yaya_db
+    from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
     from app.services.yaya_agent import YayaAgent
     from app.services.yaya_agent_config import MODEL, YayaSettings
 
     client, headers, path, sid = started_session
     book_imagination = "小兔想象黄色叶子是一床小被子。"
-    if child_mentioned:
+    child_mentioned = case in {"NC09", "long-history"}
+    if case != "C4":
         page_text = "小兔想象一片黄色叶子是一床小被子。"
         history = [("我也觉得它是小被子。", "你也把那片叶子当成可以盖的小被子呀。")]
         question = "那个小被子是我说的还是小兔说的？"
         draft = "你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。"
-        expected = draft
+        expected = draft if child_mentioned else "书里写的是「小兔想象一片黄色叶子是一床小被子」。"
+        if case == "long-history":
+            history.extend([("我还想继续看。", "我们继续看这片叶子呀。")] * 5)
     else:
         page_text = "小浣熊穿着橙色雨鞋。小鹿把玻璃珠放进木盒。" + book_imagination
         history = [
@@ -463,6 +467,23 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
         url = f"/api/v1/reading-sessions/{sid}/events"
         revision = 1
         for turn, (child_text, reply) in enumerate([*history, (question, expected)], 1):
+            if case == "regranted" and turn == len(history) + 1:
+                consent_url = f"/api/v1/child-profiles/{profile}/yaya-consent"
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute("UPDATE interaction_events SET created_at=created_at-1000 WHERE session_id=?", (sid,))
+                revoked = client.delete(consent_url, headers=headers)
+                assert revoked.json()["data"]["status"] == "NOT_GRANTED"
+                denied = client.post(url, headers=headers, json={
+                    "eventType": "ANSWER", "pageNumber": 1, "expectedRevision": revision,
+                    "clientEventId": "source-revoked", "inputText": question,
+                })
+                assert denied.json()["data"]["agentReceipt"]["reason"] == "PROFILE_CONSENT_REQUIRED"
+                assert len(contexts) == len(history)
+                revision = denied.json()["data"]["revision"]
+                granted = client.put(consent_url, headers=headers, json={
+                    "confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION,
+                })
+                assert granted.json()["data"]["status"] == "ACTIVE"
             response = client.post(url, headers=headers, json={
                 "eventType": "ANSWER", "pageNumber": 1, "expectedRevision": revision,
                 "clientEventId": f"source-{turn}", "inputText": child_text,
@@ -472,7 +493,12 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
             assert data["replyText"] == reply
             revision = data["revision"]
         assert len(contexts) == len(history) + 1
-        assert history[-1][1] in contexts[-1]["recentAssistantReplies"]
+        if case == "regranted":
+            assert "recentAssistantReplies" not in contexts[-1]
+        else:
+            assert history[-1][1] in contexts[-1]["recentAssistantReplies"]
+        if case == "long-history":
+            assert history[0][1] not in contexts[-1]["recentAssistantReplies"]
         assert contexts[-1].get("earlierChildPhrase") == ("小被子" if child_mentioned else None)
         assert data["agentReceipt"]["decision"] == ("UNCHANGED" if child_mentioned else "REPLY_ONLY")
         assert data["agentReceipt"]["reason"] is None
