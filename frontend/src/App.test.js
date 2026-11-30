@@ -100,6 +100,39 @@ it('restores the server account ID and session list on a direct bookshelf visit'
   expect(listReadingSessions).toHaveBeenCalledOnce()
 })
 
+it('previews, saves and resets a guardian avatar in the account scope', async () => {
+  localStorage.setItem('zhiya.guardianAvatar.2', 'whale')
+  await open('account/profile')
+  const edit = () => wrapper.get('.family-profile-avatar-actions button')
+  const options = () => wrapper.findAll('.guardian-avatar-options button')
+  const modalButton = (label) => wrapper.get('[role=dialog]').findAll('button').find(button => button.text() === label)
+
+  expect(wrapper.find('.site-header .guardian-avatar-preset').exists()).toBe(false)
+  await edit().trigger('click')
+  expect(options()).toHaveLength(7)
+  await options()[1].trigger('click')
+  expect(wrapper.get('.guardian-avatar-preview .guardian-avatar-preset').exists()).toBe(true)
+  expect(wrapper.find('.site-header .guardian-avatar-preset').exists()).toBe(false)
+  await modalButton('取消').trigger('click')
+  expect(localStorage.getItem('zhiya.guardianAvatar.1')).toBeNull()
+
+  await edit().trigger('click')
+  await options()[1].trigger('click')
+  await modalButton('保存头像').trigger('click')
+  expect(localStorage.getItem('zhiya.guardianAvatar.1')).toBe('bear')
+  expect(wrapper.get('.site-header .guardian-avatar-preset').exists()).toBe(true)
+  expect(wrapper.get('.account-person .guardian-avatar-preset').exists()).toBe(true)
+  expect(wrapper.get('.family-profile-avatar-actions .guardian-avatar-preset').exists()).toBe(true)
+
+  await edit().trigger('click')
+  expect(options()[1].attributes('aria-pressed')).toBe('true')
+  await options()[6].trigger('click')
+  await modalButton('保存头像').trigger('click')
+  expect(localStorage.getItem('zhiya.guardianAvatar.1')).toBeNull()
+  expect(localStorage.getItem('zhiya.guardianAvatar.2')).toBe('whale')
+  expect(wrapper.find('.site-header .guardian-avatar-preset').exists()).toBe(false)
+})
+
 it('opens cold-start book details after identity verification while the bookshelf restores', async () => {
   const releaseSecondPage = holdBookshelfPage(2)
   let verifyIdentity

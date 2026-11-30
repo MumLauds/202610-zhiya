@@ -378,6 +378,8 @@ body[data-view="account"] .avatar-button,
 .family-profile-main { display: grid; gap: 14px; }
 .family-space .family-profile-row { display: grid; grid-template-columns: minmax(86px, .45fr) minmax(0, 1fr); align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--family-line); overflow-wrap: anywhere; }
 .family-profile-row input { width: 100%; min-width: 0; border: 1px solid #ded6c8; border-radius: 9px; min-height: 40px; padding: 7px 10px; background: #faf6ee; color: var(--family-ink); }
+.family-profile-avatar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.family-space .family-avatar-message { margin-block: 0 8px; color: var(--family-green); font-size: .85rem; }
 
 .family-space .plan-form { display: block; }
 .family-plan-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }

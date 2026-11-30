@@ -1,9 +1,11 @@
 <script setup>
 import { computed } from 'vue'
+import GuardianAvatar from './GuardianAvatar.vue'
 
 const props = defineProps({
   route: { type: Object, required: true },
   auth: { type: Object, required: true },
+  guardianAvatar: { type: String, default: '' },
 })
 
 const emit = defineEmits(['navigate'])
@@ -54,8 +56,13 @@ function current(path) {
       </nav>
       <div class="header-spacer" />
       <button class="avatar-button" type="button" aria-label="打开账号" @click="emit('navigate', auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/storybooks' : 'account/overview') : 'auth')">
-        {{ auth.nickname?.slice(0, 1) || '知' }}
+        <GuardianAvatar :avatar="guardianAvatar" :nickname="auth.nickname" />
       </button>
     </div>
   </header>
 </template>
+
+<style scoped>
+.avatar-button { padding: 0; }
+.avatar-button > .guardian-avatar { width: 100%; height: 100%; }
+</style>

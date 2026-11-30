@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted } from 'vue'
+import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import AuthPage from './pages/AuthPage.vue'
 import HomePage from './pages/HomePage.vue'
@@ -10,6 +10,7 @@ import AccountPage from './pages/AccountPage.vue'
 import ChildModePage from './pages/ChildModePage.vue'
 import { activeProfile, totals, zhiya, zhiyaActions } from './stores/useZhiya'
 import { mapApiBook } from './data/preview'
+import { guardianAvatarKey, readGuardianAvatar, storeGuardianAvatar } from './data/guardianAvatar'
 
 const loadingPage = { render: () => h('p', { role: 'status' }, '正在载入页面…') }
 const unavailablePage = { render: () => h('p', { role: 'alert' }, '页面加载失败，请刷新重试。') }
@@ -18,6 +19,21 @@ const WorkshopPage = defineAsyncComponent({ loader: () => import('./pages/Worksh
 const state = zhiya
 const publicSite = import.meta.env.MODE === 'public'
 const mobileAccountEntry = new URLSearchParams(window.location.search).get('entry') === 'mobile'
+const avatarKey = computed(() => state.auth.authenticated && state.auth.role === 'GUARDIAN' ? guardianAvatarKey(state.auth.accountId) : null)
+const guardianAvatar = ref('')
+watch(avatarKey, key => { guardianAvatar.value = readGuardianAvatar(key) }, { immediate: true })
+
+function saveGuardianAvatar(avatar) {
+  if (state.auth.status !== 'authenticated' || !storeGuardianAvatar(avatarKey.value, avatar)) return false
+  guardianAvatar.value = avatar
+  return true
+}
+
+function syncGuardianAvatar(event) {
+  if (event.storageArea === localStorage && (event.key === null || event.key === avatarKey.value)) {
+    guardianAvatar.value = readGuardianAvatar(avatarKey.value)
+  }
+}
 const selectedBook = computed(() =>
   state.books.find((book) => book.id === state.selectedBookId) || state.books[0] || null,
 )
@@ -50,6 +66,7 @@ onMounted(() => {
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('focus', zhiyaActions.refreshIdentity)
   window.addEventListener('storage', zhiyaActions.syncStoredIdentity)
+  window.addEventListener('storage', syncGuardianAvatar)
   zhiyaActions.bootstrap()
 })
 
@@ -57,6 +74,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('focus', zhiyaActions.refreshIdentity)
   window.removeEventListener('storage', zhiyaActions.syncStoredIdentity)
+  window.removeEventListener('storage', syncGuardianAvatar)
 })
 </script>
 
@@ -78,6 +96,7 @@ onBeforeUnmount(() => {
       v-if="!publicSite || state.auth.authenticated"
       :route="state.route"
       :auth="state.auth"
+      :guardian-avatar="guardianAvatar"
       @navigate="zhiyaActions.navigate"
     />
 
@@ -182,6 +201,8 @@ onBeforeUnmount(() => {
       v-else-if="state.route.name === 'account'"
       :section="state.route.section"
       :auth="state.auth"
+      :guardian-avatar="guardianAvatar"
+      :save-guardian-avatar-action="avatarKey ? saveGuardianAvatar : undefined"
       :profiles="state.profiles"
       :profiles-error="state.profilesError"
       :profiles-loading="state.profilesLoading"

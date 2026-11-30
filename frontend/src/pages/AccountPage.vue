@@ -2,6 +2,8 @@
 import { vModalFocus } from '../components/modalFocus'
 import AccountIcon from '../components/AccountIcon.vue'
 import AccountReadingCard from '../components/AccountReadingCard.vue'
+import GuardianAvatar from '../components/GuardianAvatar.vue'
+import GuardianAvatarDialog from '../components/GuardianAvatarDialog.vue'
 import YayaConsentPanel from '../components/YayaConsentPanel.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
@@ -13,6 +15,8 @@ import { countReadPages } from '../data/readingProgress'
 const props = defineProps({
   section: { type: String, default: 'overview' },
   auth: { type: Object, required: true },
+  guardianAvatar: { type: String, default: '' },
+  saveGuardianAvatarAction: Function,
   profiles: { type: Array, default: () => [] },
   profilesError: { type: String, default: '' },
   profilesLoading: { type: Boolean, default: false },
@@ -41,6 +45,8 @@ const props = defineProps({
 
 const emit = defineEmits(['navigate', 'detail', 'select-profile', 'sign-out', 'reload-sessions', 'more-sessions', 'reload-books', 'more-books', 'reload-recommendations'])
 const editing = ref(false)
+const avatarEditing = ref(false)
+const avatarMessage = ref('')
 const saving = ref(false)
 const saveError = ref('')
 const deleteTarget = ref(null)
@@ -56,6 +62,21 @@ const shelfQuery = ref('')
 const shelfOrder = ref('recent')
 const favorites = ref([])
 const favoritesError = ref('')
+
+watch(() => props.section, () => {
+  avatarEditing.value = false
+  avatarMessage.value = ''
+})
+
+function openAvatarEditor() {
+  avatarMessage.value = ''
+  avatarEditing.value = true
+}
+
+function avatarSaved() {
+  avatarEditing.value = false
+  avatarMessage.value = '头像已保存在当前浏览器。'
+}
 
 const sectionInfo = {
   overview: ['个人中心首页', '记录阅读足迹，陪伴孩子在故事中发现更大的世界。'],
@@ -353,7 +374,7 @@ async function confirmDelete() {
       <aside class="account-sidebar">
         <a v-if="mobileEntry" class="family-mobile-return" href="/mobile.html#profile">返回移动阅读端</a>
         <div class="account-person">
-          <div class="account-avatar">{{ auth.nickname?.slice(0, 1) || '知' }}</div>
+          <GuardianAvatar class="account-avatar" :avatar="guardianAvatar" :nickname="auth.nickname" />
           <div>
             <strong>{{ auth.nickname || '知芽家长' }}</strong>
             <small v-if="auth.accountId">账号 ID {{ auth.accountId }}</small>
@@ -612,8 +633,16 @@ async function confirmDelete() {
               <section class="account-card profile-form">
                 <div class="account-card-head"><div><h2><AccountIcon name="user" />基本信息</h2><p>家长头像和昵称用于标识当前阅读空间。</p></div></div>
                 <div class="family-profile-row">
-                  <span>家长头像</span><div class="account-avatar" aria-hidden="true">{{ auth.nickname?.slice(0, 1) || '知' }}</div>
+                  <span>家长头像</span>
+                  <div class="family-profile-avatar-actions">
+                    <GuardianAvatar class="account-avatar" :avatar="guardianAvatar" :nickname="auth.nickname" />
+                    <button v-if="saveGuardianAvatarAction" class="secondary" type="button" aria-haspopup="dialog"
+                            :disabled="auth.status === 'signing-out'" @click="openAvatarEditor">
+                      <AccountIcon name="edit" />更换头像
+                    </button>
+                  </div>
                 </div>
+                <p v-if="avatarMessage" class="family-avatar-message" role="status">{{ avatarMessage }}</p>
                 <label class="family-profile-row"><span>家长昵称</span><input :value="auth.nickname" readonly></label>
               </section>
               <section class="account-card profile-form">
@@ -648,6 +677,9 @@ async function confirmDelete() {
       </section>
     </div>
 
+    <GuardianAvatarDialog v-if="section === 'profile' && avatarEditing && saveGuardianAvatarAction" :key="auth.accountId"
+                          :avatar="guardianAvatar" :nickname="auth.nickname" :save="saveGuardianAvatarAction"
+                          @close="avatarEditing = false" @saved="avatarSaved" />
     <div v-if="section === 'children' && editing" class="modal-backdrop" @click.self="!saving && (editing = false)">
       <section v-modal-focus="() => { if (!saving) editing = false }" class="modal-card family-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-child-title">
         <form class="profile-form" @submit.prevent="saveProfile">
