@@ -415,8 +415,15 @@ def list_sessions(request: Request, page: int = Query(default=1, ge=1, le=MAX_ID
                 " ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?",
                 (owner, owner, owner, pageSize, offset),
             ).fetchall()
-            return {"data": {"items": [session_object(row) for row in rows],
-                             "page": page, "pageSize": pageSize}, "requestId": request.state.request_id}
+            items = [
+                session_object(row) | {
+                    "createdAt": iso_utc(row["created_at"]),
+                    "startedAt": iso_utc(row["started_at"]) if row["started_at"] is not None else None,
+                    "endedAt": iso_utc(row["ended_at"]) if row["ended_at"] is not None else None,
+                }
+                for row in rows
+            ]
+            return {"data": {"items": items, "page": page, "pageSize": pageSize}, "requestId": request.state.request_id}
     except sqlite3.Error:
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用", retryable=True)
 

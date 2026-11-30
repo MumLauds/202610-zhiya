@@ -86,7 +86,7 @@ describe('forms wait for completion', () => {
     })
     for (const [index, card] of wrapper.findAll('.child-card').entries()) {
       const label = '档案 #' + profiles[index].childProfileId
-      expect(card.text()).toContain(label)
+      expect(card.text()).toContain('档案编号 · #' + profiles[index].childProfileId)
       await card.get('button.danger').trigger('click')
       const dialog = wrapper.get('[role="dialog"]')
       expect(dialog.text()).toContain(label)
@@ -109,7 +109,7 @@ describe('forms wait for completion', () => {
       saveProfileAction: vi.fn(),
       deleteSessionAction: remove,
     })
-    expect(wrapper.get('.recent-item').text()).toContain('浏览 1 页')
+    expect(wrapper.get('.family-history-table tbody tr').text()).toContain('1 页')
     await wrapper.findAll('button').find((button) => button.text() === '删除记录').trigger('click')
     await wrapper.findAll('button').find((button) => button.text().includes('确认删除')).trigger('click')
     expect(remove).toHaveBeenCalledWith(7)
@@ -138,8 +138,8 @@ describe('forms wait for completion', () => {
     })
     const deleteButtons = wrapper.findAll('button').filter((button) => button.text() === '删除记录')
     expect(deleteButtons).toHaveLength(5)
-    expect(wrapper.text()).toContain('阅读记录 #10')
-    expect(wrapper.text()).toContain('阅读记录 #6')
+    expect(wrapper.get('.family-history-table tbody').text()).toContain('#10')
+    expect(wrapper.get('.family-history-table tbody').text()).toContain('#6')
     await deleteButtons[4].trigger('click')
     expect(wrapper.get('[role="dialog"]').text()).toContain('阅读记录 #6')
   })
@@ -239,7 +239,7 @@ describe('account display labels', () => {
     expect(wrapper.get('.child-card').text()).toContain('4–5 岁')
     for (const section of ['overview', 'growth']) {
       await wrapper.setProps({ section })
-      const labels = wrapper.findAll(section === 'overview' ? '.account-reading-card' : '.recent-item').map(item => item.text())
+      const labels = wrapper.findAll(section === 'overview' ? '.account-reading-card' : '.family-history-table tbody tr').map(item => item.text())
       const expected = ['未开始', '阅读中', '已完成', '已中断']
       expect(labels).toHaveLength(section === 'overview' ? 3 : 4)
       for (const [index, label] of expected.slice(0, labels.length).entries()) {

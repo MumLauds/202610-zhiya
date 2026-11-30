@@ -1486,7 +1486,10 @@
               "mode": "PARENT_CHILD",
               "status": "CREATED",
               "revision": 0,
-              "expiresAt": null
+              "expiresAt": null,
+              "createdAt": "2025-01-23T12:15:00.000Z",
+              "startedAt": null,
+              "endedAt": null
             }
           ],
           "page": 1,
