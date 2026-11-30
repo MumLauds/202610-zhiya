@@ -68,7 +68,7 @@
 | API-008 绘本列表 | 可选查询 `ageBand`、`topic`、`scope=mine`、`page`、`pageSize`。页码默认 1，每页默认 20、最多 50 | 200，`items` 为绘本版本对象数组，附 `page`、`pageSize` |
 | API-009 绘本详情 | 路径 `version_id`，无请求体 | 200，绘本版本对象 |
 | API-011 创建共读会话 | `childProfileId`、`storyVersionId`、`mode=PARENT_CHILD` 必填。续写切换参数见下文 | 201，普通会话为 `CREATED`、`revision=0`，切换后的会话为 `IN_PROGRESS`、`revision=1` |
-| API-012 会话列表 | 可选 `page`、`pageSize`，规则同 API-008 | 200，`items` 为会话对象数组，附 `page`、`pageSize` |
+| API-012 会话列表 | 可选 `page`、`pageSize`，规则同 API-008 | 200，`items` 为会话对象数组，按创建时间倒序，附 `page`、`pageSize`。列表项包含 UTC ISO 8601 时间 `createdAt`、`startedAt`、`endedAt`，未开始或未结束的对应字段为 `null` |
 | API-013 读取或恢复会话 | 路径 `session_id`。可选查询 `view` 默认为 `reading`。家长可选 `deletion-status` 核对删除结果 | 默认返回 200 及 `session`、`events`、`report`，未生成小结时 `report=null`。删除核对返回 200 及布尔值 `data.exists`，响应带 `Cache-Control: no-store` |
 | API-015 开始与翻页 | 路径 `session_id`。必填 `eventType=STARTED/PAGE_CHANGED`、`pageNumber`、`expectedRevision`、`clientEventId`（1～64 字符） | 首次 201，`interactionEventId`、更新后的 `revision`。同键成功重放 200 |
 | API-019 结束 | 路径 `session_id`。必填 `reason=USER_FINISH`、`expectedRevision`、`clientEventId`（1～64 字符） | 首次和成功重放均为 200，`session`、`report` |
@@ -180,6 +180,10 @@ API-008/009 返回已授权的续写版本时，儿童可以读取页面和已�
 API-025 默认选择覆盖整个请求年龄段的授权模板，按新增页数配图，可提供相同数量插画的模板优先匹配主题。使用自定义媒体目录时，续写遇到模板不足或单张文件暂不可读，对应新增页的 `imageRef` 返回 null，其余可用插画保留。生成时固定图片内容，API-025 新草稿的 `coverRef` 指向第一张可用的内页资源键，无可用图片时为 null。家长可通过 API-024 预览本人待审核原创草稿的封面和内页，API-026 批准时沿用固定图片。续写草稿的封面可能引用已冻结的前文图，批准后返回目标版本的资源键。旧草稿首次预览某页时固定该页插画，批准时核对整本并固定其余页。若生成时已返回资源键的插画暂时缺失，该页预览和整本批准返回可重试的 503，其他可用页仍可预览。素材恢复后可重试原操作。成功生成请求的同键重放也会检查目标版本，已撤回时返回 404 `RESOURCE_NOT_FOUND`。
 
 已确认的 FR-19 可选扩展见 [DCL-033](../standards/design-change-log.md)。家长可在 API-025 提交可选布尔字段 `generateIllustrations: true`，为新增正文逐页生成 AI 插画。省略或传 false 时使用授权模板，同键摘要与历史模板请求保持兼容。续写前文的配图始终沿用已冻结的内容。
+
+创作工坊可通过 `GET /api/v1/health?includeIllustration=true` 读取 `data.illustration.status`。`AVAILABLE` 表示配置校验通过，已知的 Qwen 生图型号通过 `model` 返回。配置缺失或无效时返回 `NOT_CONFIGURED`。能力查询只读取配置，不调用供应商，响应禁用缓存。
+
+API-025 成功时在 `data.illustration` 记录新增页配图结果。`TEMPLATE` 表示使用默认模板，`AI_GENERATED` 表示 AI 插画成功，`FALLBACK` 的 `reason` 为 `NOT_CONFIGURED` 或 `PROVIDER_UNAVAILABLE`。降级保留通过检查的正文和已冻结的续写前文，新增页使用授权模板，草稿继续进入家长审核。同键重放返回原结果，不再次调用供应商。历史请求的回执可能没有这一字段。
 
 创作工坊的新绘本共用 API-025。省略 `creationMode` 或传 `QUICK` 时仍须提供 `topic`、`characters` 和 `scene`。传 `FREE` 时须提供去除首尾空白后 1～200 字符的 `creativeBrief`，可省略这三项。两种模式均可提交 `tone`（温暖、幽默、奇幻、冒险、宁静）和 `length`（`SHORT`、`STANDARD`）。短篇为单线 4 页或有分支 5 页，标准篇为 6 页。省略 `length` 沿用原页数规则。新增素材进入模型的用户上下文，与系统指令分开，参与输入检查和请求摘要。原续写请求沿用原规格和前文快照。
 

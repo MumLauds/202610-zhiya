@@ -124,6 +124,8 @@ it.each(['REVIEW_REQUIRED', 'ACTIVE'])('marks incomplete consent for review and 
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
     expect(panel.get('[role=status]').text()).toContain('授权记录需要核对，请联系管理员')
+    expect(panel.attributes('data-consent-state')).toBe('REVIEW_REQUIRED')
+    expect(panel.find('.consent-summary').exists()).toBe(false)
     expect(panel.find('.consent-details').exists()).toBe(false)
     await panel.get('.consent-manage').trigger('click')
     expect(panel.text()).toContain('撤回授权')
@@ -139,6 +141,7 @@ it.each(['REVIEW_REQUIRED', 'ACTIVE'])('marks incomplete consent for review and 
       method: 'DELETE',
     }))
     expect(panel.get('[role=status]').text()).toContain('未授权')
+    expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'DELETE'])
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
@@ -216,6 +219,90 @@ it('shows each child’s authorization state on its own card', async () => {
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
+  }
+})
+
+it('sorts dated reading records and keeps the missing-date and summary actions accurate', async () => {
+  const recent = new Date(Date.now() - 86_400_000).toISOString()
+  const earlier = new Date(Date.now() - 173_000_000).toISOString()
+  const base = { storyVersionId: 42, visitedPageNumbers: [1, 2] }
+  const wrapper = render('growth', {
+    sessions: [
+      { ...base, readingSessionId: 3, status: 'IN_PROGRESS', startedAt: recent },
+      { ...base, readingSessionId: 2, status: 'FINISHED', startedAt: earlier, endedAt: recent },
+      { ...base, readingSessionId: 1, status: 'INTERRUPTED' },
+    ],
+    books: [{ storyVersionId: 42, source: 'api', title: '小狐狸的雨伞', topics: ['自然'] }],
+    totals: { read: 1, pages: 6 },
+  })
+  const rows = () => wrapper.findAll('tbody tr')
+  try {
+    expect(wrapper.findAll('.stat-card strong').map(item => item.text())).toEqual(['3', '1', '1', '6'])
+    const distribution = wrapper.findAll('.family-bars li').map(row => [
+      row.attributes('data-reading-status'), row.get('progress').element.value, row.get('progress').element.max,
+    ])
+    expect(distribution).toEqual([['CREATED', 0, 3], ['IN_PROGRESS', 1, 3], ['FINISHED', 1, 3], ['INTERRUPTED', 1, 3]])
+    expect(wrapper.get('.family-growth-highlight').text()).toContain('近 7 天完成 1 次阅读')
+    expect(wrapper.get('.family-ranked-books').text()).toContain('小狐狸的雨伞')
+    expect(rows().map(row => row.find('time').exists() ? row.get('time').attributes('datetime') : null))
+      .toEqual([recent, earlier, null])
+    await wrapper.get('.family-sort-time').trigger('click')
+    expect(wrapper.get('th[aria-sort]').attributes('aria-sort')).toBe('ascending')
+    expect(rows().map(row => row.find('time').exists() ? row.get('time').attributes('datetime') : null))
+      .toEqual([earlier, recent, null])
+    await rows()[0].get('button.secondary').trigger('click')
+    expect(wrapper.emitted('navigate')).toEqual([['reader/2']])
+    expect(rows()[1].find('button.secondary').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('keeps tied reading highlights stable when the footprint table is sorted', async () => {
+  const sessions = [4, 3, 2, 1].map(id => ({
+    readingSessionId: id, storyVersionId: id, status: 'IN_PROGRESS', visitedPageNumbers: [1],
+    startedAt: new Date(2026, 10, id).toISOString(),
+  }))
+  const wrapper = render('growth', { sessions })
+  try {
+    const ranking = () => wrapper.findAll('.family-ranked-books li').map(row => row.text())
+    const before = ranking()
+    expect(before).toHaveLength(3)
+    await wrapper.get('.family-sort-time').trigger('click')
+    expect(ranking()).toEqual(before)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('uses the all-time completion count if any completion lacks its end time', () => {
+  const sessions = [
+    { readingSessionId: 1, storyVersionId: 42, status: 'FINISHED', endedAt: new Date().toISOString() },
+    { readingSessionId: 2, storyVersionId: 42, status: 'FINISHED' },
+  ]
+  const wrapper = render('growth', { sessions })
+  try {
+    const highlights = wrapper.get('.family-growth-highlight').text()
+    expect(highlights).toContain('已完成 2 次阅读')
+    expect(highlights).not.toContain('近 7 天')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('updates the seven-day completion count across local midnight', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 10, 27, 23, 59, 59))
+  const sessions = [{ readingSessionId: 1, storyVersionId: 42, status: 'FINISHED',
+    endedAt: new Date(2026, 10, 21, 12).toISOString() }]
+  const wrapper = render('growth', { sessions })
+  try {
+    expect(wrapper.get('.family-growth-highlight').text()).toContain('近 7 天完成 1 次阅读')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.get('.family-growth-highlight').text()).toContain('近 7 天完成 0 次阅读')
+  } finally {
+    wrapper.unmount()
+    vi.useRealTimers()
   }
 })
 

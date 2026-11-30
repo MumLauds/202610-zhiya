@@ -517,6 +517,7 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
     assert generated.status_code == 201, generated.text
     draft = generated.json()["data"]
     version = draft["storyVersionId"]
+    assert draft["illustration"] == {"status": "AI_GENERATED"}
     assert [page["imageSource"] for page in draft["pages"]] == ["AI_GENERATED"] * 4
     refs = [page["imageRef"] for page in draft["pages"]]
     assert refs == [f"asset-{version}-page-{page}" for page in range(1, 5)]
@@ -641,23 +642,29 @@ def test_generated_cover_matches_the_first_illustration_before_and_after_approva
     assert other.get(cover_url).status_code == 404
 
 
-def test_ai_illustration_failure_replays_without_creating_a_draft(cont_env, monkeypatch):
+@pytest.mark.parametrize(("mode", "illustration_reason"), [
+    ("QUICK", "NOT_CONFIGURED"), ("FREE", "NOT_CONFIGURED"), ("QUICK", "PROVIDER_UNAVAILABLE"),
+])
+def test_ai_illustration_fallback_preserves_story_and_replays(cont_env, monkeypatch, mode, illustration_reason):
     from app.services.image_generation import ImageGenerationError
 
-    client, _, db_path, _ = cont_env
+    client, other, db_path, _ = cont_env
     headers = {"X-CSRF-Token": client.cookies["zhiya_csrf"]}
-    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate")
-    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key")
+    configured = illustration_reason == "PROVIDER_UNAVAILABLE"
+    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate" if configured else "")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key" if configured else "")
     calls = []
+    pages = ["兔子到森林散步。", "它见到了松鼠。", "它们一同玩耍。", "它们回家了。"]
 
     class StoryModel:
         async def generate(self, request):
             calls.append("text")
-            return ModelGenerateResult(success=True, text=json.dumps({
-                "title": "森林里的朋友", "pages": ["兔子到森林散步。", "它见到了松鼠。", "它们一同玩耍。", "它们回家了。"],
-                "imageScenes": ["林间小径上的兔子", "树根旁相遇", "树下玩耍", "两只动物走向家门"],
-                "imageCast": [[], [], [], []],
-            }))
+            draft = {"title": "森林里的朋友", "pages": pages}
+            assert ("imageScenes" in request.system_prompt) is configured
+            if configured:
+                draft["imageScenes"] = ["林间小径上的兔子", "树根旁相遇", "树下玩耍", "两只动物走向家门"]
+                draft["imageCast"] = [[], [], [], []]
+            return ModelGenerateResult(success=True, text=json.dumps(draft))
 
     async def generate_images(settings, pages, **brief):
         calls.append("image")
@@ -667,14 +674,31 @@ def test_ai_illustration_failure_replays_without_creating_a_draft(cont_env, monk
     monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", generate_images)
     payload = {"ageBand": "AGE_4_5", "topic": "互助", "characters": ["小兔子"], "scene": "森林",
                "branching": False, "generateIllustrations": True, "clientRequestId": "ai-failure"}
-    for _ in range(2):
-        response = client.post("/api/v1/story-generations", headers=headers, json=payload)
-        assert response.status_code == 503, response.text
-        assert response.json()["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
-    assert calls == ["text", "image"]
+    if mode == "FREE":
+        payload = {"ageBand": "AGE_4_5", "creationMode": "FREE", "creativeBrief": "小兔和松鼠一起散步",
+                   "branching": False, "generateIllustrations": True, "clientRequestId": "ai-failure"}
+    first, replay = (client.post("/api/v1/story-generations", headers=headers, json=payload) for _ in range(2))
+    assert first.status_code == 201 and replay.status_code == 200, first.text
+    draft = first.json()["data"]
+    assert replay.json()["data"] == draft
+    assert draft["status"] == "PENDING_REVIEW"
+    assert draft["illustration"] == {"status": "FALLBACK", "reason": illustration_reason}
+    assert [page["text"] for page in draft["pages"]] == pages
+    assert all(page.get("imageSource") != "AI_GENERATED" for page in draft["pages"])
+    media_url = f"/api/v1/media/{draft['pages'][0]['imageRef']}"
+    original_image = client.get(media_url)
+    assert original_image.status_code == 200
+    assert other.get(media_url).status_code == 404
+    assert client.get(f"/api/v1/story-generations/{draft['storyVersionId']}").json()["data"]["status"] == "PENDING_REVIEW"
+    assert calls == (["text", "image"] if configured else ["text"])
     with closing(sqlite3.connect(db_path)) as db:
-        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone() == (1,)
-        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone() == (1,)
+        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone() == (2,)
+        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone() == (2,)
+        assert db.execute("SELECT status FROM request_executions WHERE client_request_id = 'ai-failure'").fetchall() == [("SUCCEEDED",)]
+    approved = client.post(f"/api/v1/story-versions/{draft['storyVersionId']}/approvals", headers=headers,
+                           json={"versionNumber": draft["versionNumber"], "reviewedAllBranches": True})
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["data"]["status"] == "APPROVED_PRIVATE"
 
 
 @pytest.mark.parametrize("scenes", [
@@ -810,10 +834,12 @@ def test_template_selection_prefers_topic_within_requested_age_band(band, topic)
     assert selected in [entry["assets"][:4] for entry in matching or eligible]
 
 
-@pytest.mark.parametrize(("licensed_count", "custom_root"), [(5, True), (2, True), (0, True), (5, False)],
-                         ids=["custom-complete", "custom-partial", "custom-empty", "default-complete"])
+@pytest.mark.parametrize(("licensed_count", "custom_root", "illustration_reason"), [
+    (5, True, None), (2, True, None), (0, True, None), (5, False, None),
+    (5, True, "NOT_CONFIGURED"), (5, True, "PROVIDER_UNAVAILABLE"),
+], ids=["custom-complete", "custom-partial", "custom-empty", "default-complete", "unconfigured", "provider-failed"])
 def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, monkeypatch, tmp_path,
-                                                                   licensed_count, custom_root):
+                                                                   licensed_count, custom_root, illustration_reason):
     from unittest.mock import AsyncMock
     from PIL import Image
     from app.services import story_media
@@ -845,9 +871,19 @@ def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, mo
         monkeypatch.setattr(story_media, name, catalog)
 
     model = AsyncMock()
-    model.generate.return_value = ModelGenerateResult(success=True, text=json.dumps({
+    draft_text = {
         "title": "一起散步", "pages": ["来到岔路口。", "走过树林。", "一起回家。"], "choices": ["走进树林", "去找朋友"],
-    }))
+    }
+    from app.services.image_generation import ImageGenerationError
+
+    configured = illustration_reason == "PROVIDER_UNAVAILABLE"
+    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate" if configured else "")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key" if configured else "")
+    image_provider = AsyncMock(side_effect=ImageGenerationError("provider unavailable"))
+    monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", image_provider)
+    if configured:
+        draft_text.update(imageScenes=["树下的小兔", "穿过树林的小兔", "门边的小兔"], imageCast=[[], [], []])
+    model.generate.return_value = ModelGenerateResult(success=True, text=json.dumps(draft_text))
     monkeypatch.setattr(client.app.state, "model_adapter", model)
     session = client.post("/api/v1/reading-sessions", headers=headers, json={
         "childProfileId": profile, "storyVersionId": 301, "mode": "PARENT_CHILD",
@@ -859,9 +895,13 @@ def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, mo
         assert advanced.status_code == 201
     request = {"sourceReadingSessionId": session, "expectedRevision": 3, "topic": "互助",
                "characters": ["小兔"], "scene": "树林", "branching": True, "clientRequestId": "short-templates"}
+    if illustration_reason:
+        request["generateIllustrations"] = True
     created = client.post("/api/v1/story-generations", headers=headers, json=request)
     assert created.status_code == 201, created.text
     draft = created.json()["data"]
+    assert draft["illustration"] == ({"status": "FALLBACK", "reason": illustration_reason}
+                                     if illustration_reason else {"status": "TEMPLATE"})
     assert [p["text"] for p in draft["pages"][:3]] == [f"v1第{n}页" for n in (1, 2, 3)]
     with closing(sqlite3.connect(db_path)) as db:
         new_rows = db.execute("SELECT image_ref, image_license_note FROM story_pages "
@@ -878,6 +918,7 @@ def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, mo
     assert all(p["imageRef"] is None for p in draft["pages"][3 + available:])
     assert client.post("/api/v1/story-generations", headers=headers, json=request).json()["data"] == draft
     model.generate.assert_awaited_once()
+    assert image_provider.await_count == int(configured)
     approved = client.post(f"/api/v1/story-versions/{draft['storyVersionId']}/approvals", headers=headers,
                            json={"versionNumber": draft["versionNumber"], "reviewedAllBranches": True})
     assert approved.status_code == 200, approved.text

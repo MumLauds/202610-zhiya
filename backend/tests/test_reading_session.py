@@ -6,9 +6,38 @@ from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
+from app.api.v1.auth import iso_utc
 from app.main import app
 
 from reading_fixtures import child_guidance_session, enter_child_mode, env, save_question, started_session
+
+
+def test_guardian_history_returns_session_timestamps_only_for_owned_sessions(started_session, env):
+    first, headers, path, sid = started_session
+    _, second, _ = env
+    url = "/api/v1/reading-sessions"
+    result = first.get(url)
+    assert result.status_code == 200
+    item, = result.json()["data"]["items"]
+    with closing(sqlite3.connect(path)) as db:
+        created, started = db.execute(
+            "SELECT created_at, started_at FROM reading_sessions WHERE id = ?", (sid,)
+        ).fetchone()
+    assert item["readingSessionId"] == sid
+    assert item["createdAt"] == iso_utc(created)
+    assert item["startedAt"] == iso_utc(started)
+    assert item["endedAt"] is None
+    assert second.get(url).json()["data"]["items"] == []
+
+    complete = first.post(f"{url}/{sid}/completions", headers=headers, json={
+        "reason": "USER_FINISH", "expectedRevision": item["revision"], "clientEventId": "history-finish",
+    })
+    assert complete.status_code == 200
+    updated, = first.get(url).json()["data"]["items"]
+    with closing(sqlite3.connect(path)) as db:
+        ended, = db.execute("SELECT ended_at FROM reading_sessions WHERE id = ?", (sid,)).fetchone()
+    assert updated["endedAt"] == iso_utc(ended)
+    assert updated["status"] == "FINISHED"
 
 
 def test_recommendations_filter_age_interests_and_access(env):

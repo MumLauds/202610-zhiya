@@ -161,8 +161,6 @@ def reserve_generation(request, payload, digest, image_settings: ImageSettings |
         )
         if replay is not None:
             return replay
-        if payload.generateIllustrations and image_settings is None:
-            return error(request, 503, "DEPENDENCY_UNAVAILABLE", "AI 插画服务尚未配置", retryable=True)
         prefix = []
         if source is not None:
             if source["status"] != "IN_PROGRESS" or source["revision"] != payload.expectedRevision:
@@ -224,7 +222,7 @@ def reserve_generation(request, payload, digest, image_settings: ImageSettings |
         return owner, token, new_images, source, carried_pages, total, decision
 
 
-async def generate_text(request, payload, source, carried_pages, total, decision):
+async def generate_text(request, payload, source, carried_pages, total, decision, *, include_illustrations):
     count = total - len(carried_pages)
     context = {
         "ageBand": source["age_band"] if source is not None else payload.ageBand,
@@ -246,7 +244,7 @@ async def generate_text(request, payload, source, carried_pages, total, decision
         '新增页数须精确等于 newPageCount。decisionPage 为 null 时 choices 为空。'
         '有决策页时恰有两个选项，第一个读下一页，第二个跳过下一页；两条路线随后汇合，均须能读懂结局。'
     )
-    if payload.generateIllustrations:
+    if include_illustrations:
         prompt += (
             '先确定故事主角，让所选具体角色担当主线，尊重自定义角色的物种和特征。'
             '全篇保持相同的称呼、物种、毛色、服饰和随身物件，续写沿用前文已有的角色设定。'
@@ -270,7 +268,7 @@ async def generate_text(request, payload, source, carried_pages, total, decision
             user_input="生成绘本文字草稿",
             timeout_seconds=60.0,
             max_output_token_budget=(request.app.state.model_settings.model_workshop_illustration_max_tokens
-                                     if payload.generateIllustrations else None),
+                                     if include_illustrations else None),
         ))
     if not result.success:
         if result.error_code == "TIMEOUT":
@@ -288,7 +286,7 @@ async def generate_text(request, payload, source, carried_pages, total, decision
         raise ValueError("generated draft does not match page plan")
     if decision is None and draft.choices:
         raise ValueError("unexpected choices")
-    if payload.generateIllustrations and (
+    if include_illustrations and (
         len(draft.imageScenes) != count
         or len(draft.imageCast) != count
         or any(len(set(cast)) != len(cast) or any(name not in draft.imageCharacters for name in cast)
@@ -299,7 +297,8 @@ async def generate_text(request, payload, source, carried_pages, total, decision
     return draft
 
 
-def save_draft(db, request, payload, owner, source, carried_pages, total, decision, draft, new_images, now):
+def save_draft(db, request, payload, owner, source, carried_pages, total, decision, draft, new_images, now, illustration):
+    generated_images = illustration["status"] == "AI_GENERATED"
     if source is None:
         book_id = db.execute(
             "INSERT INTO storybooks (owner_guardian_id, source_type, created_at) VALUES (?, 'ORIGINAL', ?)",
@@ -311,7 +310,7 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
         continuation = {}
         source_manifest = None
         carried_images = []
-        license_note = GENERATED_PAGE_LICENSE if payload.generateIllustrations else TEMPLATE_VERSION_LICENSE_NOTE
+        license_note = GENERATED_PAGE_LICENSE if generated_images else TEMPLATE_VERSION_LICENSE_NOTE
     else:
         book_id = source["storybook_id"]
         number = db.execute(
@@ -331,7 +330,7 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
         source_manifest = ensure_version_pages_media(db, source_version, prefix)
         carried_images = [source_manifest["pages"].get(str(page)) for page in prefix]
         license_note = source["license_note"]
-        if payload.generateIllustrations and GENERATED_PAGE_LICENSE not in license_note:
+        if generated_images and GENERATED_PAGE_LICENSE not in license_note:
             license_note = f"{license_note}；续写新增页：{GENERATED_PAGE_LICENSE}"
     ensure_generation_illustrations_readable(new_images)
     page_media = dict(enumerate(carried_images + new_images, start=1))
@@ -355,7 +354,7 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
             image = page_image_ref_from_manifest(source["version_id"], carried["page_no"], source_manifest)
         else:
             asset = page_media[page_no]
-            note = GENERATED_PAGE_LICENSE if payload.generateIllustrations else TEMPLATE_PAGE_LICENSE
+            note = GENERATED_PAGE_LICENSE if generated_images else TEMPLATE_PAGE_LICENSE
             image_ref, image_license_note = (asset["rawRef"], note) if asset else ("none", None)
             image = f"asset-{version_id}-page-{page_no}" if asset else None
         db.execute(
@@ -384,12 +383,12 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
         "storybookId": book_id, "storyVersionId": version_id, "versionNumber": number, "title": draft.title,
         "status": "PENDING_REVIEW",
         "coverRef": next((page["imageRef"] for page in pages if page["imageRef"]), None),
-        "pages": pages, "branches": branches, **continuation,
+        "pages": pages, "branches": branches, "illustration": illustration, **continuation,
         "checkResults": {"structurePassed": True, "safetyPassed": True, "licensePassed": True},
     }, "requestId": request.state.request_id})
 
 
-def finish_generation(request, payload, digest, reserved, result, execution_status, *,
+def finish_generation(request, payload, digest, reserved, result, execution_status, *, illustration,
                       record_media_failure: bool = False):
     owner, token, new_images, source, carried_pages, total, decision = reserved
     with authorized_db(request, write=True, guardian_only=True) as (db, principal, failure):
@@ -432,8 +431,12 @@ def finish_generation(request, payload, digest, reserved, result, execution_stat
         if saving_draft:
             db.execute("SAVEPOINT draft")
             try:
+                if illustration.get("reason") == "PROVIDER_UNAVAILABLE":
+                    age_band = source["age_band"] if source is not None else payload.ageBand
+                    offset = len(carried_pages)
+                    new_images = pin_generation_illustrations(age_band, payload.catalog_topic, total - offset, offset)
                 result = save_draft(db, request, payload, owner, source, carried_pages, total, decision,
-                                    result, new_images, now)
+                                    result, new_images, now, illustration)
             except MediaDependencyError:
                 if not record_media_failure:
                     raise
@@ -529,15 +532,25 @@ async def generate_story(payload: StoryCreationSpec, request: Request):
     if isinstance(reserved, JSONResponse):
         return reserved
     status = "SUCCEEDED"
+    illustration = {"status": "TEMPLATE"}
+    if payload.generateIllustrations and image_settings is None:
+        illustration = {"status": "FALLBACK", "reason": "NOT_CONFIGURED"}
     try:
-        result = await generate_text(request, payload, *reserved[3:])
+        result = await generate_text(request, payload, *reserved[3:], include_illustrations=image_settings is not None)
         if image_settings is not None:
-            images = await generate_story_illustrations(
-                image_settings, result.imageScenes,
-                page_casts=[{name: result.imageCharacters[name] for name in cast} for cast in result.imageCast],
-                topic=payload.catalog_topic, scene=payload.scene or "依照本页画面描述",
-            )
-            reserved = (*reserved[:2], images, *reserved[3:])
+            try:
+                images = await generate_story_illustrations(
+                    image_settings, result.imageScenes,
+                    page_casts=[{name: result.imageCharacters[name] for name in cast} for cast in result.imageCast],
+                    topic=payload.catalog_topic, scene=payload.scene or "依照本页画面描述",
+                )
+            except ImageGenerationError:
+                logger.warning("story illustration fallback request_id=%s reason=PROVIDER_UNAVAILABLE",
+                               request.state.request_id)
+                illustration = {"status": "FALLBACK", "reason": "PROVIDER_UNAVAILABLE"}
+            else:
+                reserved = (*reserved[:2], images, *reserved[3:])
+                illustration = {"status": "AI_GENERATED"}
     except TimeoutError:
         status = "UNKNOWN"
         result = error(request, 504, "REQUEST_OUTCOME_UNKNOWN", "生成结果未知")
@@ -546,10 +559,6 @@ async def generate_story(payload: StoryCreationSpec, request: Request):
                        request.state.request_id, type(exc).__name__)
         status = "FAILED"
         result = error(request, 422, "VALIDATION_ERROR", "生成内容不符合绘本要求")
-    except ImageGenerationError:
-        status = "FAILED"
-        result = error(request, 503, "DEPENDENCY_UNAVAILABLE", "AI 插画未能生成，请稍后重试或改用模板配图",
-                       retryable=True)
     except Exception as exc:
         logger.warning("story generation failed request_id=%s error=%s",
                        request.state.request_id, type(exc).__name__)
@@ -559,6 +568,7 @@ async def generate_story(payload: StoryCreationSpec, request: Request):
         try:
             return finish_generation(
                 request, payload, digest, reserved, result, status,
+                illustration=illustration,
                 record_media_failure=(attempt == 1),
             )
         except (sqlite3.Error, MediaDependencyError):

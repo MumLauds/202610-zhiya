@@ -14,8 +14,10 @@ const props = defineProps({
 const noticeVersion = 'yaya-parent-v2'
 const labels = { NOT_GRANTED: '未授权', EXPIRED: '已过期' }
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+const shortDate = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short' })
 const lifetime = new AbortController()
 const consent = ref(null)
+const expiryDate = computed(() => consent.value?.expiresAt == null ? null : new Date(consent.value.expiresAt))
 const needsReview = computed(() => consent.value?.status === 'REVIEW_REQUIRED'
   || (consent.value?.status === 'ACTIVE' && (consent.value.grantedAt == null
     || consent.value.grantedNoticeVersion !== consent.value.noticeVersion)))
@@ -79,14 +81,18 @@ onUnmounted(() => lifetime.abort())
 </script>
 
 <template>
-  <section class="yaya-consent" :class="{ 'yaya-consent--compact': compact }" aria-label="芽芽智能共读授权">
-    <h3 v-if="compact"><AccountIcon name="robot" /> 芽芽智能共读</h3>
+  <section class="yaya-consent" :class="{ 'yaya-consent--compact': compact }" :data-consent-state="state" aria-label="芽芽智能共读授权">
+    <h3 v-if="compact"><AccountIcon name="sprout" /> 芽芽智能共读</h3>
     <h2 v-else>芽芽智能共读授权</h2>
     <p v-if="pending && !consent" role="status">正在查询授权状态…</p>
     <p v-if="consent" class="consent-state" :data-state="state" role="status">
       <span v-if="!compact">当前状态：</span><AccountIcon v-else :name="active ? 'check' : 'info'" /><strong>{{ stateLabel }}</strong>
     </p>
     <p v-else-if="compact && !pending" class="consent-state" role="status"><AccountIcon name="info" /> 暂时无法确认</p>
+    <p v-if="compact && expiryDate && !needsReview" class="consent-summary">
+      {{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}<time :datetime="expiryDate.toISOString()">{{ shortDate.format(expiryDate) }}</time>
+    </p>
+    <p v-else-if="compact && !consent && !pending" class="consent-summary">请展开授权管理，查看详情并刷新状态。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <button v-if="compact" class="consent-manage" type="button" :aria-expanded="detailsOpen" :aria-controls="detailsId" @click="detailsOpen = !detailsOpen">
       {{ detailsOpen ? '收起授权管理' : '管理授权' }} <AccountIcon :name="detailsOpen ? 'down' : 'chevron'" />
@@ -94,7 +100,7 @@ onUnmounted(() => lifetime.abort())
     <div v-if="!compact || detailsOpen" :id="detailsId" class="consent-details">
       <template v-if="consent">
         <p v-if="canConfirm">新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
-        <p v-if="consent.expiresAt">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(consent.expiresAt) }}</p>
+        <p v-if="expiryDate">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(expiryDate) }}</p>
       </template>
       <div class="consent-actions">
         <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"
@@ -158,13 +164,22 @@ onUnmounted(() => lifetime.abort())
 .consent-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .yaya-consent .consent-refresh { border-color: transparent; text-decoration: underline; }
 .consent-details { display: grid; gap: .65rem; min-width: 0; }
-.yaya-consent--compact { background: #f8f1e6; border-color: transparent; padding: .9rem; }
+.yaya-consent--compact { position: relative; gap: .38rem; background: #f8f1e6; border-color: transparent; padding: .8rem; align-content: start; }
+.yaya-consent--compact[data-consent-state="ACTIVE"] { background: #edf2e2; }
+.yaya-consent--compact[data-consent-state="EXPIRED"] { background: #fcece3; }
 .yaya-consent--compact h3, .yaya-consent--compact .consent-state, .consent-manage { display: flex; align-items: center; gap: .45rem; }
 .yaya-consent--compact h3 { font-size: 1rem; }
+.yaya-consent--compact h3 svg { color: #6b853f; }
 .yaya-consent--compact svg { flex: none; width: 1.15rem; height: 1.15rem; }
-.yaya-consent--compact .consent-state { color: #79511e; }
-.yaya-consent--compact .consent-state[data-state="ACTIVE"] { color: #356345; }
-.yaya-consent--compact .consent-manage { min-height: 2.5rem; border-radius: 999px; }
+.yaya-consent--compact .consent-state {
+  width: fit-content; margin-inline-start: 1.6rem; padding: .15rem .55rem; border-radius: 999px;
+  background: #f6e3ba; color: #754a13; font-size: .82rem; font-weight: 700;
+}
+.yaya-consent--compact .consent-state[data-state="ACTIVE"] { color: #2e5a30; background: #dcebc8; }
+.yaya-consent--compact .consent-state[data-state="EXPIRED"] { color: #943b2b; background: #f8d5c7; }
+.yaya-consent--compact .consent-summary { margin-inline-start: 1.6rem; color: #515a51; font-size: .79rem; line-height: 1.45; }
+.yaya-consent--compact .consent-manage { min-height: 2.2rem; margin-inline-start: 1.6rem; padding: .25rem .6rem; border-color: transparent; border-radius: 999px; }
+.yaya-consent--compact .consent-manage:hover { background: #fff9; }
 .yaya-consent--compact .consent-details { font-size: .85rem; border-top: 1px solid #eadecc; padding-top: .65rem; }
 .consent-backdrop { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 1rem; background: #18292080; }
 .consent-dialog { width: min(100%, 35rem); max-height: calc(100dvh - 2rem); display: flex; flex-direction: column; overflow: hidden; border-radius: 1.25rem; background: #fffdf8; color: #263b31; box-shadow: 0 12px 40px #15281f30; }

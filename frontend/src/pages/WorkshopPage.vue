@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { mediaUrl } from '../api/client'
+import { getIllustrationCapability } from '../api/storyWorkshop'
 import AccountIcon from '../components/AccountIcon.vue'
 import FreeCreationForm from '../components/FreeCreationForm.vue'
 import WorkshopCreations from '../components/WorkshopCreations.vue'
@@ -70,6 +71,7 @@ const pageIndex = ref(0)
 const freeSettingsFocused = ref(false)
 const previewOnly = ref(false)
 const approvalPanel = ref(null)
+const illustrationCapability = ref('CHECKING')
 
 const continuation = computed(() => props.workshop.continuation)
 const isContinuation = computed(() => Boolean(continuation.value))
@@ -77,10 +79,25 @@ const studioVisible = computed(() => !props.sourceSessionId && !isContinuation.v
 const isFree = computed(() => studioVisible.value && lastCreationMode.value === 'free')
 const showStudioHome = computed(() => studioVisible.value && studioMode.value === 'home')
 const fields = computed(() => isFree.value ? freeForm : form)
+const illustrationAvailable = computed(() => illustrationCapability.value === 'AVAILABLE')
+const useAiIllustrations = computed(() => illustrationAvailable.value && fields.value.generateIllustrations)
+const illustrationHint = computed(() => {
+  if (illustrationCapability.value === 'CHECKING') return '正在检查 AI 插画是否可用。你也可以先用模板插图创作。'
+  if (illustrationCapability.value === 'NOT_CONFIGURED') return 'AI 插画暂未配置，本次将使用绘本模板插图。'
+  if (!illustrationAvailable.value) return '暂时无法确认 AI 插画是否可用，本次将使用绘本模板插图。'
+  return useAiIllustrations.value ? '文字和 AI 插画完成后，请逐页核对画面。' : '默认使用已经审核的模板插图。'
+})
 const previewTopic = computed(() => isFree.value ? '自由创作' : form.topic)
 const displayedCharacters = computed(() => !studioVisible.value || customCharacterOpen.value
   ? [...new Set([...form.characters, ...characterOptions])] : form.characters)
 const draft = computed(() => props.workshop.draft)
+const illustrationResult = computed(() => {
+  const illustration = draft.value?.illustration
+  if (illustration?.status === 'AI_GENERATED') return '故事已经写好，专属插画也准备好了。来逐页看看吧。'
+  if (illustration?.reason === 'NOT_CONFIGURED') return '故事已经写好啦！AI 插画暂不可用，这次先用绘本模板插图完成。'
+  if (illustration?.reason === 'PROVIDER_UNAVAILABLE') return '故事已经写好啦！专属插画暂时没有生成成功，这次用了绘本模板插图。'
+  return ''
+})
 const currentPage = computed(() => draft.value?.pages?.[pageIndex.value])
 const approvedVersion = computed(() => props.workshop.approvedVersion)
 const generationBusy = computed(() => ['running', 'checking'].includes(props.workshop.generationStatus))
@@ -130,6 +147,19 @@ const selectedAge = computed(() => {
   const ageBand = draft.value?.ageBand || (isContinuation.value ? continuation.value.profile?.ageBand : fields.value.ageBand)
   return ageOptions.find(item => item.value === ageBand)?.label || '适龄范围'
 })
+watch(() => props.auth.authenticated && !showStudioHome.value, async (editing, _, onCleanup) => {
+  if (!editing) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  illustrationCapability.value = 'CHECKING'
+  try {
+    const capability = await getIllustrationCapability(controller.signal)
+    if (!controller.signal.aborted) illustrationCapability.value = capability?.status || 'UNKNOWN'
+  } catch {
+    if (!controller.signal.aborted) illustrationCapability.value = 'UNKNOWN'
+  }
+}, { immediate: true })
+
 watch(() => props.activeProfile?.ageBand, (ageBand) => {
   if (studioVisible.value && !formLocked.value && ageOptions.some(age => age.value === ageBand)) {
     form.ageBand = ageBand
@@ -198,6 +228,7 @@ function submitGeneration() {
     ...fields.value,
     ...(isFree.value ? { creationMode: 'FREE' } : { characters: [...form.characters] }),
     branching: continuationCanBranch.value && fields.value.branching,
+    generateIllustrations: useAiIllustrations.value,
   })
 }
 
@@ -493,10 +524,12 @@ function branchTarget(branch) {
 
               <fieldset class="workshop-fieldset">
                 <legend>插画风格</legend>
-                <label class="illustration-option" :class="{ selected: fields.generateIllustrations }">
+                <label class="illustration-option" :class="{ selected: useAiIllustrations }">
                   <img src="/assets/story-studio-free.webp" alt="" width="55" height="37">
                   <span><strong>水彩绘本</strong><small>使用 AI 生成专属插画</small></span>
-                  <input v-model="fields.generateIllustrations" type="checkbox" :disabled="formLocked">
+                  <input type="checkbox" :checked="useAiIllustrations" :disabled="formLocked || !illustrationAvailable"
+                    aria-describedby="workshop-illustration-hint"
+                    @change="fields.generateIllustrations = $event.target.checked">
                 </label>
               </fieldset>
             </div>
@@ -508,8 +541,8 @@ function branchTarget(branch) {
               >
                 {{ submitLabel }} <AccountIcon v-if="studioVisible && !formLocked" name="chevron" />
               </button>
-              <p class="workshop-form-note">
-                {{ fields.generateIllustrations ? '文字和 AI 插画完成后，请逐页核对画面。' : '默认使用已经审核的模板插图。' }}
+              <p id="workshop-illustration-hint" class="workshop-form-note">
+                {{ illustrationHint }}
               </p>
             </div>
           </form>
@@ -565,6 +598,7 @@ function branchTarget(branch) {
               </button>
             </div>
           </header>
+          <p v-if="illustrationResult" class="workshop-form-note">{{ illustrationResult }}</p>
 
           <div v-if="draft.continuation || isContinuation" class="carried-prefix-note">
             <strong>前文已保留</strong>
