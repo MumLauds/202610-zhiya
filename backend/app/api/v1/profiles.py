@@ -194,9 +194,10 @@ def manage_yaya_consent(request, profile_id, payload=None):
                     return error(request, 422, "VALIDATION_ERROR", "请先阅读并确认授权说明", headers=headers)
                 if payload.notice_version != YAYA_CONSENT_NOTICE_VERSION:
                     return error(request, 409, "CONSENT_NOTICE_CHANGED", "授权说明已更新", headers=headers)
-                active = saved.get("expires_at", 0) > now
+                expiry = saved.get("expires_at")
+                active = type(expiry) is int and expiry > now
                 if not consent_is_current(saved, now):
-                    expiry = saved["expires_at"] if active else now + YAYA_CONSENT_DAYS * 86_400_000
+                    expiry = expiry if active else now + YAYA_CONSENT_DAYS * 86_400_000
                     grant_input_consent(guardian, profile_id, expiry,
                                         notice_version=payload.notice_version, connection=db, now_ms=now)
                     saved = dict(input_consent(db, profile_id))
@@ -205,16 +206,20 @@ def manage_yaya_consent(request, profile_id, payload=None):
                 saved = {}
 
             expiry = saved.get("expires_at")
-            status = "NOT_GRANTED" if expiry is None else ("ACTIVE" if expiry > now else "EXPIRED")
-            granted_at = saved.get("granted_at")
-            if status == "ACTIVE" and not consent_is_current(saved, now):
-                # Preserve the expiry while prompting confirmation through the existing client contract.
-                granted_at = None
+            expiry = expiry if type(expiry) is int and expiry > 0 else None
+            current = consent_is_current(saved, now)
+            if not saved:
+                status = "NOT_GRANTED"
+            elif current:
+                status = "ACTIVE"
+            else:
+                status = "EXPIRED" if expiry is not None and expiry <= now else "REVIEW_REQUIRED"
             settings = request.app.state.yaya_agent.settings
             return JSONResponse(
                 {"data": {
                     "status": status, "expiresAt": expiry,
-                    "grantedAt": granted_at, "grantedNoticeVersion": saved.get("notice_version"),
+                    "grantedAt": None if status == "REVIEW_REQUIRED" else saved.get("granted_at"),
+                    "grantedNoticeVersion": saved.get("notice_version"),
                     "noticeVersion": YAYA_CONSENT_NOTICE_VERSION, "durationDays": YAYA_CONSENT_DAYS,
                     "deploymentEligible": settings.authorizes_model_input(guardian, profile_id),
                 }, "requestId": request.state.request_id},

@@ -25,7 +25,10 @@ EXPRESSION = "我觉得这片叶子是一床小被子。"
 
 
 class ObservedAgent(YayaAgent):
+    turns = 0
+
     async def turn(self, context, **kwargs):
+        self.turns += 1
         self.last = await super().turn(context, **kwargs)
         return self.last
 
@@ -55,6 +58,15 @@ def probe(settings, *, self_service=False):
             def post(route, payload):
                 return request("POST", route, payload)
 
+            def start(child_id):
+                session_id = post("/reading-sessions", {
+                    "childProfileId": child_id, "storyVersionId": seed.FIXTURE_ID, "mode": "PARENT_CHILD",
+                })["data"]["readingSessionId"]
+                route = f"/reading-sessions/{session_id}"
+                rev = post(route + "/events", {"eventType": "STARTED", "pageNumber": 1,
+                                               "expectedRevision": 0, "clientEventId": "start"})["data"]["revision"]
+                return session_id, route, rev
+
             account = {"account": "synthetic-yaya-authorization", "password": "synthetic-authorization-test"}
             post("/auth/registrations", account)
             guardian = post("/auth/sessions", account)["data"]["accountId"]
@@ -77,11 +89,7 @@ def probe(settings, *, self_service=False):
             initial = request("GET", consent_route)["data"]
             assert initial["status"] == "NOT_GRANTED"
             assert initial["deploymentEligible"] is self_service
-            session = post("/reading-sessions", {"childProfileId": child, "storyVersionId": seed.FIXTURE_ID,
-                                                 "mode": "PARENT_CHILD"})["data"]["readingSessionId"]
-            route = f"/reading-sessions/{session}"
-            rev = post(route + "/events", {"eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0,
-                                          "clientEventId": "start"})["data"]["revision"]
+            session, route, rev = start(child)
             for stage, expected in stages:
                 if stage != "unlisted":
                     agent.settings = allowed
@@ -89,6 +97,7 @@ def probe(settings, *, self_service=False):
                     consent = request("PUT", consent_route, confirmation)["data"]
                     assert consent["status"] == "ACTIVE" and consent["deploymentEligible"]
                     assert consent["expiresAt"] > int(time.time() * 1000)
+                    session, route, rev = start(child)
                 elif stage == "revoked":
                     assert request("DELETE", consent_route)["data"]["status"] == "NOT_GRANTED"
                 elif stage == "expired":
@@ -106,9 +115,19 @@ def probe(settings, *, self_service=False):
                     result = post(route + "/events", {**payload, "eventType": "ANSWER"})
                 data, upstream = result["data"], agent.last.upstream
                 rev = data["revision"]
+                replay_verified = None
+                if stage == "granted":
+                    turns = agent.turns
+                    replay = post(route + "/events", {**payload, "eventType": "ANSWER"})
+                    assert replay["data"] == data and agent.turns == turns
+                    replay_verified = True
                 with closing(sqlite3.connect(path)) as db:
                     reserved = db.execute("SELECT settled_micros FROM yaya_agent_calls WHERE call_id=?",
-                                          (result["requestId"],)).fetchone()
+                                          (result["requestId"],)).fetchall()
+                    if stage == "granted":
+                        assert db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (session,)
+                                          ).fetchone() == (child,)
+                        assert db.execute("SELECT count(*) FROM yaya_agent_calls").fetchone() == (1,)
                     bound = ledger.pinned(db, session)
                 receipt = data["agentReceipt"]
                 assert bound and receipt["version"] == "2.0"
@@ -117,7 +136,8 @@ def probe(settings, *, self_service=False):
                     "deployment_lists_empty": not (agent.settings.guardians or agent.settings.model_input_profiles),
                     "model": MODEL if upstream and upstream.text else None,
                     "provider_request_id": upstream.request_id if upstream else None,
-                    "reserved": reserved is not None, "settled": bool(reserved and reserved[0] is not None),
+                    "reserved": bool(reserved), "settled": bool(reserved and reserved[0][0] is not None),
+                    "idempotent_replay": replay_verified,
                     "display": data.get("replyText", data.get("outputText")),
                 }, ensure_ascii=False)
                 if settings.model.model_api_key in record:
@@ -125,11 +145,11 @@ def probe(settings, *, self_service=False):
                 print(record, flush=True)
                 if expected:
                     assert receipt["reason"] == expected and receipt["decision"] == "FALLBACK"
-                    assert upstream is None and reserved is None
+                    assert upstream is None and not reserved
                 else:
                     assert receipt["decision"] in {"UNCHANGED", "REPLY_ONLY"}
                     assert upstream and upstream.text and upstream.request_id
-                    assert reserved is not None and reserved[0] is not None, "Provider call was not settled"
+                    assert len(reserved) == 1 and reserved[0][0] is not None, "Provider call was not settled"
 
 
 if __name__ == "__main__":

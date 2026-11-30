@@ -188,8 +188,14 @@ def test_denied_reservations_keep_their_reason_and_do_not_dispatch(usage_db, rea
         assert db.execute("SELECT call_id FROM yaya_agent_calls").fetchall() == ([("prior",)] if prior_call else [])
 
 
-@pytest.mark.parametrize("change", ["revoked", "expired", "regranted", "regranted-after-reservation"])
-def test_stale_context_cannot_dispatch_with_changed_consent(usage_db, monkeypatch, change):
+@pytest.mark.parametrize(("change", "stage", "failure"), [
+    ("revoked", "reserve", "CONSENT_RECORD_MISSING"),
+    ("expired", "reserve", "CONSENT_EXPIRED"),
+    ("regranted", "reserve", "GENERATION_MISMATCH"),
+    ("regranted-after-reservation", "dispatch", "GENERATION_MISMATCH"),
+    ("database-unavailable-at-dispatch", "dispatch", "DATABASE_UNAVAILABLE"),
+])
+def test_stale_context_cannot_dispatch_with_changed_consent(usage_db, monkeypatch, caplog, change, stage, failure):
     model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                      model_api_key="synthetic-key", model_name=MODEL)
     settings = YayaSettings(mode="allowlist", guardians=frozenset({1}), model=model, ledger_secret="x" * 32,
@@ -221,9 +227,14 @@ def test_stale_context_cannot_dispatch_with_changed_consent(usage_db, monkeypatc
         regrant()
     elif change == "revoked":
         ledger.revoke_input_consent(1, 3)
-    else:
+    elif change == "expired":
         with closing(sqlite3.connect(usage_db)) as db, db:
             db.execute("UPDATE yaya_agent_input_consents SET expires_at=1 WHERE profile_id=3")
+    else:
+        def unavailable(*args):
+            raise sqlite3.OperationalError("synthetic error")
+
+        monkeypatch.setattr(ledger, "dispatch_consent_active", unavailable)
 
     async def connected():
         return False
@@ -235,11 +246,17 @@ def test_stale_context_cannot_dispatch_with_changed_consent(usage_db, monkeypatc
             return await YayaAgent(settings, gateway).turn(
                 context, request_id="stale", guardian=1, session=2, disconnected=connected)
 
+    caplog.set_level("INFO", logger="zhiya.yaya_agent")
     outcome = asyncio.run(run())
-    assert (outcome.decision, outcome.reason) == ("FALLBACK", "PROFILE_CONSENT_REQUIRED")
+    reason = "BUDGET_LEDGER_UNAVAILABLE" if failure == "DATABASE_UNAVAILABLE" else "PROFILE_CONSENT_REQUIRED"
+    assert (outcome.decision, outcome.reason) == ("FALLBACK", reason)
+    checks = [json.loads(message.removeprefix("yaya_consent ")) for message in caplog.messages
+              if message.startswith("yaya_consent ")]
+    assert checks[-1]["consent_stage"] == stage and checks[-1]["failure"] == failure
+    assert not checks[-1]["consent_valid"]
     with closing(sqlite3.connect(usage_db)) as db:
         rows = db.execute("SELECT settled_micros, lease_until FROM yaya_agent_calls").fetchall()
-    assert rows == ([(0, 0)] if change == "regranted-after-reservation" else [])
+    assert rows == ([(0, 0)] if stage == "dispatch" else [])
 
 
 @pytest.mark.parametrize("invalid", ["unversioned", "old-notice", "future", "no-generation", "missing-snapshot"])

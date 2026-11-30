@@ -12,14 +12,24 @@ const props = defineProps({
 
 // Change both the notice and its version whenever the disclosed data handling changes.
 const noticeVersion = 'yaya-parent-v2'
-const labels = { NOT_GRANTED: '未授权', ACTIVE: '已授权', EXPIRED: '已过期' }
+const labels = { NOT_GRANTED: '未授权', EXPIRED: '已过期' }
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 const lifetime = new AbortController()
 const consent = ref(null)
-const active = computed(() => consent.value?.status === 'ACTIVE')
-const needsConfirmation = computed(() => !active.value || consent.value.grantedAt == null
-  || consent.value.grantedNoticeVersion !== noticeVersion)
-const canConfirm = computed(() => consent.value?.noticeVersion === noticeVersion && needsConfirmation.value)
+const needsReview = computed(() => consent.value?.status === 'REVIEW_REQUIRED'
+  || (consent.value?.status === 'ACTIVE' && (consent.value.grantedAt == null
+    || consent.value.grantedNoticeVersion !== consent.value.noticeVersion)))
+const active = computed(() => consent.value?.status === 'ACTIVE' && !needsReview.value)
+const canConfirm = computed(() => consent.value?.noticeVersion === noticeVersion
+  && ['NOT_GRANTED', 'EXPIRED'].includes(consent.value.status))
+const state = computed(() => needsReview.value ? 'REVIEW_REQUIRED' : consent.value?.status)
+const stateLabel = computed(() => {
+  if (needsReview.value) return '授权记录需要核对，请联系管理员'
+  if (active.value) return consent.value.deploymentEligible === true
+    ? '已授权，可使用芽芽在线回应'
+    : '授权已完成，当前账号暂未开通在线回应'
+  return labels[state.value] || '暂时无法确认'
+})
 const dialogTitle = useId()
 const detailsId = useId()
 const detailsOpen = ref(false)
@@ -73,27 +83,25 @@ onUnmounted(() => lifetime.abort())
     <h3 v-if="compact"><AccountIcon name="robot" /> 芽芽智能共读</h3>
     <h2 v-else>芽芽智能共读授权</h2>
     <p v-if="pending && !consent" role="status">正在查询授权状态…</p>
-    <p v-if="consent" class="consent-state" :data-state="consent.status" role="status">
-      <span v-if="!compact">当前状态：</span><AccountIcon v-else :name="active ? 'check' : 'info'" /><strong>{{ labels[consent.status] || '暂时无法确认' }}</strong>
+    <p v-if="consent" class="consent-state" :data-state="state" role="status">
+      <span v-if="!compact">当前状态：</span><AccountIcon v-else :name="active ? 'check' : 'info'" /><strong>{{ stateLabel }}</strong>
     </p>
     <p v-else-if="compact && !pending" class="consent-state" role="status"><AccountIcon name="info" /> 暂时无法确认</p>
+    <p v-if="error" role="alert">{{ error }}</p>
     <button v-if="compact" class="consent-manage" type="button" :aria-expanded="detailsOpen" :aria-controls="detailsId" @click="detailsOpen = !detailsOpen">
       {{ detailsOpen ? '收起授权管理' : '管理授权' }} <AccountIcon :name="detailsOpen ? 'down' : 'chevron'" />
     </button>
     <div v-if="!compact || detailsOpen" :id="detailsId" class="consent-details">
-      <p v-if="error" role="alert">{{ error }}</p>
       <template v-if="consent">
-        <p v-if="active && needsConfirmation">请补确认当前说明，原到期时间保持不变。</p>
-        <p v-else>新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
+        <p v-if="canConfirm">新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
         <p v-if="consent.expiresAt">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(consent.expiresAt) }}</p>
-        <p v-if="consent.deploymentEligible === false">此档案的智能回应暂未开通。</p>
       </template>
       <div class="consent-actions">
         <button type="button" :class="{ 'consent-primary': canConfirm }" :disabled="pending"
                 aria-haspopup="dialog" @click="openNotice">
-          {{ canConfirm ? (active ? '查看说明并补确认' : '了解并授权') : '查看授权说明' }}
+          {{ canConfirm ? '了解并授权' : '查看授权说明' }}
         </button>
-        <button v-if="active" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
+        <button v-if="active || needsReview" type="button" :disabled="pending" @click="submit('DELETE')">撤回授权</button>
       </div>
       <button v-if="!pending" class="consent-refresh" type="button" @click="submit()">刷新状态</button>
     </div>
@@ -113,8 +121,7 @@ onUnmounted(() => lifetime.abort())
           <h3>会发送哪些内容</h3>
           <p>为生成共读回应，芽芽 2.0 会发送经过安全筛查的本次提问或回答、已读绘本片段及必要的芽芽回应。百炼可能按服务协议留存调用数据。</p>
           <h3>到期与撤回</h3>
-          <p v-if="active && needsConfirmation">补确认后，原到期时间保持不变。</p>
-          <p v-else-if="consent">新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
+          <p v-if="consent">新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
           <p v-else>你可以随时在档案页撤回授权。</p>
           <p>到期或撤回后，芽芽 2.0 停止接受新的文字模型调用。已获准的请求可能继续完成，基础阅读仍可继续。旧版共读模型沿用原有设置。</p>
           <a href="https://help.aliyun.com/zh/model-studio/privacy-notice" target="_blank" rel="noopener noreferrer">查看阿里云百炼隐私说明（新窗口）</a>
@@ -124,12 +131,13 @@ onUnmounted(() => lifetime.abort())
           <div class="consent-actions">
             <button type="button" :disabled="pending" @click="closeNotice">取消</button>
             <button type="submit" class="consent-primary" :disabled="!confirmed || pending">
-              {{ pending ? '正在提交…' : (active ? '补确认当前说明' : '确认授权') }}
+              {{ pending ? '正在提交…' : '确认授权' }}
             </button>
           </div>
         </form>
         <div v-else class="consent-dialog-footer">
           <p v-if="!consent">暂时无法确认授权状态。请关闭说明并刷新状态后再操作。</p>
+          <p v-else-if="needsReview">{{ stateLabel }}</p>
           <p v-else-if="consent.noticeVersion !== noticeVersion" role="alert">授权说明已更新，请刷新页面后再授权。</p>
           <div class="consent-actions"><button type="button" @click="closeNotice">关闭</button></div>
         </div>

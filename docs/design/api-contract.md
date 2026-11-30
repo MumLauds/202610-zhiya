@@ -76,9 +76,11 @@ API-013 的 `view=deletion-status` 按 API-014 的家长归属规则查询。本
 
 ### 儿童档案的芽芽智能共读授权
 
-`GET /api/v1/child-profiles/{profile_id}/yaya-consent` 查询当前授权。对同一路径，`PUT` 接收 `{"confirmed":true,"noticeVersion":"yaya-parent-v2"}`，按服务端时间授予 30 天许可。有效旧许可缺少同意时间或登记的告知版本与当前版本不同时，家长可主动补确认，登记本次同意时间及版本并保留原到期时间。再次提交相同确认返回原记录。过期后家长可重新确认。旧版告知提交返回 409 `CONSENT_NOTICE_CHANGED`。 `DELETE` 撤回许可，可重复执行。
+`GET /api/v1/child-profiles/{profile_id}/yaya-consent` 查询当前授权。对同一路径，`PUT` 接收 `{"confirmed":true,"noticeVersion":"yaya-parent-v2"}`，按服务端时间授予 30 天许可。对旧客户端主动提交的有效确认，服务端仍可补记旧许可缺失的元数据并保留原到期时间。再次提交相同确认返回原记录。过期后家长可重新确认。旧版告知提交返回 409 `CONSENT_NOTICE_CHANGED`。 `DELETE` 撤回许可，可重复执行。
 
-三个接口仅允许已登录的本人家长访问。未登录返回 401，儿童或管理员返回 403，访问其他家长的档案与不存在的档案均返回 404。写请求使用 `X-CSRF-Token`。成功响应均为 200，使用 `Cache-Control: private, no-store`，`data` 包含 `status`（`NOT_GRANTED`、`ACTIVE`、`EXPIRED`）、`grantedAt` 和 `expiresAt`（Unix 毫秒或 null）、`grantedNoticeVersion`（登记时的版本或 null）、当前 `noticeVersion`、`durationDays` 与 `deploymentEligible`。
+三个接口仅允许已登录的本人家长访问。未登录返回 401，儿童或管理员返回 403，访问其他家长的档案与不存在的档案均返回 404。写请求使用 `X-CSRF-Token`。成功响应均为 200，使用 `Cache-Control: private, no-store`，`data` 包含 `status`（`NOT_GRANTED`、`ACTIVE`、`EXPIRED`、`REVIEW_REQUIRED`）、`grantedAt` 和 `expiresAt`（Unix 毫秒或 null）、`grantedNoticeVersion`（登记时的版本或 null）、当前 `noticeVersion`、`durationDays` 与 `deploymentEligible`。
+
+`ACTIVE` 要求同意时间、当前告知版本、有效到期时间和授权代次均通过服务端检查。已有记录、尚不能判定为过期且元数据不齐时，返回 `REVIEW_REQUIRED`，可用的原到期时间继续展示，`grantedAt` 返回 null。家长端请引导联系管理员，继续提供撤回入口。授权代次及内部检查原因仅供服务端使用。
 
 `deploymentEligible` 仅表示部署准入。对于已认证家长名下的档案，`off` 返回 false，`allowlist` 仅在监护人和档案组合均符合部署名单时返回 true，经全局批准的 `default` 返回 true。该字段独立于授权状态，新建档案在 `default` 下仍从 `NOT_GRANTED` 开始。授权状态与部署条件同时满足时，后续符合绘本、预算和安全条件的 2.0 亲子共读请求才可出站。撤回、过期不改变已经绑定的会话版本。本许可仅覆盖芽芽 2.0 亲子共读文本调用。费用预留与逐档案许可复核在同一写事务完成。撤回先于预留提交或复核时已到期，返回 `PROFILE_CONSENT_REQUIRED`，无费用预留和模型调用。已经获准的请求可能继续完成，旧版共读沿用原有设置。
 

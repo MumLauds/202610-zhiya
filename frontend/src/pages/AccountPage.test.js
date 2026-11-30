@@ -112,31 +112,33 @@ it('shows the owned profile consent controls and requires an unchecked confirmat
   }
 })
 
-it.each([null, 'yaya-parent-v1'])('can confirm an active legacy notice (%s) and still revoke', async oldVersion => {
+it.each(['REVIEW_REQUIRED', 'ACTIVE'])('marks incomplete consent for review and still allows withdrawal (%s)', async status => {
   const expiresAt = Date.now() + 86_400_000
-  const consent = { status: 'ACTIVE', expiresAt, noticeVersion: 'yaya-parent-v2', durationDays: 30,
-    deploymentEligible: true, grantedAt: oldVersion ? Date.now() - 1000 : null, grantedNoticeVersion: oldVersion }
-  const fetch = vi.fn(async (_, { method }) => Response.json({ data: method === 'PUT'
-    ? { ...consent, grantedAt: Date.now(), grantedNoticeVersion: consent.noticeVersion } : consent }))
+  const consent = { status, expiresAt, noticeVersion: 'yaya-parent-v2', durationDays: 30,
+    deploymentEligible: true, grantedAt: null, grantedNoticeVersion: 'yaya-parent-v2' }
+  const fetch = vi.fn(async (_, { method }) => Response.json({ data: method === 'DELETE'
+    ? { ...consent, status: 'NOT_GRANTED', expiresAt: null } : consent }))
   vi.stubGlobal('fetch', fetch)
   const wrapper = render('children', { profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
   try {
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
+    expect(panel.get('[role=status]').text()).toContain('授权记录需要核对，请联系管理员')
+    expect(panel.find('.consent-details').exists()).toBe(false)
     await panel.get('.consent-manage').trigger('click')
     expect(panel.text()).toContain('撤回授权')
+    expect(panel.text()).toContain('有效至')
     await panel.get('button[aria-haspopup=dialog]').trigger('click')
     const dialog = new DOMWrapper(document.body.querySelector('.consent-dialog'))
-    expect(dialog.get('button[type=submit]').text()).toBe('补确认当前说明')
-    expect(dialog.get('button[type=submit]').element.disabled).toBe(true)
-    await dialog.get('input[type=checkbox]').setValue(true)
-    await dialog.get('form').trigger('submit')
+    expect(dialog.find('form').exists()).toBe(false)
+    expect(dialog.text()).toContain('授权记录需要核对')
+    await dialog.get('button').trigger('click')
+    await panel.findAll('button').find(button => button.text() === '撤回授权').trigger('click')
     await flushPromises()
     expect(fetch).toHaveBeenLastCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
-      method: 'PUT', body: JSON.stringify({ confirmed: true, noticeVersion: consent.noticeVersion }),
+      method: 'DELETE',
     }))
-    expect(document.body.querySelector('.consent-dialog')).toBeNull()
-    expect(panel.text()).toContain('撤回授权')
+    expect(panel.get('[role=status]').text()).toContain('未授权')
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
@@ -199,14 +201,15 @@ it('shows each child’s authorization state on its own card', async () => {
   vi.stubGlobal('fetch', vi.fn(async path => {
     if (path.includes('/14/')) return Response.json({ error: { message: '暂时不可用' } }, { status: 503 })
     const status = path.includes('/13/') ? 'EXPIRED' : 'ACTIVE'
-    return Response.json({ data: { status, noticeVersion: 'yaya-parent-v2', durationDays: 30 } })
+    return Response.json({ data: { status, noticeVersion: 'yaya-parent-v2', durationDays: 30,
+      grantedAt: 1, grantedNoticeVersion: 'yaya-parent-v2', deploymentEligible: true } })
   }))
   const wrapper = render('children', {
     profiles: [12, 13, 14].map(childProfileId => ({ childProfileId })),
   })
   try {
     await flushPromises()
-    expect(wrapper.findAll('.consent-state').map(item => item.text())).toEqual(['已授权', '已过期', '暂时无法确认'])
+    expect(wrapper.findAll('.consent-state').map(item => item.text())).toEqual(['已授权，可使用芽芽在线回应', '已过期', '暂时无法确认'])
     await wrapper.findAll('.consent-manage')[2].trigger('click')
     expect(wrapper.findAll('.child-card')[2].get('[role=alert]').exists()).toBe(true)
     expect(wrapper.findAll('.child-card')[0].find('[role=alert]').exists()).toBe(false)
