@@ -52,6 +52,11 @@ PageText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 IllustrationScene = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240, pattern=r"^[^\r\n]+$")]
 
 
+def contains_sensitive_content(value: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", value)
+    return bool(SENSITIVE.search(normalized) or CONTACT_DETAILS.search(normalized))
+
+
 class StoryCreationSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -199,8 +204,7 @@ def reserve_generation(request, payload, digest, image_settings: ImageSettings |
             payload.topic, payload.scene, payload.creativeBrief, *(payload.characters or []),
             *(page["body_text"] for page in carried_pages),
         )
-        normalized = (unicodedata.normalize("NFKC", value) for value in inputs if value)
-        if any(SENSITIVE.search(text) or CONTACT_DETAILS.search(text) for text in normalized):
+        if any(contains_sensitive_content(value) for value in inputs if value):
             return fail_execution(
                 db, request, owner, SCOPE, owner, None, payload.clientRequestId, digest,
                 422, "VALIDATION_ERROR", "绘本输入未通过内容检查", source_session_id=source_id,
@@ -281,6 +285,13 @@ async def generate_text(request, payload, source, carried_pages, total, decision
             raise TimeoutError
         raise RuntimeError("model response unavailable")
     draft = GeneratedText.model_validate_json(_extract_json_text(result.text))
+    generated_text = (
+        draft.title, *draft.pages, *draft.choices, *draft.imageScenes,
+        *draft.imageCharacters, *draft.imageCharacters.values(),
+        *(name for cast in draft.imageCast for name in cast),
+    )
+    if any(contains_sensitive_content(value) for value in generated_text):
+        raise ValueError("generated draft did not pass content checks")
     if len(draft.pages) != count or len(set(draft.choices)) != (2 if decision else 0):
         raise ValueError("generated draft does not match page plan")
     if decision is None and draft.choices:
@@ -529,10 +540,6 @@ async def generate_story(payload: StoryCreationSpec, request: Request):
     try:
         result = await generate_text(request, payload, *reserved[3:])
         if image_settings is not None:
-            if any(SENSITIVE.search(unicodedata.normalize("NFKC", value))
-                   for value in (result.title, *result.pages, *result.choices, *result.imageScenes,
-                                 *result.imageCharacters, *result.imageCharacters.values())):
-                raise ValueError("generated draft did not pass content checks")
             images = await generate_story_illustrations(
                 image_settings, result.imageScenes,
                 page_casts=[{name: result.imageCharacters[name] for name in cast} for cast in result.imageCast],

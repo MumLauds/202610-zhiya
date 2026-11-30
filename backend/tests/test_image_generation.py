@@ -156,3 +156,22 @@ def test_dashscope_rejects_invalid_results_without_downloading(monkeypatch, cont
         asyncio.run(image_generation.generate_story_illustrations(SETTINGS, ["第一页正文"], page_casts=[{}], **BRIEF))
 
     assert methods == ["POST"]
+
+
+def test_turbo_rejects_download_over_eight_mib_before_media_pinning(monkeypatch):
+    calls = []
+
+    def handle(request):
+        calls.append(request.method)
+        if request.method == "POST":
+            return provider_response([{"image": f"{RESULT_BASE}/oversized.png"}])
+        assert "Authorization" not in request.headers
+        return httpx.Response(200, content=b"x" * (8 * 1024 * 1024 + 1))
+
+    mock_provider(monkeypatch, handle)
+    monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda _: pytest.fail("Media was pinned"))
+    with pytest.raises(image_generation.ImageGenerationError):
+        asyncio.run(image_generation.generate_story_illustrations(
+            replace(SETTINGS, model="qwen-image-2.1-turbo"), ["海边的小海獭"], page_casts=[{}], **BRIEF,
+        ))
+    assert calls == ["POST", "GET"]

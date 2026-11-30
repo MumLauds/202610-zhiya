@@ -127,6 +127,107 @@ def test_studio_creation_modes_and_private_listing(cont_env, monkeypatch):
     assert parent.get(review_path).status_code == 404
 
 
+@pytest.mark.parametrize(("field", "private_text", "illustrated"), [
+    pytest.param("title", "sample@example.invalid", False, id="title-email"),
+    pytest.param("pages", "１３８００００００００", False, id="page-full-width-phone"),
+    pytest.param("choices", "138 0000 0000", False, id="choice-spaced-phone"),
+    pytest.param("imageScenes", "家庭住址", True, id="scene-private-information"),
+    pytest.param("imageCharacters.keys", "character@example.invalid", True, id="character-name-email"),
+    pytest.param("imageCharacters.values", "＋８６ １３８ ００００ ００００", True, id="appearance-country-code"),
+    pytest.param("pages", "0086-138-0000-0000", True, id="illustrated-page-country-code"),
+    pytest.param("imageCast", "cast@example.invalid", False, id="optional-image-cast"),
+])
+def test_generation_rejects_sensitive_model_output(cont_env, monkeypatch, caplog, field, private_text, illustrated):
+    from unittest.mock import AsyncMock
+
+    from app.api.v1 import story_generations
+
+    parent, _, db_path, _ = cont_env
+    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "fake-protocol-only")
+    image_provider = AsyncMock()
+    monkeypatch.setattr(story_generations, "generate_story_illustrations", image_provider)
+
+    output = {
+        "title": "海边的蓝纽扣",
+        "pages": [f"小海獭走到第{page}块石头旁。" for page in range(1, 6)],
+        "choices": ["走向浅滩", "绕过礁石"],
+    }
+    if illustrated:
+        output.update(
+            imageScenes=[f"潮间带水彩场景 {page}" for page in range(1, 6)],
+            imageCharacters={"小海獭": "浅棕色绒毛"},
+            imageCast=[["小海獭"] for _ in range(5)],
+        )
+    if field == "title":
+        output["title"] = private_text
+    elif field == "imageCharacters.keys":
+        output["imageCharacters"] = {private_text: "浅棕色绒毛"}
+        output["imageCast"] = [[private_text] for _ in range(5)]
+    elif field == "imageCharacters.values":
+        output["imageCharacters"]["小海獭"] = private_text
+    elif field == "imageCast":
+        output["imageCast"] = [[private_text]]
+    else:
+        output[field][0] = private_text
+    model = AsyncMock()
+    model.generate.return_value = ModelGenerateResult(success=True, text=json.dumps(output, ensure_ascii=False))
+    monkeypatch.setattr(parent.app.state, "model_adapter", model)
+
+    with closing(sqlite3.connect(db_path)) as db:
+        versions_before = db.execute("SELECT COUNT(*) FROM story_versions").fetchone()[0]
+        books_before = db.execute("SELECT COUNT(*) FROM storybooks").fetchone()[0]
+    payload = {
+        "ageBand": "AGE_4_5", "topic": "友谊", "scene": "海边", "characters": ["小海獭"],
+        "branching": True, "generateIllustrations": illustrated, "clientRequestId": "private-output",
+    }
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    for _ in range(2):
+        response = parent.post("/api/v1/story-generations", json=payload, headers=headers)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert private_text not in response.text
+    model.generate.assert_awaited_once()
+    image_provider.assert_not_awaited()
+    assert private_text not in caplog.text
+    with closing(sqlite3.connect(db_path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone()[0] == books_before
+        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone()[0] == versions_before
+        status, receipt = db.execute(
+            "SELECT status, response_body FROM request_executions WHERE client_request_id = 'private-output'"
+        ).fetchone()
+        assert status == "FAILED" and private_text not in receipt
+
+
+def test_creation_listing_paginates_owner_versions_and_keeps_legacy_drafts_queryable(cont_env):
+    parent, other, db_path, _ = cont_env
+    with closing(sqlite3.connect(db_path)) as db, db:
+        for number in range(1, 14):
+            status = "DRAFT" if number == 13 else "PENDING_REVIEW" if number % 2 else "APPROVED_PRIVATE"
+            storybook_id = 200 + number + 1
+            db.execute("INSERT INTO storybooks VALUES (?, 1, 'ORIGINAL', ?)", (storybook_id, number + 1))
+            db.execute(
+                """INSERT INTO story_versions (id, storybook_id, version_no, title, topics_json, age_min,
+                          age_max, license_note, status, reviewed_by_id, reviewed_at, created_at, branching)
+                   SELECT ?, ?, 1, ?, topics_json, age_min, age_max, license_note,
+                          ?, ?, ?, created_at + ?, 0 FROM story_versions WHERE id = 301""",
+                (400 + number, storybook_id, f"合成绘本 {number}", status,
+                 1 if status == "APPROVED_PRIVATE" else None, 100 if status == "APPROVED_PRIVATE" else None, number),
+            )
+
+    path = "/api/v1/story-generations"
+    first = parent.get(path).json()["data"]
+    second = parent.get(path, params={"page": 2}).json()["data"]
+    assert first["page"] == 1 and first["hasMore"]
+    assert [item["storyVersionId"] for item in first["items"]] == list(range(413, 401, -1))
+    assert second["page"] == 2 and not second["hasMore"]
+    assert [item["storyVersionId"] for item in second["items"]] == [401, 301]
+    for status, count in (("PENDING_REVIEW", 6), ("APPROVED_PRIVATE", 7), ("DRAFT", 1)):
+        items = parent.get(path, params={"status": status}).json()["data"]["items"]
+        assert len(items) == count and all(item["status"] == status for item in items)
+    assert other.get(path).json()["data"]["items"] == []
+
+
 @pytest.mark.parametrize(("advance_source", "locked"), [(False, False), (True, False), (False, True)],
                          ids=["switch", "stale-source", "locked-illustration"])
 def test_generation_approval_and_continuation_switch(cont_env, monkeypatch, tmp_path, advance_source, locked):

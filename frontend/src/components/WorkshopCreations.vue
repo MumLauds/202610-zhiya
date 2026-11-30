@@ -11,7 +11,6 @@ const props = defineProps({
 const emit = defineEmits(['open-draft', 'start-creation'])
 const filters = [
   { value: '', label: '全部' },
-  { value: 'DRAFT', label: '创作中' },
   { value: 'PENDING_REVIEW', label: '待审核' },
   { value: 'APPROVED_PRIVATE', label: '已完成' },
 ]
@@ -20,6 +19,7 @@ const page = ref(1)
 const retry = ref(0)
 const items = ref([])
 const unavailableCovers = ref(new Set())
+const creationStatusLabels = { DRAFT: '未送审', APPROVED_PRIVATE: '已完成' }
 const hasMore = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -82,7 +82,9 @@ function chooseStatus(value) {
     </div>
     <p v-if="loading" role="status">正在读取你的创作…</p>
     <div v-else-if="error" role="alert"><p>{{ error }}</p><button type="button" class="secondary" @click="retry++">重试</button></div>
-    <p v-else-if="!items.length" class="creations-empty"><AccountIcon name="book" />暂无{{ status ? filters.find(filter => filter.value === status)?.label : '' }}的绘本。</p>
+    <p v-else-if="!items.length" class="creations-empty"><AccountIcon name="book" />
+      {{ status ? `暂无${filters.find(filter => filter.value === status).label}的绘本。` : '还没有创作绘本。' }}
+    </p>
     <ul v-if="!loading && !error" class="creation-list">
       <li v-for="item in items" :key="item.storyVersionId" class="creation-card" :data-status="item.status">
         <div class="creation-art" aria-hidden="true">
@@ -96,7 +98,7 @@ function chooseStatus(value) {
             :disabled="reviewDisabled || !!openingId" @click="openDraft(item.storyVersionId)">
             {{ openingId === item.storyVersionId ? '正在打开…' : '继续审核' }}
           </button>
-          <small v-else class="creation-status">{{ filters.find(filter => filter.value === item.status)?.label }}</small>
+          <small v-else class="creation-status">{{ creationStatusLabels[item.status] }}</small>
         </div>
       </li>
       <li><button type="button" class="creation-new" :disabled="creationDisabled" @click="emit('start-creation')">
