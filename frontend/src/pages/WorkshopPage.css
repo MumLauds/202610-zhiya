@@ -8,10 +8,12 @@
   --studio-white: #fffefa;
   --studio-hover: #f5f5ed;
   color: var(--studio-ink);
-  font-family: var(--font-ui);
+  font-family: var(--font-ui, inherit);
+  container: story-studio / inline-size;
   max-width: 1360px;
   padding: 26px 0 58px;
 }
+.workshop-page.studio-embedded { padding: 0 0 16px; }
 .workshop-page button { font-family: inherit; }
 .workshop-page button:focus-visible, .workshop-page input:focus-visible,
 .workshop-page textarea:focus-visible, .workshop-page select:focus-visible, .studio-back:focus-visible {
@@ -252,12 +254,14 @@
 .branch-option small { color: var(--studio-muted); }
 .branch-label { color: var(--studio-green-deep); font-weight: 800; }
 
-@media (max-width: 800px) {
+@container story-studio (max-width: 800px) {
   .studio-review-layout { grid-template-columns: minmax(60px, 82px) minmax(0, 1fr); }
   .studio-review-side { grid-column: 2; }
 }
 @media (max-width: 660px) {
-  .workshop-page { padding-top: 17px; }
+  .workshop-page:not(.studio-embedded) { padding-top: 17px; }
+}
+@container story-studio (max-width: 660px) {
   .studio-home-intro { min-height: 106px; }
   .studio-home-intro > div { max-width: 73%; }
   .studio-home-art { right: 0; width: 33%; height: 78px; }
@@ -272,7 +276,7 @@
   .draft-heading-book { flex-basis: calc(100% - 49px); }
   .draft-heading-actions { margin-inline-start: 47px; }
 }
-@media (max-width: 500px) {
+@container story-studio (max-width: 500px) {
   .studio-entry-grid { grid-template-columns: 1fr; }
   .studio-entry { min-height: 145px; }
   .studio-entry::after { left: 41%; }

@@ -1,6 +1,7 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
+import MobileWorkshop from './components/MobileWorkshop.vue'
 import ReaderView from './components/ReaderView.vue'
 
 const session = (id, versionId) => ({
@@ -15,7 +16,7 @@ const story = {
   ],
   branches: [],
 }
-const json = (data, status = 200) => new Response(JSON.stringify({ data }), { status })
+const json = (data, status = 200) => new Response(JSON.stringify({ data }), { status, headers: { 'Content-Type': 'application/json' } })
 const child = { childProfileId: 13, nickname: '安安', ageBand: 'AGE_4_5', interests: ['动物', '自然'] }
 let wrapper
 
@@ -40,6 +41,99 @@ afterEach(() => {
 })
 
 describe('mobile live mode', () => {
+  it('runs the workshop inside the original-story tab through approval and native reading', async () => {
+    login('workshop-csrf')
+    const draft = { ...story, versionNumber: 1, title: '海边的蓝纽扣', ageBand: child.ageBand, status: 'PENDING_REVIEW',
+      checkResults: { structurePassed: true, safetyPassed: true, licensePassed: true } }
+    const approved = { ...draft, status: 'APPROVED_PRIVATE' }
+    let saved = null
+    const fetch = mountApp(async (path, options) => {
+      if (path === '/api/v1/child-profiles') return json({ items: [child] })
+      if (path === '/api/v1/auth/sessions/current') return json({ accountId: 8, role: 'GUARDIAN' })
+      if (path === '/api/v1/story-generations' && options.method === 'POST') {
+        saved = draft
+        return json(draft, 201)
+      }
+      if (path.startsWith('/api/v1/story-generations?')) return json({ items: saved ? [saved] : [], hasMore: false })
+      if (path === '/api/v1/story-generations/700') return json(draft)
+      if (path === '/api/v1/story-versions/700/approvals') return json(approved)
+      if (path === '/api/v1/story-versions/700') return json(approved)
+      return json({ items: [] })
+    }, { publicSite: true })
+    await flushPromises()
+    const tabs = () => wrapper.findAll('.bottom-nav button')
+    const expectedTabs = tabs().map(tab => tab.text())
+    const header = wrapper.get('.app-header').element
+    await tabs()[2].trigger('click')
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    expect(wrapper.findComponent(MobileWorkshop).exists()).toBe(true)
+    expect(wrapper.get('.mobile-main h1').text()).toBe('创作工坊')
+    expect(wrapper.findAll('main')).toHaveLength(1)
+    expect(wrapper.find('a[href="/#workshop"]').exists()).toBe(false)
+    await wrapper.get('.quick-entry').trigger('click')
+    expect(wrapper.get('.mobile-main h1').text()).toBe('快速创作')
+    await wrapper.get('button[aria-label="返回创作工坊"]').trigger('click')
+    await wrapper.get('.free-entry').trigger('click')
+    await wrapper.get('#workshop-free-brief').setValue('小海獭把蓝纽扣递给小螃蟹。')
+    await wrapper.get('.workshop-form').trigger('submit')
+    await flushPromises()
+    const [, options] = fetch.mock.calls.find(([path, options]) => path === '/api/v1/story-generations' && options.method === 'POST')
+    expect(options.headers.get('X-CSRF-Token')).toBe('workshop-csrf')
+    expect(JSON.parse(options.body)).toMatchObject({ creationMode: 'FREE', creativeBrief: '小海獭把蓝纽扣递给小螃蟹。' })
+    expect(wrapper.get('.mobile-main h1').text()).toContain(draft.title)
+    await wrapper.get('button[aria-label="返回创作工坊"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('.creation-status').trigger('click')
+    await flushPromises()
+    expect(fetch.mock.calls.some(([path]) => path === '/api/v1/story-generations/700')).toBe(true)
+    await wrapper.get('.studio-thumbnails button:nth-child(2)').trigger('click')
+    expect(wrapper.get('.studio-review-copy').text()).toContain('最后一幕。')
+    await wrapper.get('.approval-check input').setValue(true)
+    await wrapper.get('.approval-panel .primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.approved-panel h2').text()).toBe('故事已经可以阅读了')
+    expect(location.hash).toBe('#original')
+    expect(wrapper.get('.app-header').element).toBe(header)
+    expect(tabs().map(tab => tab.text())).toEqual(expectedTabs)
+    expect(tabs()[2].classes()).toContain('active')
+    await wrapper.get('.approved-actions .primary').trigger('click')
+    await flushPromises()
+    const reader = wrapper.getComponent(ReaderView)
+    expect(reader.props()).toMatchObject({ storyVersionId: 700, exitLabel: '返回创作工坊' })
+    reader.vm.$emit('exit')
+    await flushPromises()
+    expect(wrapper.get('.approved-panel h2').text()).toBe('故事已经可以阅读了')
+  })
+
+  it('does not show the former guardian’s workshop response after the mobile account changes', async () => {
+    window.history.replaceState(null, '', '#original')
+    login('workshop-first')
+    let accountId = 10
+    let finishGeneration
+    const generation = new Promise(resolve => { finishGeneration = resolve })
+    const fetch = mountApp(async (path, options) => {
+      if (path === '/api/v1/auth/sessions/current') return json({ accountId, role: 'GUARDIAN' })
+      if (path === '/api/v1/child-profiles') return json({ items: [child] })
+      if (path === '/api/v1/story-generations' && options.method === 'POST') return generation
+      return json({ items: [], hasMore: false })
+    }, { publicSite: true })
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await wrapper.get('.quick-entry').trigger('click')
+    await wrapper.get('.workshop-form').trigger('submit')
+    expect(fetch.mock.calls.some(([path, options]) => path === '/api/v1/story-generations' && options.method === 'POST')).toBe(true)
+
+    accountId = 11
+    login('workshop-second')
+    await flushPromises()
+    finishGeneration(json({ ...story, title: '第一位家长的草稿', status: 'PENDING_REVIEW' }, 201))
+    await flushPromises()
+    expect(wrapper.get('.mobile-main h1').text()).toBe('创作工坊')
+    expect(wrapper.get('.creations-empty').text()).toBe('还没有创作绘本。')
+    expect(wrapper.text()).not.toContain('第一位家长的草稿')
+  })
+
   it('uses the same consent states and can revoke with the current guardian credentials', async () => {
     login('consent-csrf')
     const consent = { status: 'ACTIVE', expiresAt: Date.now() + 86_400_000, noticeVersion: 'yaya-parent-v2',
@@ -169,7 +263,7 @@ describe('mobile live mode', () => {
     expect(wrapper.get('.library-phone-card').element.disabled).toBe(true)
   })
 
-  it('shows the selected server profile and links to the working workshop in local live mode', async () => {
+  it('uses the selected server profile’s age in the embedded workshop', async () => {
     localStorage.setItem('zhiya.childAvatar.1.25', 'puppy')
     mountApp(async path => {
       if (path.endsWith('/auth/sessions/current')) return json({ role: 'GUARDIAN', accountId: 1 })
@@ -190,8 +284,10 @@ describe('mobile live mode', () => {
       ['overview', 'profile', 'children', 'shelf', 'growth', 'plan'].map(section => '/?entry=mobile#account/' + section),
     )
     await wrapper.findAll('.bottom-nav button')[2].trigger('click')
-    expect(wrapper.get('a[href="/#workshop"]').text()).toBe('前往创作工坊')
-    expect(wrapper.find('input').exists()).toBe(false)
+    await vi.dynamicImportSettled()
+    await flushPromises()
+    await wrapper.get('.quick-entry').trigger('click')
+    expect(wrapper.get('input[name="workshop-age"][value="AGE_5_6"]').element.checked).toBe(true)
   })
 
   it('restores the version bound by API-013 and keeps real pages and media', async () => {

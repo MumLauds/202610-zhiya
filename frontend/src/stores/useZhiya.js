@@ -610,6 +610,21 @@ function hasGuardianSession() {
     && state.auth.role === 'GUARDIAN'
 }
 
+// The mobile shell verifies the guardian through its account-scoped request.
+function bindWorkshopGuardian(identity) {
+  const csrf = readCsrfCookie()
+  const guardianId = identity?.role === 'GUARDIAN' && Number.isSafeInteger(identity.accountId) && identity.accountId > 0
+    ? identity.accountId : null
+  if (state.auth.accountId !== guardianId || knownCsrf !== csrf) {
+    authEpoch += 1
+    workshopRequest += 1
+    state.workshop = emptyWorkshopState()
+  }
+  knownCsrf = csrf
+  state.auth = { ...state.auth, accountId: guardianId, role: guardianId ? 'GUARDIAN' : null,
+    authenticated: Boolean(guardianId), status: guardianId ? 'authenticated' : 'anonymous' }
+}
+
 function workshopPayload(form) {
   const continuation = state.workshop.continuation
   const free = !continuation && form?.creationMode === 'FREE'
@@ -877,7 +892,7 @@ async function openApprovedPrivateShelf() {
   }
 }
 
-async function switchWorkshopContinuation() {
+async function switchWorkshopContinuation(openMobileSession) {
   const workshop = state.workshop
   const target = workshop.approvedVersion
   const continuation = workshop.continuation
@@ -906,6 +921,10 @@ async function switchWorkshopContinuation() {
     const session = await createReadingSession(workshop.switchPending)
     if (!samePage() || state.workshop !== workshop) return false
     state.workshop.switchPending = null
+    if (openMobileSession) {
+      openMobileSession(session.readingSessionId)
+      return true
+    }
     state.currentSession = session
     state.currentBook = mapApiBook(target)
     state.currentEvents = []
@@ -2285,6 +2304,7 @@ export const zhiyaActions = {
   adminSetStoryStatus,
   adminCreateKnowledge,
   adminUpdateKnowledge,
+  bindWorkshopGuardian,
   generateWorkshopDraft,
   retryWorkshopGeneration,
   resetWorkshopDraft,

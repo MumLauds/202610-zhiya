@@ -10,6 +10,7 @@ const props = defineProps({
   auth: { type: Object, required: true },
   activeProfile: { type: Object, default: null },
   sourceSessionId: { type: Number, default: null },
+  embedded: Boolean,
   generateAction: { type: Function, required: true },
   retryGenerationAction: { type: Function, required: true },
   resetAction: { type: Function, required: true },
@@ -253,7 +254,7 @@ function branchTarget(branch) {
 </script>
 
 <template>
-  <main class="workshop-page page-width" :class="{ 'studio-home': showStudioHome }">
+  <component :is="embedded ? 'section' : 'main'" class="workshop-page" :class="{ 'page-width': !embedded, 'studio-home': showStudioHome, 'studio-embedded': embedded }">
     <template v-if="showStudioHome">
       <header class="studio-home-intro">
         <div>
@@ -679,7 +680,7 @@ function branchTarget(branch) {
         </article>
       </section>
     </div>
-  </main>
+  </component>
 </template>
 
 <style scoped src="./WorkshopPage.css"></style>

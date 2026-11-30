@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { ageLabels } from '../src/data/bookMetadata'
 import { countReadPages } from '../src/data/readingProgress'
 import { accountSections } from '../src/data/accountSections'
@@ -17,6 +17,8 @@ import { ReadingSessionsApi } from './api/readingSessions'
 import { VoiceApi } from './api/voice'
 import { ApiError, readCookie, requestJson } from './api/client'
 import { LiveBooksApi } from './api/liveBooks'
+
+const MobileWorkshop = defineAsyncComponent(() => import('./components/MobileWorkshop.vue'))
 
 const STORAGE_KEY = 'zhiya_vue_demo_reading_records'
 const SHELF_KEY = 'zhiya_vue_private_shelf'
@@ -73,6 +75,7 @@ const readerError = ref('')
 const pageSize = 20
 let accountCookie = ''
 let accountScope
+const workshopAccountRequest = shallowRef(null)
 let historyGeneration = 0
 const liveFilteredBooks = computed(() => liveBooks.value.filter((book) =>
   book.title.toLowerCase().includes(searchQuery.value.trim().toLowerCase())))
@@ -282,6 +285,7 @@ function syncAccount() {
   accountScope?.abort()
   accountCookie = cookie
   accountScope = new AbortController()
+  workshopAccountRequest.value = accountRequest(accountScope)
   if (changed && (readerConfig.value || ['book', 'reader'].includes(parseMobileRoute(window.location.hash).name))) {
     goTo('#home')
   }
@@ -347,7 +351,11 @@ async function loadProfiles() {
     if (data.items.length && !avatarAccountId.value) void loadAvatarAccount(scope)
   } catch (error) {
     if (!scopeIsCurrent(scope)) return
-    if (publicSite && error.status === 401) window.location.replace('/?entry=mobile#auth')
+    if (publicSite && error.status === 401) {
+      const params = new URLSearchParams({ entry: 'mobile' })
+      if (activeTab.value === 'original') params.set('mobileRoute', '#original')
+      window.location.replace(`/?${params}#auth`)
+    }
     else profilesError.value = error.message
   } finally {
     if (scopeIsCurrent(scope)) profilesPending.value = false
@@ -503,7 +511,8 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       @exit="exitReader"
     />
   </main>
-  <ReaderView v-else-if="readerConfig" :key="readerConfig.key" :book="readerConfig.book" :mode="readerConfig.mode" :session-api="readerConfig.sessionApi" :voice-api="readerConfig.voiceApi" :child-profile-id="readerConfig.childProfileId" :story-version-id="readerConfig.storyVersionId" :initial-session-id="readerConfig.initialSessionId" :initial-snapshot="readerConfig.initialSnapshot" @exit="exitReader" @session="rememberReadingRoute" @finished="handleReadingFinished" />
+  <ReaderView v-else-if="readerConfig" :key="readerConfig.key" :book="readerConfig.book" :mode="readerConfig.mode" :session-api="readerConfig.sessionApi" :voice-api="readerConfig.voiceApi" :child-profile-id="readerConfig.childProfileId" :story-version-id="readerConfig.storyVersionId" :initial-session-id="readerConfig.initialSessionId" :initial-snapshot="readerConfig.initialSnapshot"
+    :exit-label="readerOrigin === 'original' ? '返回创作工坊' : '返回绘本馆'" @exit="exitReader" @session="rememberReadingRoute" @finished="handleReadingFinished" />
 
   <div v-else class="library-shell">
     <header v-if="activeTab !== 'detail'" class="app-header">
@@ -595,12 +604,17 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       </template>
 
       <template v-else-if="activeTab === 'original'">
-        <section class="inner-page-head"><div><p class="eyebrow">原创故事</p><h1>只属于你们的故事</h1></div></section>
-        <section v-if="!offlineDemo" class="info-panel">
-          <p>在创作工坊设置故事主题，生成并审核绘本，再加入私人书架。</p>
-          <a class="button button-primary" href="/#workshop">前往创作工坊</a>
-        </section>
-        <section v-if="mode === 'demo'" class="info-panel"><strong>演示绘本</strong><button class="button button-ghost button-small" type="button" @click="useStoryTemplate(books[0])">用《{{ books[0].title }}》体验共读</button></section>
+        <MobileWorkshop v-if="mode === 'live' && workshopAccountRequest" :request="workshopAccountRequest"
+          :active-profile="activeProfile" @start-story="versionId => startLive({ versionId })"
+          @continue-story="restoreId => startLive({ restoreId })" />
+        <template v-else>
+          <section class="inner-page-head"><div><p class="eyebrow">原创故事</p><h1>只属于你们的故事</h1></div></section>
+          <section v-if="!offlineDemo && mode === 'demo'" class="info-panel">
+            <p>登录家长账号后，可以创作并审核自己的绘本。</p>
+            <button class="button button-primary" type="button" @click="mode = 'live'">打开创作工坊</button>
+          </section>
+          <section v-if="mode === 'demo'" class="info-panel"><strong>演示绘本</strong><button class="button button-ghost button-small" type="button" @click="useStoryTemplate(books[0])">用《{{ books[0].title }}》体验共读</button></section>
+        </template>
       </template>
 
       <template v-else-if="activeTab === 'growth'">

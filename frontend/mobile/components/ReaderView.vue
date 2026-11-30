@@ -21,6 +21,7 @@ const props = defineProps({
   storyVersionId: { type: Number, required: true },
   initialSessionId: { type: Number, default: null },
   initialSnapshot: { type: Object, default: null },
+  exitLabel: { type: String, default: '返回绘本馆' },
 })
 const emit = defineEmits(['exit', 'finished', 'session'])
 
@@ -573,7 +574,7 @@ function exitReading() {
 <template>
   <div class="reader-view">
     <header class="reader-topbar">
-      <button class="topbar-back" type="button" aria-label="返回绘本馆" @click="exitReading">←</button>
+      <button class="topbar-back" type="button" :aria-label="exitLabel" @click="exitReading">←</button>
       <div class="reader-title">
         <strong>{{ book.title }}</strong>
         <span>{{ progressText }}</span>
