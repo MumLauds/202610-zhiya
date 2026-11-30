@@ -58,6 +58,219 @@ def _deny_image_read(monkeypatch, path):
     monkeypatch.setattr(Path, "read_bytes", read)
 
 
+def test_workshop_contract_includes_live_operations_and_free_creation_example():
+    from app.api.v1.story_generations import StoryCreationSpec
+
+    contract = SCHEMA.parents[1] / "docs/design/api-contract-v0.4.json"
+    endpoints = {row["interfaceId"]: row for row in json.loads(contract.read_text(encoding="utf-8"))["endpoints"]}
+    paths = app.openapi()["paths"]
+    for key, method, path in (("API-025", "POST", "/api/v1/story-generations"),
+                              ("API-025a", "GET", "/api/v1/story-generations"),
+                              ("API-025b", "GET", "/api/v1/story-generations/{version_id}")):
+        entry = endpoints[key]
+        assert (entry["method"], entry["path"]) == (method, path)
+        assert method.lower() in paths[path]
+    examples = [row["request"] for row in endpoints["API-025"]["additionalExamples"]]
+    free, = [StoryCreationSpec.model_validate(example) for example in examples if example.get("creationMode") == "FREE"]
+    assert free.creativeBrief and free.tone and free.length
+
+
+def test_studio_creation_modes_and_private_listing(cont_env, monkeypatch):
+    parent, other, _, _ = cont_env
+    contexts = []
+    brief = "一只名叫雾灯的小海獭，把蓝纽扣送给迷路的小螃蟹。"
+
+    class StoryModel:
+        async def generate(self, request):
+            context = json.loads(request.context_text)
+            contexts.append(context)
+            assert brief not in request.system_prompt
+            return ModelGenerateResult(success=True, text=json.dumps({
+                "title": "海边的小礼物",
+                "pages": [f"朋友走到第{page}个贝壳旁。" for page in range(1, context["newPageCount"] + 1)],
+                "choices": ["沿着沙滩走", "绕过礁石"] if context["decisionPage"] else [],
+            }))
+
+    monkeypatch.setattr(parent.app.state, "model_adapter", StoryModel())
+    path = "/api/v1/story-generations"
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    quick = {"ageBand": "AGE_4_5", "topic": "友谊", "characters": ["小兔"], "scene": "森林",
+             "branching": False, "length": "SHORT", "clientRequestId": "studio-quick"}
+    free = {"ageBand": "AGE_4_5", "creationMode": "FREE", "creativeBrief": brief, "tone": "温暖",
+            "branching": True, "length": "STANDARD", "clientRequestId": "studio-free"}
+    versions = []
+    for payload, size in ((quick, 4), (free, 6)):
+        response = parent.post(path, headers=headers, json=payload)
+        assert response.status_code == 201, response.text
+        version = response.json()["data"]
+        assert len(version["pages"]) == size
+        versions.append(version["storyVersionId"])
+    assert contexts[1]["creativeBrief"] == brief
+    assert contexts[1]["tone"] == "温暖"
+    assert parent.post(path, headers=headers, json=free).status_code == 200
+    assert parent.post(path, headers=headers, json={**free, "creativeBrief": "换一个故事"}).status_code == 409
+    assert parent.post(path, headers=headers, json={**free, "creativeBrief": " "}).status_code == 422
+    assert len(contexts) == 2
+
+    pending = parent.get(path, params={"status": "PENDING_REVIEW"}).json()["data"]["items"]
+    assert [item["storyVersionId"] for item in pending] == versions[::-1]
+    assert all("pages" not in item for item in pending)
+    assert pending[0]["coverRef"] == version["coverRef"]
+    assert parent.get(f"/api/v1/media/{pending[0]['coverRef']}?variant=thumbnail").status_code == 200
+    assert other.get(f"/api/v1/media/{pending[0]['coverRef']}?variant=thumbnail").status_code == 404
+    assert parent.get(path, params={"status": "APPROVED_PRIVATE"}).json()["data"]["items"][0]["storyVersionId"] == 301
+    assert parent.get(path, params={"status": "DRAFT"}).json()["data"]["items"] == []
+    assert other.get(path).json()["data"]["items"] == []
+
+    for payload in (quick, free):
+        for i, contact in enumerate(("parent@example.invalid", "１３８００００００００", "138-0000-0000", "+8613800000000")):
+            blocked = parent.post(path, headers=headers, json={
+                **payload, "creativeBrief": f"小熊把信寄到{contact}", "clientRequestId": f"{payload['clientRequestId']}-{i}",
+            })
+            assert blocked.status_code == 422
+    assert len(contexts) == 2
+
+    review_path = f"{path}/{versions[1]}"
+    with TestClient(parent.app, base_url="https://testserver") as anonymous:
+        assert anonymous.get(review_path).status_code == 401
+    assert other.get(review_path).status_code == 404
+    restored = parent.get(review_path).json()["data"]
+    for field in ("pages", "branches", "checkResults", "coverRef", "storyVersionId", "versionNumber"):
+        assert restored[field] == version[field]
+    assert restored["ageBand"] == "AGE_4_5"
+    approved = parent.post(f"/api/v1/story-versions/{versions[1]}/approvals", headers=headers,
+                           json={"versionNumber": restored["versionNumber"], "reviewedAllBranches": True})
+    assert approved.status_code == 200
+    assert parent.get(review_path).status_code == 404
+
+
+@pytest.mark.parametrize(("field", "private_text", "illustrated"), [
+    pytest.param("title", "sample@example.invalid", False, id="title-email"),
+    pytest.param("pages", "１３８００００００００", False, id="page-full-width-phone"),
+    pytest.param("choices", "138 0000 0000", False, id="choice-spaced-phone"),
+    pytest.param("imageScenes", "家庭住址", True, id="scene-private-information"),
+    pytest.param("imageCharacters.keys", "character@example.invalid", True, id="character-name-email"),
+    pytest.param("imageCharacters.values", "＋８６ １３８ ００００ ００００", True, id="appearance-country-code"),
+    pytest.param("pages", "0086-138-0000-0000", True, id="illustrated-page-country-code"),
+    pytest.param("imageCast", "cast@example.invalid", False, id="optional-image-cast"),
+])
+def test_generation_rejects_sensitive_model_output(cont_env, monkeypatch, caplog, field, private_text, illustrated):
+    from unittest.mock import AsyncMock
+
+    from app.api.v1 import story_generations
+
+    parent, _, db_path, _ = cont_env
+    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "fake-protocol-only")
+    image_provider = AsyncMock()
+    monkeypatch.setattr(story_generations, "generate_story_illustrations", image_provider)
+
+    output = {
+        "title": "海边的蓝纽扣",
+        "pages": [f"小海獭走到第{page}块石头旁。" for page in range(1, 6)],
+        "choices": ["走向浅滩", "绕过礁石"],
+    }
+    if illustrated:
+        output.update(
+            imageScenes=[f"潮间带水彩场景 {page}" for page in range(1, 6)],
+            imageCharacters={"小海獭": "浅棕色绒毛"},
+            imageCast=[["小海獭"] for _ in range(5)],
+        )
+    if field == "title":
+        output["title"] = private_text
+    elif field == "imageCharacters.keys":
+        output["imageCharacters"] = {private_text: "浅棕色绒毛"}
+        output["imageCast"] = [[private_text] for _ in range(5)]
+    elif field == "imageCharacters.values":
+        output["imageCharacters"]["小海獭"] = private_text
+    elif field == "imageCast":
+        output["imageCast"] = [[private_text]]
+    else:
+        output[field][0] = private_text
+    model = AsyncMock()
+    model.generate.return_value = ModelGenerateResult(success=True, text=json.dumps(output, ensure_ascii=False))
+    monkeypatch.setattr(parent.app.state, "model_adapter", model)
+
+    with closing(sqlite3.connect(db_path)) as db:
+        versions_before = db.execute("SELECT COUNT(*) FROM story_versions").fetchone()[0]
+        books_before = db.execute("SELECT COUNT(*) FROM storybooks").fetchone()[0]
+    payload = {
+        "ageBand": "AGE_4_5", "topic": "友谊", "scene": "海边", "characters": ["小海獭"],
+        "branching": True, "generateIllustrations": illustrated, "clientRequestId": "private-output",
+    }
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    for _ in range(2):
+        response = parent.post("/api/v1/story-generations", json=payload, headers=headers)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert private_text not in response.text
+    model.generate.assert_awaited_once()
+    image_provider.assert_not_awaited()
+    assert private_text not in caplog.text
+    with closing(sqlite3.connect(db_path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone()[0] == books_before
+        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone()[0] == versions_before
+        status, receipt = db.execute(
+            "SELECT status, response_body FROM request_executions WHERE client_request_id = 'private-output'"
+        ).fetchone()
+        assert status == "FAILED" and private_text not in receipt
+
+
+@pytest.mark.parametrize("field", ["title", "page", "choice"])
+def test_legacy_draft_contacts_block_restore_and_approval(cont_env, field):
+    parent, _, path, _ = cont_env
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET status='PENDING_REVIEW', reviewed_by_id=NULL, reviewed_at=NULL WHERE id=301")
+        if field == "title":
+            db.execute("UPDATE story_versions SET title='sample@example.invalid' WHERE id=301")
+        elif field == "page":
+            db.execute("UPDATE story_pages SET body_text='１３８ ００００ ００００' WHERE version_id=301 AND page_no=1")
+        else:
+            db.execute("UPDATE story_versions SET branching=1 WHERE id=301")
+            db.execute("INSERT INTO story_pages (version_id,page_no,body_text,image_ref) VALUES (301,5,'回家','none')")
+            db.execute("UPDATE story_pages SET default_next_page_number=5 WHERE version_id=301 AND page_no=4")
+            db.execute("UPDATE story_pages SET default_next_page_number=NULL WHERE version_id=301 AND page_no=2")
+            db.executemany("""INSERT INTO story_branches (version_id,from_page_no,next_page_no,choice_label,review_status)
+                              VALUES (301,2,?,?,'PENDING')""", [(3, "sample@example.invalid"), (4, "去森林")])
+    restored = parent.get("/api/v1/story-generations/301")
+    approved = parent.post("/api/v1/story-versions/301/approvals", headers=headers,
+                           json={"versionNumber": 1, "reviewedAllBranches": True})
+    for response in (restored, approved):
+        assert response.status_code == 422 and response.json()["error"]["code"] == "VALIDATION_ERROR"
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT status FROM story_versions WHERE id=301").fetchone() == ("PENDING_REVIEW",)
+
+
+def test_creation_listing_paginates_owner_versions_and_keeps_legacy_drafts_queryable(cont_env):
+    parent, other, db_path, _ = cont_env
+    with closing(sqlite3.connect(db_path)) as db, db:
+        for number in range(1, 14):
+            status = "DRAFT" if number == 13 else "PENDING_REVIEW" if number % 2 else "APPROVED_PRIVATE"
+            storybook_id = 200 + number + 1
+            db.execute("INSERT INTO storybooks VALUES (?, 1, 'ORIGINAL', ?)", (storybook_id, number + 1))
+            db.execute(
+                """INSERT INTO story_versions (id, storybook_id, version_no, title, topics_json, age_min,
+                          age_max, license_note, status, reviewed_by_id, reviewed_at, created_at, branching)
+                   SELECT ?, ?, 1, ?, topics_json, age_min, age_max, license_note,
+                          ?, ?, ?, created_at + ?, 0 FROM story_versions WHERE id = 301""",
+                (400 + number, storybook_id, f"合成绘本 {number}", status,
+                 1 if status == "APPROVED_PRIVATE" else None, 100 if status == "APPROVED_PRIVATE" else None, number),
+            )
+
+    path = "/api/v1/story-generations"
+    first = parent.get(path).json()["data"]
+    second = parent.get(path, params={"page": 2}).json()["data"]
+    assert first["page"] == 1 and first["hasMore"]
+    assert [item["storyVersionId"] for item in first["items"]] == list(range(413, 401, -1))
+    assert second["page"] == 2 and not second["hasMore"]
+    assert [item["storyVersionId"] for item in second["items"]] == [401, 301]
+    for status, count in (("PENDING_REVIEW", 6), ("APPROVED_PRIVATE", 7), ("DRAFT", 1)):
+        items = parent.get(path, params={"status": status}).json()["data"]["items"]
+        assert len(items) == count and all(item["status"] == status for item in items)
+    assert other.get(path).json()["data"]["items"] == []
+
+
 @pytest.mark.parametrize(("advance_source", "locked"), [(False, False), (True, False), (False, True)],
                          ids=["switch", "stale-source", "locked-illustration"])
 def test_generation_approval_and_continuation_switch(cont_env, monkeypatch, tmp_path, advance_source, locked):
@@ -121,6 +334,9 @@ def test_generation_approval_and_continuation_switch(cont_env, monkeypatch, tmp_
     Image.new("RGB", (2, 2), "red").save(third_image)
     assert client.get(preview_url).content == preview_bytes
     assert other.get(preview_url).status_code == 404
+    restored = client.get(f"/api/v1/story-generations/{version}").json()["data"]
+    assert restored["continuation"] == data["continuation"]
+    assert client.get(f"/api/v1/media/{restored['pages'][2]['imageRef']}").content == preview_bytes
     assert model_contexts[0]["previousPages"] == ["v1第1页", "v1第2页"]
     assert model_contexts[0]["ageBand"] == "AGE_4_5"
     replay = client.post("/api/v1/story-generations", headers=headers, json=payload)
@@ -792,6 +1008,7 @@ def test_story_generation_validation_limits_and_mode_guards(cont_env, monkeypatc
             "mode": "CHILD_SOLO", "allowedStoryVersionIds": [399], "timeLimitSeconds": 300,
         }).status_code == 200
         assert child_client.get(preview_url).status_code == 404
+        assert child_client.get(f"/api/v1/story-generations/{ok_branch.json()['data']['storyVersionId']}").status_code == 403
         child_csrf = {"X-CSRF-Token": child_client.cookies["zhiya_csrf"]}
         forbidden = child_client.post("/api/v1/story-generations", headers=child_csrf, json={
             "ageBand": "AGE_4_5", "topic": "互助", "characters": ["小兔"], "scene": "森林",

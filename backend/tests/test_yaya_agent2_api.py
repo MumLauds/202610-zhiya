@@ -597,7 +597,8 @@ def test_inflight_turn_is_excluded_after_consent_changes(started_session, monkey
     assert not contexts[-1]["recentActions"] and "recentAssistantReplies" not in contexts[-1]
 
 
-def test_expiry_only_consent_requires_confirmation_before_sending_history(started_session, monkeypatch):
+@pytest.mark.parametrize("has_grant_metadata", [False, True], ids=["expiry-only", "generation-missing"])
+def test_incomplete_consent_blocks_provider_and_history(started_session, monkeypatch, caplog, has_grant_metadata):
     from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
     from app.db import yaya_agent as yaya_db
     from app.services.yaya_agent import YayaAgent
@@ -622,6 +623,9 @@ def test_expiry_only_consent_requires_confirmation_before_sending_history(starte
     yaya_db.install()
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
+        if has_grant_metadata:
+            db.execute("UPDATE yaya_agent_input_consents SET granted_at=?, notice_version=? WHERE profile_id=?",
+                       (now - 2000, YAYA_CONSENT_NOTICE_VERSION, profile))
 
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-legacy-consent-test", model_name=MODEL)
@@ -635,7 +639,9 @@ def test_expiry_only_consent_requires_confirmation_before_sending_history(starte
     events_url = f"/api/v1/reading-sessions/{sid}/events"
     question = "那个小被子是我说的还是小兔想的？"
     visible = client.get(consent_url).json()["data"]
-    assert visible["status"] == "ACTIVE" and visible["expiresAt"] == expiry and visible["grantedAt"] is None
+    assert visible["status"] == "REVIEW_REQUIRED" and visible["expiresAt"] == expiry
+    assert visible["grantedAt"] is None and visible["deploymentEligible"]
+    caplog.set_level("INFO", logger="zhiya.yaya_agent")
     with closing(yaya_db.connect()) as db:
         row = db.execute("""SELECT r.*, b.source_type FROM reading_sessions r
                             JOIN story_versions v ON v.id=r.version_id JOIN storybooks b ON b.id=v.storybook_id
@@ -652,6 +658,21 @@ def test_expiry_only_consent_requires_confirmation_before_sending_history(starte
     generated.assert_not_awaited()
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT count(*) FROM yaya_agent_calls").fetchone() == (0,)
+        assert db.execute("SELECT granted_at, notice_version, consent_generation FROM yaya_agent_input_consents",
+                          ).fetchone() == (
+            now - 2000 if has_grant_metadata else None,
+            YAYA_CONSENT_NOTICE_VERSION if has_grant_metadata else None,
+            None,
+        )
+
+    denied_checks = [json.loads(message.removeprefix("yaya_consent ")) for message in caplog.messages
+                     if message.startswith("yaya_consent ")]
+    assert len(denied_checks) == 1
+    blocked = denied_checks[0]
+    assert blocked["request_id"] == denied.json()["requestId"] and blocked["consent_stage"] == "context"
+    assert not blocked["consent_valid"] and blocked["generation_present"] is False
+    assert blocked["failure"] == ("GENERATION_MISSING" if has_grant_metadata else "GRANTED_AT_INVALID")
+    caplog.clear()
 
     confirmed = client.put(consent_url, headers=headers, json={
         "confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION,
@@ -674,6 +695,15 @@ def test_expiry_only_consent_requires_confirmation_before_sending_history(starte
     material = json.loads(outbound)
     assert material["earlierChildPhrase"] is None and "recentAssistantReplies" not in material
     assert old_child not in outbound and old_reply not in outbound
+    allowed_checks = [json.loads(message.removeprefix("yaya_consent ")) for message in caplog.messages
+                      if message.startswith("yaya_consent ")]
+    assert [check["consent_stage"] for check in allowed_checks] == ["context", "reserve", "dispatch"]
+    assert all(check["consent_valid"] and check["deployment_eligible"] for check in allowed_checks)
+    assert {check["database_instance_tag"] for check in allowed_checks} == {blocked["database_instance_tag"]}
+    assert blocked["database_instance_tag"] != "unavailable"
+    assert not {"guardian", "profile", "session", "consent_generation"} & blocked.keys()
+    assert all(value not in caplog.text for value in (question, old_child, old_reply, saved["consent_generation"],
+                                                      config.model_api_key))
 
 
 def test_yaya2_multilingual_privacy_is_applied_before_provider_persistence_and_logs(started_session, monkeypatch, caplog):

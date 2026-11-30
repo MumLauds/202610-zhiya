@@ -9,7 +9,9 @@ const consent = { status: 'NOT_GRANTED', noticeVersion: 'yaya-parent-v2', durati
 const dialog = () => new DOMWrapper(document.body.querySelector('[role=dialog]'))
 
 it.each(['GET', 'PUT', 'DELETE'])('keeps a read-only notice and restores focus after a failed %s', async method => {
-  const initial = { ...consent, status: method === 'DELETE' ? 'ACTIVE' : 'NOT_GRANTED' }
+  const initial = method === 'DELETE'
+    ? { ...consent, status: 'ACTIVE', grantedAt: 1, grantedNoticeVersion: consent.noticeVersion }
+    : consent
   const request = vi.fn(async (_, options) => {
     if (options.method === method) throw new Error('授权服务暂不可用')
     return { data: initial }
@@ -39,4 +41,32 @@ it.each(['GET', 'PUT', 'DELETE'])('keeps a read-only notice and restores focus a
   expect(document.querySelector('[role=dialog]')).toBeNull()
   expect(document.activeElement).toBe(opener.element)
   expect(request).toHaveBeenCalledTimes(calls)
+})
+
+it.each([true, false])('keeps valid consent separate from deployment in compact mode (%s)', async eligible => {
+  const grant = { ...consent, status: 'ACTIVE', grantedAt: 1, grantedNoticeVersion: consent.noticeVersion,
+    deploymentEligible: eligible }
+  const request = vi.fn(async () => ({ data: grant }))
+  wrapper = mount(YayaConsentPanel, { attachTo: document.body, props: { profileId: 13, request, compact: true } })
+  await flushPromises()
+  expect(wrapper.get('[role=status]').text()).toContain(eligible ? '已授权，可使用芽芽在线回应'
+    : '授权已完成，当前账号暂未开通在线回应')
+  expect(wrapper.find('.consent-details').exists()).toBe(false)
+})
+
+it('refreshes a failed lookup into a read-only review state without granting consent', async () => {
+  const request = vi.fn().mockRejectedValueOnce(new Error('暂时无法读取')).mockResolvedValue({
+    data: { ...consent, status: 'REVIEW_REQUIRED', expiresAt: Date.now() + 86400000 },
+  })
+  wrapper = mount(YayaConsentPanel, { attachTo: document.body, props: { profileId: 13, request, compact: true } })
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('暂时无法读取')
+  await wrapper.get('.consent-manage').trigger('click')
+  await wrapper.get('.consent-refresh').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role=status]').text()).toContain('授权记录需要核对，请联系管理员')
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+  await wrapper.get('[aria-haspopup=dialog]').trigger('click')
+  expect(dialog().find('form').exists()).toBe(false)
+  expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET'])
 })

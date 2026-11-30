@@ -1,12 +1,15 @@
 """Additive migration and durable, expiring model-call reservations."""
 
+import hashlib
 import hmac
 import logging
 import math
+import os
 import time
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from sqlite3 import Row
+from sqlite3 import Error, Row
 from uuid import uuid4
 
 from app.db.connection import connect
@@ -94,14 +97,49 @@ def input_consent(db, profile_id: int):
     return dict(row) if row is not None else None
 
 
+@dataclass(frozen=True)
+class ConsentCheck:
+    failure: str | None
+    generation_present: bool | None = None
+    generation_match: bool | None = None
+    notice_version_match: bool | None = None
+    grant_time_valid: bool | None = None
+    expiry_valid: bool | None = None
+
+
+def check_consent(consent: dict | None, now_ms: int, expected_generation=_ANY_CONSENT_GENERATION) -> ConsentCheck:
+    saved = consent or {}
+    granted_at, expires_at = saved.get("granted_at"), saved.get("expires_at")
+    generation = saved.get("consent_generation")
+    expiry_valid = type(expires_at) is int and now_ms < expires_at
+    grant_valid = type(granted_at) is int and 0 < granted_at <= now_ms
+    notice_matches = saved.get("notice_version") == YAYA_CONSENT_NOTICE_VERSION
+    generation_present = isinstance(generation, str) and bool(generation.strip())
+    generation_matches = (None if expected_generation is _ANY_CONSENT_GENERATION else
+                          generation_present and generation == expected_generation)
+    failure = next((reason for invalid, reason in (
+        (not consent, "CONSENT_RECORD_MISSING"),
+        (type(expires_at) is not int or expires_at <= 0, "EXPIRY_INVALID"),
+        (not expiry_valid, "CONSENT_EXPIRED"),
+        (not grant_valid, "GRANTED_AT_INVALID"),
+        (not notice_matches, "NOTICE_VERSION_MISMATCH"),
+        (not generation_present, "GENERATION_MISSING"),
+        (generation_matches is False, "GENERATION_MISMATCH"),
+    ) if invalid), None)
+    return ConsentCheck(failure, generation_present, generation_matches, notice_matches, grant_valid, expiry_valid)
+
+
 def consent_is_current(consent: dict | None, now_ms: int) -> bool:
-    if not consent:
-        return False
-    granted_at, expires_at = consent.get("granted_at"), consent.get("expires_at")
-    generation = consent.get("consent_generation")
-    return (type(granted_at) is int and type(expires_at) is int and 0 < granted_at <= now_ms < expires_at
-            and consent.get("notice_version") == YAYA_CONSENT_NOTICE_VERSION
-            and isinstance(generation, str) and bool(generation.strip()))
+    return check_consent(consent, now_ms).failure is None
+
+
+def database_instance_tag(db) -> str:
+    try:
+        path = next(row[2] for row in db.execute("PRAGMA database_list") if row[1] == "main")
+        info = os.stat(path)
+    except (Error, OSError, StopIteration):
+        return "unavailable"
+    return hashlib.sha256(f"{info.st_dev}:{info.st_ino}".encode()).hexdigest()[:12]
 
 
 @contextmanager
@@ -145,17 +183,20 @@ def revoke_input_consent(guardian_id: int, profile_id: int, *, connection=None):
         )
 
 
-def input_consent_active(db, profile_id: int, generation=_ANY_CONSENT_GENERATION) -> bool:
-    consent = input_consent(db, profile_id)
-    return (consent_is_current(consent, int(time.time() * 1000))
-            and (generation is _ANY_CONSENT_GENERATION or generation == consent["consent_generation"]))
+def input_consent_active(db, profile_id: int, generation=_ANY_CONSENT_GENERATION, audit=None) -> bool:
+    check = check_consent(input_consent(db, profile_id), int(time.time() * 1000), generation)
+    if audit:
+        audit(check, database_instance_tag(db))
+    return check.failure is None
 
 
-def dispatch_consent_active(profile_id: int, generation: str | None) -> bool:
+def dispatch_consent_active(profile_id: int, generation: str | None, audit=None) -> bool:
     if not isinstance(generation, str) or not generation:
+        if audit:
+            audit(ConsentCheck("GENERATION_MISSING", generation_present=False), "unavailable")
         return False
     with closing(connect(timeout=0.2)) as db:
-        return input_consent_active(db, profile_id, generation)
+        return input_consent_active(db, profile_id, generation, audit)
 
 
 def purge_expired(db, settings: YayaSettings, today: date):
@@ -165,14 +206,16 @@ def purge_expired(db, settings: YayaSettings, today: date):
 
 
 def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
-                      ceiling_micros: int, profile_id: int, consent_generation: str | None) -> str | None:
+                      ceiling_micros: int, profile_id: int, consent_generation: str | None, audit=None) -> str | None:
     if not isinstance(consent_generation, str) or not consent_generation:
+        if audit:
+            audit(ConsentCheck("GENERATION_MISSING", generation_present=False), "unavailable")
         return "PROFILE_CONSENT_REQUIRED"
-    return _reserve(settings, call_id, guardian_id, session_id, ceiling_micros, profile_id, consent_generation)
+    return _reserve(settings, call_id, guardian_id, session_id, ceiling_micros, profile_id, consent_generation, audit)
 
 
 def _reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
-             ceiling_micros: int, profile_id: int, consent_generation) -> str | None:
+             ceiling_micros: int, profile_id: int, consent_generation, audit=None) -> str | None:
     """Return a refusal reason, or None after atomically recording a reservation."""
     if ceiling_micros <= 0:
         return "BUDGET_LIMIT"
@@ -181,7 +224,7 @@ def _reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id:
     with closing(connect(timeout=0.2)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         # Serialize admission with revocation; the earlier reading context can be stale.
-        if not input_consent_active(db, profile_id, consent_generation):
+        if not input_consent_active(db, profile_id, consent_generation, audit):
             return "PROFILE_CONSENT_REQUIRED"
         now = time.time()
         today = datetime.fromtimestamp(now, timezone.utc).date()

@@ -194,7 +194,7 @@ def test_confirm_active_legacy_consent_preserves_expiry_and_records_notice_once(
             db.execute("ALTER TABLE yaya_agent_input_consents ADD COLUMN notice_version TEXT")
             db.execute("UPDATE yaya_agent_input_consents SET granted_at=1, notice_version=?", (older_notice,))
     before = guardian.get(route).json()["data"]
-    assert before["status"] == "ACTIVE" and before["grantedNoticeVersion"] == older_notice
+    assert before["status"] == "REVIEW_REQUIRED" and before["grantedNoticeVersion"] == older_notice
     assert before["expiresAt"] == expires_at and before["grantedAt"] is None
     payload = {"confirmed": True, "noticeVersion": YAYA_CONSENT_NOTICE_VERSION}
     confirmed = guardian.put(route, headers=headers, json=payload).json()["data"]

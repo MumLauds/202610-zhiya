@@ -1,6 +1,7 @@
 """Versioned reading agent for authorized story evidence and minimized child input."""
 
 import asyncio
+import hmac
 import json
 import logging
 import re
@@ -9,7 +10,7 @@ import time
 import unicodedata
 from collections.abc import Iterator
 from contextlib import suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import cached_property
 from hashlib import sha256
 from pathlib import Path
@@ -267,6 +268,8 @@ class Context:
     provider_blocker: str | None = None
     current_page_quotes: tuple[str, ...] | None = field(default=None, repr=False)
     consent_generation: str | None = field(default=None, repr=False)
+    consent_check: ledger.ConsentCheck | None = field(default=None, repr=False)
+    database_instance_tag: str = field(default="unavailable", repr=False)
 
     @cached_property
     def input_projection(self) -> InputProjection:
@@ -633,15 +636,24 @@ class YayaAgent:
 
     def reading_context(self, db, row, input_text, arrival, questions):
         credential = self.settings.model.model_api_key if self.settings.model else None
-        consent = ledger.input_consent(db, row["profile_id"]) if self.settings.mode != "off" else None
-        current_consent = ledger.consent_is_current(consent, int(time.time() * 1000))
+        consent = check = None
+        if self.settings.mode != "off":
+            try:
+                consent = ledger.input_consent(db, row["profile_id"])
+                check = ledger.check_consent(consent, int(time.time() * 1000))
+            except sqlite3.Error:
+                check = ledger.ConsentCheck("DATABASE_UNAVAILABLE")
+        current_consent = check is not None and check.failure is None
         history_since = consent["granted_at"] if current_consent else None
         context = reading_context(db, row, input_text, arrival, questions, credential=credential,
                                   history_since=history_since,
                                   consent_generation=consent["consent_generation"] if current_consent else None)
-        if context.allow_provider and self.settings.mode != "off" and not current_consent:
-            return replace(context, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED")
-        return context
+        if check is None:
+            return context
+        if context.allow_provider and not current_consent:
+            reason = "BUDGET_LEDGER_UNAVAILABLE" if check.failure == "DATABASE_UNAVAILABLE" else "PROFILE_CONSENT_REQUIRED"
+            context = replace(context, allow_provider=False, provider_blocker=reason)
+        return replace(context, consent_check=check, database_instance_tag=ledger.database_instance_tag(db))
 
     def guidance(self, feedback: str, *, child_mode: bool, page_text: str, age_band: str, used=()) -> AgentResult:
         excerpt = next((sentence.rstrip("。！？.!?") for sentence in clean_sentences(page_text)
@@ -674,9 +686,28 @@ class YayaAgent:
             return record(local)
         if self.settings.mode == "off":
             return record(fallback("DEPENDENCY_UNAVAILABLE"))
+        eligible = self.settings.authorizes_model_input(guardian, context.child_profile_id)
+
+        def audit_consent(stage, check, database_tag):
+            if not logger.isEnabledFor(logging.INFO):
+                return
+            secret = self.settings.ledger_secret.encode()
+
+            def tag(kind, value):
+                return hmac.digest(secret, f"consent-audit:{kind}:{value}".encode(), "sha256").hex()[:16]
+
+            logger.info("yaya_consent %s", json.dumps({
+                "request_id": request_id, "session_tag": tag("session", session), "guardian_tag": tag("guardian", guardian),
+                "profile_tag": tag("profile", context.child_profile_id), "agent_version": AGENT_VERSION,
+                "consent_stage": stage, "consent_valid": check.failure is None, "deployment_eligible": eligible,
+                "database_instance_tag": database_tag, **asdict(check),
+            }, separators=(",", ":")))
+
+        if context.consent_check is not None:
+            audit_consent("context", context.consent_check, context.database_instance_tag)
         if not self.settings.enrolls(guardian):
             return record(fallback("GUARDIAN_NOT_ENROLLED"))
-        if not self.settings.authorizes_model_input(guardian, context.child_profile_id):
+        if not eligible:
             return record(fallback("PROFILE_NOT_AUTHORIZED"))
         if not context.allow_provider:
             return record(fallback(context.provider_blocker or "DEPENDENCY_UNAVAILABLE"))
@@ -708,7 +739,7 @@ class YayaAgent:
 
         reservation = asyncio.create_task(run_in_threadpool(
             ledger.reserve_or_reason, self.settings, request_id, guardian, session, ceiling, context.child_profile_id,
-            context.consent_generation,
+            context.consent_generation, lambda check, tag: audit_consent("reserve", check, tag),
         ))
         try:
             denial = await asyncio.shield(reservation)
@@ -720,6 +751,7 @@ class YayaAgent:
             record(fallback("CLIENT_DISCONNECTED"))
             raise
         except sqlite3.Error:
+            audit_consent("reserve", ledger.ConsentCheck("DATABASE_UNAVAILABLE"), "unavailable")
             return record(fallback("BUDGET_LEDGER_UNAVAILABLE"))
         if denial == "DEPENDENCY_UNAVAILABLE":
             return record(fallback("BUDGET_LEDGER_UNAVAILABLE"))
@@ -738,8 +770,10 @@ class YayaAgent:
             try:
                 active = await run_in_threadpool(
                     ledger.dispatch_consent_active, context.child_profile_id, context.consent_generation,
+                    lambda check, tag: audit_consent("dispatch", check, tag),
                 )
             except sqlite3.Error:
+                audit_consent("dispatch", ledger.ConsentCheck("DATABASE_UNAVAILABLE"), "unavailable")
                 dispatch_blocker = "BUDGET_LEDGER_UNAVAILABLE"
                 return None
             if not active:

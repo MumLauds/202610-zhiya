@@ -86,6 +86,15 @@ async function clickButton(label) {
 }
 
 describe('ReaderView session recovery and interaction', () => {
+  it.each(['ORIGINAL', undefined])('offers continuation without finishing parent reading when sourceType is %s', async sourceType => {
+    const snapshot = { ...questionedPageOne, mode: 'PARENT_CHILD', sourceType }
+    const api = await openReader({ snapshot, events: [savedQuestion(1, 2)],
+      readerBook: { ...book, status: 'APPROVED_PRIVATE' } })
+    await clickButton('续写这个故事')
+    expect(wrapper.emitted('continue-story')).toEqual([[42]])
+    expect(api.finish).not.toHaveBeenCalled()
+  })
+
   it('restores a retried ASK only in the story answer card', async () => {
     const snapshot = { ...inProgress, mode: 'CHILD_SOLO' }
     const reply = { interactionEventId: 12, revision: 2, status: 'GENERATED',
@@ -115,6 +124,7 @@ describe('ReaderView session recovery and interaction', () => {
     const api = await openReader({ snapshot: { ...inProgress, mode: 'CHILD_SOLO' },
       sessionApi: { submitQuestion: vi.fn().mockResolvedValueOnce({ data: result }) }, voiceApi: voice })
     expect(wrapper.text()).not.toContain('提出本页问题')
+    expect(wrapper.text()).not.toContain('续写这个故事')
     await clickButton('故事里有谁？')
     expect(api.submitQuestion).toHaveBeenCalledWith(42, expect.objectContaining({
       inputText: '故事里有谁？', expectedRevision: 2, pageNumber: 1,

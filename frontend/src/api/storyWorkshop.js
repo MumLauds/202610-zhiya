@@ -1,5 +1,17 @@
 import { apiRequest } from './client'
 
+export async function listCreations({ status, page, signal }) {
+  const query = new URLSearchParams({ page: String(page) })
+  if (status) query.set('status', status)
+  const result = await apiRequest(`/story-generations?${query}`, { signal })
+  return result.data
+}
+
+export async function getReviewDraft(versionId, signal) {
+  const result = await apiRequest(`/story-generations/${versionId}`, { signal })
+  return result.data
+}
+
 export async function generateStory(payload) {
   const result = await apiRequest('/story-generations', {
     method: 'POST',

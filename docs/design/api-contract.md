@@ -39,6 +39,8 @@
 | API-023 | POST /api/v1/voice/syntheses | 本人家长或绑定会话儿童 |
 | API-024 | GET /api/v1/media/{resource_key} | 有效会话且拥有资源访问权；内容管理员可核对资料库草稿、待审核和已发布版本的内页图 |
 | API-025 | POST /api/v1/story-generations | 已认证家长 |
+| API-025a | GET /api/v1/story-generations | 已认证家长，仅返回自己名下的原创版本 |
+| API-025b | GET /api/v1/story-generations/{version_id} | 已认证家长，恢复本人待审核原创草稿 |
 | API-026 | POST /api/v1/story-versions/{version_id}/approvals | 已认证家长且草稿归本人 |
 | API-027 | POST /api/v1/admin/storybooks | 内容管理员 |
 | API-028 | PATCH /api/v1/admin/story-versions/{version_id} | 内容管理员 |
@@ -76,9 +78,11 @@ API-013 的 `view=deletion-status` 按 API-014 的家长归属规则查询。本
 
 ### 儿童档案的芽芽智能共读授权
 
-`GET /api/v1/child-profiles/{profile_id}/yaya-consent` 查询当前授权。对同一路径，`PUT` 接收 `{"confirmed":true,"noticeVersion":"yaya-parent-v2"}`，按服务端时间授予 30 天许可。有效旧许可缺少同意时间或登记的告知版本与当前版本不同时，家长可主动补确认，登记本次同意时间及版本并保留原到期时间。再次提交相同确认返回原记录。过期后家长可重新确认。旧版告知提交返回 409 `CONSENT_NOTICE_CHANGED`。 `DELETE` 撤回许可，可重复执行。
+`GET /api/v1/child-profiles/{profile_id}/yaya-consent` 查询当前授权。对同一路径，`PUT` 接收 `{"confirmed":true,"noticeVersion":"yaya-parent-v2"}`，按服务端时间授予 30 天许可。对旧客户端主动提交的有效确认，服务端仍可补记旧许可缺失的元数据并保留原到期时间。再次提交相同确认返回原记录。过期后家长可重新确认。旧版告知提交返回 409 `CONSENT_NOTICE_CHANGED`。 `DELETE` 撤回许可，可重复执行。
 
-三个接口仅允许已登录的本人家长访问。未登录返回 401，儿童或管理员返回 403，访问其他家长的档案与不存在的档案均返回 404。写请求使用 `X-CSRF-Token`。成功响应均为 200，使用 `Cache-Control: private, no-store`，`data` 包含 `status`（`NOT_GRANTED`、`ACTIVE`、`EXPIRED`）、`grantedAt` 和 `expiresAt`（Unix 毫秒或 null）、`grantedNoticeVersion`（登记时的版本或 null）、当前 `noticeVersion`、`durationDays` 与 `deploymentEligible`。
+三个接口仅允许已登录的本人家长访问。未登录返回 401，儿童或管理员返回 403，访问其他家长的档案与不存在的档案均返回 404。写请求使用 `X-CSRF-Token`。成功响应均为 200，使用 `Cache-Control: private, no-store`，`data` 包含 `status`（`NOT_GRANTED`、`ACTIVE`、`EXPIRED`、`REVIEW_REQUIRED`）、`grantedAt` 和 `expiresAt`（Unix 毫秒或 null）、`grantedNoticeVersion`（登记时的版本或 null）、当前 `noticeVersion`、`durationDays` 与 `deploymentEligible`。
+
+`ACTIVE` 要求同意时间、当前告知版本、有效到期时间和授权代次均通过服务端检查。已有记录、尚不能判定为过期且元数据不齐时，返回 `REVIEW_REQUIRED`，可用的原到期时间继续展示，`grantedAt` 返回 null。家长端请引导联系管理员，继续提供撤回入口。授权代次及内部检查原因仅供服务端使用。
 
 `deploymentEligible` 仅表示部署准入。对于已认证家长名下的档案，`off` 返回 false，`allowlist` 仅在监护人和档案组合均符合部署名单时返回 true，经全局批准的 `default` 返回 true。该字段独立于授权状态，新建档案在 `default` 下仍从 `NOT_GRANTED` 开始。授权状态与部署条件同时满足时，后续符合绘本、预算和安全条件的 2.0 亲子共读请求才可出站。撤回、过期不改变已经绑定的会话版本。本许可仅覆盖芽芽 2.0 亲子共读文本调用。费用预留与逐档案许可复核在同一写事务完成。撤回先于预留提交或复核时已到期，返回 `PROFILE_CONSENT_REQUIRED`，无费用预留和模型调用。已经获准的请求可能继续完成，旧版共读沿用原有设置。
 
@@ -176,6 +180,12 @@ API-008/009 返回已授权的续写版本时，儿童可以读取页面和已�
 API-025 默认选择覆盖整个请求年龄段的授权模板，按新增页数配图，可提供相同数量插画的模板优先匹配主题。使用自定义媒体目录时，续写遇到模板不足或单张文件暂不可读，对应新增页的 `imageRef` 返回 null，其余可用插画保留。生成时固定图片内容，API-025 新草稿的 `coverRef` 指向第一张可用的内页资源键，无可用图片时为 null。家长可通过 API-024 预览本人待审核原创草稿的封面和内页，API-026 批准时沿用固定图片。续写草稿的封面可能引用已冻结的前文图，批准后返回目标版本的资源键。旧草稿首次预览某页时固定该页插画，批准时核对整本并固定其余页。若生成时已返回资源键的插画暂时缺失，该页预览和整本批准返回可重试的 503，其他可用页仍可预览。素材恢复后可重试原操作。成功生成请求的同键重放也会检查目标版本，已撤回时返回 404 `RESOURCE_NOT_FOUND`。
 
 已确认的 FR-19 可选扩展见 [DCL-033](../standards/design-change-log.md)。家长可在 API-025 提交可选布尔字段 `generateIllustrations: true`，为新增正文逐页生成 AI 插画。省略或传 false 时使用授权模板，同键摘要与历史模板请求保持兼容。续写前文的配图始终沿用已冻结的内容。
+
+创作工坊的新绘本共用 API-025。省略 `creationMode` 或传 `QUICK` 时仍须提供 `topic`、`characters` 和 `scene`。传 `FREE` 时须提供去除首尾空白后 1～200 字符的 `creativeBrief`，可省略这三项。两种模式均可提交 `tone`（温暖、幽默、奇幻、冒险、宁静）和 `length`（`SHORT`、`STANDARD`）。短篇为单线 4 页或有分支 5 页，标准篇为 6 页。省略 `length` 沿用原页数规则。新增素材进入模型的用户上下文，与系统指令分开，参与输入检查和请求摘要。原续写请求沿用原规格和前文快照。
+
+API-025a 支持 `page`（默认 1）及可选 `status`（`DRAFT`、`PENDING_REVIEW`、`APPROVED_PRIVATE`）。家长端显示全部、待审核和已完成。兼容已有 `DRAFT` 查询及历史版本，列表中的历史 `DRAFT` 表示未送审版本。生成执行状态 `RUNNING`、`UNKNOWN` 等由原请求恢复机制处理。按创建时间及版本 ID 倒序返回 `data.items`、`data.page` 和 `data.hasMore`，每页 12 项。列表项包含绘本 ID、版本 ID、版本号、标题、状态、适读年龄及可选的受控缩略图引用 `coverRef`。该引用使用 API-024 并沿用其权限和媒体校验，图片不可用时展示缺省封面。草稿正文仍由原审核流程控制。儿童模式与其他家长均不可读取该家长的草稿。
+
+API-025 在文本模型调用前检查故事素材，在保存草稿和调用生图服务前检查模型生成的标题、正文、剧情选项、插画描述和角色设定。两处使用同一套规则检查敏感内容、邮箱和手机号码。命中时返回 422，响应不包含命中的内容。家长从列表继续审核时，API-025b 复核归属、待审核状态与审核条件，返回正文、受控配图引用、全部分支、检查结果及已有续写快照。其他家长、已批准版本或源版本已撤回的草稿均返回 404。API-025b 恢复和 API-026 批准前均按当前规则复核标题、正文与分支选项，历史草稿命中联系方式时返回 422。家长重设续写条件时重新读取源会话；确认当前已读前缀后再次提交，使用最新 revision。
 
 启用 AI 插画时，文本模型在同一请求中为每个新增页提供一条独立的画面描述。服务端校验描述数量和内容后，将对应描述与所选主题、场景、故事模型明确声明的当页出场角色及共享外观合成单场景提示。角色标签供文本模型确定故事设定，“家人”按具体亲属处理。生图只使用当页明确出场的角色。书名、正文和完整角色标签均不传给生图模型。服务端验证并固定生成图片，使用 API-024 的受控资源键返回。AI 插画页另有 `imageSource: "AI_GENERATED"`。图片必须和正文一起经本人家长审核，批准时沿用草稿图片。生图预算为 45 秒，整次请求占位 115 秒，未配置或生成失败返回可重试的 503。失败时不创建草稿，已开始执行的原请求键只重放结果。服务端不会自动重发生图请求。
 

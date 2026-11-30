@@ -68,6 +68,7 @@ function emptyWorkshopState() {
   return {
     draft: null,
     generationStatus: 'idle',
+    reviewFromList: false,
     generationError: '',
     pendingGeneration: null,
     approvalBusy: false,
@@ -78,6 +79,7 @@ function emptyWorkshopState() {
     continuationLoading: false,
     continuationError: '',
     switchPending: null,
+    switchedSessionId: null,
     switchBusy: false,
     switchError: '',
   }
@@ -609,16 +611,38 @@ function hasGuardianSession() {
     && state.auth.role === 'GUARDIAN'
 }
 
+// The mobile shell verifies the guardian through its account-scoped request.
+function bindWorkshopGuardian(identity) {
+  const csrf = readCsrfCookie()
+  const guardianId = identity?.role === 'GUARDIAN' && Number.isSafeInteger(identity.accountId) && identity.accountId > 0
+    ? identity.accountId : null
+  if (state.auth.accountId !== guardianId || knownCsrf !== csrf) {
+    authEpoch += 1
+    workshopRequest += 1
+    state.workshop = emptyWorkshopState()
+  }
+  knownCsrf = csrf
+  state.auth = { ...state.auth, accountId: guardianId, role: guardianId ? 'GUARDIAN' : null,
+    authenticated: Boolean(guardianId), status: guardianId ? 'authenticated' : 'anonymous' }
+}
+
 function workshopPayload(form) {
+  const continuation = state.workshop.continuation
+  if (state.workshop.continuationLoading || state.workshop.continuationError) {
+    return { error: '请先核对源阅读会话，再生成续写。' }
+  }
+  const free = !continuation && form?.creationMode === 'FREE'
   const topic = String(form?.topic || '').trim()
   const scene = String(form?.scene || '').trim()
   const characters = [...new Set((form?.characters || []).map((item) => String(item).trim()).filter(Boolean))]
-  if (!topic || !scene || !characters.length) return { error: '请完整选择主题、角色和场景。' }
+  const creativeBrief = continuation ? '' : String(form?.creativeBrief || '').trim()
+  if (free && !creativeBrief) return { error: '请写下你的故事灵感。' }
+  if (creativeBrief.length > 200) return { error: '故事灵感请控制在 200 个字符以内。' }
+  if (!free && (!topic || !scene || !characters.length)) return { error: '请完整选择主题、角色和场景。' }
   if (topic.length > 120 || scene.length > 120 || characters.some((item) => item.length > 120)) {
     return { error: '故事条件每项不能超过 120 个字符。' }
   }
   if (characters.length > 8) return { error: '最多同时使用 8 个角色。' }
-  const continuation = state.workshop.continuation
   if (!continuation && !['AGE_3_4', 'AGE_4_5', 'AGE_5_6'].includes(form?.ageBand)) {
     return { error: '请选择适读年龄段。' }
   }
@@ -636,9 +660,10 @@ function workshopPayload(form) {
             expectedRevision: continuation.session.revision,
           }
         : { ageBand: form.ageBand }),
-      topic,
-      characters,
-      scene,
+      ...(free ? { creationMode: 'FREE' } : { topic, characters, scene }),
+      ...(creativeBrief ? { creativeBrief } : {}),
+      ...(!continuation && form.tone ? { tone: form.tone } : {}),
+      ...(!continuation && form.length ? { length: form.length } : {}),
       branching: Boolean(form?.branching),
       ...(form?.generateIllustrations ? { generateIllustrations: true } : {}),
       clientRequestId: createClientEventId('story'),
@@ -718,17 +743,43 @@ async function retryWorkshopGeneration() {
   return runWorkshopGeneration(request, true)
 }
 
+function restoreWorkshopDraft(draft) {
+  const workshop = state.workshop
+  if (!hasGuardianSession() || draft.status !== 'PENDING_REVIEW' || workshop.pendingGeneration
+      || workshop.approvalBusy || workshop.switchBusy) return false
+  state.workshop = { ...emptyWorkshopState(), draft, generationStatus: 'review', reviewFromList: true }
+  return true
+}
+
 function resetWorkshopDraft() {
   if (['running', 'checking'].includes(state.workshop.generationStatus)) return false
   if (state.workshop.approvalBusy || state.workshop.switchBusy) return false
+  const sourceId = state.workshop.draft?.continuation?.sourceReadingSessionId
+  if (sourceId && state.workshop.reviewFromList && !state.workshop.approvedVersion) {
+    navigate('workshop/continue/' + sourceId)
+    return true
+  }
   state.workshop.draft = null
+  state.workshop.reviewFromList = false
   state.workshop.approvedVersion = null
   state.workshop.generationStatus = 'idle'
   state.workshop.generationError = ''
   state.workshop.pendingGeneration = null
   state.workshop.switchPending = null
+  state.workshop.switchedSessionId = null
   state.workshop.switchError = ''
   return true
+}
+
+async function syncWorkshopSource(sourceSessionId) {
+  if (sourceSessionId) {
+    if (state.workshop.continuation?.session.readingSessionId !== sourceSessionId) {
+      await loadWorkshopContinuation(sourceSessionId)
+    }
+  } else if (state.workshop.continuation || state.workshop.continuationLoading || state.workshop.continuationError) {
+    workshopRequest += 1
+    state.workshop = emptyWorkshopState()
+  }
 }
 
 async function loadWorkshopContinuation(sessionId) {
@@ -862,31 +913,44 @@ async function openApprovedPrivateShelf() {
   }
 }
 
-async function switchWorkshopContinuation() {
+async function switchWorkshopContinuation(openMobileSession) {
   const workshop = state.workshop
   const target = workshop.approvedVersion
   const continuation = workshop.continuation
   if (workshop.switchBusy) return false
-  if (!target?.continuation || !continuation?.session) {
+  if (!target?.continuation) {
     state.workshop.switchError = '当前版本不含可切换的续写快照。'
     return false
   }
-  const payload = state.workshop.switchPending || {
-    childProfileId: continuation.session.childProfileId,
-    storyVersionId: target.storyVersionId,
-    mode: 'PARENT_CHILD',
-    sourceReadingSessionId: continuation.session.readingSessionId,
-    expectedRevision: target.continuation.sourceRevision,
-    clientRequestId: createClientEventId('switch'),
+  if (openMobileSession && workshop.switchedSessionId) {
+    openMobileSession(workshop.switchedSessionId)
+    return true
   }
+  const sourceId = target.continuation.sourceReadingSessionId
   const samePage = currentWorkshopPage()
-  state.workshop.switchPending = payload
   state.workshop.switchBusy = true
   state.workshop.switchError = ''
   try {
-    const session = await createReadingSession(payload)
+    if (!workshop.switchPending) {
+      const source = continuation?.session || (await getReadingSession(sourceId)).session
+      if (!samePage() || state.workshop !== workshop) return false
+      workshop.switchPending = {
+        childProfileId: source.childProfileId,
+        storyVersionId: target.storyVersionId,
+        mode: 'PARENT_CHILD',
+        sourceReadingSessionId: sourceId,
+        expectedRevision: target.continuation.sourceRevision,
+        clientRequestId: createClientEventId('switch'),
+      }
+    }
+    const session = await createReadingSession(workshop.switchPending)
     if (!samePage() || state.workshop !== workshop) return false
     state.workshop.switchPending = null
+    if (openMobileSession) {
+      workshop.switchedSessionId = session.readingSessionId
+      openMobileSession(session.readingSessionId)
+      return true
+    }
     state.currentSession = session
     state.currentBook = mapApiBook(target)
     state.currentEvents = []
@@ -902,7 +966,7 @@ async function switchWorkshopContinuation() {
       || error.status === 504
     if (!unresolved) state.workshop.switchPending = null
     if (error.code === 'CONTINUATION_STALE') {
-      if (await loadWorkshopContinuation(continuation.session.readingSessionId) && samePage()) {
+      if (await loadWorkshopContinuation(sourceId) && samePage()) {
         setToast('源会话进度已更新，请核对前文后重新生成续写。')
       }
       return false
@@ -2186,14 +2250,7 @@ async function handleRoute() {
       replaceRoute('admin/storybooks')
       return
     }
-    if (!route.sourceSessionId && (state.workshop.continuation || state.workshop.continuationLoading || state.workshop.continuationError)) {
-      workshopRequest += 1
-      state.workshop = emptyWorkshopState()
-    }
-    if (route.sourceSessionId
-        && state.workshop.continuation?.session.readingSessionId !== route.sourceSessionId) {
-      await loadWorkshopContinuation(route.sourceSessionId)
-    }
+    await syncWorkshopSource(route.sourceSessionId)
     return
   }
   if (route.name === 'admin') {
@@ -2266,9 +2323,12 @@ export const zhiyaActions = {
   adminSetStoryStatus,
   adminCreateKnowledge,
   adminUpdateKnowledge,
+  bindWorkshopGuardian,
+  syncWorkshopSource,
   generateWorkshopDraft,
   retryWorkshopGeneration,
   resetWorkshopDraft,
+  restoreWorkshopDraft,
   loadWorkshopContinuation,
   approveWorkshopDraft,
   openApprovedPrivateShelf,
