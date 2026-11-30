@@ -281,6 +281,14 @@
   .studio-entry { min-height: 145px; }
   .studio-entry::after { left: 41%; }
   .studio-form .workshop-submit { width: 100%; }
+
+  .studio-embedded .studio-entry-grid { width: min(100% - 24px, 312px); margin-inline: auto; gap: 12px; }
+  .studio-embedded .studio-entry { min-height: 138px; padding: 12px 14px; }
+  .studio-embedded .studio-entry::after { inset: 32% 4px 0 54%; }
+  .studio-embedded .studio-entry-copy { gap: 5px; }
+  .studio-embedded .studio-entry-copy strong { font-size: 23px; }
+  .studio-embedded .studio-entry-copy > span:not(.entry-tag) { max-width: 65%; font-size: 13px; line-height: 1.45; }
+  .studio-embedded .studio-entry-copy svg { margin-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .story-spinner span { animation: none; }
