@@ -21,6 +21,7 @@ class ValidationTests(unittest.TestCase):
             (["infra/hk/deploy.sh"], {"deploy", "staging"}),
             (["infra/hk/Web.Dockerfile"], {"deploy", "staging", "frontend", "browser"}),
             (["infra/staging/gate1_local_browser.py"], {"frontend", "browser"}),
+            (["infra/staging/seed.py"], {"deploy", "staging", "frontend", "browser"}),
             ([".github/workflows/deploy-hk.yml"], FULL),
             (["docs/standards/style.md", "unexpected.file"], FULL),
             ([], FULL),
@@ -28,6 +29,11 @@ class ValidationTests(unittest.TestCase):
         for paths, expected in cases:
             with self.subTest(paths=paths):
                 self.assertEqual(select(paths), expected)
+
+    def test_each_frontend_packaging_change_builds_the_staging_image(self):
+        for name in ("vite.config.js", "package.json", "package-lock.json", ".npmrc", ".dockerignore"):
+            with self.subTest(name=name):
+                self.assertEqual(select([f"frontend/{name}"]), {"frontend", "browser", "staging"})
 
     def test_pr_diff_preserves_rename_source_and_utf8(self):
         event = json.dumps({"pull_request": {"base": {"sha": "base"}, "head": {"sha": "head"}}})

@@ -25,6 +25,10 @@ def select(paths):
             selected.add("frontend")
             if not (path.startswith("frontend/tests/") or path.endswith(".test.js")):
                 selected.add("browser")
+            if path.startswith("frontend/vite.config.") or path in {
+                "frontend/package.json", "frontend/package-lock.json", "frontend/.npmrc", "frontend/.dockerignore",
+            }:
+                selected.add("staging")
         elif path == "backend/pytest.ini" or path.startswith((
             "backend/tests/", "database/tests/", "qa/p6/co_reading_eval/",
         )):
@@ -33,7 +37,9 @@ def select(paths):
             selected.update(("frontend", "browser"))
         elif path.startswith(("infra/hk/", "infra/staging/")):
             selected.update(("deploy", "staging"))
-            if path in {"infra/hk/Caddyfile", "infra/hk/Web.Dockerfile", "infra/staging/Caddyfile"}:
+            if path in {
+                "infra/hk/Caddyfile", "infra/hk/Web.Dockerfile", "infra/staging/Caddyfile", "infra/staging/seed.py",
+            }:
                 selected.update(("frontend", "browser"))
         else:
             # Runtime, database, seed data, workflows and unfamiliar paths need the full suite.
