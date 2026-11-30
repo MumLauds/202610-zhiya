@@ -414,7 +414,7 @@ def test_yaya2_child_session_keeps_reviewed_short_answer_contract(child_guidance
     mock_turn.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["C4", "C4-said", "C4-imagined", "NC09", "long-history", "regranted"])
+@pytest.mark.parametrize("case", ["C4", "C4-said", "C4-imagined", "C4-reframed", "NC09", "long-history", "regranted"])
 def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch, case):
     from app.db import yaya_agent as yaya_db
     from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
@@ -444,6 +444,7 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
             "C4": "你之前提过小被子",
             "C4-said": "小被子是你刚才说的",
             "C4-imagined": "小被子是你先想到的",
+            "C4-reframed": "你之前把黄色叶子想成了小被子",
         }[case]
         draft = f"{attribution}，书里的小兔也想象过一床小被子呀。"
         expected = f"书里写的是「{book_imagination.rstrip('。')}」。"

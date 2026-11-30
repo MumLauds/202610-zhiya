@@ -81,7 +81,9 @@ DENIES_EARLIER_MENTION = re.compile(
 AFFIRMS_EARLIER_MENTION = re.compile(
     r"你(?:(?:之前|先前|刚才|刚刚|前面|先|上次)(?:也|已经)?(?:说|提|讲|想)(?:过|了|到|出来)|"
     r"(?:也|已经)?(?:说|提|讲|想)过)|"
-    r"(?<!不)是(?:由)?你(?:之前|先前|刚才|刚刚|前面|先|上次)?(?:说|提|讲|想)(?:过|到|出来|起)?的"
+    r"(?<!不)是(?:由)?你(?:之前|先前|刚才|刚刚|前面|先|上次)?(?:说|提|讲|想)(?:过|到|出来|起)?的|"
+    r"你(?:之前|先前|刚才|刚刚|前面|先|上次)?(?:也|已经)?(?:把|将)"
+    r"[^，,。！？!?；;]{1,24}?(?:想象成|想成|当成|当作|说成|叫作|叫做)"
 )
 IDEA_SOURCE_QUESTION = re.compile(
     r"(?:这个|那个|这把|那把)?([^，。！？!?；;\s]{2,16}?)是我(?:刚才)?(?:说|想)的"
@@ -277,7 +279,7 @@ class Context:
 
 
 def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str, ...], *,
-                    credential: str | None = None, history_since: int = 0) -> Context:
+                    credential: str | None = None, history_since: int | None = None) -> Context:
     current, session_id, version = row["current_page_no"], row["id"], row["version_id"]
     # Only actual arrival events through the current visit and the carried, authorized prefix qualify.
     # A branch event stores its source in page_no and its actual destination in the saved response.
@@ -304,10 +306,11 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
                                  for page, text, source_ref in pages)
     material = evidence.context(current, prior, projection.text or "")
     # Millisecond ties do not establish that an event followed the current grant.
-    visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>? AND created_at>?
+    visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>?
+        AND (? IS NULL OR created_at>?)
         AND event_type IN ('ANSWER','ASK') AND result_status='SUCCESS'
         AND json_extract(response_json,'$.data.agentReceipt.version')=?"""
-    visit_params = (session_id, version, current, arrival, history_since, AGENT_VERSION)
+    visit_params = (session_id, version, current, arrival, history_since, history_since, AGENT_VERSION)
     history = db.execute(
         f"""SELECT json_extract(response_json,'$.data.agentReceipt.state') AS state,
                   json_extract(response_json,'$.data.agentReceipt.action') AS action,
@@ -438,6 +441,10 @@ ACTION_COUNT = re.compile(r"了?(?P<count>一|(?:第)?[两二三四五六七八�
 EVENT_GAP = re.compile(r"过了一会儿|过了片刻|一会儿后|片刻后|随后|接着|然后|后来|这时")
 ACTOR_PRONOUNS = ("它们", "他们", "她们", "它", "他", "她")
 IMAGINED_REPETITION = re.compile(r"(?:我(?:在)?|我们|咱们)想象|想象一下|假如|如果|我(?:想)?让|在[^。！？]{0,12}故事里")
+SPEECH_INTRODUCTION = re.compile(
+    r"(?:^|[，,；;])[^，,。！？!?；;：:]{1,24}"
+    r"(?:说(?:道|了)?|问(?:道|了)?|回答(?:道)?|喊(?:道)?|(?:告诉|提醒)[^，,。！？!?；;：:]{0,12})[ \t]*[，,：:]"
+)
 
 
 def action_words(text: str) -> str:
@@ -448,9 +455,12 @@ def action_evidence_clauses(quotes: tuple[str, ...]) -> Iterator[str | None]:
     for sentence in re.findall(r'[^。！？!?]+(?:[。！？!?]+[”」』"]*)?', "。".join(quotes)):
         if "？" in sentence or "?" in sentence:
             yield None  # A question also interrupts adjacent pronoun resolution.
-        else:
-            # Keep speech introductions attached to the quoted clause.
-            yield from re.split(r'[，,。！!；;][”」』"]*', sentence)
+            continue
+        speech = SPEECH_INTRODUCTION.search(sentence)
+        statement = sentence[:speech.start()] if speech else sentence
+        yield from re.split(r'[，,。！!；;][”」』"]*', statement)
+        if speech:
+            yield None  # A speech report cannot confirm another occurrence.
 
 
 def repeated_action_supported(actor: str, action: str, current_quotes: tuple[str, ...]) -> bool:
@@ -613,7 +623,7 @@ class YayaAgent:
     def reading_context(self, db, row, input_text, arrival, questions):
         credential = self.settings.model.model_api_key if self.settings.model else None
         consent = ledger.input_consent(db, row["profile_id"]) if self.settings.mode != "off" else None
-        history_since = (consent["granted_at"] or 0) if consent else 0
+        history_since = consent["granted_at"] if consent else None
         context = reading_context(db, row, input_text, arrival, questions, credential=credential,
                                   history_since=history_since)
         if context.allow_provider and self.settings.mode != "off":
