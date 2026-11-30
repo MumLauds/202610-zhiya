@@ -38,6 +38,17 @@ afterEach(() => {
 })
 
 describe('shared UI sound engine', () => {
+  it('retries a failed preload on playback and keeps successful clips cached', async () => {
+    requests.mockRejectedValueOnce(new Error('offline'))
+    await ui.unlockUiAudio()
+    // The first preload is click-soft. Wait until all nine requests settle.
+    await Promise.allSettled(requests.mock.results.map(result => result.value))
+    expect(await ui.playUiSound('click')).toBe(true)
+    expect(requests.mock.calls.filter(([url]) => url.endsWith('/click-soft.mp3'))).toHaveLength(2)
+    await ui.preloadUiSounds()
+    expect(requests).toHaveBeenCalledTimes(10)
+  })
+
   it('stays silent before a gesture, preloads once and reuses one context', async () => {
     expect(await ui.playUiSound('pageFlip')).toBe(false)
     expect(requests).not.toHaveBeenCalled()

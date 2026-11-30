@@ -90,7 +90,10 @@ function loadClip(name) {
       // The callback form works in older WebKit as well as promise-based implementations.
       audio.decodeAudioData(bytes, resolve, reject)
     }))
-    .catch(() => null)
+    .catch(() => {
+      if (clips.get(name) === clip) clips.delete(name)
+      return null
+    })
   clips.set(name, clip)
   return clip
 }
