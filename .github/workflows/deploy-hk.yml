@@ -147,7 +147,8 @@ jobs:
 
   verify:
     name: Verify Hong Kong release
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Optional validation jobs can be skipped without blocking the release receipt.
+    if: ${{ !cancelled() && needs.validate.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 30

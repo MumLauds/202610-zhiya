@@ -47,6 +47,12 @@ class ValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 changed_paths(Path("event.json"))
 
+    def test_release_verifier_requires_explicit_gate_success(self):
+        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/deploy-hk.yml"
+        verifier = workflow.read_text(encoding="utf-8").split("\n  verify:\n", 1)[1]
+        # A planned skip in the validation graph must not supply an implicit success() gate.
+        self.assertIn("    if: ${{ !cancelled() && needs.validate.result == 'success' &&", verifier)
+
     def test_required_check_rejects_failed_or_unexpectedly_skipped_jobs(self):
         needs = {job: {"result": "skipped"} for job in ("backend", "frontend", "integration", "browser")}
         outputs = dict.fromkeys(FULL, "false")
