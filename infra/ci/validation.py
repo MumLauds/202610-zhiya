@@ -84,7 +84,11 @@ def plan():
             paths = []
         selection = select(paths)
         if not selection:
-            git("diff", "--check", "HEAD^1", "HEAD", "--")
+            # Markdown permits trailing spaces for line breaks, and authors can use CRLF.
+            subprocess.run(
+                ["git", "-c", "core.whitespace=cr-at-eol,-blank-at-eol", "diff", "--check", "HEAD^1", "HEAD", "--"],
+                check=True,
+            )
     elif event == "workflow_dispatch" and os.environ["GITHUB_REF"] != "refs/heads/main":
         selection = FULL
     else:
