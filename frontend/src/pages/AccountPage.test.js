@@ -15,6 +15,57 @@ const render = (section, overrides = {}) => mount(AccountPage, {
 
 afterEach(() => localStorage.clear())
 
+it('keeps a recommended favorite outside the loaded catalogue and restores it on reload', async () => {
+  const book = { storyVersionId: 42, source: 'api', title: '松鼠的小船' }
+  const auth = { authenticated: true, accountId: 7 }
+  const fetch = vi.fn(async () => Response.json({ data: book }))
+  vi.stubGlobal('fetch', fetch)
+  let wrapper = render('shelf', { auth, recommendations: [{ book }] })
+  const openFavorites = () => wrapper.findAll('.family-filter-list button').find(b => b.text() === '收藏').trigger('click')
+  try {
+    await wrapper.get('.favorite-button').trigger('click')
+    await openFavorites()
+    expect(wrapper.get('.account-book-identity h3').text()).toBe(book.title)
+    expect(fetch).not.toHaveBeenCalled()
+    await wrapper.setProps({ books: [book] })
+    expect(wrapper.findAll('.account-reading-card')).toHaveLength(1)
+    wrapper.unmount()
+    wrapper = render('shelf', { auth })
+    await openFavorites()
+    await flushPromises()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.account-book-identity h3').text()).toBe(book.title)
+    await wrapper.get('.favorite-button').trigger('click')
+    expect(JSON.parse(localStorage.getItem('zhiya.accountFavorites.7'))).toEqual([])
+  } finally {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('ignores a previous account’s late detail and lets the new account remove an unavailable favorite', async () => {
+  localStorage.setItem('zhiya.accountFavorites.7', '[42]')
+  localStorage.setItem('zhiya.accountFavorites.8', '[42]')
+  let finish
+  vi.stubGlobal('fetch', vi.fn()
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce(new Response(null, { status: 404 })))
+  const wrapper = render('shelf', { auth: { authenticated: true, accountId: 7 } })
+  try {
+    await wrapper.findAll('.family-filter-list button').find(b => b.text() === '收藏').trigger('click')
+    await wrapper.setProps({ auth: { authenticated: true, accountId: 8 } })
+    finish(Response.json({ data: { storyVersionId: 42, title: '旧账号的绘本' } }))
+    await flushPromises()
+    expect(wrapper.get('.account-book-identity h3').text()).toBe('绘本期号 42')
+    await wrapper.get('.favorite-button').trigger('click')
+    expect(localStorage.getItem('zhiya.accountFavorites.7')).toBe('[42]')
+    expect(localStorage.getItem('zhiya.accountFavorites.8')).toBe('[]')
+  } finally {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
 it('shows the owned profile consent controls and requires an unchecked confirmation', async () => {
   const consent = { status: 'NOT_GRANTED', expiresAt: null, noticeVersion: 'yaya-parent-v2', durationDays: 30, deploymentEligible: true }
   const fetch = vi.fn(async (_, { method }) => Response.json({

@@ -8,8 +8,8 @@ export async function listStorybooks({ ageBand, topic, page = 1, pageSize = 30 }
   return result.data.items
 }
 
-export async function getStoryVersion(versionId) {
-  const result = await apiRequest(`/story-versions/${versionId}`)
+export async function getStoryVersion(versionId, options) {
+  const result = await apiRequest(`/story-versions/${versionId}`, options)
   return result.data
 }
 

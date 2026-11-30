@@ -7,6 +7,8 @@ import ProfileAvatarDialog from '../components/ProfileAvatarDialog.vue'
 import YayaConsentPanel from '../components/YayaConsentPanel.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
+import { getStoryVersion } from '../api/storybooks'
+import { mapApiBook } from '../data/preview'
 import { accountSections } from '../data/accountSections'
 import { ageLabels } from '../data/bookMetadata'
 import { defaultPlan, readPlan, readingProfileKey, useReadingPlanProgress, storePlan } from '../data/readingPlan'
@@ -124,7 +126,14 @@ const sectionLabel = computed(() => accountSections.find(([key]) => key === prop
 const booksByVersion = computed(() => new Map(props.books.filter(book => book.source !== 'preview').map(book => [book.storyVersionId, book])))
 const recentSessions = computed(() => props.sessions.slice(0, 3))
 const favoritesKey = computed(() => props.auth.accountId ? `zhiya.accountFavorites.${props.auth.accountId}` : null)
+const restoredFavorites = reactive(new Map())
+const loadedBooks = computed(() => {
+  const books = new Map(props.recommendations.map(({ book }) => [book.storyVersionId, book]))
+  for (const [id, book] of booksByVersion.value) books.set(id, book)
+  return books
+})
 watch(favoritesKey, key => {
+  restoredFavorites.clear()
   favoritesError.value = ''
   try {
     const ids = key ? JSON.parse(localStorage.getItem(key)) : null
@@ -133,6 +142,24 @@ watch(favoritesKey, key => {
     favorites.value = []
   }
 }, { immediate: true })
+
+const viewingFavorites = computed(() => props.section === 'shelf' && shelfFilter.value === 'favorites')
+watch([viewingFavorites, favorites, loadedBooks], async ([visible, ids, books], _, onCleanup) => {
+  if (!visible) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  for (const id of ids) {
+    if (books.has(id) || restoredFavorites.has(id)) continue
+    try {
+      const version = await getStoryVersion(id, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      restoredFavorites.set(id, mapApiBook(version))
+    } catch {
+      if (controller.signal.aborted) return
+      // Keep the saved ID available to open or remove even if its detail is unavailable.
+    }
+  }
+})
 
 const shelfGroups = computed(() => {
   const order = (a, b) => a.title.localeCompare(b.title, 'zh-CN')
@@ -150,7 +177,11 @@ const shelfGroups = computed(() => {
   const group = (title, icon, rows) => ({ title, icon, rows: shelfOrder.value === 'title' ? [...rows].sort(order) : rows })
   if (shelfFilter.value === 'started') return [group('继续阅读', 'play', started)]
   if (shelfFilter.value === 'finished') return [group('已完成', 'check', finished)]
-  if (shelfFilter.value === 'favorites') return [group('本机收藏', 'heart', catalogue.filter(({ book }) => favorites.value.includes(book.storyVersionId)))]
+  if (shelfFilter.value === 'favorites') {
+    const rows = favorites.value.map(id => makeRow(loadedBooks.value.get(id) || restoredFavorites.get(id)
+      || { storyVersionId: id, source: 'api', title: `绘本期号 ${id}` }))
+    return [group('本机收藏', 'heart', rows.filter(matches))]
+  }
   if (query) return [group('匹配的阅读记录', 'book', matchingSessions), group('匹配的绘本', 'grid', catalogue)]
   return [
     group('最近阅读', 'book', recent),
