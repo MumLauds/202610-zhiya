@@ -10,8 +10,8 @@ const ideas = [
 
 <template>
   <div class="free-creation">
-    <label for="workshop-free-brief">你想创作怎样的故事？</label>
-    <textarea id="workshop-free-brief" v-model="brief" :disabled="disabled" maxlength="200" rows="5"
+    <label for="workshop-free-brief">我的故事想法</label>
+    <textarea id="workshop-free-brief" v-model="brief" :disabled="disabled" maxlength="200" rows="9"
       required placeholder="写下角色、情节或想要的结局，一句话也可以。" />
     <div class="brief-detail"><small>请勿填写姓名、学校或联系方式。</small><small>{{ brief.length }} / 200</small></div>
     <div class="free-ideas">

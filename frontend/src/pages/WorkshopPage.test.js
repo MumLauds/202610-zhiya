@@ -64,7 +64,7 @@ describe('original story workshop', () => {
     const pendingGeneration = { creationMode: 'FREE', ageBand: 'AGE_5_6', creativeBrief: '小海獭划船',
       tone: '温暖', length: 'STANDARD', branching: false, generateIllustrations: true }
     const wrapper = render({ generationStatus: 'running', pendingGeneration })
-    expect(wrapper.findAll('.studio-modes button')[1].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('.studio-steps [aria-current="step"]').text()).toContain('生成故事')
     expect(wrapper.get('#workshop-free-brief').element.value).toBe('小海獭划船')
     expect(wrapper.get('.workshop-loading-state').text()).toContain('5–6 岁 · 自由创作')
     expect(wrapper.findAll('.studio-selects select').map(select => select.element.value)).toEqual(['温暖', 'STANDARD'])
@@ -78,7 +78,6 @@ describe('original story workshop', () => {
     const restoreDraftAction = vi.fn(() => true)
     const wrapper = render({}, { restoreDraftAction })
     try {
-      await wrapper.findAll('.studio-modes button')[2].trigger('click')
       await flushPromises()
       await wrapper.get('.creation-list li button').trigger('click')
       await flushPromises()
@@ -97,11 +96,9 @@ describe('original story workshop', () => {
     const detail = vi.spyOn(workshopApi, 'getReviewDraft').mockImplementation(() => new Promise(resolve => { finish = resolve }))
     const wrapper = render()
     try {
-      const modes = wrapper.findAll('.studio-modes button')
-      await modes[2].trigger('click')
       await flushPromises()
       await wrapper.get('.creation-list li button').trigger('click')
-      await modes[0].trigger('click')
+      await wrapper.get('.quick-entry').trigger('click')
       finish(draft)
       await flushPromises()
       expect(detail.mock.calls[0][1].aborted).toBe(true)
@@ -115,15 +112,13 @@ describe('original story workshop', () => {
 
   it('submits free creation using the written story idea and real length settings', async () => {
     const wrapper = render()
-    const blankScene = wrapper.get('.blank-book-scene').element
-    await wrapper.findAll('.studio-modes button')[1].trigger('click')
-    expect(wrapper.get('.blank-book-scene').element).toBe(blankScene)
-    expect(wrapper.get('.workshop-blank .eyebrow').text()).toBe('你的故事空白页')
+    await wrapper.get('.free-entry').trigger('click')
+    expect(wrapper.get('.studio-flow-header h1').text()).toBe('自由创作')
+    expect(wrapper.get('.studio-steps [aria-current="step"]').text()).toContain('故事灵感')
     await wrapper.get('#workshop-free-brief').setValue('小海獭把蓝纽扣送给迷路的小螃蟹。')
     const [tone, length] = wrapper.findAll('.studio-selects select')
     await tone.setValue('温暖')
     await length.setValue('STANDARD')
-    expect(wrapper.get('.studio-facts').text()).toContain('6 页')
     await wrapper.get('.workshop-form').trigger('submit')
     expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({
       creationMode: 'FREE', creativeBrief: '小海獭把蓝纽扣送给迷路的小螃蟹。', tone: '温暖', length: 'STANDARD',
@@ -136,7 +131,6 @@ describe('original story workshop', () => {
       .mockResolvedValueOnce({ items: [], hasMore: false })
     const wrapper = render()
     try {
-      await wrapper.findAll('.studio-modes button')[2].trigger('click')
       await flushPromises()
       expect(wrapper.get('.creation-list').text()).toContain(draft.title)
       await wrapper.findAll('.creation-filters button')[3].trigger('click')
@@ -149,16 +143,22 @@ describe('original story workshop', () => {
     }
   })
 
-  it('shows the initial private-draft workflow and selected story facts', () => {
+  it('opens on the home panel and returns there from the quick settings without generating', async () => {
     const wrapper = render()
-    expect(wrapper.get('.workshop-heading h1').text()).toBe('为孩子创作一本原创绘本')
-    expect(wrapper.text()).toContain('草稿只对你可见')
-    expect(wrapper.text()).toContain('4–6 页')
-    expect(wrapper.get('.workshop-blank').text()).toContain('友谊')
+    expect(wrapper.get('.studio-home-intro h1').text()).toBe('创作工坊')
+    expect(wrapper.findAll('.studio-home-art .paper-sheet')).toHaveLength(3)
+    expect(wrapper.find('.workshop-form').exists()).toBe(false)
+    await wrapper.get('.quick-entry').trigger('click')
+    expect(wrapper.get('.studio-flow-header h1').text()).toBe('快速创作')
+    expect(wrapper.get('.workshop-form').text()).toContain('友谊')
+    await wrapper.get('.studio-back').trigger('click')
+    expect(wrapper.get('.studio-home-intro h1').text()).toBe('创作工坊')
+    expect(wrapper.props('generateAction')).not.toHaveBeenCalled()
   })
 
   it('opts in to AI illustration when the guardian checks the option', async () => {
     const wrapper = render()
+    await wrapper.get('.quick-entry').trigger('click')
     const label = wrapper.findAll('label').find(label => label.text().includes('使用 AI 生成专属插画'))
     const checkbox = label.get('input[type="checkbox"]')
     expect(checkbox.element.checked).toBe(false)
@@ -196,6 +196,9 @@ describe('original story workshop', () => {
     const wrapper = render({ draft, generationStatus: 'review' }, { approveAction })
 
     expect(wrapper.findAll('.review-page')).toHaveLength(4)
+    await wrapper.findAll('.studio-thumbnails button')[1].trigger('click')
+    expect(wrapper.findAll('.review-page').filter(page => page.isVisible())).toHaveLength(1)
+    expect(wrapper.get('.studio-page-controls').text()).toContain('第 2 页 / 共 4 页')
     expect(wrapper.get('.branch-review').text()).toContain('请猫头鹰帮忙')
     expect(wrapper.get('.branch-review').text()).toContain('找来一根长树枝')
     expect(wrapper.get('.approval-panel .primary').attributes('disabled')).toBeDefined()
@@ -233,6 +236,7 @@ describe('original story workshop', () => {
     const approved = { storyVersionId: draft.storyVersionId, title: draft.title, status: 'APPROVED_PRIVATE', pages: draft.pages }
     const resetAction = vi.fn(() => true)
     const wrapper = render({}, { resetAction })
+    await wrapper.get('.quick-entry').trigger('click')
     await wrapper.findAll('.choice-chip').find(button => button.text() === '勇气').trigger('click')
     await wrapper.setProps({ workshop: workshop({ draft: approved, approvedVersion: approved, generationStatus: 'approved' }) })
     expect(wrapper.find('.check-strip').exists()).toBe(false)

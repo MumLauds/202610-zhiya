@@ -4,8 +4,11 @@ import { getReviewDraft, listCreations } from '../api/storyWorkshop'
 import { describeApiError } from '../api/client'
 import AccountIcon from './AccountIcon.vue'
 
-const props = defineProps({ accountId: Number, currentDraftId: Number, approvedVersionId: Number, reviewDisabled: Boolean })
-const emit = defineEmits(['open-draft'])
+const props = defineProps({
+  accountId: Number, currentDraftId: Number, approvedVersionId: Number,
+  reviewDisabled: Boolean, creationDisabled: Boolean,
+})
+const emit = defineEmits(['open-draft', 'start-creation'])
 const filters = [
   { value: '', label: '全部' },
   { value: 'DRAFT', label: '创作中' },
@@ -68,22 +71,28 @@ function chooseStatus(value) {
 
 <template>
   <section class="creations" aria-labelledby="workshop-creations-title">
-    <h2 id="workshop-creations-title">我的创作</h2>
-    <div class="creation-filters" aria-label="按创作状态筛选">
-      <button v-for="filter in filters" :key="filter.value" type="button" :aria-pressed="status === filter.value"
-        @click="chooseStatus(filter.value)">{{ filter.label }}</button>
+    <div class="creations-heading">
+      <h2 id="workshop-creations-title">我的创作</h2>
+      <div class="creation-filters" aria-label="按创作状态筛选">
+        <button v-for="filter in filters" :key="filter.value" type="button" :aria-pressed="status === filter.value"
+          @click="chooseStatus(filter.value)">{{ filter.label }}</button>
+      </div>
     </div>
     <p v-if="loading" role="status">正在读取你的创作…</p>
     <div v-else-if="error" role="alert"><p>{{ error }}</p><button type="button" class="secondary" @click="retry++">重试</button></div>
     <p v-else-if="!items.length" class="creations-empty"><AccountIcon name="book" />暂无{{ status ? filters.find(filter => filter.value === status)?.label : '' }}的绘本。</p>
-    <ul v-else class="creation-list">
-      <li v-for="item in items" :key="item.storyVersionId">
-        <AccountIcon name="book" />
-        <div><strong>{{ item.title }}</strong><small>第 {{ item.versionNumber }} 版 · {{ item.ageMin }}–{{ item.ageMax }} 岁</small></div>
+    <ul v-if="!loading && !error" class="creation-list">
+      <li v-for="item in items" :key="item.storyVersionId" class="creation-card">
+        <span class="creation-art" aria-hidden="true"><AccountIcon name="book" /></span>
+        <strong>{{ item.title }}</strong>
+        <small>第 {{ item.versionNumber }} 版 · {{ item.ageMin }}–{{ item.ageMax }} 岁</small>
         <button v-if="item.status === 'PENDING_REVIEW'" type="button" class="secondary" :disabled="reviewDisabled || !!openingId"
           @click="openDraft(item.storyVersionId)">{{ openingId === item.storyVersionId ? '正在打开…' : '继续审核' }}</button>
         <small v-else>{{ filters.find(filter => filter.value === item.status)?.label }}</small>
       </li>
+      <li><button type="button" class="creation-new" :disabled="creationDisabled" @click="emit('start-creation')">
+        <AccountIcon name="plus" />新建创作
+      </button></li>
     </ul>
     <p v-if="reviewError" role="alert">{{ reviewError }}</p>
     <div v-if="page > 1 || hasMore" class="creations-pages">
@@ -94,17 +103,19 @@ function chooseStatus(value) {
 </template>
 
 <style scoped>
-.creations { padding: clamp(18px, 3vw, 38px); min-width: 0; min-height: 280px; color: var(--ink); }
-.creation-filters, .creations-pages { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.creations { margin-block: clamp(22px, 3vw, 38px) 0; min-width: 0; color: var(--ink); }
+.creations-heading, .creation-filters, .creations-pages { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .creations h2 { margin: 0; font-family: var(--font-story); font-size: 26px; }
-.creation-filters { margin-block: 20px; }
-.creation-filters button { border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; color: var(--ink); background: #fffaf1; }
-.creation-filters button[aria-pressed='true'] { color: #fff; background: var(--leaf); border-color: var(--leaf); }
-.creations-empty { display: flex; justify-content: center; align-items: center; gap: 8px; padding-block: 30px; color: var(--muted); }
-.creation-list { margin: 0; padding: 0; list-style: none; }
-.creation-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 14px 0; border-block-start: 1px solid var(--line); }
+.creation-filters { gap: 4px; }
+.creation-filters button { border: 1px solid transparent; border-radius: 999px; padding: 7px 12px; color: var(--ink); background: transparent; }
+.creation-filters button[aria-pressed='true'] { color: var(--leaf-deep); background: #e3edde; }
+.creations-empty { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.creation-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 12px; margin: 15px 0 0; padding: 0; list-style: none; }
+.creation-card { display: grid; align-content: start; gap: 5px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: #fffdf7; }
+.creation-card button { justify-self: start; margin-top: 3px; }
+.creation-art { min-height: 58px; display: grid; place-items: center; border-radius: 9px; background: #edf2e6; color: var(--leaf); }
 .creation-list strong { overflow-wrap: anywhere; }
-.creation-list small { display: block; color: var(--muted); }
-.creation-list svg { color: var(--brown-soft); }
+.creation-list small { color: var(--muted); }
+.creation-new { width: 100%; min-height: 108px; height: 100%; display: grid; align-content: center; justify-items: center; gap: 5px; border: 1px dashed #a9bda6; border-radius: 16px; background: #f3f5ec; color: var(--leaf-deep); font-weight: 700; }
 .creations-pages { margin-top: 16px; }
 </style>
