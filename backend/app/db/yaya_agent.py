@@ -2,12 +2,13 @@
 
 import hmac
 import logging
+import math
 import time
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 
 from app.db.connection import connect
-from app.services.yaya_agent_config import AGENT_VERSION, YayaSettings
+from app.services.yaya_agent_config import AGENT_VERSION, DEFAULT_MODEL_TIMEOUT_SECONDS, YayaSettings
 
 logger = logging.getLogger("zhiya.yaya_agent")
 
@@ -165,9 +166,12 @@ def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, se
             return "SESSION_CALL_LIMIT"
         if active >= settings.concurrency or session_active:
             return "AGENT_BUSY"
+        # Leave two seconds for cancellation and settlement after the total model deadline.
+        timeout = settings.model.model_timeout_seconds if settings.model else DEFAULT_MODEL_TIMEOUT_SECONDS
+        lease_ms = math.ceil((timeout + 2) * 1000)
         db.execute("""INSERT INTO yaya_agent_calls (call_id, day, guardian_tag, session_tag, ceiling_micros, lease_until, priced)
                       VALUES (?, ?, ?, ?, ?, ?, 1)""",
-                   (call_id, today.isoformat(), guardian, session, ceiling_micros, int(now * 1000) + 5500))
+                   (call_id, today.isoformat(), guardian, session, ceiling_micros, int(now * 1000) + lease_ms))
         warn = committed_micros * 5 >= settings.daily_micros * 4 and db.execute(
             "INSERT OR IGNORE INTO yaya_agent_budget_warnings(day) VALUES (?)", (today.isoformat(),),
         ).rowcount == 1

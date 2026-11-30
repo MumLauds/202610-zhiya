@@ -282,6 +282,20 @@ describe('authoritative reading progress', () => {
     expect(state.currentSession.revision).toBe(2)
   })
 
+  it('replays a lost question receipt without duplicating the restored event', async () => {
+    const timeout = { interactionEventId: 17, revision: 2, outputText: '我们先看看书。',
+      agentReceipt: { version: '2.0', decision: 'FALLBACK', reason: 'API_TIMEOUT' } }
+    reading.askReadingQuestion.mockRejectedValueOnce(new ApiError('response lost')).mockResolvedValueOnce(timeout)
+    reading.getReadingSession.mockResolvedValue({ ...detail({ revision: 2 }),
+      events: [{ ...timeout, pageNumber: 1, eventType: 'ASK' }] })
+    expect(await actions.askQuestion('谁打开雨伞？')).toBe(false)
+    expect(state.readingSyncRequired).toBe(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await actions.refreshReading()).toBe(true)
+    expect(reading.askReadingQuestion.mock.calls[1]).toEqual(reading.askReadingQuestion.mock.calls[0])
+    expect(state.currentEvents).toEqual([{ ...timeout, pageNumber: 1, eventType: 'ASK', inputText: '谁打开雨伞？' }])
+  })
+
   it('records understanding feedback as recoverable FEEDBACK without advancing the page', async () => {
     expect(await actions.requestGuidance('UNDERSTOOD')).toBe(true)
     expect(reading.requestReadingGuidance.mock.calls[0][1]).toMatchObject({

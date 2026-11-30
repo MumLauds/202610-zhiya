@@ -22,7 +22,7 @@ export function holdsYayaPrompt(answer, question) {
 }
 
 export const yayaFallbackLabels = {
-  API_TIMEOUT: '芽芽回应超时',
+  API_TIMEOUT: '芽芽这次想得有点久，可以再试一次，或者先接着看绘本',
   API_CONNECTION_ERROR: '芽芽暂时连不上回应服务',
   API_HTTP_ERROR: '芽芽的回应服务暂时异常',
   MODEL_OUTPUT_INVALID: '芽芽的回应没有说完整',
@@ -56,4 +56,25 @@ export function describeYayaReceipt(receipt) {
   const fallback = receipt.decision === 'FALLBACK' && yayaFallbackLabels[receipt.reason]
   if (fallback) return `${fallback}。`
   return yayaActionLabels[receipt.action] ?? yayaActionLabels[receipt.state] ?? ''
+}
+
+// A replay may arrive after a newer event was restored from the session snapshot.
+export function mergeReadingReceipt(events, receipt) {
+  const index = events.findIndex(event => event.interactionEventId >= receipt.interactionEventId)
+  if (index < 0) return [...events, receipt]
+  if (events[index].interactionEventId === receipt.interactionEventId) {
+    return events.map((event, i) => i === index ? { ...event, ...receipt } : event)
+  }
+  return [...events.slice(0, index), receipt, ...events.slice(index)]
+}
+
+export function timedOutReadingTurn(event, pageNumber) {
+  if (event?.pageNumber !== pageNumber || !isYayaTimeout(event) || event.agentReceipt.inputRedacted
+      || !event.inputText || !['ANSWER', 'ASK'].includes(event.eventType)) return null
+  return { text: event.inputText, question: event.eventType === 'ASK' }
+}
+
+export function isYayaTimeout(event) {
+  return event?.agentReceipt?.version === '2.0' && event.agentReceipt.decision === 'FALLBACK'
+    && event.agentReceipt.reason === 'API_TIMEOUT'
 }

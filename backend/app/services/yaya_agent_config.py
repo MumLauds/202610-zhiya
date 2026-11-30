@@ -15,6 +15,7 @@ INPUT_RATE = "0.8"
 OUTPUT_RATE = "2.7"
 MAX_INPUT_TOKENS = 8192
 MAX_OUTPUT_TOKENS = 256
+DEFAULT_MODEL_TIMEOUT_SECONDS = 8.0
 WORKSPACE = re.compile(r"https://(?:ws|llm)-[a-z0-9-]+\.cn-beijing\.maas\.aliyuncs\.com/compatible-mode/v1/chat/completions")
 
 
@@ -107,12 +108,18 @@ class YayaSettings:
             guardians = frozenset(int(value.strip()) for value in os.getenv("YAYA_AGENT2_ALLOWLIST", "").split(",")
                                   if value.strip())
             profiles = authorized_input_profiles(os.getenv("YAYA_AGENT2_INPUT_ALLOWLIST", ""))
+        try:
+            timeout = float(os.getenv("YAYA_AGENT2_MODEL_TIMEOUT_SECONDS", str(DEFAULT_MODEL_TIMEOUT_SECONDS)))
+        except ValueError:
+            raise ValueError("YAYA_AGENT2_MODEL_TIMEOUT_SECONDS must be a number") from None
+        if not 0 < timeout <= 20:
+            raise ValueError("YAYA_AGENT2_MODEL_TIMEOUT_SECONDS must be greater than 0 and at most 20")
         return cls(
             mode=mode,
             guardians=guardians,
             model_input_profiles=profiles,
             model=Settings(model_api_url=os.getenv("YAYA_AGENT2_API_URL", ""), model_api_key=key,
-                           model_name=MODEL, model_timeout_seconds=3.5, model_max_tokens=MAX_OUTPUT_TOKENS,
+                           model_name=MODEL, model_timeout_seconds=timeout, model_max_tokens=MAX_OUTPUT_TOKENS,
                            model_send_thinking=True),
             ledger_secret=os.getenv("YAYA_AGENT2_LEDGER_SECRET", ""),
             input_micros_per_million=rate_micros(os.getenv("YAYA_AGENT2_INPUT_CNY_PER_MILLION_TOKENS", INPUT_RATE)),

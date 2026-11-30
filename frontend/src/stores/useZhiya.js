@@ -27,6 +27,7 @@ import {
 import { approveStoryVersion, generateStory } from '../api/storyWorkshop'
 import { previewBooks, mapApiBook } from '../data/preview'
 import { canContinueStory, countReadPages } from '../data/readingProgress'
+import { isYayaTimeout, mergeReadingReceipt } from '../data/readingQuestions'
 import { readingCreationKey } from '../data/readingCreation'
 import { parseMobileRoute } from '../data/mobileRoute'
 
@@ -1837,7 +1838,7 @@ function appendReadingInteraction(operation, result) {
     session.revision = result.revision
   } else if (operation.kind === 'ask') {
     event = { ...result, eventType: 'ASK', pageNumber: operation.payload.pageNumber }
-    session.revision = result.revision
+    if (isYayaTimeout(event) && !event.agentReceipt.inputRedacted) event.inputText = operation.payload.inputText
   } else if (operation.kind === 'answer') {
     event = {
       interactionEventId: result.interactionEventId,
@@ -1848,13 +1849,6 @@ function appendReadingInteraction(operation, result) {
       replyText: result.replyText,
       ...(result.agentReceipt ? { agentReceipt: result.agentReceipt } : {}),
       ...(result.followupQuestion ? { followupQuestion: result.followupQuestion } : {}),
-    }
-    session.revision = Math.max(session.revision, result.revision)
-    if (state.currentEvents.some(item => item.interactionEventId === event.interactionEventId)) {
-      state.currentEvents = state.currentEvents.map(item => item.interactionEventId === event.interactionEventId
-        ? { ...item, ...event }
-        : item)
-      return
     }
   } else if (operation.kind === 'branch') {
     event = {
@@ -1867,6 +1861,11 @@ function appendReadingInteraction(operation, result) {
     session.visitedPageNumbers = result.visitedPageNumbers
     session.revision = result.revision
     session.status = 'IN_PROGRESS'
+  }
+  if (operation.kind === 'answer' || operation.kind === 'ask') {
+    session.revision = Math.max(session.revision, result.revision)
+    state.currentEvents = mergeReadingReceipt(state.currentEvents, event)
+    return
   }
   if (event) state.currentEvents = [...state.currentEvents, event]
 }
@@ -1955,8 +1954,8 @@ async function writeReading(operation) {
         const detail = await getReadingSession(operation.sessionId)
         if (!isCurrent()) return false
         applyReadingDetail(detail)
-        // An answer advances the revision before its reply is ready. Replay its original key after readback.
-        if (!pendingReading || (operation.kind !== 'answer' && detail.session.revision !== operation.payload.expectedRevision)) {
+        // A newer revision alone cannot confirm which answer or question was saved.
+        if (!pendingReading || (!['ask', 'answer'].includes(operation.kind) && detail.session.revision !== operation.payload.expectedRevision)) {
           pendingReading = null
           state.readingSyncRequired = false
         }
@@ -2004,7 +2003,7 @@ async function refreshReading() {
     }
     applyReadingDetail(detail)
     const operation = pendingReading
-    if (operation && (operation.kind === 'answer' || (
+    if (operation && (['ask', 'answer'].includes(operation.kind) || (
       ['CREATED', 'IN_PROGRESS'].includes(detail.session.status) && detail.session.revision === operation.payload.expectedRevision
     ))) {
       if (Date.now() < operation.retryAt) {

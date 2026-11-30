@@ -4,7 +4,7 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timezone
-from threading import Barrier
+from threading import Barrier, Event
 from types import SimpleNamespace
 
 import httpx
@@ -194,6 +194,111 @@ def test_parallel_reservation_is_atomic(usage_db, daily, concurrency):
         assert sum(executor.map(book, range(1, 5))) == 1
     with closing(sqlite3.connect(usage_db)) as db:
         assert db.execute("SELECT COUNT(*), SUM(ceiling_micros) FROM yaya_agent_calls").fetchone() == (1, 60)
+
+
+def test_configured_deadline_keeps_the_session_lease_until_settled(usage_db, monkeypatch):
+    model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                     model_api_key="synthetic-key", model_name=MODEL, model_timeout_seconds=8)
+    settings = YayaSettings(mode="default", model=model, ledger_secret="x" * 32)
+    now = [datetime.now(timezone.utc).timestamp()]
+    monkeypatch.setattr(ledger, "time", SimpleNamespace(time=lambda: now[0]))
+    assert ledger.reserve(settings, "first", 1, 2, 100, profile_id=3)
+    now[0] += 7.5
+    assert ledger.reserve_or_reason(settings, "overlap", 1, 2, 100, 3) == "AGENT_BUSY"
+    with closing(sqlite3.connect(usage_db)) as db:
+        assert db.execute("SELECT COUNT(*) FROM yaya_agent_calls").fetchone() == (1,)
+    ledger.settle("first", None)
+    assert ledger.reserve(settings, "manual-retry", 1, 2, 100, profile_id=3)
+
+
+@pytest.mark.parametrize("cancel_method", ["deadline", "disconnect"])
+def test_incomplete_body_keeps_provider_id_and_releases_budget_lease(usage_db, cancel_method):
+    timeout = 0.2 if cancel_method == "deadline" else 8
+    model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                     model_api_key="synthetic-key", model_name=MODEL, model_timeout_seconds=timeout)
+    settings = YayaSettings(mode="default", model=model, ledger_secret="x" * 32)
+    calls = []
+    body_started = False
+    closed = False
+
+    class SlowBody(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            nonlocal body_started
+            body_started = True
+            yield b'{"choices":'
+            await asyncio.sleep(10)
+
+        async def aclose(self):
+            nonlocal closed
+            closed = True
+
+    def provider(request):
+        calls.append(request)
+        assert request.extensions["timeout"]["read"] == timeout
+        assert json.loads(request.content)["max_completion_tokens"] == 256
+        return httpx.Response(200, headers={"x-request-id": "provider-slow"}, stream=SlowBody())
+
+    async def disconnected():
+        return cancel_method == "disconnect" and body_started
+
+    async def run():
+        async with ModelGateway(model, transport=httpx.MockTransport(provider)) as gateway:
+            context = Context("松鼠做了什么？", (), {"currentQuotes": ["松鼠把信放进信箱。"]},
+                              allow_provider=True, child_profile_id=3)
+            return await YayaAgent(settings, gateway).turn(
+                context, request_id="slow", guardian=1, session=2, disconnected=disconnected,
+            )
+
+    outcome = asyncio.run(run())
+    assert outcome.reason == ("API_TIMEOUT" if cancel_method == "deadline" else "CLIENT_DISCONNECTED")
+    assert outcome.upstream.request_id == "provider-slow"
+    assert closed and len(calls) == 1
+    with closing(sqlite3.connect(usage_db)) as db:
+        ceiling, actual, lease = db.execute(
+            "SELECT ceiling_micros, settled_micros, lease_until FROM yaya_agent_calls WHERE call_id='slow'"
+        ).fetchone()
+    assert ceiling > 0 and actual is None and lease == 0
+
+
+def test_cancellation_waits_for_reservation_then_releases_lease(usage_db, monkeypatch):
+    model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                     model_api_key="synthetic-key", model_name=MODEL, model_timeout_seconds=8)
+    settings = YayaSettings(mode="default", model=model, ledger_secret="x" * 32)
+    original_reserve = ledger.reserve_or_reason
+    reserved = Event()
+    release = Event()
+
+    def reserve(*args):
+        result = original_reserve(*args)
+        reserved.set()
+        assert release.wait(3)
+        return result
+
+    async def connected():
+        return False
+
+    monkeypatch.setattr(ledger, "reserve_or_reason", reserve)
+
+    async def run():
+        async with ModelGateway(model, transport=httpx.MockTransport(
+            lambda _: pytest.fail("Cancelled reservation reached the provider")
+        )) as gateway:
+            context = Context("松鼠做了什么？", (), {"currentQuotes": ["松鼠把信放进信箱。"]},
+                              allow_provider=True, child_profile_id=3)
+            task = asyncio.create_task(YayaAgent(settings, gateway).turn(
+                context, request_id="cancel-reserve", guardian=1, session=2, disconnected=connected,
+            ))
+            try:
+                assert await asyncio.to_thread(reserved.wait, 3)
+                task.cancel()
+            finally:
+                release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(run())
+    with closing(sqlite3.connect(usage_db)) as db:
+        assert db.execute("SELECT lease_until FROM yaya_agent_calls WHERE call_id='cancel-reserve'").fetchone() == (0,)
 
 
 def test_settlement_changes_available_budget_but_keeps_call_counts(usage_db):

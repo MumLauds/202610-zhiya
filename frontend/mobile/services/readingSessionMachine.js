@@ -1,3 +1,4 @@
+import { isYayaTimeout, mergeReadingReceipt } from '../../src/data/readingQuestions.js'
 import { ApiError } from '../api/client.js'
 import { createClientEventId } from './ids.js'
 
@@ -88,8 +89,9 @@ export class ReadingSessionMachine {
     this._emit()
     try {
       const result = await this.api.get(sessionId, { signal })
-      // A newer revision may belong to another device. Only the original ANSWER key proves receipt.
-      if (!this.unconfirmed?.operation.answer && result.data.session.revision !== this.unconfirmed?.revision) {
+      // A newer revision may belong to another device. Confirm the parent’s turn using its original key.
+      if (!this.unconfirmed?.operation.answer && !this.unconfirmed?.operation.question
+          && result.data.session.revision !== this.unconfirmed?.revision) {
         this.unconfirmed = null
       }
       this.syncRequired = Boolean(this.unconfirmed)
@@ -227,14 +229,7 @@ export class ReadingSessionMachine {
         const inputText = data.agentReceipt?.inputRedacted || data.agentReceipt?.reason === 'SAFETY_BLOCK'
           ? undefined : text
         const answerEvent = { ...data, eventType: 'ANSWER', pageNumber: currentPage, inputText }
-        const index = this.events.findIndex(event => event.interactionEventId >= data.interactionEventId)
-        if (index < 0) this.events = [...this.events, answerEvent]
-        else if (this.events[index].interactionEventId === data.interactionEventId) {
-          this.events = this.events.map((event, position) => position === index ? { ...event, ...answerEvent } : event)
-        } else {
-          // A delayed receipt belongs before any navigation event saved after it.
-          this.events = [...this.events.slice(0, index), answerEvent, ...this.events.slice(index)]
-        }
+        this.events = mergeReadingReceipt(this.events, answerEvent)
       },
     })
   }
@@ -273,20 +268,23 @@ export class ReadingSessionMachine {
     clientEventId = this.keyFactory('question'),
   } = {}) {
     if (this.session?.status !== 'IN_PROGRESS') throw new Error('请先开始阅读')
-    const expectedRevision = this.session.revision
+    const { readingSessionId, revision: expectedRevision } = this.session
     return this._runMutation({
+      question: this.session.mode === 'PARENT_CHILD',
       canSupersedeInitial: true,
       clientEventId,
       signal,
-      request: () => this.api.submitQuestion(this.session.readingSessionId, {
+      request: () => this.api.submitQuestion(readingSessionId, {
         pageNumber,
         inputText,
         expectedRevision,
         clientEventId,
       }, { signal }),
       apply: (data) => {
-        this.session = { ...this.session, revision: data.revision }
-        this.events = [...this.events, { ...data, pageNumber, eventType: 'ASK' }]
+        this.session = { ...this.session, revision: Math.max(this.session.revision, data.revision) }
+        const event = { ...data, pageNumber, eventType: 'ASK' }
+        if (isYayaTimeout(event) && !event.agentReceipt.inputRedacted) event.inputText = inputText
+        this.events = mergeReadingReceipt(this.events, event)
       },
       result: true,
     })

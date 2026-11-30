@@ -9,7 +9,8 @@ import VoiceAnswerDialog from './VoiceAnswerDialog.vue'
 import { useAudioController } from '../composables/useAudioController'
 import { useReadingSession } from '../composables/useReadingSession'
 import { approvedBranchesAt } from '../../src/data/readingBranches'
-import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, latestReadingQuestion } from '../../src/data/readingQuestions'
+import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion, timedOutReadingTurn } from '../../src/data/readingQuestions'
+import { useYayaReplyProgress } from '../../src/components/useYayaReplyProgress'
 
 const props = defineProps({
   book: { type: Object, required: true },
@@ -44,6 +45,9 @@ const recording = ref(false)
 const asking = ref(false)
 const lastAnswerText = ref('')
 const answerDraft = ref('')
+const submittingQuestion = ref(false)
+const replyProgress = useYayaReplyProgress()
+const replyProgressMessage = replyProgress.message
 const pageAudioSrc = ref('')
 const pagePlayer = ref(null)
 const pageAudioLoading = ref(false)
@@ -103,6 +107,9 @@ const displayedQuestion = computed(() => {
   return latestReadingQuestion(currentPageEvents.value, guidance) ?? settled
 })
 const answerStatus = computed(() => describeYayaReceipt(savedAnswer.value?.agentReceipt))
+const retryableTurn = computed(() => isParentReading.value && !reviewing.value && !session.state.syncRequired
+  && session.state.session?.status === 'IN_PROGRESS' && !pending.value
+  ? timedOutReadingTurn(session.state.events.at(-1), currentPageNumber.value) : null)
 const quietAnswer = computed(() => holdsYayaPrompt(savedAnswer.value, displayedQuestion.value))
 const previousAnswer = computed(() => questionReady.value
   && displayedQuestion.value?.interactionEventId >= savedAnswer.value?.interactionEventId)
@@ -249,6 +256,7 @@ function checkChildAuthorization() {
 
 function resetInteractionForPage() {
   requestGeneration += 1
+  replyProgress.stop()
   resetAudio()
   interactionResult.value = null
   pendingFeedback.value = null
@@ -407,6 +415,10 @@ async function submitAnswerText(text, question) {
   if (!isChildMode.value) answerDraft.value = text
   const generation = requestGeneration
   const isCurrent = () => active && generation === requestGeneration
+  if (isParentReading.value) {
+    submittingQuestion.value = question
+    replyProgress.start()
+  }
   try {
     if (question) await session.askQuestion(text)
     else {
@@ -420,7 +432,15 @@ async function submitAnswerText(text, question) {
   } catch {
     // Keep a rejected draft on this visit; uncertain writes must use the original receipt.
     if (isCurrent() && (session.state.syncRequired || session.notice.value)) showAnswerDialog.value = false
+  } finally {
+    if (isCurrent()) replyProgress.stop()
   }
+}
+
+function retryReadingTurn() {
+  const turn = retryableTurn.value
+  if (!turn || navigationPending.value || session.state.syncRequired || showAnswerDialog.value) return
+  return submitAnswerText(turn.text, turn.question)
 }
 
 async function askShortQuestion(text) {
@@ -663,12 +683,14 @@ function exitReading() {
             <strong>{{ isChildMode ? '已提交回答：' : previousAnswer ? '上一轮回答：' : '家长确认文本：' }}</strong>{{ confirmedAnswerText }}
           </p>
           <div v-if="isParentReading" role="status">
-            <p v-if="savedReply" class="answer-confirmation guardian-answer-reply">
+            <p v-if="replyProgressMessage && !submittingQuestion && !showAnswerDialog" class="answer-confirmation">{{ replyProgressMessage }}</p>
+            <p v-else-if="savedReply && !isYayaTimeout(savedAnswer)" class="answer-confirmation guardian-answer-reply">
               <strong>芽芽：</strong>{{ savedReply }}
             </p>
             <button v-if="canPlayYayaReply(savedAnswer, revision, session.state.events.at(-1)?.interactionEventId)" type="button" class="button button-ghost" :disabled="pending || answerAudioLoading" @click="playAnswerAudio(savedAnswer, true)">播放芽芽的回应</button>
-            <p v-if="answerStatus" class="answer-confirmation" role="status">{{ answerStatus }}</p>
+            <p v-if="answerStatus && (!replyProgressMessage || submittingQuestion)" class="answer-confirmation" role="status">{{ answerStatus }}</p>
           </div>
+          <button v-if="retryableTurn && !retryableTurn.question" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
         </InteractionCard>
         <section v-if="mode === 'live' && !reviewing" class="interaction-card">
           <h2>问问芽芽</h2>
@@ -676,9 +698,11 @@ function exitReading() {
             <button v-for="question in ['这一页发生了什么？', '故事里有谁？']" :key="question" type="button" class="button button-soft" :disabled="navigationPending || session.state.syncRequired" @click="askShortQuestion(question)">{{ question }}</button>
           </template>
           <button v-else class="button button-soft" type="button" :disabled="pending || session.state.syncRequired" @click="openAnswerDialog(true)">提出本页问题</button>
-          <p v-if="storyAnswer">{{ storyAnswer.outputText }}</p>
-          <p v-if="describeYayaReceipt(storyAnswer?.agentReceipt)" role="status">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
-          <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK'" class="button button-ghost" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">{{ answerAudioLoading ? '回答音频准备中…' : '播放芽芽的回答' }}</button>
+          <p v-if="replyProgressMessage && submittingQuestion && !showAnswerDialog" role="status">{{ replyProgressMessage }}</p>
+          <p v-else-if="storyAnswer && !isYayaTimeout(storyAnswer)">{{ storyAnswer.outputText }}</p>
+          <p v-if="(!replyProgressMessage || !submittingQuestion) && describeYayaReceipt(storyAnswer?.agentReceipt)" role="status">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
+          <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="button button-ghost" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">{{ answerAudioLoading ? '回答音频准备中…' : '播放芽芽的回答' }}</button>
+          <button v-if="retryableTurn?.question" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
         </section>
 
         <p v-if="answerAudioNotice" class="inline-notice">{{ answerAudioNotice }}</p>
@@ -731,6 +755,7 @@ function exitReading() {
       :revision="revision"
       :demo="mode === 'demo'"
       :submitting="pending"
+      :reply-progress="replyProgressMessage"
       :initial-text="answerDraft"
       :submit-error="errorMessage"
       :asking="asking"
