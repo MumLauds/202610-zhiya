@@ -4,7 +4,7 @@
 
 ## 交流与书证
 
-芽芽先接孩子正在分享的事。孩子在想象时，回应可以顺着他的点子添一点细节。孩子在观察时，回应跟着画面里的对象和动作。孩子说出感受时，先承认感受。只有明确问到书中事实时才直接用书证回答，解释和追问按对话需要决定。
+芽芽先接孩子正在分享的事。孩子在想象时，用一句想象语气接出一个新动作或小细节。沿用孩子设定的参与者和分工，保留动作发起者、受益者和接收者。新细节留在想象中，省略对原话的复述。孩子在观察时，回应跟着画面里的对象和动作。孩子说出感受时，先承认感受。只有明确问到书中事实时才直接用书证回答，解释和追问按对话需要决定。
 
 对话式共读强调让孩子成为讲述者。PEER 与 CROWD 提供扩展表达和开启对话的方式，本项目选用了追随注意、顺势扩展和按需提问的做法。温暖、短句、表达变化用于提高听感，示例只用于说明回应方式。 [EEF《Preparing for Literacy》第 11 页](https://d2tic4wvo1iusb.cloudfront.net/production/eef-guidance-reports/literacy-early-years/Preparing_Literacy_Guidance_2018.pdf#page=11) · [WWC Dialogic Reading](https://ies.ed.gov/ncee/wwc/Intervention/271) · [AAP 共读技术报告](https://doi.org/10.1542/peds.2024-069091) · [Google 对话用语](https://developers.google.com/assistant/conversation-design/language) · [OpenAI 示例与表达变化](https://developers.openai.com/api/docs/guides/voice-prompting)
 
@@ -37,6 +37,6 @@
 
 ## 评测
 
-运行 [15 段合成案例](../backend/tests/fixtures/yaya_natural_conversation.json) 时给基线和候选相同的已读原文和对话前缀。明确的本地控制记录回执，模型案例记录实际模型、原始草稿、最终展示、Prompt Hash、HTTP 状态、供应商请求 ID、Token 用量、供应商和后端耗时。全量评测后以三次独立会话复测 NC02 的协议。事实和接话质量按 [专项示例与评分](yaya-natural-conversation-examples.md) 复核。
+运行 [15 段合成案例](../backend/tests/fixtures/yaya_natural_conversation.json) 时给基线和候选相同的已读原文和对话前缀。明确的本地控制记录回执，模型案例记录实际模型、原始草稿、最终展示、Prompt Hash、HTTP 状态、供应商请求 ID、Token 用量、供应商和后端耗时。以三个独立合成会话复测 NC02 的输出协议与角色承接。逐条检查星星的购票者或乘客身份，以及回复是否推进了想象。事实和接话质量按 [专项示例与评分](yaya-natural-conversation-examples.md) 复核。
 
 工程检查包括后端与数据库全量测试、芽芽和预算定向测试、Windows 冻结样本换行核对、临时 SQLite 外键检查、前端全量测试与生产构建。仓库的 PR CI 另外执行隔离 Docker 冒烟及 Chrome 合成验收。 [PR #102 检查](https://github.com/MumLauds/202610-zhiya/pull/102/checks)

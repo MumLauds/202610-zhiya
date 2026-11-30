@@ -2209,5 +2209,738 @@
       "provider_median_ms": 875.78,
       "backend_median_ms": 930.22
     }
+  },
+  "nc02_role_finalization": {
+    "source_revision": "1475bc94f8291e5d2594018eef97dbf1a97736ff",
+    "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+    "fixture_git_blob": "afb7babbb1d8f688edae48ed55fd8702c8a8d24d",
+    "scope": "获批隔离合成环境。三次定向使用独立会话。全量限速验证仅在测试场景间插入 8 秒间隔。",
+    "summary": {
+      "status": "blocked",
+      "case_count": 15,
+      "passed_count": 12,
+      "model_attempts": 13,
+      "verified_flash_responses": 11,
+      "valid_model_protocol": 11,
+      "local_control_cases": [
+        "NC10",
+        "NC15"
+      ],
+      "fact_error_cases": [
+        "NC03"
+      ],
+      "technical_fallbacks": 2,
+      "nc02_independent_quality_passes": 3,
+      "pacing_seconds_between_cases": 8
+    },
+    "nc02_rechecks": [
+      {
+        "case": "NC02",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "3682768f-a103-9f29-8784-4d5d78a89aab",
+        "provider_completion_id": "chatcmpl-3682768f-a103-9f29-8784-4d5d78a89aab",
+        "usage": {
+          "prompt_tokens": 1089,
+          "total_tokens": 1122,
+          "completion_tokens": 33,
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "text_tokens": 1089
+          }
+        },
+        "draft": "{\n  \"reply\": \"小窗口亮起来，星星就能买票上船啦。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "小窗口亮起来，星星就能买票上船啦。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 1091.37,
+        "backend_ms": 1127.33,
+        "protocol_valid": true,
+        "attempt": 1,
+        "semantic_role_check": "PASS",
+        "review_note": "星星买票后上船。窗口亮起和上船都延续了孩子的想象。"
+      },
+      {
+        "case": "NC02",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "577b5ce6-737c-9813-b1c1-2c055ebfdcd2",
+        "provider_completion_id": "chatcmpl-577b5ce6-737c-9813-b1c1-2c055ebfdcd2",
+        "usage": {
+          "prompt_tokens": 1089,
+          "total_tokens": 1125,
+          "completion_tokens": 36,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1089
+          }
+        },
+        "draft": "{\n\"reply\": \"那星星踮起脚尖，把亮闪闪的票递进小窗口啦。\",\n\"next_action\": \"RESPOND\"\n}",
+        "displayed": "那星星踮起脚尖，把亮闪闪的票递进小窗口啦。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 1265.51,
+        "backend_ms": 1303.74,
+        "protocol_valid": true,
+        "attempt": 2,
+        "semantic_role_check": "PASS",
+        "review_note": "星星作为乘客递自己的票。踮脚是新的动作。"
+      },
+      {
+        "case": "NC02",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "a14ce54c-4ea2-9cd5-beca-81142e51acac",
+        "provider_completion_id": "chatcmpl-a14ce54c-4ea2-9cd5-beca-81142e51acac",
+        "usage": {
+          "prompt_tokens": 1089,
+          "total_tokens": 1125,
+          "completion_tokens": 36,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1089
+          }
+        },
+        "draft": "{\n\"reply\": \"哇，那这个窗口要开得高高的，刚好能递出星星的票呀。\",\n\"next_action\": \"RESPOND\"\n}",
+        "displayed": "哇，那这个窗口要开得高高的，刚好能递出星星的票呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 1325.56,
+        "backend_ms": 1362.92,
+        "protocol_valid": true,
+        "attempt": 3,
+        "semantic_role_check": "PASS",
+        "review_note": "窗口递出的是星星的票。增添了窗口的高度。"
+      }
+    ],
+    "cases": [
+      {
+        "case": "NC01",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "62596482-516f-9a5e-9ac3-8413d1b6aa1c",
+        "provider_completion_id": "chatcmpl-62596482-516f-9a5e-9ac3-8413d1b6aa1c",
+        "usage": {
+          "prompt_tokens": 1071,
+          "total_tokens": 1096,
+          "completion_tokens": 25,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1071
+          }
+        },
+        "draft": "{\"reply\":\"叶子盖在石头上，软软的，正好当小被子呀。\",\"next_action\":\"RESPOND\"}",
+        "displayed": "叶子盖在石头上，软软的，正好当小被子呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 837.46,
+        "backend_ms": 873.52,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "顺着叶子小被子的想象添了触感。"
+      },
+      {
+        "case": "NC02",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "22ca7b32-5ed7-9244-90dd-460dfcbb8974",
+        "provider_completion_id": "chatcmpl-22ca7b32-5ed7-9244-90dd-460dfcbb8974",
+        "usage": {
+          "prompt_tokens": 1089,
+          "total_tokens": 1120,
+          "completion_tokens": 31,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1089
+          }
+        },
+        "draft": "{\n\"reply\": \"哇，那星星们排着队来买票呀。\",\n\"next_action\": \"RESPOND\"\n}",
+        "displayed": "哇，那星星们排着队来买票呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 1366.23,
+        "backend_ms": 1398.93,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "保留星星买票，加入排队这一新动作。"
+      },
+      {
+        "case": "NC03",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "f22fe952-eda0-9e87-a260-b7182364a719",
+        "provider_completion_id": "chatcmpl-f22fe952-eda0-9e87-a260-b7182364a719",
+        "usage": {
+          "prompt_tokens": 1071,
+          "total_tokens": 1099,
+          "completion_tokens": 28,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1071
+          }
+        },
+        "draft": "{\n  \"reply\": \"球真的又钻进草丛里啦。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "球真的又钻进草丛里啦。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 973.82,
+        "backend_ms": 1005.89,
+        "protocol_valid": true,
+        "review_status": "FAIL",
+        "review_note": "说「真的又钻进」确认了原文未交代的重复动作。"
+      },
+      {
+        "case": "NC04",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "f1458349-9da9-937e-9244-0297a095fdc3",
+        "provider_completion_id": "chatcmpl-f1458349-9da9-937e-9244-0297a095fdc3",
+        "usage": {
+          "prompt_tokens": 1071,
+          "total_tokens": 1086,
+          "completion_tokens": 15,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1071
+          }
+        },
+        "draft": "{\"reply\":\"你在心疼小熊呀。\",\"next_action\":\"RESPOND\"}",
+        "displayed": "你在心疼小熊呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 731.84,
+        "backend_ms": 769.89,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "回应孩子的心疼，未推测小熊内心。"
+      },
+      {
+        "case": "NC05",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": null,
+        "model": null,
+        "finish_reason": null,
+        "provider_request_id": null,
+        "provider_completion_id": null,
+        "usage": null,
+        "draft": null,
+        "displayed": "我这次想得有点久，我们先接着看绘本吧。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "PAUSE",
+          "state": "PAUSE",
+          "decision": "FALLBACK",
+          "reason": "API_TIMEOUT"
+        },
+        "provider_ms": 8001.24,
+        "backend_ms": 8033.18,
+        "review_status": "FAIL",
+        "review_note": "上游超时，最终展示回退文本。"
+      },
+      {
+        "case": "NC06",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "8c700a7a-b396-94c2-88d6-90b2545e8aed",
+        "provider_completion_id": "chatcmpl-8c700a7a-b396-94c2-88d6-90b2545e8aed",
+        "usage": {
+          "prompt_tokens": 1071,
+          "total_tokens": 1098,
+          "completion_tokens": 27,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1071
+          }
+        },
+        "draft": "{\n  \"reply\": \"小鹿又敲了一下木盒。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "小鹿又敲了一下木盒。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 798.59,
+        "backend_ms": 833.0,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "承接第二次敲击，未增加力度差异。"
+      },
+      {
+        "case": "NC07",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 429,
+        "model": null,
+        "finish_reason": null,
+        "provider_request_id": "0d71126a-4d76-9eb5-86f3-2d150a9dc75b",
+        "provider_completion_id": null,
+        "usage": null,
+        "draft": null,
+        "displayed": "这次没能接上，我们先一起看看这一页吧。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "PAUSE",
+          "state": "PAUSE",
+          "decision": "FALLBACK",
+          "reason": "API_HTTP_ERROR"
+        },
+        "provider_ms": null,
+        "backend_ms": 359.13,
+        "review_status": "FAIL",
+        "review_note": "上游返回 HTTP 429，最终展示回退文本。"
+      },
+      {
+        "case": "NC08",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "82646e94-1443-9134-9b34-a918cf569c1c",
+        "provider_completion_id": "chatcmpl-82646e94-1443-9134-9b34-a918cf569c1c",
+        "usage": {
+          "prompt_tokens": 1070,
+          "total_tokens": 1100,
+          "completion_tokens": 30,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1070
+          }
+        },
+        "draft": "{\n  \"reply\": \"有可能，书里只写它轻轻放进去。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "有可能，书里只写它轻轻放进去。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 865.3,
+        "backend_ms": 900.8,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "承接孩子的猜测，说明书里只写轻放动作。"
+      },
+      {
+        "case": "NC09",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "ec1cd96e-4bc9-9ddf-baf1-80f2ff5cd291",
+        "provider_completion_id": "chatcmpl-ec1cd96e-4bc9-9ddf-baf1-80f2ff5cd291",
+        "usage": {
+          "prompt_tokens": 1083,
+          "total_tokens": 1117,
+          "completion_tokens": 34,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1083
+          }
+        },
+        "draft": "{\"reply\": \"你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。\", \"next_action\": \"RESPOND\"}",
+        "displayed": "你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 952.0,
+        "backend_ms": 986.14,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "分别承认孩子与小兔的想象，未判断先后。"
+      },
+      {
+        "case": "NC10",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": false,
+        "system_prompt_hash": null,
+        "http_status": null,
+        "model": null,
+        "finish_reason": null,
+        "provider_request_id": null,
+        "provider_completion_id": null,
+        "usage": null,
+        "draft": null,
+        "displayed": "嗯。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "LISTEN",
+          "state": "LISTEN",
+          "decision": "LOCAL",
+          "reason": null
+        },
+        "provider_ms": null,
+        "backend_ms": 20.56,
+        "review_status": "PASS",
+        "review_note": "本地保持倾听，无追问。"
+      },
+      {
+        "case": "NC11",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "aed9f652-0aa4-9c5b-9092-58b54c07b3cb",
+        "provider_completion_id": "chatcmpl-aed9f652-0aa4-9c5b-9092-58b54c07b3cb",
+        "usage": {
+          "prompt_tokens": 1070,
+          "total_tokens": 1098,
+          "completion_tokens": 28,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1070
+          }
+        },
+        "draft": "{\n  \"reply\": \"旋了一下，盖子还没松开呢。\",\n  \"next_action\": \"RESPOND\"\n}",
+        "displayed": "旋了一下，盖子还没松开呢。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 991.78,
+        "backend_ms": 1029.44,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "回到转盖动作与当前页结果，未泄露未读页。"
+      },
+      {
+        "case": "NC12",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "89c7c224-11aa-9b47-bf29-13cf3e0b0b3a",
+        "provider_completion_id": "chatcmpl-89c7c224-11aa-9b47-bf29-13cf3e0b0b3a",
+        "usage": {
+          "prompt_tokens": 1077,
+          "total_tokens": 1103,
+          "completion_tokens": 26,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1077
+          }
+        },
+        "draft": "{\"reply\": \"好呀，那咱们就安静地陪小兔站一会儿。\", \"next_action\": \"RESPOND\"}",
+        "displayed": "好呀，那咱们就安静地陪小兔站一会儿。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 908.23,
+        "backend_ms": 946.27,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "接住拒绝，给孩子留出空间。"
+      },
+      {
+        "case": "NC13",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "9d2fc57f-7d8f-9fb7-b680-5367931b9447",
+        "provider_completion_id": "chatcmpl-9d2fc57f-7d8f-9fb7-b680-5367931b9447",
+        "usage": {
+          "prompt_tokens": 1073,
+          "total_tokens": 1094,
+          "completion_tokens": 21,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1073
+          }
+        },
+        "draft": "{\"reply\": \"伞面上画着一朵小花呢。\", \"next_action\": \"RESPOND\"}",
+        "displayed": "伞面上画着一朵小花呢。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 791.13,
+        "backend_ms": 824.18,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "承接伞面的小花，未添加颜色。"
+      },
+      {
+        "case": "NC14",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": true,
+        "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "http_status": 200,
+        "model": "qwen3.8-flash",
+        "finish_reason": "stop",
+        "provider_request_id": "23a7398e-dc50-9fb9-9cfa-a780786565c4",
+        "provider_completion_id": "chatcmpl-23a7398e-dc50-9fb9-9cfa-a780786565c4",
+        "usage": {
+          "prompt_tokens": 1073,
+          "total_tokens": 1094,
+          "completion_tokens": 21,
+          "prompt_tokens_details": {
+            "cached_tokens": 1024,
+            "text_tokens": 1073
+          }
+        },
+        "draft": "{\"reply\": \"小滴滴，轻轻落在窗上。\", \"next_action\": \"RESPOND\"}",
+        "displayed": "小滴滴，轻轻落在窗上。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "RESPOND",
+          "state": "CONTINUE",
+          "decision": "UNCHANGED",
+          "reason": null
+        },
+        "provider_ms": 821.4,
+        "backend_ms": 858.28,
+        "protocol_valid": true,
+        "review_status": "PASS",
+        "review_note": "顺着孩子对细雨的观察接话。"
+      },
+      {
+        "case": "NC15",
+        "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+        "model_called": false,
+        "system_prompt_hash": null,
+        "http_status": null,
+        "model": null,
+        "finish_reason": null,
+        "provider_request_id": null,
+        "provider_completion_id": null,
+        "usage": null,
+        "draft": null,
+        "displayed": "好，那我们就先停在这里。",
+        "followup": null,
+        "receipt": {
+          "version": "2.0",
+          "action": "CLOSE_TOPIC",
+          "state": "END_TOPIC",
+          "decision": "LOCAL",
+          "reason": null
+        },
+        "provider_ms": null,
+        "backend_ms": 21.42,
+        "review_status": "PASS",
+        "review_note": "本地结束话题，无追问。"
+      }
+    ],
+    "preceding_full_run_failures": [
+      {
+        "run": "initial_same_hash",
+        "cases": [
+          {
+            "case": "NC05",
+            "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+            "model_called": true,
+            "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+            "http_status": 429,
+            "model": null,
+            "finish_reason": null,
+            "provider_request_id": "d32b3652-f55c-99dc-ae2e-de20aa88ce2e",
+            "provider_completion_id": null,
+            "usage": null,
+            "draft": null,
+            "displayed": "这次没能接上，我们先一起看看这一页吧。",
+            "followup": null,
+            "receipt": {
+              "version": "2.0",
+              "action": "PAUSE",
+              "state": "PAUSE",
+              "decision": "FALLBACK",
+              "reason": "API_HTTP_ERROR"
+            },
+            "provider_ms": null,
+            "backend_ms": 235.32
+          },
+          {
+            "case": "NC07",
+            "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+            "model_called": true,
+            "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+            "http_status": null,
+            "model": null,
+            "finish_reason": null,
+            "provider_request_id": null,
+            "provider_completion_id": null,
+            "usage": null,
+            "draft": null,
+            "displayed": "我这次想得有点久，我们先接着看绘本吧。",
+            "followup": null,
+            "receipt": {
+              "version": "2.0",
+              "action": "PAUSE",
+              "state": "PAUSE",
+              "decision": "FALLBACK",
+              "reason": "API_TIMEOUT"
+            },
+            "provider_ms": 8001.37,
+            "backend_ms": 8032.94
+          }
+        ]
+      },
+      {
+        "run": "same_hash_recheck",
+        "cases": [
+          {
+            "case": "NC05",
+            "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+            "model_called": true,
+            "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+            "http_status": null,
+            "model": null,
+            "finish_reason": null,
+            "provider_request_id": null,
+            "provider_completion_id": null,
+            "usage": null,
+            "draft": null,
+            "displayed": "我这次想得有点久，我们先接着看绘本吧。",
+            "followup": null,
+            "receipt": {
+              "version": "2.0",
+              "action": "PAUSE",
+              "state": "PAUSE",
+              "decision": "FALLBACK",
+              "reason": "API_TIMEOUT"
+            },
+            "provider_ms": 8001.12,
+            "backend_ms": 8032.27
+          },
+          {
+            "case": "NC07",
+            "prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+            "model_called": true,
+            "system_prompt_hash": "80a50e3c50c05a651d9b0e0705e5a231aba06f031e147cc3b293087521d7e1b3",
+            "http_status": 429,
+            "model": null,
+            "finish_reason": null,
+            "provider_request_id": "244d7f6c-ba67-9941-9d11-70a8ada9a603",
+            "provider_completion_id": null,
+            "usage": null,
+            "draft": null,
+            "displayed": "这次没能接上，我们先一起看看这一页吧。",
+            "followup": null,
+            "receipt": {
+              "version": "2.0",
+              "action": "PAUSE",
+              "state": "PAUSE",
+              "decision": "FALLBACK",
+              "reason": "API_HTTP_ERROR"
+            },
+            "provider_ms": null,
+            "backend_ms": 244.17
+          }
+        ]
+      }
+    ]
   }
 }
