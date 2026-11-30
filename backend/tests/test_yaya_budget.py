@@ -42,6 +42,12 @@ def test_invalid_rates_are_rejected(value):
 @pytest.mark.parametrize(("fault", "expected_reason", "expected_actual"), [
     ("ok", None, 116),
     ("timeout", "API_TIMEOUT", None),
+    ("connection", "API_CONNECTION_ERROR", None),
+    (401, "API_HTTP_ERROR", None),
+    (429, "API_HTTP_ERROR", None),
+    (500, "API_HTTP_ERROR", None),
+    ("empty", "MODEL_OUTPUT_INVALID", 116),
+    ("invalid_json", "MODEL_OUTPUT_INVALID", 116),
     ("no_usage", None, None),
     ("partial_usage", None, None),
     ("bad_body", "MODEL_OUTPUT_INVALID", 116),
@@ -54,12 +60,19 @@ def test_provider_reserves_then_settles_from_usage(usage_db, fault, expected_rea
     settings = YayaSettings(
         mode="allowlist", guardians=frozenset({1}), model=model, ledger_secret="x" * 32,
         model_input_profiles=frozenset({(1, 3)}), daily_micros=15_000,
+        guardian_calls=1 if fault == "timeout" else 40,
+        session_calls=1 if fault == "timeout" else 20,
         input_micros_per_million=1_250_000, output_micros_per_million=3_500_000,
     )
     reservations = []
+    child_expression = "松鼠把信放在哪儿啦？"
 
     def provider(request):
         wire = json.loads(request.content)
+        assert model.model_api_key not in request.content.decode("utf-8")
+        assert wire["messages"][-1]["content"].endswith(child_expression)
+        assert wire["model"] == MODEL
+        assert wire["response_format"] == {"type": "json_object"}
         bound = sum(len(message["content"].encode("utf-8")) for message in wire["messages"]) + 256
         assert wire["max_completion_tokens"] == 256
         with closing(sqlite3.connect(usage_db)) as db:
@@ -71,9 +84,15 @@ def test_provider_reserves_then_settles_from_usage(usage_db, fault, expected_rea
         reservations.append(ceiling)
         if fault == "timeout":
             raise httpx.ReadTimeout("synthetic deadline", request=request)
+        if fault == "connection":
+            raise httpx.ConnectError("synthetic connection failure", request=request)
+        if isinstance(fault, int):
+            return httpx.Response(fault)
+        content = json.dumps({"reply": "松鼠把信放进信箱。", "next_action": "RESPOND"})
+        content = {"empty": "", "invalid_json": "{"}.get(fault, content)
         result = {"model": "another-model" if fault == "wrong_model" else MODEL, "choices": [{
             "finish_reason": "length" if fault == "bad_body" else "stop",
-            "message": {"role": "assistant", "content": '{"reply":"松鼠把信放进了信箱。","next_action":"RESPOND"}'},
+            "message": {"role": "assistant", "content": content},
         }]}
         if fault != "no_usage":
             result["usage"] = {"prompt_tokens": 20_000 if fault == "overrun" else 56}
@@ -87,20 +106,26 @@ def test_provider_reserves_then_settles_from_usage(usage_db, fault, expected_rea
     async def run():
         async with ModelGateway(model, transport=httpx.MockTransport(provider)) as gateway:
             agent = YayaAgent(settings, gateway)
-            context = Context("松鼠把什么放进去了？", (), {"currentQuotes": ["松鼠把信放进信箱。"]},
+            context = Context(child_expression, (), {"currentQuotes": ["松鼠把信放进信箱。"]},
                               allow_provider=True, child_profile_id=3)
             result = await agent.turn(context, request_id="call", guardian=1, session=2, disconnected=connected)
-            if fault == "overrun":
+            if fault in {"timeout", "overrun"}:
                 denied = await agent.turn(context, request_id="next", guardian=1, session=2, disconnected=connected)
-                assert denied.reason == "BUDGET_LIMIT"
+                assert denied.reason == ("GUARDIAN_CALL_LIMIT" if fault == "timeout" else "BUDGET_LIMIT")
             return result
 
-    assert asyncio.run(run()).reason == expected_reason
+    outcome = asyncio.run(run())
+    assert outcome.reason == expected_reason
+    if fault == "ok":
+        assert outcome.reply == "松鼠把信放进信箱。"
+        assert (outcome.upstream.prompt_tokens, outcome.upstream.completion_tokens) == (56, 13)
     assert len(reservations) == 1
     with closing(sqlite3.connect(usage_db)) as db:
-        assert db.execute("SELECT ceiling_micros, settled_micros, lease_until FROM yaya_agent_calls").fetchall() == [
-            (reservations[0], expected_actual, 0),
-        ]
+        (call_id, guardian_tag, ceiling, settled, lease_until), = db.execute(
+            "SELECT call_id, guardian_tag, ceiling_micros, settled_micros, lease_until FROM yaya_agent_calls"
+        ).fetchall()
+    assert call_id == "call" and len(guardian_tag) == 64
+    assert (ceiling, settled, lease_until) == (reservations[0], expected_actual, 0)
 
 
 @pytest.mark.parametrize(("reason", "prior_call"), [

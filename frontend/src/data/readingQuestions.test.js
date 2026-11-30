@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { STRATEGY_LABELS } from '../../mobile/api/g10.js'
-import { describeYayaReceipt } from './readingQuestions.js'
+import { describeYayaReceipt, yayaFallbackLabels } from './readingQuestions.js'
 
 describe('Yaya fallback messages', () => {
+  it('shares every fallback code and preserves legacy and reply-only behavior', () => {
+    for (const [reason, label] of Object.entries(yayaFallbackLabels)) {
+      expect(STRATEGY_LABELS[reason]).toBe(label)
+      expect(describeYayaReceipt({ version: '2.0', decision: 'FALLBACK', reason })).toBe(`${label}。`)
+    }
+    expect(STRATEGY_LABELS.TIMEOUT_FALLBACK).toBe('超时回退')
+    expect(describeYayaReceipt({ version: '2.0', decision: 'REPLY_ONLY', reason: 'QUESTION_FORMAT' })).toBe('')
+  })
+
   it.each([
     ['API_TIMEOUT', '芽芽这次想得有点久，可以再试一次，或者先接着看绘本'],
     ['GUARDIAN_NOT_ENROLLED', '此账号暂未开通芽芽在线回应'],

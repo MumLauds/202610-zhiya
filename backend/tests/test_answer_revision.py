@@ -7,7 +7,7 @@ from threading import Event
 import pytest
 
 from app.schemas.agent import ModelGenerateResult
-from test_interactions import assert_saved_answer, env, guidance, guidance_knowledge, guidance_model, started_session
+from reading_fixtures import assert_saved_answer, env, guidance, guidance_knowledge, guidance_model, started_session
 
 
 @pytest.mark.parametrize("outcome", ["followup", "no-followup", "timeout", "feedback-first", "feedback-running"])

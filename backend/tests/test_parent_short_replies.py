@@ -9,7 +9,7 @@ import pytest
 
 from app.schemas.agent import KnowledgeRetrievalResult, ModelGenerateResult
 from app.services import reading_agent as agent
-from test_interactions import assert_saved_answer, env, guidance, guidance_knowledge, guidance_model, started_session
+from reading_fixtures import assert_saved_answer, env, guidance, guidance_knowledge, guidance_model, started_session
 
 EXACT_ROLE_QUESTION = "读到“妈妈说”时，你能指一指画面里的角色吗？"
 ROLE_QUESTION = "读到“小兔打开雨伞”时，角色在做什么？"
