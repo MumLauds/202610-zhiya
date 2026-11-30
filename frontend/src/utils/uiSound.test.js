@@ -41,12 +41,12 @@ describe('shared UI sound engine', () => {
   it('retries a failed preload on playback and keeps successful clips cached', async () => {
     requests.mockRejectedValueOnce(new Error('offline'))
     await ui.unlockUiAudio()
-    // The first preload is click-soft. Wait until all nine requests settle.
+    // The first preload is the wood click. Let the failed load clear its cache entry.
     await Promise.allSettled(requests.mock.results.map(result => result.value))
     expect(await ui.playUiSound('click')).toBe(true)
-    expect(requests.mock.calls.filter(([url]) => url.endsWith('/click-soft.mp3'))).toHaveLength(2)
+    expect(requests.mock.calls.filter(([url]) => url.endsWith('/click-arseniiv.mp3'))).toHaveLength(2)
     await ui.preloadUiSounds()
-    expect(requests).toHaveBeenCalledTimes(10)
+    expect(requests).toHaveBeenCalledTimes(6)
   })
 
   it('stays silent before a gesture, preloads once and reuses one context', async () => {
@@ -55,13 +55,39 @@ describe('shared UI sound engine', () => {
     expect(contexts).toHaveLength(0)
     expect(await Promise.all([ui.unlockUiAudio(), ui.unlockUiAudio()])).toEqual([true, true])
     await ui.preloadUiSounds()
-    expect(requests).toHaveBeenCalledTimes(9)
+    expect(requests).toHaveBeenCalledTimes(5)
     expect(contexts).toHaveLength(1)
     expect(contexts[0].resume).toHaveBeenCalledTimes(1)
     expect(await ui.playUiSound('pageFlip')).toBe(true)
     expect(contexts[0].nodes[0].start).toHaveBeenCalledTimes(1)
     await ui.preloadUiSounds()
-    expect(requests).toHaveBeenCalledTimes(9)
+    expect(requests).toHaveBeenCalledTimes(5)
+  })
+
+  it('reuses click and selection clips for related events and keeps errors silent', async () => {
+    const urls = new Map()
+    requests.mockImplementation(async url => {
+      const bytes = new ArrayBuffer(1)
+      urls.set(bytes, url)
+      return { ok: true, arrayBuffer: async () => bytes }
+    })
+    await ui.unlockUiAudio()
+    const audio = contexts[0]
+
+    for (const [event, file] of [
+      ['click', 'click-arseniiv'], ['navigate', 'click-arseniiv'], ['open', 'click-arseniiv'],
+      ['select', 'select-troube'], ['toggle', 'select-troube'],
+      ['pageFlip', 'paper-beussa'], ['success', 'success-giddster'], ['yaya', 'yaya-giddster'],
+    ]) {
+      tick += 100
+      expect(await ui.playUiSound(event)).toBe(true)
+      expect(urls.get(audio.nodes.at(-1).buffer.bytes)).toBe('/audio/ui/' + file + '.mp3')
+      audio.nodes.at(-1).onended()
+    }
+    tick += 100
+    expect(await ui.playUiSound('error')).toBe(false)
+    expect(audio.nodes).toHaveLength(8)
+    expect(requests).toHaveBeenCalledTimes(5)
   })
 
   it('applies preferences across reloads and stops in-flight audio when turned off', async () => {
@@ -103,7 +129,7 @@ describe('shared UI sound engine', () => {
   it('drops queued effects on backgrounding and tolerates missing assets', async () => {
     let respond
     requests.mockImplementation(async (url) => {
-      if (!url.endsWith('open.mp3')) throw new Error('offline')
+      if (!url.endsWith('click-arseniiv.mp3')) throw new Error('offline')
       return new Promise(resolve => { respond = resolve })
     })
     const removeListeners = ui.initUiSounds()

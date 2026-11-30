@@ -1,20 +1,16 @@
 # Zhiya Sound Identity
 
-The nine MP3 files in this directory were synthesized specifically for Zhiya from original resonators, envelopes and filtered noise. They use no samples, recordings or third-party audio. The generated audio is available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), including for commercial use.
+The five MP3 files in this directory are edited from the authors' public Freesound previews. The original recordings are published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 
-| Clip | Sound design |
-| --- | --- |
-| click-soft.mp3 | A short, soft knock on wood |
-| page-flip.mp3 | A dry paper corner lift, rustle and landing |
-| navigate.mp3 | Two soft, ascending notes |
-| select.mp3 | A crisp wooden tap |
-| success.mp3 | Three warm, ascending notes |
-| error.mp3 | Two low, rounded notes |
-| open.mp3 | Paper unfolding with a light air sweep |
-| toggle.mp3 | Two quick wooden taps |
-| yaya.mp3 | A small wind chime over filtered air |
+| Clip | Use | Original recording | Source range in seconds |
+| --- | --- | --- | --- |
+| `click-arseniiv.mp3` | Click, navigation, opening a panel | [wood on wood taps.flac · arseniiv](https://freesound.org/people/arseniiv/sounds/327817/) | 4.906–5.071 |
+| `paper-beussa.mp3` | Page turn | [Page turned · Beussa](https://freesound.org/people/Beussa/sounds/749880/) | 0.000–0.645 |
+| `select-troube.mp3` | Selection and toggle | [wooden button · Troube](https://freesound.org/people/Troube/sounds/686544/) | 1.304–1.474 |
+| `success-giddster.mp3` | Successful action | [Wind chimes 3 (quiet) · giddster](https://freesound.org/people/giddster/sounds/437335/) | 4.286–4.641 |
+| `yaya-giddster.mp3` | Two-note Yaya cue | [Wind chimes 3 (quiet) · giddster](https://freesound.org/people/giddster/sounds/437335/) | 16.221–16.524 / 19.241–19.737 |
 
-Regenerate the audio with `python frontend/scripts/generate_ui_sounds.py` and FFmpeg on PATH. The source duration is 78–440 ms across the nine mono clips. MP3 frame padding can extend the container duration.
+The production files are byte-for-byte copies of the approved clips in [the audition directory](../../../dev/ui-sound-audition/LICENSE.md). That list also records the original durations and audio processing.
 
 ## Settings icons
 

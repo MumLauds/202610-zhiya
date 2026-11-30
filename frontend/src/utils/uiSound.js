@@ -1,17 +1,19 @@
 import { reactive, readonly } from 'vue'
 
 const storageKey = 'zhiya.uiSound'
+const clickClip = 'click-arseniiv'
+const selectClip = 'select-troube'
 const events = {
-  click: 'click-soft',
-  pageFlip: 'page-flip',
-  navigate: 'navigate',
-  select: 'select',
-  success: 'success',
-  error: 'error',
-  open: 'open',
-  toggle: 'toggle',
-  yaya: 'yaya',
+  click: clickClip,
+  pageFlip: 'paper-beussa',
+  navigate: clickClip,
+  select: selectClip,
+  success: 'success-giddster',
+  open: clickClip,
+  toggle: selectClip,
+  yaya: 'yaya-giddster',
 }
+const soundFiles = [...new Set(Object.values(events))]
 const settings = reactive({ enabled: true, volume: 0.2 })
 export const uiSoundSettings = readonly(settings)
 
@@ -76,10 +78,9 @@ export function setUiSpeechActivity(isSpeaking, isRecording) {
   updateGain()
 }
 
-function loadClip(name) {
-  if (clips.has(name)) return clips.get(name)
+function loadClip(file) {
+  if (clips.has(file)) return clips.get(file)
   const audio = context
-  const file = events[name]
   const base = import.meta.env.VITE_ASSET_BASE || import.meta.env.BASE_URL
   const clip = fetch(`${base}audio/ui/${file}.mp3`, { signal: loads.signal })
     .then(response => {
@@ -91,16 +92,16 @@ function loadClip(name) {
       audio.decodeAudioData(bytes, resolve, reject)
     }))
     .catch(() => {
-      if (clips.get(name) === clip) clips.delete(name)
+      if (clips.get(file) === clip) clips.delete(file)
       return null
     })
-  clips.set(name, clip)
+  clips.set(file, clip)
   return clip
 }
 
 export function preloadUiSounds() {
   if (context?.state !== 'running' || !settings.enabled) return Promise.resolve([])
-  return Promise.all(Object.keys(events).map(loadClip))
+  return Promise.all(soundFiles.map(loadClip))
 }
 
 export function unlockUiAudio() {
@@ -133,19 +134,20 @@ export function unlockUiAudio() {
 }
 
 export async function playUiSound(name) {
-  if (!Object.prototype.hasOwnProperty.call(events, name) || !settings.enabled || !settings.volume || recording
-    || document.hidden || !context || playing.size + pending.size >= 2 || pendingHas(name)) return false
+  const file = Object.prototype.hasOwnProperty.call(events, name) ? events[name] : null
+  if (!file || !settings.enabled || !settings.volume || recording
+    || document.hidden || !context || playing.size + pending.size >= 2 || pendingHas(file)) return false
 
   const now = performance.now()
   if (now - lastAccepted < 85) return false
   lastAccepted = now
   const audio = context
   const turn = generation
-  const request = { name }
+  const request = { file }
   pending.add(request)
   try {
     if (audio.state !== 'running' && !await unlocking) return false
-    const buffer = await loadClip(name)
+    const buffer = await loadClip(file)
     if (!buffer || generation !== turn || audio.state !== 'running' || document.hidden
       || performance.now() - now > 500) return false
     const source = audio.createBufferSource()
@@ -165,8 +167,8 @@ export async function playUiSound(name) {
   }
 }
 
-function pendingHas(name) {
-  return [...pending].some(request => request.name === name)
+function pendingHas(file) {
+  return [...pending].some(request => request.file === file)
 }
 
 export function disposeUiSounds() {
