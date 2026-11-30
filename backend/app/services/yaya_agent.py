@@ -76,6 +76,13 @@ DENIES_EARLIER_MENTION = re.compile(
     r"(?:不是(?:由)?你(?:刚才|之前|先前|先)?(?:说|提|提到|讲)(?:过)?的|"
     r"你(?:刚才|之前|先前)?(?:并)?没(?:有)?(?:说过|提过|提到|讲过))"
 )
+AFFIRMS_EARLIER_MENTION = re.compile(
+    r"你(?:(?:之前|先前|刚才|刚刚|前面|先|上次)(?:也|已经)?(?:说|提|讲)(?:过|了|到)|"
+    r"(?:也|已经)?(?:说|提|讲)过)"
+)
+IDEA_SOURCE_QUESTION = re.compile(
+    r"(?:这个|那个|这把|那把)?([^，。！？!?；;\s]{2,16}?)是我(?:刚才)?(?:说|想)的"
+)
 HIDDEN_ASK = re.compile(r"^(?:请|来|那|再)?(?:(?:你)?(?:猜猜|说说|想想|告诉我|回答我|回答一下)|"
                         r"你[^。！？!?]{0,38}(?:是不是|能不能|觉得[^。！？!?]{0,18}(?:什么|哪个|谁|哪里|为什么|怎么)|"
                         r"(?:看到|听到|找到)(?:了)?(?:什么|谁|哪个|哪里)))")
@@ -325,12 +332,12 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
     if recent_replies:
         material["recentAssistantReplies"] = recent_replies[-2:]
     # A source question can reuse words already in the current turn, without sending earlier input.
-    source_question = re.match(r"(?:这个|那个|这把|那把)?([^，。！？!?；;\s]{2,16}?)是我(?:刚才)?(?:说|想)的",
-                               projection.text or "")
+    source_question = IDEA_SOURCE_QUESTION.match(projection.text or "")
     if source_question:
         phrase = source_question[1]
-        if any(phrase in (item["input_text"] or "") for item in confirmed):
-            material["earlierChildPhrase"] = phrase
+        material["earlierChildPhrase"] = (
+            phrase if any(phrase in (item["input_text"] or "") for item in confirmed) else None
+        )
     material["questionBudget"] = max(0, 2 - len(questions))
     return Context(input_text, questions, material, last_state,
                    reviewed_library, row["profile_id"], projection,
@@ -430,7 +437,7 @@ def ground_repeated_observation(child_text: str, reply: str, quotes: tuple[str, 
 
 
 def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool = True,
-            child_mentioned_phrase: bool = False, child_text: str = "",
+            child_mentioned_phrase: bool | None = None, child_text: str = "",
             story_quotes: tuple[str, ...] = ()) -> Outcome:
     try:
         if len(upstream.text.encode()) > 4096:
@@ -453,6 +460,17 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
     if unsafe(reply) or (isinstance(followup, str) and unsafe(followup)) or action == "HANDOFF":
         return Outcome(HANDOFF, "HANDOFF", decision="FALLBACK", reason="SAFETY_BLOCK", upstream=upstream)
     if child_mentioned_phrase and DENIES_EARLIER_MENTION.search(reply):
+        return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
+    if child_mentioned_phrase is False and AFFIRMS_EARLIER_MENTION.search(reply):
+        source_question = IDEA_SOURCE_QUESTION.match(child_text)
+        if source_question:
+            # Quote only an unambiguous read sentence. Missing child evidence is not a denial.
+            matches = {quote for quote in story_quotes if source_question[1] in quote}
+            if len(matches) == 1:
+                quote = matches.pop().rstrip("。！？.!?")
+                grounded = f"书里写的是「{quote}」。"
+                if _line(grounded, MAX_REPLY_CHARS) and not unsafe(grounded):
+                    return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
         return fallback("MODEL_OUTPUT_INVALID", upstream=upstream)
     grounded = ground_repeated_observation(child_text, reply, story_quotes)
     if grounded != reply:
@@ -637,8 +655,10 @@ class YayaAgent:
             else:
                 quotes = (*context.material["currentQuotes"],
                           *(entry["quote"] for entry in context.material.get("visitedTimeline", ())))
+                child_mentioned = (bool(context.material["earlierChildPhrase"])
+                                   if "earlierChildPhrase" in context.material else None)
                 outcome = project(reply, context.previous_questions, allow_followup=allow_followup,
-                                  child_mentioned_phrase=bool(context.material.get("earlierChildPhrase")),
+                                  child_mentioned_phrase=child_mentioned,
                                   child_text=text, story_quotes=quotes)
         except ServiceError as exc:
             outcome = fallback(ERROR_CODES.get(exc.code, "DEPENDENCY_UNAVAILABLE"), upstream=usage)

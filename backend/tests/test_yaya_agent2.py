@@ -183,6 +183,17 @@ def test_child_phrase_can_have_two_confirmed_attributions():
     assert project(draft, (), child_mentioned_phrase=True).reply == reply
 
 
+@pytest.mark.parametrize("quotes", [(), ("小兔提起小被子。", "小熊梦到小被子。")])
+def test_unverified_child_attribution_needs_unambiguous_book_evidence(quotes):
+    child = "那个小被子是我说的还是小兔说的？"
+    reply = "你之前提过小被子。"
+    draft = ModelReply(json.dumps({"reply": reply, "next_action": "RESPOND"}))
+    outcome = project(draft, (), child_mentioned_phrase=False, child_text=child, story_quotes=quotes)
+    assert outcome.reason == "MODEL_OUTPUT_INVALID"
+    assert outcome.reply != reply
+    assert project(draft, (), child_text="小被子暖不暖？").reply == reply
+
+
 def test_cloud_imagination_keeps_reply_when_followup_budget_is_spent():
     embedded = "给云朵挠痒痒，它会不会笑得飘来飘去呀？"
     embedded_draft = ModelReply(json.dumps({"reply": embedded, "next_action": "RESPOND"}))
@@ -454,10 +465,11 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     assert not original_story.allow_provider and original_story.provider_blocker == "BOOK_SOURCE_NOT_ALLOWED"
     assert with_history.material["earlierChildPhrase"] == "小翅膀"
     assert "我想给叶子装" not in json.dumps(with_history.material, ensure_ascii=False)
-    assert all("earlierChildPhrase" not in context.material for context in (result, after_return, other_session))
+    assert "earlierChildPhrase" not in result.material
+    assert all(context.material["earlierChildPhrase"] is None for context in (after_return, other_session))
     assert resumed.last_state == resumed.material["listeningState"] == "LISTEN"
     assert "PAUSE" not in resumed.material["recentActions"]
-    assert "earlierChildPhrase" not in resumable_source.material
+    assert resumable_source.material["earlierChildPhrase"] is None
     assert "技术回退正文" not in json.dumps(resumed.material, ensure_ascii=False)
     assert "listeningState" not in revisited.material
 

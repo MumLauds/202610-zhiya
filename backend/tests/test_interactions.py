@@ -2419,6 +2419,72 @@ def test_yaya2_child_session_keeps_reviewed_short_answer_contract(child_guidance
     mock_turn.assert_not_called()
 
 
+@pytest.mark.parametrize("child_mentioned", [False, True], ids=["C4", "NC09"])
+def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch, child_mentioned):
+    from app.db import yaya_agent as yaya_db
+    from app.services.yaya_agent import YayaAgent
+    from app.services.yaya_agent_config import MODEL, YayaSettings
+
+    client, headers, path, sid = started_session
+    book_imagination = "小兔想象黄色叶子是一床小被子。"
+    if child_mentioned:
+        page_text = "小兔想象一片黄色叶子是一床小被子。"
+        history = [("我也觉得它是小被子。", "你也把那片叶子当成可以盖的小被子呀。")]
+        question = "那个小被子是我说的还是小兔说的？"
+        draft = "你提过小被子，书里的小兔也想象过一片黄色叶子是一床小被子呀。"
+        expected = draft
+    else:
+        page_text = "小浣熊穿着橙色雨鞋。小鹿把玻璃珠放进木盒。" + book_imagination
+        history = [
+            ("是谁把玻璃珠放进木盒的？", "是小鹿把玻璃珠放进木盒的。"),
+            ("我想象那个木盒是月亮船。", "月亮船呀。木盒里装着的玻璃珠，可以当船上的星星灯。"),
+            ("书里也说木盒是月亮船吗？", "书里写的是小兔把黄色叶子想象成一床小被子。"),
+        ]
+        question = "那个小被子是我说的还是小兔想的？"
+        draft = "你之前提过小被子，书里的小兔也想象过一床小被子呀。"
+        expected = f"书里写的是「{book_imagination.rstrip('。')}」。"
+    yaya_db.install()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
+        profile = db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (sid,)).fetchone()[0]
+        db.execute("UPDATE story_pages SET body_text=? WHERE version_id=11 AND page_no=1", (page_text,))
+    yaya_db.grant_input_consent(1, profile, 4_102_444_800_000)
+    config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                      model_api_key="synthetic-attribution-test", model_name=MODEL)
+    settings = YayaSettings(mode="default", model=config, ledger_secret="x" * 32)
+    replies = iter([reply for _, reply in history] + [draft])
+    contexts = []
+
+    def provider(request):
+        user_content = json.loads(request.content)["messages"][-1]["content"]
+        contexts.append(json.loads(user_content.split("\n", 1)[1].split("\n\n用户输入：\n", 1)[0]))
+        return httpx.Response(200, json={"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant", "content": json.dumps({"reply": next(replies), "next_action": "RESPOND"}),
+        }}], "usage": {"prompt_tokens": 20, "completion_tokens": 10}})
+
+    gateway = ModelGateway(config, transport=httpx.MockTransport(provider))
+    monkeypatch.setitem(client.app.state._state, "yaya_agent", YayaAgent(settings, gateway))
+    try:
+        url = f"/api/v1/reading-sessions/{sid}/events"
+        revision = 1
+        for turn, (child_text, reply) in enumerate([*history, (question, expected)], 1):
+            response = client.post(url, headers=headers, json={
+                "eventType": "ANSWER", "pageNumber": 1, "expectedRevision": revision,
+                "clientEventId": f"source-{turn}", "inputText": child_text,
+            })
+            assert response.status_code == 201, response.text
+            data = response.json()["data"]
+            assert data["replyText"] == reply
+            revision = data["revision"]
+        assert len(contexts) == len(history) + 1
+        assert history[-1][1] in contexts[-1]["recentAssistantReplies"]
+        assert contexts[-1].get("earlierChildPhrase") == ("小被子" if child_mentioned else None)
+        assert data["agentReceipt"]["decision"] == ("UNCHANGED" if child_mentioned else "REPLY_ONLY")
+        assert data["agentReceipt"]["reason"] is None
+    finally:
+        client.portal.call(gateway.__aexit__, None, None, None)
+
+
 def test_yaya2_multilingual_privacy_is_applied_before_provider_persistence_and_logs(started_session, monkeypatch, caplog):
     from app.db import yaya_agent as yaya_db
     from app.services.yaya_agent import YayaAgent
