@@ -79,6 +79,7 @@ function emptyWorkshopState() {
     continuationLoading: false,
     continuationError: '',
     switchPending: null,
+    switchedSessionId: null,
     switchBusy: false,
     switchError: '',
   }
@@ -765,6 +766,7 @@ function resetWorkshopDraft() {
   state.workshop.generationError = ''
   state.workshop.pendingGeneration = null
   state.workshop.switchPending = null
+  state.workshop.switchedSessionId = null
   state.workshop.switchError = ''
   return true
 }
@@ -920,6 +922,10 @@ async function switchWorkshopContinuation(openMobileSession) {
     state.workshop.switchError = '当前版本不含可切换的续写快照。'
     return false
   }
+  if (openMobileSession && workshop.switchedSessionId) {
+    openMobileSession(workshop.switchedSessionId)
+    return true
+  }
   const sourceId = target.continuation.sourceReadingSessionId
   const samePage = currentWorkshopPage()
   state.workshop.switchBusy = true
@@ -941,6 +947,7 @@ async function switchWorkshopContinuation(openMobileSession) {
     if (!samePage() || state.workshop !== workshop) return false
     state.workshop.switchPending = null
     if (openMobileSession) {
+      workshop.switchedSessionId = session.readingSessionId
       openMobileSession(session.readingSessionId)
       return true
     }

@@ -39,7 +39,12 @@ watch([() => props.request, retry], async ([request], _, onCleanup) => {
 }, { immediate: true })
 
 watch([status, () => props.sourceSessionId], ([current, sourceId]) => {
-  if (current === 'ready') void zhiyaActions.syncWorkshopSource(sourceId)
+  if (current !== 'ready') return
+  if (sourceId && ['idle', 'failed'].includes(zhiya.workshop.generationStatus)) {
+    void zhiyaActions.loadWorkshopContinuation(sourceId)
+  } else {
+    void zhiyaActions.syncWorkshopSource(sourceId)
+  }
 })
 
 watch(() => zhiya.workshop.draft?.storyVersionId, async () => {
@@ -61,7 +66,9 @@ function openShelf() {
       :approve-action="zhiyaActions.approveWorkshopDraft" :restore-draft-action="zhiyaActions.restoreWorkshopDraft"
       :open-shelf-action="openShelf"
       :continue-reading-action="() => zhiyaActions.switchWorkshopContinuation(id => emit('continue-story', id))"
-      @start-story="version => emit('start-story', version.storyVersionId)" @navigate="tab => emit('navigate', tab)" />
+      @start-story="version => emit('start-story', version.storyVersionId)" @navigate="tab => emit('navigate', tab)">
+      <template #reading-profile="context"><slot name="reading-profile" v-bind="context" /></template>
+    </WorkshopPage>
     <p v-else-if="status === 'checking'" role="status">正在打开创作工坊…</p>
     <section v-else-if="status === 'sign-in'" class="info-panel">
       <h1>创作工坊</h1>

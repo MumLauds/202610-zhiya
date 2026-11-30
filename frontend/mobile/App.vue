@@ -6,6 +6,7 @@ import { accountSections } from '../src/data/accountSections'
 import { mobileSignInUrl, parseMobileRoute } from '../src/data/mobileRoute'
 import AccountIcon from '../src/components/AccountIcon.vue'
 import ProfileAvatar from '../src/components/ProfileAvatar.vue'
+import MobileProfilePicker from './components/MobileProfilePicker.vue'
 import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
 import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
 import demoBooks from './data/demo-books.json'
@@ -375,8 +376,15 @@ async function loadAvatarAccount(scope) {
   }
 }
 
-function selectFamilyProfile(event) {
-  localStorage.setItem('zhiya.activeProfileId', String(Number(event.target.value)))
+function selectFamilyProfile(id) {
+  childProfileId.value = id
+  localStorage.setItem('zhiya.activeProfileId', String(id))
+}
+
+function readWithProfile(profileId, versionId) {
+  if (syncAccount()) return
+  selectFamilyProfile(profileId)
+  void startLive({ versionId })
 }
 
 async function loadLiveBooks() {
@@ -538,18 +546,8 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       <p v-if="readerError" class="inline-error" role="alert">{{ readerError }}</p>
       <template v-if="mode === 'live' && profileTab">
         <section v-if="activeTab !== 'detail'" class="inner-page-head"><div><h1>{{ { home: '今天和谁一起读？', library: '绘本馆', profile: '我的阅读空间' }[activeTab] }}</h1></div></section>
-        <p v-if="profilesPending" role="status">正在读取儿童档案…</p>
-        <div v-else-if="profilesError" role="alert">{{ profilesError }} <button type="button" @click="loadProfiles">重试</button></div>
-        <label v-else-if="profiles.length" class="family-profile">儿童档案
-          <select v-model="childProfileId" :disabled="readerPending" @change="selectFamilyProfile">
-            <option disabled :value="null">请选择孩子</option>
-            <option v-for="(profile, index) in profiles" :key="profile.childProfileId" :value="profile.childProfileId">{{ profile.nickname || ('孩子 ' + (index + 1)) }}</option>
-          </select>
-        </label>
-        <div v-else class="empty-state compact"><strong>先为孩子建一份阅读档案</strong>
-          <a href="/?entry=mobile#account/children">去创建儿童档案</a>
-          <button class="text-button" type="button" @click="loadProfiles">已创建，刷新档案</button>
-        </div>
+        <MobileProfilePicker :profiles="profiles" :selected-id="childProfileId" :pending="profilesPending" :error="profilesError"
+          :disabled="readerPending" @select="selectFamilyProfile" @retry="loadProfiles" />
       </template>
 
       <template v-if="activeTab === 'home' && mode === 'demo'">
@@ -612,7 +610,12 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <MobileWorkshop v-if="mode === 'live' && workshopAccountRequest" :request="workshopAccountRequest"
           :active-profile="activeProfile" :profiles="profiles" :source-session-id="workshopSourceId" @navigate="selectTab"
           @start-story="versionId => startLive({ versionId })"
-          @continue-story="restoreId => startLive({ restoreId })" />
+          @continue-story="restoreId => startLive({ restoreId })">
+          <template #reading-profile="{ versionId }">
+            <MobileProfilePicker label="选择孩子，开始阅读" :profiles="profiles" :pending="profilesPending" :error="profilesError" :disabled="readerPending"
+              @select="id => readWithProfile(id, versionId)" @retry="loadProfiles" />
+          </template>
+        </MobileWorkshop>
         <template v-else>
           <section class="inner-page-head"><div><p class="eyebrow">原创故事</p><h1>只属于你们的故事</h1></div></section>
           <section v-if="!offlineDemo && mode === 'demo'" class="info-panel">
