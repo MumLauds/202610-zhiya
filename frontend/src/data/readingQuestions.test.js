@@ -10,10 +10,13 @@ describe('Yaya fallback messages', () => {
     }
     expect(STRATEGY_LABELS.TIMEOUT_FALLBACK).toBe('超时回退')
     expect(describeYayaReceipt({ version: '2.0', decision: 'REPLY_ONLY', reason: 'QUESTION_FORMAT' })).toBe('')
+    expect(describeYayaReceipt({ version: '2.0', decision: 'UNCHANGED', action: 'RESPOND', state: 'CONTINUE' }))
+      .toBe('可以继续共读。')
   })
 
   it.each([
     ['API_TIMEOUT', '芽芽这次想得有点久，可以再试一次，或者先接着看绘本'],
+    ['API_HTTP_ERROR', '芽芽的回应服务暂时异常'],
     ['GUARDIAN_NOT_ENROLLED', '此账号暂未开通芽芽在线回应'],
     ['PROFILE_NOT_AUTHORIZED', '此儿童档案尚未获准使用芽芽在线回应'],
     ['PROFILE_CONSENT_REQUIRED', '此儿童档案需要家长授权后才能使用芽芽在线回应'],

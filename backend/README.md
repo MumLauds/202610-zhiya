@@ -56,6 +56,8 @@ X-Request-ID 响应头与响应体一致。/docs 可查看健康、账号、档�
 
 文本、语音与可选的 AI 插画使用阿里云百炼。文本默认 qwen3.6-plus，默认发送 enable_thinking=false；识别使用北京地域 Qwen-ASR，合成使用支持模型语速的 Qwen-Audio-3.1-TTS-Flash。新合成接口须填写本人业务空间地址，声线与语速配置见[交接说明](../docs/design/speech-preferences-handoff.md)。详见[文本与语音接入说明](bailian.md)。文本与语音／插画的密钥分别配置；切换语音地域须同步核对密钥、端点与音频下载白名单。
 
+芽芽 2.0 在线共读沿用服务端会话访问检查，适用于已绑定 2.0 的合法家长共读会话。已审核原创及续写使用当前版本正文的句子级书证。馆藏可使用通过正文指纹校验的结构化书证。隔离合成验收见[独立 Staging](../infra/staging/README.md)。
+
 | 环境变量 | 默认值 | 含义 |
 | --- | --- | --- |
 | MODEL_API_URL | 未配置密钥时使用百炼示例地址 | 配置 `MODEL_API_KEY` 时须显式填写完整 HTTPS 请求地址，包含 `/chat/completions`。缺少地址时文本调用停用。禁止 URL 用户名、密码、查询参数、fragment、空白和控制字符。 |

@@ -97,6 +97,32 @@ def test_yaya2_migration_pins_existing_and_new_sessions(started_session, env, mo
         assert not yaya_db.pinned(db, new_legacy)
 
 
+def test_yaya2_story_access_uses_the_same_reading_policy_for_all_sources(tmp_path):
+    from app.services.yaya_agent_config import MODEL
+    from infra.staging.yaya_story_access_probe import run
+
+    model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                     model_api_key="synthetic-story-access", model_name=MODEL)
+    calls, evidence = [], []
+    replies = iter(("小熊戴着蓝色帽子。", "小鹿把白石子放进了木盒。",
+                    "木盒里放的是白石子。", "小兔把铜铃放进了竹篮。"))
+
+    def provider(request):
+        response = {"model": MODEL, "id": f"synthetic-story-access-{len(calls) + 1}",
+                    "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps({
+                        "reply": next(replies), "next_action": "RESPOND",
+                    })}}], "usage": {"prompt_tokens": 100, "completion_tokens": 20}}
+        calls.append({"messages": json.loads(request.content)["messages"], "http_status": 200,
+                      "raw_response": json.dumps(response)})
+        return httpx.Response(200, json=response)
+
+    run(tmp_path, model, httpx.MockTransport(provider), calls, evidence.append)
+    assert [row["case"] for row in evidence] == [
+        "library", "original", "retired_original", "continuation", "access_checks",
+    ]
+    assert evidence[-1]["total_attempts"] == 4
+
+
 @pytest.mark.parametrize("mode", ["default", "allowlist"])
 def test_yaya2_enrolled_family_must_grant_and_keep_consent_per_profile(env, monkeypatch, mode):
     from app.api.v1.profiles import YAYA_CONSENT_NOTICE_VERSION
@@ -189,7 +215,7 @@ def test_yaya2_enrolled_family_must_grant_and_keep_consent_per_profile(env, monk
         session = ask(session, "allowlist-rollback", "PROFILE_NOT_AUTHORIZED")
         agent.settings = settings
     ask(start(sibling), "sibling", "PROFILE_CONSENT_REQUIRED")
-    ask(start(profile, version=21), "private-story", "BOOK_SOURCE_NOT_ALLOWED")
+    ask(start(profile, version=21), "private-story", None)
 
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE yaya_agent_input_consents SET expires_at = 1 WHERE profile_id = ?", (profile,))

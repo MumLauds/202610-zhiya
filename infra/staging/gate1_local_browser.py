@@ -30,6 +30,7 @@ TITLE = "松鼠的纸风车"
 REPLY = "小熊戴着蓝色帽子。"
 TRANSCRIPT = "松鼠把什么放进信箱了？"
 VERSION = 901_000
+ORIGINAL_VERSION = VERSION + 1
 ACCOUNT = {"account": "gate-one-browser", "password": "synthetic-browser-login"}
 
 
@@ -178,7 +179,8 @@ def browser_checks(origin, client, profile, voice, wires):
         result["desktop"].append("finish_and_summary")
 
         mobile_sid = post(client, "/reading-sessions",
-                          {"childProfileId": profile, "storyVersionId": VERSION, "mode": "PARENT_CHILD"})["readingSessionId"]
+                          {"childProfileId": profile, "storyVersionId": ORIGINAL_VERSION,
+                           "mode": "PARENT_CHILD"})["readingSessionId"]
         mobile_route = f"/reading-sessions/{mobile_sid}"
         phone = browser.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844},
                                     is_mobile=True, locale="zh-CN", storage_state=desktop.storage_state())
@@ -195,7 +197,8 @@ def browser_checks(origin, client, profile, voice, wires):
             dialog.locator("textarea").fill(text)
             with handset.expect_response(is_write(mobile_route + "/events", "ANSWER")) as response:
                 dialog.get_by_role("button", name="确认回答").click()
-            require_receipt(response.value, action)
+            data = require_receipt(response.value, action)
+            assert data["agentReceipt"]["reason"] is None
 
         answer_mobile("你先别问，让我看看它怎么转。", "LISTEN")
         expect(handset.get_by_text("好，我陪你看。", exact=False).first).to_be_visible()
@@ -203,6 +206,8 @@ def browser_checks(origin, client, profile, voice, wires):
         answer_mobile("好了，我想聊聊小熊的帽子。", "RESPOND")
         handset.reload()
         expect(handset.get_by_text(REPLY, exact=False).first).to_be_visible()
+        expect(handset.get_by_text("这本绘本暂不支持芽芽在线回应", exact=False)).to_have_count(0)
+        result["mobile"].append("approved_original_reply")
         result["mobile"].append("reader_interaction_listen_pause_resume_refresh")
         next_button = handset.get_by_role("button", name=re.compile("下一页"))
         phone.set_offline(True)
@@ -293,6 +298,19 @@ def launch(certificate_tool):
                     guardian = post(client, "/auth/sessions", ACCOUNT)["accountId"]
                     profile = post(client, "/child-profiles", {"nickname": "合成小芽", "ageBand": "AGE_3_4",
                                                                 "preferredMinutes": 10})["childProfileId"]
+                    with closing(sqlite3.connect(db_path)) as db, db:
+                        db.execute("INSERT INTO storybooks VALUES (?, ?, 'ORIGINAL', 1)", (ORIGINAL_VERSION, guardian))
+                        db.execute("""INSERT INTO story_versions
+                            (id, storybook_id, version_no, title, topics_json, age_min, age_max,
+                             license_note, status, reviewed_by_id, reviewed_at, created_at, branching)
+                            VALUES (?, ?, 1, '纸风车原创练习', '[]', 3, 6, '合成素材', 'APPROVED_PRIVATE', ?, 1, 1, 0)""",
+                                   (ORIGINAL_VERSION, ORIGINAL_VERSION, guardian))
+                        db.execute("""INSERT INTO story_pages
+                            (version_id, page_no, body_text, image_ref, default_next_page_number)
+                            SELECT ?, page_no, body_text, image_ref, COALESCE(default_next_page_number, 4)
+                            FROM story_pages WHERE version_id=?""", (ORIGINAL_VERSION, VERSION))
+                        db.execute("""INSERT INTO story_pages (version_id, page_no, body_text, image_ref)
+                            VALUES (?, 4, '小熊收好了纸风车。', '')""", (ORIGINAL_VERSION,))
                     ledger.grant_input_consent(guardian, profile, int(time.time() * 1000) + 3_600_000,
                                                notice_version=ledger.YAYA_CONSENT_NOTICE_VERSION)
                     settings = YayaSettings(mode="allowlist", guardians=frozenset({guardian}), model=model,

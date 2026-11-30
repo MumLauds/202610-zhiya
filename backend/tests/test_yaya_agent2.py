@@ -473,7 +473,8 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     assert not any(raw in material for raw in ("逐字回显", "不属于当前会话", "我想给叶子装两扇小翅膀。"))
     assert result.material["currentEvidenceLevel"] == "sentence" and not result.material["currentFacts"]
     assert result.allow_provider and result.provider_blocker is None
-    assert not original_story.allow_provider and original_story.provider_blocker == "BOOK_SOURCE_NOT_ALLOWED"
+    assert original_story.allow_provider and original_story.provider_blocker is None
+    assert original_story.material["currentEvidenceLevel"] == "sentence" and not original_story.material["currentFacts"]
     assert with_history.material["earlierChildPhrase"] == "小翅膀"
     assert no_grant.material["earlierChildPhrase"] is None and no_grant.last_state is None
     assert not no_grant.material["recentActions"] and "recentAssistantReplies" not in no_grant.material

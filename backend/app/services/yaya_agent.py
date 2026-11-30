@@ -241,7 +241,7 @@ class BookEvidenceIndex:
         self.timeline = StoryTimeline(events)
 
     def context(self, current, visible, query):
-        prior = list(dict.fromkeys(page for page in visible if page < current and page in self.quotes))[-3:]
+        prior = list(dict.fromkeys(page for page in visible if page < current and page in self.quotes))
         query_terms = terms(query)
         quotes = sorted(self.quotes.get(current, ()), key=lambda quote: -len(query_terms & terms(quote)))
         facts = [event for event in self.timeline.pages.get(current, ())
@@ -275,6 +275,7 @@ class Context:
 
 def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str, ...], *,
                     credential: str | None = None, history_since: int | None = None) -> Context:
+    """Build context for a session already admitted by the reading API."""
     current, session_id, version = row["current_page_no"], row["id"], row["version_id"]
     # Only actual arrival events through the current visit and the carried, authorized prefix qualify.
     # A branch event stores its source in page_no and its actual destination in the saved response.
@@ -287,17 +288,20 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
            AND event_type IN ('STARTED','PAGE_CHANGED','BRANCH_CHOSEN') AND result_status='SUCCESS' ORDER BY id""",
         (session_id, version, arrival),
     ).fetchall()
-    visited = [*range(1, row["carried_prefix_page_count"] + 1), *(event[0] for event in visit_data)]
-    prior = list(dict.fromkeys(page for page in visited if page < current))[-3:]
+    # Continuation creation renumbers the approved source route in the target
+    # version. Resolve copied pages there, without reading source dialogue.
+    carried = row["carried_prefix_page_count"]
+    prefix = list(range(1, min(carried + 1, current)))
+    recent = list(dict.fromkeys(page for (page,) in visit_data if carried < page < current))[-3:]
+    prior = [*prefix, *recent]
     pages = db.execute(
         f"""SELECT p.page_no, p.body_text, v.source_ref FROM story_pages p
             JOIN story_versions v ON v.id = p.version_id
             WHERE p.version_id=? AND p.page_no IN ({','.join('?' for _ in [current, *prior])})""",
         (version, current, *prior),
     ).fetchall()
-    reviewed_library = row["source_type"] == "LIBRARY"
     projection = InputProjection(None, True) if credential and credential in input_text else project_input(input_text)
-    evidence = BookEvidenceIndex((page, text, source_ref if reviewed_library else None)
+    evidence = BookEvidenceIndex((page, text, source_ref if row["source_type"] == "LIBRARY" else None)
                                  for page, text, source_ref in pages)
     material = evidence.context(current, prior, projection.text or "")
     # Millisecond ties do not establish that an event followed the current grant.
@@ -352,8 +356,7 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
         material["earlierChildPhrase"] = phrase if mentioned else None
     material["questionBudget"] = max(0, 2 - len(questions))
     return Context(input_text, questions, material, last_state,
-                   reviewed_library, row["profile_id"], projection,
-                   provider_blocker=None if reviewed_library else "BOOK_SOURCE_NOT_ALLOWED",
+                   allow_provider=True, child_profile_id=row["profile_id"], _input_projection=projection,
                    current_page_quotes=evidence.quotes.get(current, ()))
 
 
