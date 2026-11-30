@@ -2,6 +2,16 @@
 
 PR 运行 `Validate release`。合入 main 后，香港 ECS 每三分钟检查主仓库，验证同一 SHA 的 push 或手动运行已通过测试，再在 ECS 上构建公开版前后端。GitHub 的 `Verify Hong Kong release` 从公网读取回执，复核版本、健康状态和匿名后台权限。整个流程依赖公开仓库、ECS 到 GitHub 和镜像源的出站网络，以及当前可访问的 HTTPS 域名。
 
+### PR 验证
+
+每个 PR 先验证路径选择，再运行需要的检查。已知的说明文档只检查差异格式。前端变更运行前端、移动测试和构建，界面与入口变更另跑 Chrome。后端测试文件的变更只跑后端和数据库测试。部署脚本、容器配置和回滚相关变更运行相应集成验证。应用运行代码、数据库结构、工作流和无法识别的变更运行全量。
+
+前端公开构建使用的 Vite 配置、npm 配置、包清单、锁文件或 `frontend/.dockerignore` 变更时，也运行 staging 镜像构建和冒烟测试。单改 `infra/staging/seed.py` 时，同时运行 staging 和使用该种子数据的 Chrome 验收。
+
+Chrome 复用当前 CI 运行的前端构建产物，使用合成的模型与语音响应。真实供应商验证依照各自验收流程单独进行。在非 main 分支手动运行工作流会执行全量验证。main 发布仍要求后端、前端和部署检查通过。
+
+`Validate release` 仅在所有已选任务通过、所有未选任务按预期跳过时放行。保留该 Job 名称和工作流路径，以满足宿主发布门禁以及将来同名的分支检查。
+
 ## 首次安装
 
 在香港 ECS 上从经审查的 Git 检出目录执行。需要 Bash、Git、Python 3、jq、curl、flock、Docker Engine 和带 `up --wait` 的 Compose v2。先用 `docker compose ls` 和 `docker ps` 核对现有项目、前后端和网关，用 `docker inspect` 的 Mounts 核对 SQLite 命名卷与现有 Caddyfile。确认两份应用镜像带有一致的完整 Git 修订号，宿主机和数据卷有足够空间存放新镜像、临时构建目录及完整数据库备份。
