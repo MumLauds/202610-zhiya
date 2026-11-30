@@ -5,6 +5,8 @@ import { countReadPages } from '../src/data/readingProgress'
 import { accountSections } from '../src/data/accountSections'
 import { parseMobileRoute } from '../src/data/mobileRoute'
 import AccountIcon from '../src/components/AccountIcon.vue'
+import ProfileAvatar from '../src/components/ProfileAvatar.vue'
+import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
 import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
 import demoBooks from './data/demo-books.json'
 import ReaderView from './components/ReaderView.vue'
@@ -44,6 +46,10 @@ const profiles = ref([])
 const profilesPending = ref(false)
 const profilesError = ref('')
 const activeProfile = computed(() => profiles.value.find((profile) => profile.childProfileId === childProfileId.value))
+const avatarAccountId = ref(null)
+const activeChildAvatarKey = computed(() => childAvatarKey(avatarAccountId.value, activeProfile.value?.childProfileId))
+const activeChildAvatar = ref('')
+watch(activeChildAvatarKey, key => { activeChildAvatar.value = readProfileAvatar(key) }, { immediate: true })
 const profileTab = computed(() => ['home', 'library', 'profile', 'detail'].includes(activeTab.value))
 const offlineDemo = window.location.protocol === 'file:'
 const searchQuery = ref('')
@@ -251,6 +257,7 @@ function invalidateHistory() {
 
 function clearLiveData() {
   invalidateHistory()
+  avatarAccountId.value = null
   childProfileId.value = null
   profiles.value = []
   profilesPending.value = false
@@ -285,7 +292,11 @@ function syncAccount() {
 }
 
 function syncStoredAccount(event) {
-  if (event.storageArea === localStorage && [null, 'zhiya.account', 'zhiya.role'].includes(event.key)) syncAccount()
+  if (event.storageArea !== localStorage) return
+  if ([null, 'zhiya.account', 'zhiya.role'].includes(event.key)) syncAccount()
+  if (event.key === null || event.key === activeChildAvatarKey.value) {
+    activeChildAvatar.value = readProfileAvatar(activeChildAvatarKey.value)
+  }
 }
 
 watch(mode, () => {
@@ -333,12 +344,22 @@ async function loadProfiles() {
       const savedProfile = data.items.find(profile => profile.childProfileId === savedId)
       childProfileId.value = savedProfile?.childProfileId ?? (data.items.length === 1 ? data.items[0].childProfileId : null)
     }
+    if (data.items.length && !avatarAccountId.value) void loadAvatarAccount(scope)
   } catch (error) {
     if (!scopeIsCurrent(scope)) return
     if (publicSite && error.status === 401) window.location.replace('/?entry=mobile#auth')
     else profilesError.value = error.message
   } finally {
     if (scopeIsCurrent(scope)) profilesPending.value = false
+  }
+}
+
+async function loadAvatarAccount(scope) {
+  try {
+    const { data } = await accountRequest(scope)('/api/v1/auth/sessions/current', { cache: 'no-store' })
+    if (scopeIsCurrent(scope) && data.role === 'GUARDIAN') avatarAccountId.value = data.accountId
+  } catch {
+    // A failed avatar identity lookup leaves the child's initials available.
   }
 }
 
@@ -492,7 +513,10 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       <div class="app-header-actions">
         <button class="icon-action" type="button" aria-label="搜索绘本" @click="openSearch">⌕</button>
         <button v-if="!publicSite" class="mode-mini" type="button" @click="mode = mode === 'demo' ? 'live' : 'demo'">{{ mode === 'demo' ? '演示' : '实机' }}</button>
-        <button class="avatar-button" type="button" aria-label="家长中心" @click="selectTab('profile')">{{ mode === 'demo' ? '禾' : activeProfile?.nickname?.charAt(0) || '家' }}</button>
+        <button class="avatar-button" type="button" aria-label="家长中心" @click="selectTab('profile')">
+          <ProfileAvatar v-if="mode === 'live' && activeProfile" kind="child" :avatar="activeChildAvatar" :nickname="activeProfile.nickname || '童'" />
+          <template v-else>{{ mode === 'demo' ? '禾' : '家' }}</template>
+        </button>
       </div>
     </header>
 
@@ -629,7 +653,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <section v-if="mode === 'demo'" class="inner-page-head"><div><p class="eyebrow">演示档案</p><h1>芽芽的阅读空间</h1></div></section>
         <article v-if="mode === 'demo'" class="profile-card"><span class="profile-avatar">禾</span><div><strong>芽芽</strong><p>3-4 岁 · 喜欢动物和勇气</p></div></article>
         <article v-else-if="activeProfile" class="profile-card">
-          <span class="profile-avatar">{{ activeProfile.nickname?.charAt(0) || '童' }}</span>
+          <ProfileAvatar class="profile-avatar" kind="child" :avatar="activeChildAvatar" :nickname="activeProfile.nickname || '童'" />
           <div>
             <strong>{{ activeProfile.nickname || '儿童档案' }}</strong>
             <p>{{ [ageLabels[activeProfile.ageBand], ...(activeProfile.interests || [])].filter(Boolean).join(' · ') }}</p>
@@ -659,6 +683,8 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
 </template>
 
 <style scoped>
+.avatar-button:has(> .profile-avatar-art) { padding: 0; }
+.avatar-button > .profile-avatar-art { width: 100%; height: 100%; }
 .mobile-family-links { display: grid; gap: 1px; }
 .mobile-family-links .setting-row { min-height: 48px; text-decoration: none; }
 .mobile-family-links .setting-row span { display: flex; gap: .6rem; align-items: center; }

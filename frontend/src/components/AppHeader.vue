@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import GuardianAvatar from './GuardianAvatar.vue'
+import ProfileAvatar from './ProfileAvatar.vue'
 
 const props = defineProps({
   route: { type: Object, required: true },
@@ -56,7 +56,7 @@ function current(path) {
       </nav>
       <div class="header-spacer" />
       <button class="avatar-button" type="button" aria-label="打开账号" @click="emit('navigate', auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/storybooks' : 'account/overview') : 'auth')">
-        <GuardianAvatar :avatar="guardianAvatar" :nickname="auth.nickname" />
+        <ProfileAvatar :avatar="guardianAvatar" :nickname="auth.nickname" />
       </button>
     </div>
   </header>
@@ -64,5 +64,5 @@ function current(path) {
 
 <style scoped>
 .avatar-button { padding: 0; }
-.avatar-button > .guardian-avatar { width: 100%; height: 100%; }
+.avatar-button > .profile-avatar-art { width: 100%; height: 100%; }
 </style>

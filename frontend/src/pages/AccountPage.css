@@ -105,6 +105,11 @@ body[data-view="account"] .avatar-button,
   text-overflow: ellipsis;
 }
 .family-space .child-switch > svg { pointer-events: none; position: absolute; inset: 50% 12px auto auto; translate: 0 -50%; width: 16px; height: 16px; }
+.family-space .child-switch--avatar select { padding-inline-start: 40px; }
+.family-switch-avatar {
+  pointer-events: none; position: absolute; inset: 50% auto auto 8px; translate: 0 -50%;
+  width: 25px; height: 25px; background: #cad8bd; color: var(--family-ink); font-family: var(--font-story);
+}
 .family-space .child-switch-empty { padding: 10px 33px 10px 14px; min-height: 44px; text-align: start; }
 
 .family-space .account-nav { gap: 5px; }

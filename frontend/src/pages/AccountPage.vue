@@ -2,8 +2,8 @@
 import { vModalFocus } from '../components/modalFocus'
 import AccountIcon from '../components/AccountIcon.vue'
 import AccountReadingCard from '../components/AccountReadingCard.vue'
-import GuardianAvatar from '../components/GuardianAvatar.vue'
-import GuardianAvatarDialog from '../components/GuardianAvatarDialog.vue'
+import ProfileAvatar from '../components/ProfileAvatar.vue'
+import ProfileAvatarDialog from '../components/ProfileAvatarDialog.vue'
 import YayaConsentPanel from '../components/YayaConsentPanel.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
@@ -17,6 +17,8 @@ const props = defineProps({
   auth: { type: Object, required: true },
   guardianAvatar: { type: String, default: '' },
   saveGuardianAvatarAction: Function,
+  childAvatars: { type: Object, default: () => ({}) },
+  saveChildAvatarAction: Function,
   profiles: { type: Array, default: () => [] },
   profilesError: { type: String, default: '' },
   profilesLoading: { type: Boolean, default: false },
@@ -45,7 +47,7 @@ const props = defineProps({
 
 const emit = defineEmits(['navigate', 'detail', 'select-profile', 'sign-out', 'reload-sessions', 'more-sessions', 'reload-books', 'more-books', 'reload-recommendations'])
 const editing = ref(false)
-const avatarEditing = ref(false)
+const avatarTarget = ref(null)
 const avatarMessage = ref('')
 const saving = ref(false)
 const saveError = ref('')
@@ -64,18 +66,31 @@ const favorites = ref([])
 const favoritesError = ref('')
 
 watch(() => props.section, () => {
-  avatarEditing.value = false
+  avatarTarget.value = null
   avatarMessage.value = ''
 })
 
-function openAvatarEditor() {
+const avatarChild = computed(() => props.profiles.find(profile => profile.childProfileId === avatarTarget.value?.profileId))
+const avatarEditorOpen = computed(() => avatarTarget.value && (avatarTarget.value.profileId
+  ? props.section === 'children' && avatarChild.value && props.saveChildAvatarAction
+  : props.section === 'profile' && props.saveGuardianAvatarAction))
+
+function openAvatarEditor(profileId = null) {
   avatarMessage.value = ''
-  avatarEditing.value = true
+  avatarTarget.value = { profileId }
+}
+
+function saveAvatar(avatar) {
+  if (!avatarTarget.value) return false
+  const { profileId } = avatarTarget.value
+  return profileId ? props.saveChildAvatarAction?.(profileId, avatar) : props.saveGuardianAvatarAction?.(avatar)
 }
 
 function avatarSaved() {
-  avatarEditing.value = false
-  avatarMessage.value = '头像已保存在当前浏览器。'
+  avatarMessage.value = avatarChild.value
+    ? `${avatarChild.value.nickname || '儿童档案'}的头像已保存在当前浏览器。`
+    : '头像已保存在当前浏览器。'
+  avatarTarget.value = null
 }
 
 const sectionInfo = {
@@ -374,15 +389,17 @@ async function confirmDelete() {
       <aside class="account-sidebar">
         <a v-if="mobileEntry" class="family-mobile-return" href="/mobile.html#profile">返回移动阅读端</a>
         <div class="account-person">
-          <GuardianAvatar class="account-avatar" :avatar="guardianAvatar" :nickname="auth.nickname" />
+          <ProfileAvatar class="account-avatar" :avatar="guardianAvatar" :nickname="auth.nickname" />
           <div>
             <strong>{{ auth.nickname || '知芽家长' }}</strong>
             <small v-if="auth.accountId">账号 ID {{ auth.accountId }}</small>
             <small v-if="auth.account">{{ savedAccount }}</small>
           </div>
         </div>
-        <label v-if="profiles.length" class="child-switch">
+        <label v-if="profiles.length" class="child-switch" :class="{ 'child-switch--avatar': activeProfile }">
           <span class="sr-only">切换当前儿童档案</span>
+          <ProfileAvatar v-if="activeProfile" class="family-switch-avatar" kind="child"
+                         :avatar="childAvatars[activeProfile.childProfileId]" :nickname="activeProfile.nickname || '芽'" />
           <select :value="activeProfile?.childProfileId || ''" @change="emit('select-profile', Number($event.target.value))">
             <option value="" disabled>选择儿童档案</option>
             <option v-for="profile in profiles" :key="profile.childProfileId" :value="profile.childProfileId">
@@ -419,7 +436,10 @@ async function confirmDelete() {
             <p class="family-hero-description">{{ sectionInfo[section]?.[1] }}</p>
             <div v-if="section === 'overview'" class="family-hero-actions">
               <button class="primary" type="button" @click="emit('navigate', 'account/children')">管理儿童档案 <AccountIcon name="chevron" /></button>
-              <span v-if="activeProfile" class="family-current"><span class="family-mini-avatar" aria-hidden="true">{{ activeProfile.nickname?.slice(0, 1) || '芽' }}</span>{{ ageLabels[activeProfile.ageBand] || '年龄段暂缺' }}</span>
+              <span v-if="activeProfile" class="family-current">
+                <ProfileAvatar class="family-mini-avatar" kind="child" :avatar="childAvatars[activeProfile.childProfileId]" :nickname="activeProfile.nickname || '芽'" />
+                {{ ageLabels[activeProfile.ageBand] || '年龄段暂缺' }}
+              </span>
             </div>
             <div v-else-if="section === 'children'" class="family-hero-actions">
               <button class="primary" type="button" :disabled="!auth.authenticated || profilesLoading || Boolean(profilesError)" @click="openNew">
@@ -453,13 +473,15 @@ async function confirmDelete() {
         <p v-if="moreSessions && ['overview', 'growth'].includes(section)" class="family-helper">统计截至已加载的阅读记录。</p>
 
         <template v-if="section === 'children'">
+          <p v-if="avatarMessage" class="family-avatar-message" role="status">{{ avatarMessage }}</p>
           <p v-if="profilesLoading && !profiles.length" class="account-card" role="status">正在读取儿童档案…</p>
           <div v-else-if="profiles.length" class="child-grid">
             <article v-for="(profile, index) in profiles" :key="profile.childProfileId" class="account-card child-card"
                      :class="{ active: profile.childProfileId === activeProfile?.childProfileId }">
               <span v-if="profile.childProfileId === activeProfile?.childProfileId" class="family-active-ribbon"><AccountIcon name="check" /> 当前使用中</span>
               <div class="family-child-identity">
-                <div class="child-avatar" :data-tone="index % 3" aria-hidden="true">{{ profile.nickname?.slice(0, 1) || '芽' }}</div>
+                <ProfileAvatar class="child-avatar" kind="child" :data-tone="index % 3"
+                               :avatar="childAvatars[profile.childProfileId]" :nickname="profile.nickname || '芽'" />
                 <div><h2>{{ profile.nickname || '未命名宝贝' }}</h2>
                   <span class="family-chip">{{ ageLabels[profile.ageBand] || '年龄段暂缺' }}</span>
                   <small>档案 #{{ profile.childProfileId }}</small></div>
@@ -480,6 +502,10 @@ async function confirmDelete() {
               <YayaConsentPanel v-if="auth.authenticated" :key="auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId" compact />
               <div class="card-actions">
                 <button class="secondary" type="button" :disabled="saving" @click="openEdit(profile)"><AccountIcon name="edit" />编辑档案</button>
+                <button v-if="saveChildAvatarAction" class="secondary" type="button" aria-haspopup="dialog"
+                        :aria-label="'为' + (profile.nickname || '档案 #' + profile.childProfileId) + '更换头像'"
+                        :disabled="deleteBusy || !!pendingDeletionChecks.profile?.has(profile.childProfileId)"
+                        @click="openAvatarEditor(profile.childProfileId)"><AccountIcon name="user" />换头像</button>
                 <button v-if="profile.childProfileId !== activeProfile?.childProfileId" class="primary" type="button"
                         @click="emit('select-profile', profile.childProfileId)"><AccountIcon name="switch" />切换使用</button>
                 <button class="danger" type="button" :disabled="deleteBusy || (saving && form.childProfileId === profile.childProfileId)" @click="askDeleteProfile(profile)">删除档案</button>
@@ -635,9 +661,9 @@ async function confirmDelete() {
                 <div class="family-profile-row">
                   <span>家长头像</span>
                   <div class="family-profile-avatar-actions">
-                    <GuardianAvatar class="account-avatar" :avatar="guardianAvatar" :nickname="auth.nickname" />
+                    <ProfileAvatar class="account-avatar" :avatar="guardianAvatar" :nickname="auth.nickname" />
                     <button v-if="saveGuardianAvatarAction" class="secondary" type="button" aria-haspopup="dialog"
-                            :disabled="auth.status === 'signing-out'" @click="openAvatarEditor">
+                            :disabled="auth.status === 'signing-out'" @click="openAvatarEditor()">
                       <AccountIcon name="edit" />更换头像
                     </button>
                   </div>
@@ -677,9 +703,11 @@ async function confirmDelete() {
       </section>
     </div>
 
-    <GuardianAvatarDialog v-if="section === 'profile' && avatarEditing && saveGuardianAvatarAction" :key="auth.accountId"
-                          :avatar="guardianAvatar" :nickname="auth.nickname" :save="saveGuardianAvatarAction"
-                          @close="avatarEditing = false" @saved="avatarSaved" />
+    <ProfileAvatarDialog v-if="avatarEditorOpen" :key="auth.accountId + '-' + (avatarChild?.childProfileId || 'guardian')"
+                         :kind="avatarChild ? 'child' : 'guardian'"
+                         :avatar="avatarChild ? childAvatars[avatarChild.childProfileId] : guardianAvatar"
+                         :nickname="avatarChild ? (avatarChild.nickname || '儿童档案') : auth.nickname" :save="saveAvatar"
+                         @close="avatarTarget = null" @saved="avatarSaved" />
     <div v-if="section === 'children' && editing" class="modal-backdrop" @click.self="!saving && (editing = false)">
       <section v-modal-focus="() => { if (!saving) editing = false }" class="modal-card family-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-child-title">
         <form class="profile-form" @submit.prevent="saveProfile">

@@ -1,13 +1,14 @@
 <script setup>
 import { ref, useId } from 'vue'
 import AccountIcon from './AccountIcon.vue'
-import GuardianAvatar from './GuardianAvatar.vue'
+import ProfileAvatar from './ProfileAvatar.vue'
 import { vModalFocus } from './modalFocus'
-import { avatarPresets, prepareGuardianAvatar } from '../data/guardianAvatar'
+import { avatarPresets, prepareProfileAvatar } from '../data/profileAvatar'
 
 const props = defineProps({
   avatar: { type: String, default: '' },
   nickname: { type: String, default: '' },
+  kind: { type: String, default: 'guardian' },
   save: { type: Function, required: true },
 })
 const emit = defineEmits(['close', 'saved'])
@@ -34,7 +35,7 @@ async function upload(event) {
   pending.value = true
   error.value = ''
   try {
-    choose(await prepareGuardianAvatar(file))
+    choose(await prepareProfileAvatar(file))
   } catch (cause) {
     error.value = cause.message
   } finally {
@@ -51,16 +52,17 @@ function saveSelection() {
 
 <template>
   <div class="modal-backdrop" @click.self="close">
-    <section v-modal-focus="close" class="modal-card guardian-avatar-dialog" role="dialog" aria-modal="true" :aria-labelledby="heading">
+    <section v-modal-focus="close" class="modal-card profile-avatar-dialog" role="dialog" aria-modal="true" :aria-labelledby="heading">
       <div class="modal-head">
         <div>
-          <h2 :id="heading" tabindex="-1" data-modal-initial-focus>更换头像</h2>
-          <p>选择一个默认头像，或上传自己的图片。头像保存在当前浏览器。</p>
+          <h2 :id="heading" tabindex="-1" data-modal-initial-focus>{{ kind === 'child' ? '更换儿童头像' : '更换家长头像' }}</h2>
+          <p v-if="kind === 'child'">为 {{ nickname }} 选择默认头像或上传图片。头像保存在当前浏览器。</p>
+          <p v-else>选择一个默认头像，或上传自己的图片。头像保存在当前浏览器。</p>
         </div>
         <button class="modal-close" type="button" aria-label="关闭" @click="close">×</button>
       </div>
-      <div class="guardian-avatar-preview">
-        <GuardianAvatar class="account-avatar" :avatar="selected" :nickname="nickname" />
+      <div class="profile-avatar-preview">
+        <ProfileAvatar class="account-avatar" :avatar="selected" :nickname="nickname" :kind="kind" />
         <div>
           <button class="secondary" type="button" :disabled="pending" @click="fileInput.click()">
             <AccountIcon name="upload" />{{ pending ? '正在读取图片…' : '上传图片' }}
@@ -69,12 +71,12 @@ function saveSelection() {
           <p>JPG、PNG 或 WebP，最大 2 MB，居中裁成圆形。</p>
         </div>
       </div>
-      <div class="guardian-avatar-options" role="group" aria-label="默认头像">
-        <button v-for="[id, label] in avatarPresets" :key="id" type="button" :disabled="pending" :aria-pressed="selected === id" @click="choose(id)">
-          <GuardianAvatar class="account-avatar" :avatar="id" /><span>{{ label }}</span>
+      <div class="profile-avatar-options" role="group" :aria-label="kind === 'child' ? '儿童默认头像' : '家长默认头像'">
+        <button v-for="[id, label] in avatarPresets[kind]" :key="id" type="button" :disabled="pending" :aria-pressed="selected === id" @click="choose(id)">
+          <ProfileAvatar class="account-avatar" :avatar="id" :kind="kind" /><span>{{ label }}</span>
         </button>
         <button type="button" :disabled="pending" :aria-pressed="selected === ''" @click="choose('')">
-          <GuardianAvatar class="account-avatar" :nickname="nickname" /><span>昵称首字</span>
+          <ProfileAvatar class="account-avatar" :nickname="nickname" /><span>昵称首字</span>
         </button>
       </div>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
@@ -87,18 +89,18 @@ function saveSelection() {
 </template>
 
 <style scoped>
-.guardian-avatar-dialog { width: min(100%, 500px); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; }
-.guardian-avatar-preview { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
-.guardian-avatar-preview p { margin-top: 5px; font-size: .84rem; line-height: 1.5; color: var(--family-muted); }
-.guardian-avatar-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
-.guardian-avatar-options button {
+.profile-avatar-dialog { width: min(100%, 500px); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; }
+.profile-avatar-preview { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.profile-avatar-preview p { margin-top: 5px; font-size: .84rem; line-height: 1.5; color: var(--family-muted); }
+.profile-avatar-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.profile-avatar-options button {
   display: grid; justify-items: center; gap: 6px; min-width: 0; padding: 7px 2px;
   color: var(--family-ink); background: var(--family-paper); border: 1px solid var(--family-line); border-radius: 12px; font-size: .83rem;
 }
-.guardian-avatar-options .account-avatar { width: 44px; height: 44px; font-size: 1.3rem; }
-.guardian-avatar-options button[aria-pressed="true"] { border-color: var(--family-green); background: var(--family-sage); box-shadow: inset 0 0 0 1px var(--family-green); }
-.guardian-avatar-dialog .form-error { margin-top: 12px; }
+.profile-avatar-options .account-avatar { width: 44px; height: 44px; font-size: 1.3rem; }
+.profile-avatar-options button[aria-pressed="true"] { border-color: var(--family-green); background: var(--family-sage); box-shadow: inset 0 0 0 1px var(--family-green); }
+.profile-avatar-dialog .form-error { margin-top: 12px; }
 @media (max-width: 390px) {
-  .guardian-avatar-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .profile-avatar-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>
