@@ -248,6 +248,54 @@ it('sorts dated reading records and keeps the missing-date and summary actions a
   }
 })
 
+it('keeps tied reading highlights stable when the footprint table is sorted', async () => {
+  const sessions = [4, 3, 2, 1].map(id => ({
+    readingSessionId: id, storyVersionId: id, status: 'IN_PROGRESS', visitedPageNumbers: [1],
+    startedAt: new Date(2026, 10, id).toISOString(),
+  }))
+  const wrapper = render('growth', { sessions })
+  try {
+    const ranking = () => wrapper.findAll('.family-ranked-books li').map(row => row.text())
+    const before = ranking()
+    expect(before).toHaveLength(3)
+    await wrapper.get('.family-sort-time').trigger('click')
+    expect(ranking()).toEqual(before)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('uses the all-time completion count if any completion lacks its end time', () => {
+  const sessions = [
+    { readingSessionId: 1, storyVersionId: 42, status: 'FINISHED', endedAt: new Date().toISOString() },
+    { readingSessionId: 2, storyVersionId: 42, status: 'FINISHED' },
+  ]
+  const wrapper = render('growth', { sessions })
+  try {
+    const highlights = wrapper.get('.family-growth-highlight').text()
+    expect(highlights).toContain('已完成 2 次阅读')
+    expect(highlights).not.toContain('近 7 天')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('updates the seven-day completion count across local midnight', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 10, 27, 23, 59, 59))
+  const sessions = [{ readingSessionId: 1, storyVersionId: 42, status: 'FINISHED',
+    endedAt: new Date(2026, 10, 21, 12).toISOString() }]
+  const wrapper = render('growth', { sessions })
+  try {
+    expect(wrapper.get('.family-growth-highlight').text()).toContain('近 7 天完成 1 次阅读')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.get('.family-growth-highlight').text()).toContain('近 7 天完成 0 次阅读')
+  } finally {
+    wrapper.unmount()
+    vi.useRealTimers()
+  }
+})
+
 it('saves local topics and distinguishes saved plans from restored defaults', async () => {
   const wrapper = render('plan', {
     auth: { accountId: 8 }, activeProfileId: 2,

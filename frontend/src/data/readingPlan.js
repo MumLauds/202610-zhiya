@@ -80,8 +80,7 @@ export function readPlanProgress(key, now = new Date(), includeWeek = false) {
   return includeWeek ? { ...progress, week } : progress
 }
 
-export function useReadingPlanProgress(profileKey, includeWeek = false) {
-  const now = shallowRef(new Date())
+export function useReadingPlanProgress(profileKey, includeWeek = false, now = shallowRef(new Date())) {
   let midnightTimer
 
   function updateDate() {

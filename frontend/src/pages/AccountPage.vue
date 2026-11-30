@@ -117,7 +117,8 @@ const activeProfile = computed(() => {
   return props.profiles.find((profile) => profile.childProfileId === props.activeProfileId) || null
 })
 const planKey = computed(() => readingProfileKey(props.auth.accountId, activeProfile.value?.childProfileId))
-const planProgress = useReadingPlanProgress(planKey, true)
+const accountTime = ref(new Date())
+const planProgress = useReadingPlanProgress(planKey, true, accountTime)
 watch([planKey, () => activeProfile.value?.preferredMinutes], ([key, minutes]) => {
   Object.assign(plan, { topics: '' }, readPlan(key, minutes))
   planMessage.value = ''
@@ -261,7 +262,9 @@ const growthRows = computed(() => props.sessions.map(session => {
     session, date, timeLabel: date ? recordTimeFormat.format(new Date(date)) : '—',
     title: sessionTitle(session), cover: sessionCover(session), pages: countReadPages(session),
   }
-}).sort((a, b) => {
+}))
+
+const sortedGrowthRows = computed(() => [...growthRows.value].sort((a, b) => {
   if (!a.date || !b.date) return Number(Boolean(b.date)) - Number(Boolean(a.date))
   const elapsed = Date.parse(a.date) - Date.parse(b.date)
   return oldestFirst.value ? elapsed : -elapsed
@@ -270,15 +273,15 @@ const growthRows = computed(() => props.sessions.map(session => {
 const growthHighlights = computed(() => {
   const byVersion = new Map()
   const byHour = new Map()
-  const now = Date.now()
-  const lastWeek = now - 7 * 86400000
+  const today = accountTime.value
+  const firstDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6)
   let recentFinished = 0
   let datedCompletions = 0
   for (const { session, date, pages, title, cover } of growthRows.value) {
     if (session.status === 'FINISHED' && Number.isFinite(Date.parse(session.endedAt))) {
       const ended = Date.parse(session.endedAt)
       datedCompletions += 1
-      if (ended >= lastWeek && ended <= now) recentFinished += 1
+      if (ended >= firstDay.getTime() && ended <= Date.now()) recentFinished += 1
     }
     if (!pages) continue
     const id = session.storyVersionId
@@ -294,7 +297,7 @@ const growthHighlights = computed(() => {
   const [peak] = [...byHour].sort((a, b) => b[1] - a[1] || a[0] - b[0])
   const topics = [...new Set(books.flatMap(book => booksByVersion.value.get(book.id)?.topics || []))].slice(0, 3)
   const hour = n => String(n).padStart(2, '0') + ':00'
-  return { books, topics, recentFinished: datedCompletions ? recentFinished : null,
+  return { books, topics, recentFinished: datedCompletions === finishedSessions.value.length ? recentFinished : null,
     readingHours: peak?.[1] > 1 ? `${hour(peak[0])} – ${hour(peak[0] + 2)}` : '' }
 })
 
@@ -648,7 +651,7 @@ async function confirmDelete() {
                   </th>
                   <th scope="col">绘本信息</th><th scope="col">会话编号</th><th scope="col">阅读页数</th><th scope="col">会话状态</th><th scope="col">操作</th>
                 </tr></thead>
-                <tbody><tr v-for="{ session, date, timeLabel, title, cover, pages } in growthRows" :key="session.readingSessionId">
+                <tbody><tr v-for="{ session, date, timeLabel, title, cover, pages } in sortedGrowthRows" :key="session.readingSessionId">
                   <td><time v-if="date" :datetime="date" :title="session.startedAt ? undefined : '会话创建时间'">{{ timeLabel }}</time><span v-else aria-label="时间暂缺">—</span></td>
                   <td><div class="family-history-book"><img :src="cover" alt="" loading="lazy"><strong>{{ title }}</strong></div></td>
                   <td>#{{ session.readingSessionId }}</td>
