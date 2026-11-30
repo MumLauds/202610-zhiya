@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import WorkshopPage from './WorkshopPage.vue'
 import * as workshopApi from '../api/storyWorkshop'
@@ -60,6 +60,13 @@ function render(overrides = {}, props = {}) {
 }
 
 describe('original story workshop', () => {
+  beforeEach(() => {
+    vi.spyOn(workshopApi, 'getIllustrationCapability').mockResolvedValue({ status: 'AVAILABLE' })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('restores the submitted free form when returning during generation', () => {
     const pendingGeneration = { creationMode: 'FREE', ageBand: 'AGE_5_6', creativeBrief: '小海獭划船',
       tone: '温暖', length: 'STANDARD', branching: false, generateIllustrations: true }
@@ -176,6 +183,7 @@ describe('original story workshop', () => {
   it('opts in to AI illustration when the guardian checks the option', async () => {
     const wrapper = render()
     await wrapper.get('.quick-entry').trigger('click')
+    await flushPromises()
     const label = wrapper.findAll('label').find(label => label.text().includes('使用 AI 生成专属插画'))
     const checkbox = label.get('input[type="checkbox"]')
     expect(checkbox.element.checked).toBe(false)
@@ -183,6 +191,33 @@ describe('original story workshop', () => {
     await checkbox.setValue(true)
     await wrapper.get('form').trigger('submit')
     expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({ generateIllustrations: true }))
+  })
+
+  it.each([['.quick-entry', false], ['.free-entry', true]])(
+    'can submit %s with templates when illustration is unavailable', async (entry, embedded) => {
+      vi.mocked(workshopApi.getIllustrationCapability).mockResolvedValue({ status: 'NOT_CONFIGURED' })
+      const wrapper = render({}, { embedded })
+      await wrapper.get(entry).trigger('click')
+      await flushPromises()
+      if (embedded) await wrapper.get('#workshop-free-brief').setValue('小兔和小松鼠一起看海。')
+      const checkbox = wrapper.get('.illustration-option input')
+      expect(checkbox.element.checked).toBe(false)
+      expect(checkbox.element.disabled).toBe(true)
+      expect(wrapper.get('#workshop-illustration-hint').text()).toContain('AI 插画暂未配置')
+      await wrapper.get('.workshop-form').trigger('submit')
+      expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({ generateIllustrations: false }))
+    },
+  )
+
+  it.each([
+    [{ status: 'AI_GENERATED' }, '专属插画也准备好了'],
+    [{ status: 'FALLBACK', reason: 'NOT_CONFIGURED' }, 'AI 插画暂不可用'],
+    [{ status: 'FALLBACK', reason: 'PROVIDER_UNAVAILABLE' }, '专属插画暂时没有生成成功'],
+  ])('shows illustration result %j with the regular review', (illustration, message) => {
+    const wrapper = render({ draft: { ...draft, illustration }, generationStatus: 'review' })
+    expect(wrapper.get('.draft-review .workshop-form-note').text()).toContain(message)
+    expect(wrapper.get('.draft-heading-actions').text()).toContain('家长审核')
+    expect(wrapper.findAll('.review-page')).toHaveLength(4)
   })
 
   it('shows an AI illustration alongside the existing template images', () => {
