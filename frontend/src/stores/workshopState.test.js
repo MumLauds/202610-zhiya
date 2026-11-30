@@ -150,6 +150,16 @@ describe('workshop state and API sequencing', () => {
     expect(state.workshop.pendingGeneration).toBeNull()
   })
 
+  it('sends free creation without inserting the quick form defaults', async () => {
+    await open()
+    const creativeBrief = '  海獭把蓝纽扣送给小螃蟹  '
+    expect(await actions.generateWorkshopDraft({ ...form, creationMode: 'FREE', creativeBrief, tone: '温暖', length: 'STANDARD' })).toBe(true)
+    expect(storyWorkshop.generateStory).toHaveBeenCalledWith({
+      ageBand: form.ageBand, creationMode: 'FREE', creativeBrief: creativeBrief.trim(), tone: '温暖', length: 'STANDARD',
+      branching: true, clientRequestId: expect.stringMatching(/^story-/),
+    })
+  })
+
   it('confirms an uncertain generation with the exact original payload and idempotency key', async () => {
     await open()
     storyWorkshop.generateStory

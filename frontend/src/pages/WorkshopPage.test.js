@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import WorkshopPage from './WorkshopPage.vue'
+import * as workshopApi from '../api/storyWorkshop'
 
 const draft = {
   storybookId: 21,
@@ -58,6 +59,39 @@ function render(overrides = {}, props = {}) {
 }
 
 describe('original story workshop', () => {
+  it('submits free creation using the written story idea and real length settings', async () => {
+    const wrapper = render()
+    await wrapper.findAll('.studio-modes button')[1].trigger('click')
+    await wrapper.get('#workshop-free-brief').setValue('小海獭把蓝纽扣送给迷路的小螃蟹。')
+    const [tone, length] = wrapper.findAll('.studio-selects select')
+    await tone.setValue('温暖')
+    await length.setValue('STANDARD')
+    expect(wrapper.get('.studio-facts').text()).toContain('6 页')
+    await wrapper.get('.workshop-form').trigger('submit')
+    expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({
+      creationMode: 'FREE', creativeBrief: '小海獭把蓝纽扣送给迷路的小螃蟹。', tone: '温暖', length: 'STANDARD',
+    }))
+  })
+
+  it('loads creation rows and requests the selected status from the API', async () => {
+    const list = vi.spyOn(workshopApi, 'listCreations')
+      .mockResolvedValueOnce({ items: [{ ...draft, ageMin: 4, ageMax: 5 }], hasMore: false })
+      .mockResolvedValueOnce({ items: [], hasMore: false })
+    const wrapper = render()
+    try {
+      await wrapper.findAll('.studio-modes button')[2].trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.creation-list').text()).toContain(draft.title)
+      await wrapper.findAll('.creation-filters button')[3].trigger('click')
+      await flushPromises()
+      expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'APPROVED_PRIVATE', page: 1 }))
+      expect(wrapper.get('.creations-empty').text()).toContain('暂无已完成的绘本')
+    } finally {
+      wrapper.unmount()
+      list.mockRestore()
+    }
+  })
+
   it('shows the initial private-draft workflow and selected story facts', () => {
     const wrapper = render()
     expect(wrapper.get('.workshop-heading h1').text()).toBe('为孩子创作一本原创绘本')

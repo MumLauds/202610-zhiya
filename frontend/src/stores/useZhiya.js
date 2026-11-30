@@ -610,15 +610,19 @@ function hasGuardianSession() {
 }
 
 function workshopPayload(form) {
+  const continuation = state.workshop.continuation
+  const free = !continuation && form?.creationMode === 'FREE'
   const topic = String(form?.topic || '').trim()
   const scene = String(form?.scene || '').trim()
   const characters = [...new Set((form?.characters || []).map((item) => String(item).trim()).filter(Boolean))]
-  if (!topic || !scene || !characters.length) return { error: '请完整选择主题、角色和场景。' }
+  const creativeBrief = continuation ? '' : String(form?.creativeBrief || '').trim()
+  if (free && !creativeBrief) return { error: '请写下你的故事灵感。' }
+  if (creativeBrief.length > 200) return { error: '故事灵感请控制在 200 个字符以内。' }
+  if (!free && (!topic || !scene || !characters.length)) return { error: '请完整选择主题、角色和场景。' }
   if (topic.length > 120 || scene.length > 120 || characters.some((item) => item.length > 120)) {
     return { error: '故事条件每项不能超过 120 个字符。' }
   }
   if (characters.length > 8) return { error: '最多同时使用 8 个角色。' }
-  const continuation = state.workshop.continuation
   if (!continuation && !['AGE_3_4', 'AGE_4_5', 'AGE_5_6'].includes(form?.ageBand)) {
     return { error: '请选择适读年龄段。' }
   }
@@ -636,9 +640,10 @@ function workshopPayload(form) {
             expectedRevision: continuation.session.revision,
           }
         : { ageBand: form.ageBand }),
-      topic,
-      characters,
-      scene,
+      ...(free ? { creationMode: 'FREE' } : { topic, characters, scene }),
+      ...(creativeBrief ? { creativeBrief } : {}),
+      ...(!continuation && form.tone ? { tone: form.tone } : {}),
+      ...(!continuation && form.length ? { length: form.length } : {}),
       branching: Boolean(form?.branching),
       ...(form?.generateIllustrations ? { generateIllustrations: true } : {}),
       clientRequestId: createClientEventId('story'),

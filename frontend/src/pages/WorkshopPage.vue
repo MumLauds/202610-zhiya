@@ -1,6 +1,9 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { mediaUrl } from '../api/client'
+import AccountIcon from '../components/AccountIcon.vue'
+import FreeCreationForm from '../components/FreeCreationForm.vue'
+import WorkshopCreations from '../components/WorkshopCreations.vue'
 
 const props = defineProps({
   workshop: { type: Object, required: true },
@@ -25,6 +28,12 @@ const ageOptions = [
 const topicOptions = ['友谊', '勇气', '自然观察', '亲子依恋', '想象力', '生命成长']
 const characterOptions = ['小兔', '小熊', '家人', '小狐狸', '小猫']
 const sceneOptions = ['森林', '海边', '夜晚', '雨后花园', '山谷']
+const toneOptions = ['温暖', '幽默', '奇幻', '冒险', '宁静']
+const studioModes = [
+  { value: 'quick', label: '快速创作', icon: 'spark' },
+  { value: 'free', label: '自由创作', icon: 'edit' },
+  { value: 'mine', label: '我的创作', icon: 'book' },
+]
 
 function initialForm() {
   return {
@@ -34,16 +43,29 @@ function initialForm() {
     scene: '森林',
     branching: true,
     generateIllustrations: false,
+    creativeBrief: '',
+    tone: '',
+    length: '',
   }
 }
 
 const form = reactive(initialForm())
+const freeForm = reactive(initialForm())
+const studioMode = ref('quick')
+const lastCreationMode = ref('quick')
 const customCharacter = ref('')
+const customCharacterOpen = ref(false)
 const localError = ref('')
 const reviewedAll = ref(false)
 
 const continuation = computed(() => props.workshop.continuation)
 const isContinuation = computed(() => Boolean(continuation.value))
+const studioVisible = computed(() => !props.sourceSessionId && !isContinuation.value)
+const isFree = computed(() => studioVisible.value && lastCreationMode.value === 'free')
+const showCreations = computed(() => studioVisible.value && studioMode.value === 'mine')
+const fields = computed(() => isFree.value ? freeForm : form)
+const previewTopic = computed(() => isFree.value ? '自由创作' : form.topic)
+const displayedCharacters = computed(() => [...new Set([...characterOptions, ...form.characters])])
 const draft = computed(() => props.workshop.draft)
 const approvedVersion = computed(() => props.workshop.approvedVersion)
 const generationBusy = computed(() => ['running', 'checking'].includes(props.workshop.generationStatus))
@@ -84,10 +106,15 @@ const checks = computed(() => {
 })
 const allChecksPassed = computed(() => checks.value.every((item) => item.passed))
 const selectedAge = computed(() => {
-  const ageBand = isContinuation.value ? continuation.value.profile?.ageBand : form.ageBand
+  const ageBand = isContinuation.value ? continuation.value.profile?.ageBand : fields.value.ageBand
   return ageOptions.find(item => item.value === ageBand)?.label || '适龄范围'
 })
-const pageLabel = computed(() => draft.value ? `${draft.value.pages?.length || 0} 页` : '4–6 页')
+const pageLabel = computed(() => {
+  if (draft.value) return `${draft.value.pages?.length || 0} 页`
+  if (fields.value.length === 'STANDARD') return '6 页'
+  if (fields.value.length === 'SHORT') return fields.value.branching ? '5 页' : '4 页'
+  return '4–6 页'
+})
 const editStatusLabel = computed(() => {
   if (generationBusy.value) return '生成中'
   if (props.workshop.generationStatus === 'review') return '待审核'
@@ -96,7 +123,10 @@ const editStatusLabel = computed(() => {
 })
 
 watch(() => props.activeProfile?.ageBand, (ageBand) => {
-  if (!isContinuation.value && ['AGE_3_4', 'AGE_4_5', 'AGE_5_6'].includes(ageBand)) form.ageBand = ageBand
+  if (studioVisible.value && ageOptions.some(age => age.value === ageBand)) {
+    form.ageBand = ageBand
+    freeForm.ageBand = ageBand
+  }
 })
 
 watch(() => props.workshop.draft?.storyVersionId, () => {
@@ -142,7 +172,11 @@ function addCharacter() {
 
 function submitGeneration() {
   localError.value = ''
-  if (!form.topic || !form.scene || !form.characters.length) {
+  if (isFree.value && !freeForm.creativeBrief.trim()) {
+    localError.value = '请写下你的故事灵感。'
+    return
+  }
+  if (!isFree.value && (!form.topic || !form.scene || !form.characters.length)) {
     localError.value = '请完整选择主题、角色和场景。'
     return
   }
@@ -151,10 +185,16 @@ function submitGeneration() {
     return
   }
   return props.generateAction({
-    ...form,
-    characters: [...form.characters],
-    branching: continuationCanBranch.value && form.branching,
+    ...fields.value,
+    ...(isFree.value ? { creationMode: 'FREE' } : { characters: [...form.characters] }),
+    branching: continuationCanBranch.value && fields.value.branching,
   })
+}
+
+function selectMode(mode) {
+  studioMode.value = mode
+  if (mode !== 'mine') lastCreationMode.value = mode
+  localError.value = ''
 }
 
 function resetDraft() {
@@ -162,7 +202,9 @@ function resetDraft() {
   if (!props.resetAction()) return
   if (newStory) {
     Object.assign(form, initialForm())
+    Object.assign(freeForm, initialForm())
     customCharacter.value = ''
+    customCharacterOpen.value = false
   }
   reviewedAll.value = false
   localError.value = ''
@@ -176,8 +218,8 @@ function startApprovedStory() {
   if (!approvedVersion.value) return
   emit('start-story', {
     ...approvedVersion.value,
-    ageBand: form.ageBand || props.activeProfile?.ageBand || '',
-    topics: draft.value?.topics || [form.topic],
+    ageBand: fields.value.ageBand || props.activeProfile?.ageBand || '',
+    topics: draft.value?.topics || [previewTopic.value],
   })
 }
 
@@ -193,7 +235,7 @@ function branchTarget(branch) {
 
 <template>
   <main class="workshop-page page-width">
-    <header class="workshop-heading">
+    <header class="workshop-heading" :class="{ 'studio-heading': studioVisible }">
       <div class="workshop-heading-copy">
         <p class="eyebrow">{{ isContinuation ? '从当前阅读继续' : '原创故事工坊' }}</p>
         <h1>{{ isContinuation ? '续写这次共读的故事' : '为孩子创作一本原创绘本' }}</h1>
@@ -204,7 +246,9 @@ function branchTarget(branch) {
           设置适读年龄、主题、角色和场景，生成 4–6 页个性化故事草稿。逐页核对正文、配图和剧情分支后，才会进入私人书架。
         </p>
         <div class="workshop-heading-actions">
-          <button class="secondary" type="button" @click="emit('navigate', 'library')">回到绘本馆</button>
+          <button :class="studioVisible ? 'primary' : 'secondary'" type="button" @click="emit('navigate', 'library')">
+            回到绘本馆 <AccountIcon v-if="studioVisible" name="chevron" />
+          </button>
         </div>
       </div>
       <aside class="workshop-rule-card" aria-label="原创故事可见范围">
@@ -221,14 +265,24 @@ function branchTarget(branch) {
       </aside>
     </header>
 
-    <div class="workshop-workspace">
-      <aside id="workshop-conditions" class="workshop-form-card" tabindex="-1">
+    <div class="workshop-workspace" :class="{ 'studio-workspace': studioVisible, 'show-creations': showCreations }">
+      <nav v-if="studioVisible" class="studio-modes" aria-label="创作工坊">
+        <div>
+          <button v-for="mode in studioModes" :key="mode.value" type="button" :aria-pressed="studioMode === mode.value"
+            :disabled="formLocked && mode.value !== 'mine' && mode.value !== lastCreationMode" @click="selectMode(mode.value)">
+            <AccountIcon :name="mode.icon" />{{ mode.label }}
+          </button>
+        </div>
+      </nav>
+      <aside v-if="!showCreations" id="workshop-conditions" class="workshop-form-card" tabindex="-1">
         <div class="workshop-card-heading">
+          <span v-if="studioVisible" class="studio-form-icon" aria-hidden="true"><AccountIcon name="edit" /></span>
           <div>
-            <span>创作条件</span>
-            <h2>{{ isContinuation ? `《${continuation?.version?.title || '当前故事'}》续写` : '这次想讲什么？' }}</h2>
+            <span v-if="!studioVisible">创作条件</span>
+            <h2>{{ isContinuation ? `《${continuation?.version?.title || '当前故事'}》续写` : isFree ? '自由创作' : '快速创作' }}</h2>
+            <p v-if="studioVisible">{{ isFree ? '写下你的想法，让故事从这里开始' : '选好故事要素，生成原创绘本草稿' }}</p>
           </div>
-          <span class="status-dot" :class="{ busy: generationBusy }">{{ editStatusLabel }}</span>
+          <span v-if="!studioVisible || generationBusy || reviewVisible" class="status-dot" :class="{ busy: generationBusy }">{{ editStatusLabel }}</span>
         </div>
 
         <div
@@ -261,25 +315,27 @@ function branchTarget(branch) {
           </section>
 
           <form class="workshop-form" :class="{ locked: formLocked }" @submit.prevent="submitGeneration">
+            <FreeCreationForm v-if="isFree" v-model="freeForm.creativeBrief" :disabled="formLocked" />
             <fieldset v-if="!isContinuation" class="workshop-fieldset">
-              <legend><span>01</span>适读年龄</legend>
+              <legend>适读年龄</legend>
               <div class="age-options">
-                <label v-for="age in ageOptions" :key="age.value" :class="{ selected: form.ageBand === age.value }">
-                  <input v-model="form.ageBand" type="radio" name="workshop-age" :value="age.value" :disabled="formLocked">
+                <label v-for="age in ageOptions" :key="age.value" :class="{ selected: fields.ageBand === age.value }">
+                  <input v-model="fields.ageBand" type="radio" name="workshop-age" :value="age.value" :disabled="formLocked">
                   <strong>{{ age.label }}</strong>
                   <small>{{ age.note }}</small>
                 </label>
               </div>
             </fieldset>
 
-            <fieldset class="workshop-fieldset">
-              <legend><span>{{ isContinuation ? '01' : '02' }}</span>故事主题</legend>
+            <fieldset v-if="!isFree" class="workshop-fieldset">
+              <legend>故事主题</legend>
               <div class="choice-row">
                 <button
                   v-for="topic in topicOptions"
                   :key="topic"
                   class="choice-chip"
                   :class="{ selected: form.topic === topic }"
+                  :aria-pressed="form.topic === topic"
                   type="button"
                   :disabled="formLocked"
                   @click="form.topic = topic"
@@ -287,20 +343,25 @@ function branchTarget(branch) {
               </div>
             </fieldset>
 
-            <fieldset class="workshop-fieldset">
-              <legend><span>{{ isContinuation ? '02' : '03' }}</span>故事角色</legend>
+            <fieldset v-if="!isFree" class="workshop-fieldset">
+              <legend>故事角色</legend>
               <div class="choice-row">
                 <button
-                  v-for="character in characterOptions"
+                  v-for="character in displayedCharacters"
                   :key="character"
                   class="choice-chip"
                   :class="{ selected: form.characters.includes(character) }"
+                  :aria-pressed="form.characters.includes(character)"
                   type="button"
                   :disabled="formLocked"
                   @click="toggleCharacter(character)"
                 >{{ character }}</button>
               </div>
-              <div class="custom-character">
+              <button v-if="studioVisible" class="custom-character-trigger" type="button" :disabled="formLocked"
+                :aria-expanded="customCharacterOpen" @click="customCharacterOpen = !customCharacterOpen">
+                <AccountIcon name="plus" /> 添加自定义角色
+              </button>
+              <div v-if="!studioVisible || customCharacterOpen" class="custom-character">
                 <label for="workshop-character">添加自定义角色</label>
                 <div>
                   <input
@@ -316,14 +377,15 @@ function branchTarget(branch) {
               </div>
             </fieldset>
 
-            <fieldset class="workshop-fieldset">
-              <legend><span>{{ isContinuation ? '03' : '04' }}</span>故事场景</legend>
+            <fieldset v-if="!isFree" class="workshop-fieldset">
+              <legend>故事场景</legend>
               <div class="choice-row">
                 <button
                   v-for="scene in sceneOptions"
                   :key="scene"
                   class="choice-chip"
                   :class="{ selected: form.scene === scene }"
+                  :aria-pressed="form.scene === scene"
                   type="button"
                   :disabled="formLocked"
                   @click="form.scene = scene"
@@ -332,9 +394,9 @@ function branchTarget(branch) {
             </fieldset>
 
             <fieldset class="workshop-fieldset">
-              <legend><span>{{ isContinuation ? '04' : '05' }}</span>剧情分支</legend>
+              <legend>剧情分支</legend>
               <label class="branch-switch" :class="{ disabled: !continuationCanBranch }">
-                <input v-model="form.branching" type="checkbox" :disabled="formLocked || !continuationCanBranch">
+                <input v-model="fields.branching" type="checkbox" :disabled="formLocked || !continuationCanBranch">
                 <span class="switch-track"><span /></span>
                 <span>
                   <strong>加入两个剧情选择</strong>
@@ -350,34 +412,63 @@ function branchTarget(branch) {
               已读内容已达到 6 页上限，当前会话不能继续续写。
             </p>
 
-            <label class="branch-switch">
-              <input v-model="form.generateIllustrations" type="checkbox" :disabled="formLocked">
-              <span class="switch-track"><span /></span>
-              <span>
-                <strong>使用 AI 生成专属插画</strong>
-                <small>{{ isContinuation ? '只为续写的新页面生成。' : '按每页正文生成。' }} 需要已配置的生图服务，耗时较长。</small>
-              </span>
-            </label>
+            <fieldset class="workshop-fieldset">
+              <legend>配图方式</legend>
+              <label class="branch-switch">
+                <input v-model="fields.generateIllustrations" type="checkbox" :disabled="formLocked">
+                <span class="switch-track"><span /></span>
+                <span>
+                  <strong>使用 AI 生成专属插画</strong>
+                  <small>{{ isContinuation ? '只为续写的新页面生成。' : '按每页正文生成。' }} 需要已配置的生图服务，耗时较长。</small>
+                </span>
+              </label>
+            </fieldset>
+            <div v-if="studioVisible && !isFree" class="workshop-brief">
+              <label for="workshop-quick-brief"><AccountIcon name="spark" /> 故事灵感 <small>选填</small></label>
+              <textarea id="workshop-quick-brief" v-model="form.creativeBrief" maxlength="200" rows="3"
+                :disabled="formLocked" placeholder="例如：小兔在森林里交到新朋友，一起寻找神秘的果实。" />
+              <small class="brief-count">{{ form.creativeBrief.length }} / 200</small>
+            </div>
+            <details v-if="studioVisible" :key="lastCreationMode" class="workshop-options" :open="isFree || undefined">
+              <summary>情感和篇幅</summary>
+              <div class="studio-selects">
+                <label>情感基调
+                  <select v-model="fields.tone" :disabled="formLocked">
+                    <option value="">随故事决定</option>
+                    <option v-for="tone in toneOptions" :key="tone">{{ tone }}</option>
+                  </select>
+                </label>
+                <label>故事长度
+                  <select v-model="fields.length" :disabled="formLocked">
+                    <option value="">自动安排</option>
+                    <option value="SHORT">短篇 · {{ fields.branching ? '5' : '4' }} 页</option>
+                    <option value="STANDARD">标准篇 · 6 页</option>
+                  </select>
+                </label>
+              </div>
+            </details>
             <button
               class="primary workshop-submit"
               type="submit"
               :disabled="generationBusy || generationEnded || reviewVisible || !continuationCanGenerate"
             >
-              {{ submitLabel }}
+              <AccountIcon v-if="studioVisible && !formLocked" name="spark" /> {{ submitLabel }}
             </button>
             <p class="workshop-form-note">
-              {{ form.generateIllustrations ? '文字和 AI 插画完成后，请逐页核对画面。' : '默认使用已经审核的模板插图。' }}
+              {{ fields.generateIllustrations ? '文字和 AI 插画完成后，请逐页核对画面。' : '默认使用已经审核的模板插图。' }}
             </p>
           </form>
         </template>
       </aside>
 
       <section class="workshop-stage" aria-live="polite">
-        <div v-if="generationBusy" class="workshop-state workshop-loading-state">
+        <WorkshopCreations v-if="showCreations" :account-id="auth.accountId" :current-draft-id="draft?.storyVersionId"
+          :approved-version-id="approvedVersion?.storyVersionId" @open-current="selectMode(lastCreationMode)" />
+        <div v-else-if="generationBusy" class="workshop-state workshop-loading-state">
           <div class="story-spinner" aria-hidden="true"><span /><span /><span /></div>
           <p class="eyebrow">正在组织故事</p>
           <h2>{{ props.workshop.generationStatus === 'checking' ? '正在确认原生成请求' : '让文字、配图和分支落到每一页' }}</h2>
-          <p>{{ selectedAge }} · {{ form.topic }} · {{ form.characters.join('、') }} · {{ form.scene }}</p>
+          <p>{{ selectedAge }} · {{ previewTopic }}<template v-if="!isFree"> · {{ form.characters.join('、') }} · {{ form.scene }}</template></p>
           <div class="draft-skeleton" aria-hidden="true">
             <span /><span /><span />
           </div>
@@ -517,6 +608,25 @@ function branchTarget(branch) {
           </section>
         </article>
 
+        <div v-else-if="studioVisible" class="workshop-blank studio-blank">
+          <img class="studio-open-book" src="/assets/workshop-open-book.webp" alt="" width="1150" height="767">
+          <h2>开始打造属于孩子的原创故事</h2>
+          <p>{{ isFree ? '写下想到的角色和情节，生成后在这里预览故事草稿。' : '设置故事要素，点击「生成原创草稿」，就能在这里预览故事。' }}</p>
+          <dl class="studio-facts" aria-label="当前创作设置">
+            <div><AccountIcon name="users" /><dt>适读年龄</dt><dd>{{ selectedAge }}</dd></div>
+            <div><AccountIcon name="layers" /><dt>预计篇幅</dt><dd>{{ pageLabel }}</dd></div>
+            <div><AccountIcon name="sprout" /><dt>故事主题</dt><dd>{{ previewTopic }}</dd></div>
+            <div><AccountIcon name="book" /><dt>配图方式</dt><dd>{{ fields.generateIllustrations ? 'AI 配图' : '授权模板' }}</dd></div>
+          </dl>
+          <div class="studio-next">
+            <h3><AccountIcon name="spark" />生成后你可以</h3>
+            <ul>
+              <li><AccountIcon name="book" />预览正文和配图</li>
+              <li><AccountIcon name="layers" />检查剧情分支</li>
+              <li><AccountIcon name="shield" />审核后存入私人书架</li>
+            </ul>
+          </div>
+        </div>
         <div v-else class="workshop-blank">
           <div class="blank-book-scene" aria-hidden="true">
             <div class="paper-sheet back"><span /></div>

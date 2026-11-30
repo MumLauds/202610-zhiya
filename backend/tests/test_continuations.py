@@ -58,6 +58,51 @@ def _deny_image_read(monkeypatch, path):
     monkeypatch.setattr(Path, "read_bytes", read)
 
 
+def test_studio_creation_modes_and_private_listing(cont_env, monkeypatch):
+    parent, other, _, _ = cont_env
+    contexts = []
+    brief = "一只名叫雾灯的小海獭，把蓝纽扣送给迷路的小螃蟹。"
+
+    class StoryModel:
+        async def generate(self, request):
+            context = json.loads(request.context_text)
+            contexts.append(context)
+            assert brief not in request.system_prompt
+            return ModelGenerateResult(success=True, text=json.dumps({
+                "title": "海边的小礼物",
+                "pages": [f"朋友走到第{page}个贝壳旁。" for page in range(1, context["newPageCount"] + 1)],
+                "choices": ["沿着沙滩走", "绕过礁石"] if context["decisionPage"] else [],
+            }))
+
+    monkeypatch.setattr(parent.app.state, "model_adapter", StoryModel())
+    path = "/api/v1/story-generations"
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    quick = {"ageBand": "AGE_4_5", "topic": "友谊", "characters": ["小兔"], "scene": "森林",
+             "branching": False, "length": "SHORT", "clientRequestId": "studio-quick"}
+    free = {"ageBand": "AGE_4_5", "creationMode": "FREE", "creativeBrief": brief, "tone": "温暖",
+            "branching": True, "length": "STANDARD", "clientRequestId": "studio-free"}
+    versions = []
+    for payload, size in ((quick, 4), (free, 6)):
+        response = parent.post(path, headers=headers, json=payload)
+        assert response.status_code == 201, response.text
+        version = response.json()["data"]
+        assert len(version["pages"]) == size
+        versions.append(version["storyVersionId"])
+    assert contexts[1]["creativeBrief"] == brief
+    assert contexts[1]["tone"] == "温暖"
+    assert parent.post(path, headers=headers, json=free).status_code == 200
+    assert parent.post(path, headers=headers, json={**free, "creativeBrief": "换一个故事"}).status_code == 409
+    assert parent.post(path, headers=headers, json={**free, "creativeBrief": " "}).status_code == 422
+    assert len(contexts) == 2
+
+    pending = parent.get(path, params={"status": "PENDING_REVIEW"}).json()["data"]["items"]
+    assert [item["storyVersionId"] for item in pending] == versions[::-1]
+    assert all("pages" not in item for item in pending)
+    assert parent.get(path, params={"status": "APPROVED_PRIVATE"}).json()["data"]["items"][0]["storyVersionId"] == 301
+    assert parent.get(path, params={"status": "DRAFT"}).json()["data"]["items"] == []
+    assert other.get(path).json()["data"]["items"] == []
+
+
 @pytest.mark.parametrize(("advance_source", "locked"), [(False, False), (True, False), (False, True)],
                          ids=["switch", "stale-source", "locked-illustration"])
 def test_generation_approval_and_continuation_switch(cont_env, monkeypatch, tmp_path, advance_source, locked):
