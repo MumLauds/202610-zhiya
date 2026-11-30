@@ -91,7 +91,8 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
     return response
 
 
-def finish_guidance(request, session_id, payload, digest, token, result: AgentResult | None, receipt=None):
+def finish_guidance(request, session_id, payload, digest, token, result: AgentResult | None, receipt=None,
+                    consent_generation=None):
     with authorized_db(request, write=True) as (db, principal, failure):
         session = None if failure else owned_session(db, session_id, principal)
         if not failure:
@@ -127,6 +128,7 @@ def finish_guidance(request, session_id, payload, digest, token, result: AgentRe
             return failure
 
         response = save_event(db, request, session, payload, digest, result, now, receipt)
+        yaya_db.bind_event_consent(db, response["data"]["interactionEventId"], consent_generation)
         db.execute("UPDATE request_executions SET response_body = ? WHERE id = ?",
                    (json.dumps(response, ensure_ascii=False), execution["id"]))
         return JSONResponse(status_code=201, content=response)
@@ -280,10 +282,12 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
         logger.warning("guidance generation failed request_id=%s error=%s", request.state.request_id, type(exc).__name__)
         result = None
 
+    consent_generation = new_context.consent_generation if new_context is not None and new_guardian else None
     # Retry only the short save transaction. The already obtained model result stays in memory.
     for _ in range(2):
         try:
-            return await run_in_threadpool(finish_guidance, request, session_id, payload, digest, token, result, receipt)
+            return await run_in_threadpool(finish_guidance, request, session_id, payload, digest, token,
+                                           result, receipt, consent_generation)
         except sqlite3.Error:
             continue
     return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法保存引导结果，请先查询会话", retryable=True)

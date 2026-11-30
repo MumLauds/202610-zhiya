@@ -124,6 +124,10 @@ def test_natural_conversation_output_protocol(fields, expected):
 
 
 @pytest.mark.parametrize(("child", "quotes", "draft", "expected"), [
+    ("小兔还开门吗？", ("小兔开门，然后关上了。",),
+     "小兔没有再次开门。", "小兔没有再次开门。"),
+    ("在这个故事里，小鹿又敲了一下木盒吗？", ("小鹿敲了一下木盒。",),
+     "小鹿又敲了一下木盒。", "小鹿敲了一下木盒。"),
     ("它又滚到草丛里了。", ("小球从斜坡滚下来，钻进草丛。",),
      "球真的又钻进草丛里啦。", "球钻进草丛里啦。"),
     ("它又滚到草丛里了。", ("小球从斜坡滚下来，钻进草丛。",),
@@ -263,7 +267,15 @@ def test_unverified_child_source_is_projected_independently_of_the_draft(reply):
     assert (result.decision, result.reason, result.followup) == ("REPLY_ONLY", None, None)
 
 
+def test_book_attributes_an_explicit_imagined_comparison():
+    quote = "小兔把叶子想成了一床小被子。"
+    draft = ModelReply(json.dumps({"reply": quote, "next_action": "RESPOND"}))
+    outcome = project(draft, (), child_text="那个小被子是我说的还是小兔想的？", story_quotes=(quote,))
+    assert outcome.reply == "书里写的是「小兔把叶子想成了一床小被子」。"
+
+
 @pytest.mark.parametrize("quotes", [
+    ("小兔没有把叶子想成一床小被子。", "小兔把小被子想成一朵云。"),
     (), ("小兔提起小被子。", "小熊梦到小被子。"),
     ("小兔想象黄色叶子是一床小被子。", "小熊梦见一床小被子。"),
     ("小兔没有想象小被子。", "小熊梦见小被子了吗？"),
@@ -445,15 +457,17 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
                 "version": "2.0", "state": "CONTINUE", "action": "RESPOND", "decision": "UNCHANGED"},
                 "replyText": "不属于当前会话的话。"}}, ensure_ascii=False), None),
         ])
+        db.execute("CREATE TABLE yaya_agent_event_consents (event_id INTEGER PRIMARY KEY, consent_generation TEXT)")
+        db.execute("INSERT INTO yaya_agent_event_consents SELECT id, 'current' FROM interaction_events")
         db.execute("UPDATE interaction_events SET event_type='ASK' WHERE id=8")
         row = {"id": 1, "version_id": 11, "current_page_no": 2, "carried_prefix_page_count": 0, "source_type": "LIBRARY", "profile_id": 4}
-        result = reading_context(db, row, "这是谁？", 5, (), history_since=0)
+        result = reading_context(db, row, "这是谁？", 5, (), history_since=0, consent_generation="current")
         question = "那个小翅膀是我说的还是小熊说的？"
-        with_history = reading_context(db, row, question, 5, (), history_since=0)
+        with_history = reading_context(db, row, question, 5, (), history_since=0, consent_generation="current")
         no_grant = reading_context(db, row, question, 5, ())
-        after_return = reading_context(db, row, question, 8, (), history_since=0)
-        other_session = reading_context(db, {**row, "id": 2}, question, 5, (), history_since=0)
-        original_story = reading_context(db, {**row, "source_type": "ORIGINAL"}, question, 5, (), history_since=0)
+        after_return = reading_context(db, row, question, 8, (), history_since=0, consent_generation="current")
+        other_session = reading_context(db, {**row, "id": 2}, question, 5, (), history_since=0, consent_generation="current")
+        original_story = reading_context(db, {**row, "source_type": "ORIGINAL"}, question, 5, (), history_since=0, consent_generation="current")
         for idx, state, action, decision in [(11, "LISTEN", "LISTEN", "LOCAL"), (12, "PAUSE", "PAUSE", "FALLBACK")]:
             response = {"data": {"agentReceipt": {"version": "2.0", "state": state,
                                                    "action": action, "decision": decision},
@@ -462,9 +476,11 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
                 (id,session_id,version_id,page_no,event_type,result_status,response_json,input_text)
                 VALUES (?, 1, 11, 2, 'ANSWER', 'SUCCESS', ?, ?)""",
                        (idx, json.dumps(response), "这是小气球。" if decision == "FALLBACK" else None))
-        resumable_source = reading_context(db, row, "那个小气球是我说的还是小熊说的？", 5, (), history_since=0)
-        resumed = reading_context(db, row, "好了，就刚才那一下。", 5, (), history_since=0)
-        revisited = reading_context(db, row, "这一页讲什么？", 12, (), history_since=0)
+        yaya_db.bind_event_consent(db, 11, "current")
+        yaya_db.bind_event_consent(db, 12, "current")
+        resumable_source = reading_context(db, row, "那个小气球是我说的还是小熊说的？", 5, (), history_since=0, consent_generation="current")
+        resumed = reading_context(db, row, "好了，就刚才那一下。", 5, (), history_since=0, consent_generation="current")
+        revisited = reading_context(db, row, "这一页讲什么？", 12, (), history_since=0, consent_generation="current")
     material = json.dumps(result.material, ensure_ascii=False)
     assert "松鼠打开信箱" in material and "松鼠轻轻放好信" in material
     assert "纸风车" not in material and "其他绘本" not in material and "PAUSE" not in material
@@ -473,7 +489,7 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     assert not any(raw in material for raw in ("逐字回显", "不属于当前会话", "我想给叶子装两扇小翅膀。"))
     assert result.material["currentEvidenceLevel"] == "sentence" and not result.material["currentFacts"]
     assert result.allow_provider and result.provider_blocker is None
-    assert original_story.allow_provider and original_story.provider_blocker is None
+    assert not original_story.allow_provider and original_story.provider_blocker == "BOOK_SOURCE_NOT_ALLOWED"
     assert original_story.material["currentEvidenceLevel"] == "sentence" and not original_story.material["currentFacts"]
     assert with_history.material["earlierChildPhrase"] == "小翅膀"
     assert no_grant.material["earlierChildPhrase"] is None and no_grant.last_state is None
@@ -502,6 +518,8 @@ def test_evidence_is_bound_to_current_book_visited_prefix_and_session():
     ("previous_visit", None),
     ("before_consent", None),
     ("consent_timestamp_tie", None),
+    ("unbound_legacy", None),
+    ("previous_generation", None),
 ])
 def test_idea_attribution_searches_only_confirmed_child_turns_on_current_visit(location, expected):
     row = {"id": 1, "version_id": 11, "current_page_no": 2, "carried_prefix_page_count": 0,
@@ -537,9 +555,14 @@ def test_idea_attribution_searches_only_confirmed_child_turns_on_current_visit(l
             1 if location == "other_page" else 2, status,
             receipt("你看到小被子呀。" if location == "assistant" else "我听见啦。", decision=decision, action=action),
             None if location == "assistant" else old_input,
-            {"before_consent": 5, "consent_timestamp_tie": 6, "older": 7}.get(location, turn_id),
+            {"before_consent": 5, "consent_timestamp_tie": 6, "older": 7, "unbound_legacy": 7, "previous_generation": 7}.get(location, turn_id),
         ))
-        after = reading_context(db, row, question, 5, (), history_since=6)
+        db.execute("CREATE TABLE yaya_agent_event_consents (event_id INTEGER PRIMARY KEY, consent_generation TEXT)")
+        db.execute("INSERT INTO yaya_agent_event_consents SELECT id, 'current' FROM interaction_events WHERE id<>?",
+                   (turn_id,))
+        if location != "unbound_legacy":
+            yaya_db.bind_event_consent(db, turn_id, "previous" if location == "previous_generation" else "current")
+        after = reading_context(db, row, question, 5, (), history_since=6, consent_generation="current")
     assert after.material["earlierChildPhrase"] == expected
     assert len(after.material["recentActions"]) == 4
     assert old_input not in json.dumps(after.material, ensure_ascii=False)

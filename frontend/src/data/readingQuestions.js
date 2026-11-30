@@ -37,7 +37,6 @@ export const yayaFallbackLabels = {
   GUARDIAN_NOT_ENROLLED: '此账号暂未开通芽芽在线回应',
   PROFILE_NOT_AUTHORIZED: '此儿童档案尚未获准使用芽芽在线回应',
   PROFILE_CONSENT_REQUIRED: '此儿童档案需要家长授权后才能使用芽芽在线回应',
-  // Retained for receipts saved before source-independent admission.
   BOOK_SOURCE_NOT_ALLOWED: '这本绘本暂不支持芽芽在线回应',
   BOOK_EVIDENCE_UNAVAILABLE: '这一页暂无可供芽芽参考的内容',
   MODEL_GATEWAY_UNAVAILABLE: '芽芽的回应服务暂时不可用',

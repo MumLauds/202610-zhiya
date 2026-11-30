@@ -97,20 +97,18 @@ def test_yaya2_migration_pins_existing_and_new_sessions(started_session, env, mo
         assert not yaya_db.pinned(db, new_legacy)
 
 
-def test_yaya2_story_access_uses_the_same_reading_policy_for_all_sources(tmp_path):
+def test_yaya2_reads_private_stories_locally_with_only_profile_consent(tmp_path):
     from app.services.yaya_agent_config import MODEL
     from infra.staging.yaya_story_access_probe import run
 
     model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                      model_api_key="synthetic-story-access", model_name=MODEL)
     calls, evidence = [], []
-    replies = iter(("小熊戴着蓝色帽子。", "小鹿把白石子放进了木盒。",
-                    "木盒里放的是白石子。", "小兔把铜铃放进了竹篮。"))
 
     def provider(request):
         response = {"model": MODEL, "id": f"synthetic-story-access-{len(calls) + 1}",
                     "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps({
-                        "reply": next(replies), "next_action": "RESPOND",
+                        "reply": "小熊戴着蓝色帽子。", "next_action": "RESPOND",
                     })}}], "usage": {"prompt_tokens": 100, "completion_tokens": 20}}
         calls.append({"messages": json.loads(request.content)["messages"], "http_status": 200,
                       "raw_response": json.dumps(response)})
@@ -120,7 +118,8 @@ def test_yaya2_story_access_uses_the_same_reading_policy_for_all_sources(tmp_pat
     assert [row["case"] for row in evidence] == [
         "library", "original", "retired_original", "continuation", "access_checks",
     ]
-    assert evidence[-1]["total_attempts"] == 4
+    assert [row["attempts"] for row in evidence[:-1]] == [1, 0, 0, 0]
+    assert evidence[-1]["total_attempts"] == 1
 
 
 @pytest.mark.parametrize("mode", ["default", "allowlist"])
@@ -215,7 +214,7 @@ def test_yaya2_enrolled_family_must_grant_and_keep_consent_per_profile(env, monk
         session = ask(session, "allowlist-rollback", "PROFILE_NOT_AUTHORIZED")
         agent.settings = settings
     ask(start(sibling), "sibling", "PROFILE_CONSENT_REQUIRED")
-    ask(start(profile, version=21), "private-story", None)
+    ask(start(profile, version=21), "private-story", "BOOK_SOURCE_NOT_ALLOWED")
 
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE yaya_agent_input_consents SET expires_at = 1 WHERE profile_id = ?", (profile,))
@@ -544,6 +543,58 @@ def test_yaya2_idea_attribution_uses_child_history(started_session, monkeypatch,
         assert data["agentReceipt"]["reason"] is None
     finally:
         client.portal.call(gateway.__aexit__, None, None, None)
+
+
+@pytest.mark.parametrize("first_path", ["questions", "events"])
+def test_inflight_turn_is_excluded_after_consent_changes(started_session, monkeypatch, first_path):
+    from app.db import yaya_agent as ledger
+    from app.services.yaya_agent import YayaAgent
+    from app.services.yaya_agent_config import MODEL, YayaSettings
+
+    client, headers, path, sid = started_session
+    ledger.install()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
+        profile = db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (sid,)).fetchone()[0]
+    consent_url = f"/api/v1/child-profiles/{profile}/yaya-consent"
+    confirmation = {"confirmed": True, "noticeVersion": ledger.YAYA_CONSENT_NOTICE_VERSION}
+    assert client.put(consent_url, headers=headers, json=confirmation).status_code == 200
+    contexts = []
+    started, resume = Event(), Event()
+
+    async def generate(**kwargs):
+        contexts.append(json.loads(kwargs["context_text"]))
+        if len(contexts) == 1:
+            started.set()
+            assert await asyncio.to_thread(resume.wait, 5)
+        return ModelReply('{"reply":"我们一起看看叶子吧。","next_action":"RESPOND"}', "synthetic", 20, 10)
+
+    model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                     model_api_key="synthetic-regrant-test", model_name=MODEL)
+    agent = YayaAgent(YayaSettings(mode="default", model=model, ledger_secret="x" * 32),
+                      SimpleNamespace(generate_detailed=generate))
+    monkeypatch.setitem(client.app.state._state, "yaya_agent", agent)
+    base = f"/api/v1/reading-sessions/{sid}"
+    payload = {"pageNumber": 1, "expectedRevision": 1, "clientEventId": "old", "inputText": "叶子像小被子吗？"}
+    if first_path == "events":
+        payload["eventType"] = "ANSWER"
+    with ThreadPoolExecutor(1) as pool:
+        pending = pool.submit(client.post, f"{base}/{first_path}", headers=headers, json=payload)
+        try:
+            assert started.wait(5)
+            assert client.delete(consent_url, headers=headers).status_code == 200
+            assert client.put(consent_url, headers=headers, json=confirmation).status_code == 200
+        finally:
+            resume.set()
+        old = pending.result()
+    assert old.status_code == 201 and old.json()["data"]["agentReceipt"]["decision"] == "UNCHANGED"
+    new = client.post(base + "/questions", headers=headers, json={
+        "pageNumber": 1, "expectedRevision": old.json()["data"]["revision"], "clientEventId": "new",
+        "inputText": "那个小被子是我说的还是小兔想的？",
+    })
+    assert new.status_code == 201 and len(contexts) == 2
+    assert contexts[-1]["earlierChildPhrase"] is None
+    assert not contexts[-1]["recentActions"] and "recentAssistantReplies" not in contexts[-1]
 
 
 def test_expiry_only_consent_requires_confirmation_before_sending_history(started_session, monkeypatch):

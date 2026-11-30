@@ -6,7 +6,7 @@ Compose 项目固定为 `zhiya-agent-stg`。后端只接受 Compose 网络内的
 2. 获批北京百炼专用凭证和预算后，填写 `YAYA_AGENT2_API_URL`、`YAYA_AGENT2_API_KEY` 和独立的 `YAYA_AGENT2_LEDGER_SECRET`。以逗号分隔设置 `YAYA_AGENT2_ALLOWLIST` 的合成账号。只将已获独立出站许可的测试监护人和合成档案以 `guardian_id:child_profile_id` 成对加入 `YAYA_AGENT2_INPUT_ALLOWLIST`。改为 `allowlist` 后重启 backend。合成探针在自己的隔离数据库中调用 `app.db.yaya_agent.grant_input_consent(guardian_id, profile_id, expires_at_ms, notice_version=YAYA_CONSENT_NOTICE_VERSION)` 登记获批许可。撤回使用 `revoke_input_consent(guardian_id, profile_id)`。家长档案的既有记录缺少当前说明确认时，通过现有家长端补确认。2.0 始终使用 `qwen3.8-flash`。
 3. 从一名入组账号和一名未入组账号分别新建会话。核对回执、权限、数据库状态、预算和缓存头。用原会话演练关闭、重开和仅本地回退。按发布计划记录 Gate 1 回执。
 
-全绘本真实合成验证从仓库根目录运行 `python -m infra.staging.yaya_story_access_probe --approved-synthetic-staging --evidence <新建的 JSONL 路径>`。将 `backend` 加入 `PYTHONPATH`，通过进程环境提供已批准的北京专用 Key、端点、独立账本密钥及 `YAYA_AGENT2_STAGE=staging`。探针创建临时 SQLite，用真实 API 完成原创审核、阅读、续写审核和会话切换。只对馆藏、原创、退休原创和续写各发出一次真实 Flash 请求，并核对未审核、撤回、越权和未读页均未出站。
+全绘本真实合成验证从仓库根目录运行 `python -m infra.staging.yaya_story_access_probe --approved-synthetic-staging --evidence <新建的 JSONL 路径>`。将 `backend` 加入 `PYTHONPATH`，通过进程环境提供已批准的北京专用 Key、端点、独立账本密钥及 `YAYA_AGENT2_STAGE=staging`。探针创建临时 SQLite，用真实 API 完成原创审核、阅读、续写审核和会话切换。只对馆藏发出一次真实 Flash 请求，断言私人原创、退休原创和续写均在本地回应，并核对未审核、撤回、越权和未读页均未出站。
 
 ```bash
 docker compose --env-file infra/staging/.env -f infra/staging/compose.yaml config --quiet

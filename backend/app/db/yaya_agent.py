@@ -35,6 +35,10 @@ SCHEMA = (
        settled_micros INTEGER CHECK (settled_micros >= 0),
        priced INTEGER NOT NULL DEFAULT 0 CHECK (priced IN (0,1))
     )""",
+    """CREATE TABLE IF NOT EXISTS yaya_agent_event_consents (
+       event_id INTEGER PRIMARY KEY REFERENCES interaction_events(id) ON DELETE CASCADE,
+       consent_generation TEXT NOT NULL
+    )""",
     "CREATE INDEX IF NOT EXISTS idx_yaya_calls_day ON yaya_agent_calls(day)",
 )
 
@@ -61,6 +65,12 @@ def install():
             db.execute("ALTER TABLE yaya_agent_calls ADD COLUMN settled_micros INTEGER CHECK (settled_micros >= 0)")
         if "priced" not in columns:
             db.execute("ALTER TABLE yaya_agent_calls ADD COLUMN priced INTEGER NOT NULL DEFAULT 0 CHECK (priced IN (0,1))")
+
+
+def bind_event_consent(db, event_id: int, generation: str | None):
+    if generation is not None:
+        db.execute("INSERT INTO yaya_agent_event_consents (event_id, consent_generation) VALUES (?, ?)",
+                   (event_id, generation))
 
 
 def pin_new_session(db, settings: YayaSettings, session_id: int, guardian_id: int):

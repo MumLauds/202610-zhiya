@@ -190,7 +190,7 @@ def browser_checks(origin, client, profile, voice, wires):
             handset.goto(f"{origin}/mobile.html#reader/{mobile_sid}")
         assert mobile_start.value.status == 201
 
-        def answer_mobile(text, action):
+        def answer_mobile(text, action, reason=None):
             handset.get_by_role("button", name="孩子回答", exact=True).click()
             dialog = handset.get_by_role("dialog")
             dialog.get_by_role("button", name="改用文字输入").click()
@@ -198,16 +198,17 @@ def browser_checks(origin, client, profile, voice, wires):
             with handset.expect_response(is_write(mobile_route + "/events", "ANSWER")) as response:
                 dialog.get_by_role("button", name="确认回答").click()
             data = require_receipt(response.value, action)
-            assert data["agentReceipt"]["reason"] is None
+            assert data["agentReceipt"]["reason"] == reason
 
         answer_mobile("你先别问，让我看看它怎么转。", "LISTEN")
         expect(handset.get_by_text("好，我陪你看。", exact=False).first).to_be_visible()
         answer_mobile("我们先休息一下。", "PAUSE")
-        answer_mobile("好了，我想聊聊小熊的帽子。", "RESPOND")
+        before = len(wires)
+        answer_mobile("好了，我想聊聊小熊的帽子。", "PAUSE", "BOOK_SOURCE_NOT_ALLOWED")
+        assert len(wires) == before
         handset.reload()
-        expect(handset.get_by_text(REPLY, exact=False).first).to_be_visible()
-        expect(handset.get_by_text("这本绘本暂不支持芽芽在线回应", exact=False)).to_have_count(0)
-        result["mobile"].append("approved_original_reply")
+        expect(handset.get_by_text("这本绘本暂不支持芽芽在线回应", exact=False).first).to_be_visible()
+        result["mobile"].append("approved_original_local_fallback")
         result["mobile"].append("reader_interaction_listen_pause_resume_refresh")
         next_button = handset.get_by_role("button", name=re.compile("下一页"))
         phone.set_offline(True)

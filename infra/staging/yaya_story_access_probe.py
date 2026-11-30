@@ -101,14 +101,21 @@ def run(root, model, transport, calls, emit, *, interval=0):
                          eventType="STARTED", pageNumber=1, expectedRevision=0, clientEventId="start")
                     return sid
 
-                def ask(case, sid, page, revision, prompt, expected, *, events=False):
+                def ask(case, sid, page, revision, prompt, expected=None, *, events=False):
                     if calls and interval:
                         time.sleep(interval)
                     size = len(calls)
                     path = "events" if events else "questions"
                     payload = {"eventType": "ANSWER"} if events else {}
-                    result = call(owner, "POST", f"/reading-sessions/{sid}/{path}", 201, **payload,
-                                  pageNumber=page, expectedRevision=revision, clientEventId=case, inputText=prompt)
+                    with patch.object(app.state.yaya_agent, "turn", wraps=app.state.yaya_agent.turn) as turn:
+                        result = call(owner, "POST", f"/reading-sessions/{sid}/{path}", 201, **payload,
+                                      pageNumber=page, expectedRevision=revision, clientEventId=case, inputText=prompt)
+                    if expected is None:
+                        receipt = result["agentReceipt"]
+                        assert len(calls) == size, case
+                        assert receipt["decision"] == "FALLBACK" and receipt["reason"] == "BOOK_SOURCE_NOT_ALLOWED", case
+                        emit({"case": case, "attempts": 0, "receipt": receipt})
+                        return result["revision"], turn.await_args.args[0].material
                     wire = calls[-1] if len(calls) == size + 1 else {}
                     envelope = json.loads(wire.get("raw_response") or "{}")
                     receipt = result["agentReceipt"]
@@ -152,7 +159,7 @@ def run(root, model, transport, calls, emit, *, interval=0):
                 history_sid = open_book(ORIGINAL)
                 assert call(other, "POST", f"/reading-sessions/{source_sid}/questions", 404, pageNumber=1,
                             expectedRevision=1, clientEventId="foreign", inputText="小鹿放进了什么？") == "RESOURCE_NOT_FOUND"
-                rev, original_context = ask("original", source_sid, 1, 1, "小鹿把什么放进了木盒？", "白石子", events=True)
+                rev, original_context = ask("original", source_sid, 1, 1, "小鹿把什么放进了木盒？", events=True)
                 assert original_context["currentQuotes"] == [SOURCE_PAGES[0]]
                 assert original_context["currentEvidenceLevel"] == "sentence" and not original_context["currentFacts"]
                 base = f"/reading-sessions/{source_sid}"
@@ -181,7 +188,7 @@ def run(root, model, transport, calls, emit, *, interval=0):
                 approval = call(owner, "POST", f"/story-versions/{CONTINUATION}/approvals", 200,
                                 versionNumber=2, reviewedAllBranches=True)
                 assert approval["continuation"]["sourceVisitedPageNumbers"] == [1, 3, 4, 5]
-                _, retired_context = ask("retired_original", history_sid, 1, 1, "木盒里放的是哪样东西？", "白石子")
+                _, retired_context = ask("retired_original", history_sid, 1, 1, "木盒里放的是哪样东西？")
                 assert retired_context["currentQuotes"] == [SOURCE_PAGES[0]]
                 assert create(owner, sibling, CONTINUATION, 409, **{**switch, "clientRequestId": "other-profile"}) == "SESSION_CONFLICT"
 
@@ -190,7 +197,7 @@ def run(root, model, transport, calls, emit, *, interval=0):
                 assert switched["visitedPageNumbers"] == [1, 2, 3, 4, 5]
                 sid = switched["readingSessionId"]
                 rev, context = ask("continuation", sid, 5, switched["revision"],
-                                   "小兔把什么放进竹篮？", "铜铃", events=True)
+                                   "小兔把什么放进竹篮？", events=True)
                 assert context["currentEvidenceLevel"] == "sentence" and context["currentQuotes"] == [CONTINUATION_PAGE]
                 assert [(row["page"], row["quote"]) for row in context["visitedTimeline"]] == [
                     (index, SOURCE_PAGES[prior_page - 1]) for index, prior_page in enumerate((1, 3, 4, 5), 1)]
@@ -210,7 +217,7 @@ def run(root, model, transport, calls, emit, *, interval=0):
                                 expectedRevision=rev, clientEventId=f"ask-{blocked}", inputText="这一页发生了什么？") == "RESOURCE_NOT_FOUND"
                     assert call(owner, "POST", f"/reading-sessions/{sid}/events", 404, eventType="ANSWER", pageNumber=5,
                                 expectedRevision=rev, clientEventId=f"answer-{blocked}", inputText="这一页发生了什么？") == "RESOURCE_NOT_FOUND"
-                assert len(calls) == before == 4
+                assert len(calls) == before == 1
                 emit({"case": "access_checks", "blocked_statuses": ["DRAFT", "CHECK_FAILED", "PENDING_REVIEW", "WITHDRAWN"],
                       "foreign_guardian": "blocked", "other_profile_switch": "blocked", "wrong_page": "blocked",
                       "source_dialogue": "excluded", "carried_target_pages": [1, 2, 3, 4], "total_attempts": len(calls)})

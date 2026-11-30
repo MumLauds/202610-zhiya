@@ -79,9 +79,9 @@ IDEA_SOURCE_QUESTION = re.compile(
     r"(?:是我(?:刚才|之前)?(?:说|提|想)(?:过|到|出来)?的(?:[，, ]*还是[^，,。！？!?；;]+|[吗么])|"
     r"是?谁(?:(?:先)?(?:说|提|想)(?:过|到|出来)?的|的(?:主意|点子)))[。？?]?$"
 )
-BOOK_IMAGINATION = re.compile(r"^[\u3400-\u9fff]{1,24}?(?:想象|幻想|梦见)")
+BOOK_IMAGINATION = re.compile(r"^[\u3400-\u9fff]{1,24}?(?:把[\u3400-\u9fff]{1,24}?想成|想象|幻想|梦见)")
 AMBIGUOUS_IMAGINATION = re.compile(
-    r"[？?「」“”]|(?:没(?:有)?|并未|从未|不曾|并不|不)(?:想象|幻想|梦见)|也许|可能|似乎|如果|假如|不知道|不是"
+    r"[？?「」“”]|(?:没(?:有)?|并未|从未|不曾|并不|不)(?:把|想成|想象|幻想|梦见)|也许|可能|似乎|如果|假如|不知道|不是"
 )
 HIDDEN_ASK = re.compile(r"^(?:请|来|那|再)?(?:(?:你)?(?:猜猜|说说|想想|告诉我|回答我|回答一下)|"
                         r"你[^。！？!?]{0,38}(?:是不是|能不能|觉得[^。！？!?]{0,18}(?:什么|哪个|谁|哪里|为什么|怎么)|"
@@ -274,7 +274,8 @@ class Context:
 
 
 def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str, ...], *,
-                    credential: str | None = None, history_since: int | None = None) -> Context:
+                    credential: str | None = None, history_since: int | None = None,
+                    consent_generation: str | None = None) -> Context:
     """Build context for a session already admitted by the reading API."""
     current, session_id, version = row["current_page_no"], row["id"], row["version_id"]
     # Only actual arrival events through the current visit and the carried, authorized prefix qualify.
@@ -301,14 +302,17 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
         (version, current, *prior),
     ).fetchall()
     projection = InputProjection(None, True) if credential and credential in input_text else project_input(input_text)
-    evidence = BookEvidenceIndex((page, text, source_ref if row["source_type"] == "LIBRARY" else None)
+    library = row["source_type"] == "LIBRARY"
+    evidence = BookEvidenceIndex((page, text, source_ref if library else None)
                                  for page, text, source_ref in pages)
     material = evidence.context(current, prior, projection.text or "")
     # Millisecond ties do not establish that an event followed the current grant.
     visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>? AND created_at>?
+        AND EXISTS (SELECT 1 FROM yaya_agent_event_consents c
+                    WHERE c.event_id=interaction_events.id AND c.consent_generation=?)
         AND event_type IN ('ANSWER','ASK') AND result_status='SUCCESS'
         AND json_extract(response_json,'$.data.agentReceipt.version')=?"""
-    visit_params = (session_id, version, current, arrival, history_since, AGENT_VERSION)
+    visit_params = (session_id, version, current, arrival, history_since, consent_generation, AGENT_VERSION)
     history = db.execute(
         f"""SELECT json_extract(response_json,'$.data.agentReceipt.state') AS state,
                   json_extract(response_json,'$.data.agentReceipt.action') AS action,
@@ -356,7 +360,8 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
         material["earlierChildPhrase"] = phrase if mentioned else None
     material["questionBudget"] = max(0, 2 - len(questions))
     return Context(input_text, questions, material, last_state,
-                   allow_provider=True, child_profile_id=row["profile_id"], _input_projection=projection,
+                   allow_provider=library, child_profile_id=row["profile_id"], _input_projection=projection,
+                   provider_blocker=None if library else "BOOK_SOURCE_NOT_ALLOWED", consent_generation=consent_generation,
                    current_page_quotes=evidence.quotes.get(current, ()))
 
 
@@ -437,7 +442,7 @@ REPEAT_PREFIX = re.compile(r"^(?:又|再一次|再次)")
 ACTION_COUNT = re.compile(r"了?(?P<count>一|(?:第)?[两二三四五六七八九十2-9])[下次遍回声]")
 EVENT_GAP = re.compile(r"过了一会儿|过了片刻|一会儿后|片刻后|随后|接着|然后|后来|这时")
 ACTOR_PRONOUNS = ("它们", "他们", "她们", "它", "他", "她")
-IMAGINED_REPETITION = re.compile(r"(?:我(?:在)?|我们|咱们)想象|想象一下|假如|如果|我(?:想)?让|在[^。！？]{0,12}故事里")
+IMAGINED_REPETITION = re.compile(r"(?:我(?:在)?|我们|咱们)想象|想象一下|假如|如果|我(?:想)?让|在(?:我|我们|咱们)(?:想象|编)的故事里")
 SPEECH_INTRODUCTION = re.compile(
     r"(?:^|[，,；;])[^，,。！？!?；;：:]{1,24}"
     r"(?:说(?:道|了)?|问(?:道|了)?|回答(?:道)?|喊(?:道)?|(?:告诉|提醒)[^，,。！？!?；;：:]{0,12})[ \t]*[，,：:]"
@@ -502,6 +507,8 @@ def ground_repeated_observation(child_text: str, reply: str, current_quotes: tup
 
     def ground(match):
         actor, action = match["actor"], match["action"]
+        if actor.endswith(("不", "没", "没有", "未", "不曾", "未曾", "不会", "不能")):
+            return match[0]  # Removing the adverb would negate the first occurrence too.
         if re.fullmatch(r"又.{1,2}又.{1,2}", match["repeat"] + action):
             return match[0]  # Parallel description, as in 又高又大.
         if repeated_action_supported(actor, action, current_quotes):
@@ -630,11 +637,10 @@ class YayaAgent:
         current_consent = ledger.consent_is_current(consent, int(time.time() * 1000))
         history_since = consent["granted_at"] if current_consent else None
         context = reading_context(db, row, input_text, arrival, questions, credential=credential,
-                                  history_since=history_since)
-        if context.allow_provider and self.settings.mode != "off":
-            if not current_consent:
-                return replace(context, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED")
-            return replace(context, consent_generation=consent["consent_generation"])
+                                  history_since=history_since,
+                                  consent_generation=consent["consent_generation"] if current_consent else None)
+        if context.allow_provider and self.settings.mode != "off" and not current_consent:
+            return replace(context, allow_provider=False, provider_blocker="PROFILE_CONSENT_REQUIRED")
         return context
 
     def guidance(self, feedback: str, *, child_mode: bool, page_text: str, age_band: str, used=()) -> AgentResult:

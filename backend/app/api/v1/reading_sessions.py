@@ -869,6 +869,7 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
                  revision, now))
             response = {"data": {"interactionEventId": cursor.lastrowid, "revision": revision}, "requestId": request.state.request_id}
             if isinstance(context, yaya.Context):
+                yaya_db.bind_event_consent(db, cursor.lastrowid, context.consent_generation)
                 provisional = yaya.local_turn(context) or yaya.fallback("DEPENDENCY_UNAVAILABLE")
                 response["data"].update(replyText=provisional.reply, agentReceipt=provisional.public(
                     input_redacted=context.input_projection.redacted))
