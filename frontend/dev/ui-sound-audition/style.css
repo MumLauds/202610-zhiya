@@ -1,0 +1,79 @@
+:root {
+  color: #233a2d;
+  background: #f6f0e6;
+  font: 16px / 1.5 "Microsoft YaHei", "PingFang SC", sans-serif;
+  --paper: #fffdf8;
+  --green: #31533d;
+  --line: #e2d9c9;
+  --muted: #526055;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+.shell { width: min(1120px, calc(100% - 32px)); margin-inline: auto; }
+.masthead { background: #e8eedf; border-bottom: 1px solid #d4ddcc; }
+.masthead .shell { display: flex; align-items: center; gap: 15px; padding-block: 25px; }
+.brand {
+  display: grid; place-items: center; inline-size: 48px; block-size: 48px; border-radius: 13px;
+  background: var(--green); color: #f9d69a; font: 700 27px / 1 serif;
+}
+h1, h2, h3, p { margin: 0; overflow-wrap: anywhere; }
+h1 { font-size: clamp(1.55rem, 4vw, 2.25rem); line-height: 1.22; }
+h2 { font-size: 1.2rem; line-height: 1.3; }
+h3 { font-size: .96rem; line-height: 1.35; }
+.masthead p, .category-hint, .section-head p, .review p { color: var(--muted); font-size: .88rem; }
+main { display: grid; gap: 14px; padding-block: 16px 28px; }
+.card { padding: 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 16px; }
+.controls { position: sticky; inset-block-start: 8px; z-index: 1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.controls label { font-weight: 650; }
+output { color: var(--green); font-variant-numeric: tabular-nums; }
+.controls input { width: min(180px, 45vw); accent-color: var(--green); }
+.controls p { flex: 1 1 260px; color: var(--muted); font-size: .9rem; }
+.categories { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
+.category { display: grid; gap: 9px; }
+.candidates { display: grid; padding: 0; margin: 0; list-style: none; }
+.candidate {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding-block: 9px; border-bottom: 1px solid #ebe3d7;
+}
+.candidate-detail, .source, small { font-size: .84rem; color: var(--muted); }
+.source { display: inline-block; text-underline-offset: 3px; }
+.comparison { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.comparison label, .pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.comparison label { flex: 1 1 140px; }
+.pick { font-size: .9rem; }
+button, input, select, textarea { font: inherit; }
+button, select {
+  min-height: 38px; padding: 6px 10px; color: var(--green); background: #f2f4ea;
+  border: 1px solid #d2ddcb; border-radius: 9px;
+}
+button { cursor: pointer; }
+button:hover:not(:disabled) { background: #e6edda; }
+button:disabled { cursor: default; opacity: .48; }
+button.primary { color: #fff; background: var(--green); border-color: var(--green); }
+button.primary:hover { background: #234432; }
+select { max-width: 100%; min-width: 0; flex: 1; }
+:focus-visible { outline: 2px solid #52754a; outline-offset: 2px; }
+.section-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.section-head p, .review p { margin-top: 4px; }
+fieldset { margin: 0; padding: 4px 10px 8px; border: 1px solid var(--line); border-radius: 9px; white-space: nowrap; }
+fieldset input { accent-color: var(--green); }
+fieldset label + label { margin-inline-start: 6px; }
+.scenario-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.review { display: grid; gap: 7px; }
+textarea {
+  width: 100%; min-height: 80px; resize: vertical; padding: 8px; color: inherit;
+  background: #fcfaf3; border: 1px solid var(--line); border-radius: 8px;
+}
+.review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 740px) {
+  .categories { grid-template-columns: 1fr; }
+  .section-head { flex-wrap: wrap; }
+}
+@media (max-width: 460px) {
+  .shell { width: calc(100% - 22px); }
+  .card { padding: 12px; }
+  .controls { gap: 8px; }
+  .controls input { flex: 1; min-width: 45px; max-width: 116px; }
+  .scenario-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  button, select { min-height: 44px; }
+}

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>知芽交互音效试听</title>
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./audition.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="shell">
+        <span class="brand" aria-hidden="true">芽</span>
+        <div><p>知芽绘本 · 开发试听</p><h1>听一听绘本的声音</h1></div>
+      </div>
+    </header>
+    <main class="shell">
+      <section class="card controls" aria-label="播放设置">
+        <label for="volume">音效音量 <output id="volume-value" for="volume">20%</output></label>
+        <input id="volume" type="range" min="0" max="100" value="20">
+        <button id="stop" type="button" disabled>停止播放</button>
+        <p id="playback-status" role="status">选一个声音试听，或依次听 A 和 B。</p>
+      </section>
+      <div id="categories" class="categories" aria-label="音效类别"></div>
+      <section class="card scenarios" aria-labelledby="scenarios-title">
+        <div class="section-head">
+          <div>
+            <h2 id="scenarios-title">连用与朗读测试</h2>
+            <p>朗读和芽芽回复场景使用仓库示例语音。音效在示例语音期间降至设定音量的 30%。</p>
+          </div>
+          <fieldset>
+            <legend>场景使用</legend>
+            <label><input type="radio" name="scenario-set" value="a" checked> 各组 A</label>
+            <label><input type="radio" name="scenario-set" value="b"> 各组 B</label>
+          </fieldset>
+        </div>
+        <div class="scenario-grid">
+          <button type="button" data-scenario="clicks">连续点击 10 次</button>
+          <button type="button" data-scenario="pages">连续翻页 10 次</button>
+          <button type="button" data-scenario="navigation">连续切换导航</button>
+          <button type="button" data-scenario="profiles">连续保存与切换档案</button>
+          <button type="button" data-scenario="narration">朗读期间翻页</button>
+          <button type="button" data-scenario="reply">芽芽回复期间操作</button>
+        </div>
+      </section>
+      <section class="card review" aria-labelledby="review-title">
+        <h2 id="review-title">试听记录</h2>
+        <p>每位体验者可标记自己的拟选，再记录自然度、主题契合度、辨识度、长听舒适度和对朗读的干扰。</p>
+        <label for="notes">体验备注</label>
+        <textarea id="notes" rows="4"></textarea>
+        <div class="review-actions">
+          <button id="export-review" type="button">导出本次选择和备注</button>
+          <small>拟选与备注留在当前浏览器。</small>
+        </div>
+      </section>
+    </main>
+    <template id="category-template">
+      <section class="card category">
+        <h2></h2>
+        <p class="category-hint"></p>
+        <ul class="candidates"></ul>
+        <label class="pick">拟选素材 <select class="chosen"></select></label>
+        <div class="comparison">
+          <label>A <select class="slot-a" aria-label="A 候选"></select></label>
+          <label>B <select class="slot-b" aria-label="B 候选"></select></label>
+          <button class="compare primary" type="button">依次听 A / B</button>
+        </div>
+      </section>
+    </template>
+    <template id="candidate-template">
+      <li class="candidate">
+        <div><h3></h3><p class="candidate-detail"></p><a class="source" target="_blank" rel="noopener noreferrer">查看原始素材</a></div>
+        <button class="preview" type="button">试听</button>
+      </li>
+    </template>
+  </body>
+</html>

@@ -1,0 +1,61 @@
+{
+  "sources": {
+    "owl": ["Page Turn (1)", "OwlStorm", "151220", 0.588],
+    "beussa": ["Page turned", "Beussa", "749880", 0.678],
+    "hen": ["Paper page turn 1", "HenKonen", "757221", 0.939],
+    "benjamin": ["Wooden Click", "BenjaminNelan", "321083", 0.086],
+    "arseniiv": ["wood on wood taps.flac", "arseniiv", "327817", 6.03],
+    "troube": ["wooden button", "Troube", "686544", 1.994],
+    "giddster": ["Wind chimes 3 (quiet)", "giddster", "437335", 53.783],
+    "sadiquecat": ["Wind chime jiggle", "Sadiquecat", "855885", 635.566]
+  },
+  "groups": [
+    {
+      "id": "paper",
+      "title": "翻页",
+      "hint": "听纸张摩擦和落页的尾音。",
+      "clips": [
+        ["paper-owl", "owl", "轻快翻页", 0.5],
+        ["paper-beussa", "beussa", "带落页声的翻动", 0.645],
+        ["paper-hen", "hen", "带细长纸纹的翻动", 0.805]
+      ]
+    },
+    {
+      "id": "click",
+      "title": "点击",
+      "hint": "试试快速连点时，木质短音是否仍然舒服。",
+      "clips": [
+        ["click-benjamin", "benjamin", "细短木扣", 0.086],
+        ["click-arseniiv", "arseniiv", "轻木敲击", 0.165],
+        ["click-troube", "troube", "轻木按钮", 0.128]
+      ]
+    },
+    {
+      "id": "select",
+      "title": "选择",
+      "hint": "听档案切换时的确认感，并与普通点击对比。",
+      "clips": [
+        ["select-arseniiv", "arseniiv", "带木头余振的敲击", 0.195],
+        ["select-troube", "troube", "落点更明确的木钮", 0.17]
+      ]
+    },
+    {
+      "id": "success",
+      "title": "保存成功",
+      "hint": "听单次铃响是否足够轻柔。",
+      "clips": [
+        ["success-giddster", "giddster", "短风铃", 0.355],
+        ["success-sadiquecat", "sadiquecat", "短金属风铃", 0.34]
+      ]
+    },
+    {
+      "id": "yaya",
+      "title": "芽芽提示",
+      "hint": "听两次铃响能否与保存成功区分开。",
+      "clips": [
+        ["yaya-giddster", "giddster", "双响轻风铃", 0.822],
+        ["yaya-sadiquecat", "sadiquecat", "双响金属风铃", 0.703]
+      ]
+    }
+  ]
+}
