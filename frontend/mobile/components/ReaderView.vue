@@ -809,7 +809,7 @@ function exitReading() {
 
 <style scoped>
 .mobile-yaya { float: right; width: 82px; height: 96px; }
-.mobile-chat-yaya { width: 44px; height: 52px; margin-top: -7px; }
+.reader-view :deep(.mobile-chat-yaya) { width: 44px; height: 52px; }
 .mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 6px; margin-top: 14px; }
 .mobile-reader-composer .button { min-width: 44px; min-height: 44px; padding: 4px 9px; white-space: nowrap; }
 .mobile-reader-composer textarea { width: 100%; min-width: 0; min-height: 44px; padding: 11px 8px; resize: vertical; border: 1px solid #ccc5b7; border-radius: 14px; font: inherit; background: #fffdf8; }
