@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import unittest
 from unittest.mock import patch
 
@@ -47,11 +48,38 @@ class ValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 changed_paths(Path("event.json"))
 
-    def test_release_verifier_requires_explicit_gate_success(self):
+    def test_release_verifier_gate(self):
         workflow = Path(__file__).resolve().parents[2] / ".github/workflows/deploy-hk.yml"
-        verifier = workflow.read_text(encoding="utf-8").split("\n  verify:\n", 1)[1]
-        # A planned skip in the validation graph must not supply an implicit success() gate.
-        self.assertIn("    if: ${{ !cancelled() && needs.validate.result == 'success' &&", verifier)
+        job = re.search(r"^  verify:\n((?:    [^\n]*\n|\n)+)", workflow.read_text(encoding="utf-8"), re.M)
+        self.assertIsNotNone(job)
+        conditions = re.findall(r"^    if: \$\{\{ (.+?) \}\}$", job[1], re.M)
+        self.assertEqual(len(conditions), 1)
+        clauses = [clause.strip() for clause in conditions[0].split("&&")]
+
+        main = "refs/heads/main"
+        # Each case includes a planned upstream skip, so Actions' success() is false.
+        cases = [
+            ("push", main, "success", False, True),
+            ("workflow_dispatch", main, "success", False, True),
+            ("push", main, "failure", False, False),
+            ("push", main, "skipped", False, False),
+            ("push", main, "success", True, False),
+            ("workflow_dispatch", "refs/heads/feature", "success", False, False),
+            ("pull_request", main, "success", False, False),
+        ]
+        for event, ref, validation, cancelled, expected in cases:
+            with self.subTest(event=event, ref=ref, validation=validation, cancelled=cancelled):
+                values = {
+                    "!cancelled()": not cancelled,
+                    "success()": False,
+                    "needs.validate.result == 'success'": validation == "success",
+                    "github.event_name != 'pull_request'": event != "pull_request",
+                    "github.ref == 'refs/heads/main'": ref == main,
+                }
+                self.assertFalse(set(clauses) - values.keys(), "unrecognized release gate clause")
+                # Without a status function Actions implicitly adds success().
+                explicit_status = "!cancelled()" in clauses or "success()" in clauses
+                self.assertEqual(explicit_status and all(values[clause] for clause in clauses), expected)
 
     def test_required_check_rejects_failed_or_unexpectedly_skipped_jobs(self):
         needs = {job: {"result": "skipped"} for job in ("backend", "frontend", "integration", "browser")}
