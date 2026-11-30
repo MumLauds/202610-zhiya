@@ -12,10 +12,11 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.adapters.model import ModelAdapter
+from app.api.v1.story_generations import _inspect_draft_content
 from app.config import Settings
 from app.errors import ServiceError
 from app.main import create_app
-from app.model_gateway import MAX_RESPONSE_BYTES, ModelGateway
+from app.model_gateway import MAX_RESPONSE_BYTES, ModelGateway, model_response_diagnostics
 from app.schemas.agent import ModelGenerateRequest
 
 
@@ -249,7 +250,7 @@ class ModelGatewayTests(unittest.IsolatedAsyncioTestCase):
             sent.append(json.loads(request.content)["max_tokens"])
             return httpx.Response(200, json=model_response())
 
-        for global_max, request_max in ((512, 1536), (2048, 1024), (2048, None)):
+        for global_max, request_max in ((512, 1536), (2048, 1536), (2048, None)):
             settings = Settings(model_api_url=MODEL_SETTINGS.model_api_url, model_api_key=API_KEY,
                                 model_max_tokens=global_max)
             async with ModelGateway(settings, transport=httpx.MockTransport(provider)) as gateway:
@@ -258,7 +259,85 @@ class ModelGatewayTests(unittest.IsolatedAsyncioTestCase):
                     max_output_token_budget=request_max,
                 ))
                 self.assertTrue(result.success)
-        self.assertEqual(sent, [512, 1024, 2048])
+        self.assertEqual(sent, [512, 1536, 2048])
+
+    async def test_workshop_diagnostics_distinguish_response_failures_without_recording_text(self):
+        valid_json = json.dumps({"title": "虚构绘本", "pages": ["河狸望着风车。"]})
+        cases = (
+            (model_response(valid_json), "stop", True, True, True, True, False, False),
+            (model_response(valid_json + UPSTREAM_BODY), "stop", True, False, False, True, False, False),
+            (model_response('{"pages": []}'), "stop", True, True, False, True, False, False),
+            (model_response('{"pages": [', finish_reason="length"), "length", False, False, False, True, False, False),
+            (model_response("", finish_reason="content_filter", refusal=UPSTREAM_BODY),
+             "content_filter", False, None, None, False, True, False),
+            (model_response(None, finish_reason="tool_calls", tool_calls=[UPSTREAM_BODY]),
+             "tool_calls", False, None, None, False, False, True),
+            (model_response(" "), "stop", False, None, None, False, False, False),
+            (model_response("", finish_reason=UPSTREAM_BODY), "OTHER", False, None, None, False, False, False),
+        )
+        request = ModelGenerateRequest(system_prompt=SYSTEM_PROMPT, user_input=INPUT_TEXT, context_text=UPSTREAM_BODY,
+                                       max_output_token_budget=1536)
+        names = ("finish_reason", "response_valid", "json_parse_valid", "generated_text_valid", "content_present",
+                 "refusal_present", "tool_calls_present")
+        for reply, finish, valid, json_valid, schema_valid, content, refusal, tools in cases:
+            with self.subTest(finish=finish, json_valid=json_valid, schema_valid=schema_valid):
+                reply.update({"model": MODEL_SETTINGS.model_name,
+                              "usage": {"prompt_tokens": 100, "completion_tokens": 512}})
+                response = httpx.Response(200, json=reply, headers={"x-request-id": "req-provider-test-id"})
+                async with ModelGateway(MODEL_SETTINGS, transport=httpx.MockTransport(lambda _: response)) as gateway:
+                    with self.assertLogs("zhiya.model", "INFO") as logs:
+                        with model_response_diagnostics("application-test-id", _inspect_draft_content):
+                            result = await ModelAdapter(gateway).generate(request)
+                        await ModelAdapter(gateway).generate(request)
+                    records = [line.partition("model_response_diagnostic ")[2]
+                               for line in logs.output if "model_response_diagnostic " in line]
+                self.assertEqual(len(records), 1)
+                info = json.loads(records[0])
+                self.assertEqual(tuple(info[name] for name in names),
+                                 (finish, valid, json_valid, schema_valid, content, refusal, tools))
+                self.assertEqual(info["provider_request_id"], "req-provider-test-id")
+                self.assertEqual(info["request_id"], "application-test-id")
+                self.assertTrue(info["call_id"])
+                self.assertEqual(info["configured_global_max_tokens"], 512)
+                self.assertEqual(info["requested_task_token_budget"], 1536)
+                self.assertEqual(info["effective_max_tokens"], 512)
+                self.assertEqual((info["prompt_tokens"], info["completion_tokens"]), (100, 512))
+                self.assertEqual(info["response_bytes"], len(response.content))
+                self.assertTrue(info["envelope_json_valid"] and info["model_name_match"])
+                self.assertEqual(result.success, valid)
+                self.assertEqual(result.error_code, None if valid else "API_ERROR")
+                for secret in (API_KEY, INPUT_TEXT, SYSTEM_PROMPT, UPSTREAM_BODY, "model.example.test", "河狸望着风车"):
+                    self.assertNotIn(secret, records[0])
+
+    async def test_workshop_transport_diagnostics_preserve_adapter_error_contract(self):
+        for http_status, expected, adapter_error in (
+            (401, "MODEL_AUTH_FAILED", "API_ERROR"), (403, "MODEL_AUTH_FAILED", "API_ERROR"),
+            (429, "MODEL_RATE_LIMITED", "API_ERROR"), (502, "MODEL_UNAVAILABLE", "API_ERROR"),
+            (None, "MODEL_TIMEOUT", "TIMEOUT"),
+        ):
+            with self.subTest(http_status=http_status):
+                calls = []
+
+                def provider(request):
+                    calls.append(request)
+                    if http_status is None:
+                        raise httpx.ReadTimeout(UPSTREAM_BODY, request=request)
+                    return httpx.Response(http_status, content=UPSTREAM_BODY)
+
+                request = ModelGenerateRequest(system_prompt=SYSTEM_PROMPT, user_input=INPUT_TEXT, context_text="")
+                async with ModelGateway(MODEL_SETTINGS, transport=httpx.MockTransport(provider)) as gateway:
+                    with self.assertLogs("zhiya.model", "INFO") as logs:
+                        with model_response_diagnostics("http-error", _inspect_draft_content):
+                            result = await ModelAdapter(gateway).generate(request)
+                info = json.loads(logs.output[-1].partition("model_response_diagnostic ")[2])
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(info["outcome"], expected)
+                self.assertEqual(info["provider_http_status"], http_status)
+                self.assertIsNone(info["finish_reason"])
+                self.assertIsNone(info["json_parse_valid"])
+                self.assertFalse(info["response_valid"])
+                self.assertEqual(result.error_code, adapter_error)
+                self.assertNotIn(UPSTREAM_BODY, logs.output[-1])
 
     async def test_total_deadline_cancels_provider_without_retry(self):
         calls = []

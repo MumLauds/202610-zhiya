@@ -12,11 +12,12 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Path, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 from app.api.v1.auth import authorized_db, error
 from app.api.v1.reading_sessions import MAX_ID, fail_execution, replay_execution, request_digest
 from app.api.v1.storybooks import AGES, AgeBand, _verify_version_for_approval, owned_generation_version, version_object
+from app.model_gateway import model_response_diagnostics
 from app.schemas.agent import ModelGenerateRequest
 from app.services.image_generation import (
     IMAGE_GENERATION_SECONDS,
@@ -126,6 +127,26 @@ def _extract_json_text(raw: str) -> str:
         if len(lines) >= 3 and lines[0].strip().lower() in ("```", "```json") and lines[-1].strip() == "```":
             return "\n".join(lines[1:-1]).strip()
     return text
+
+
+def _inspect_draft_content(raw: str) -> dict:
+    metadata = {"json_parse_valid": True, "generated_text_valid": True,
+                "json_fence_present": raw.lstrip().startswith("```")}
+    try:
+        draft = GeneratedText.model_validate_json(_extract_json_text(raw))
+    except ValidationError as exc:
+        metadata["json_parse_valid"] = all(
+            item["type"] != "json_invalid"
+            for item in exc.errors(include_input=False, include_context=False, include_url=False)
+        )
+        metadata["generated_text_valid"] = False
+    except (UnicodeError, RecursionError):
+        metadata.update(json_parse_valid=False, generated_text_valid=False)
+    else:
+        metadata.update(page_count=len(draft.pages), choice_count=len(draft.choices),
+                        image_scene_count=len(draft.imageScenes), image_cast_count=len(draft.imageCast),
+                        image_character_count=len(draft.imageCharacters))
+    return metadata
 
 
 def _story_copy_key(text: str) -> str:
@@ -261,15 +282,18 @@ async def generate_text(request, payload, source, carried_pages, total, decision
     adapter = getattr(request.app.state, "model_adapter", None)
     if adapter is None:
         raise RuntimeError("model adapter unavailable")
-    async with asyncio.timeout(60):
-        result = await adapter.generate(ModelGenerateRequest(
-            system_prompt=prompt,
-            context_text=json.dumps(context, ensure_ascii=False),
-            user_input="生成绘本文字草稿",
-            timeout_seconds=60.0,
-            max_output_token_budget=(request.app.state.model_settings.model_workshop_illustration_max_tokens
-                                     if include_illustrations else None),
-        ))
+    with model_response_diagnostics(request.state.request_id, _inspect_draft_content,
+                                    expected_page_count=count, expected_choice_count=2 if decision else 0,
+                                    include_illustrations=include_illustrations):
+        async with asyncio.timeout(60):
+            result = await adapter.generate(ModelGenerateRequest(
+                system_prompt=prompt,
+                context_text=json.dumps(context, ensure_ascii=False),
+                user_input="生成绘本文字草稿",
+                timeout_seconds=60.0,
+                max_output_token_budget=(request.app.state.model_settings.model_workshop_illustration_max_tokens
+                                         if include_illustrations else None),
+            ))
     if not result.success:
         if result.error_code == "TIMEOUT":
             raise TimeoutError

@@ -73,6 +73,8 @@ X-Request-ID 响应头与响应体一致。/docs 可查看健康、账号、档�
 
 ## 工坊 AI 插画（可选）
 
+工坊文本模型调用会记录 `model_response_diagnostic`，可按应用 `request_id` 与模型网关 `call_id` 关联。日志包括实际出站额度、供应商 HTTP 状态、已知结束原因、用量，以及供应商响应封装和绘本文字 JSON 的校验结果。缺失的供应商字段保持为空，未知结束原因记为 `OTHER`。日志不保存提示词、故事内容、响应正文、服务端点或凭证。该诊断不调整超时、重试或预算。
+
 创作页面通过健康接口的可选能力字段检查配置。配置缺失或供应商调用失败时，已通过检查的故事仍可使用授权模板插图完成草稿。生成回执区分默认模板、AI 插画成功和降级，重放同一请求不会重新调用供应商。
 
 工坊的 AI 插画默认使用 `qwen-image-2.1-turbo`。如已有部署显式设置了 `IMAGE_MODEL`，该值继续优先，采用 Turbo 时需更新该配置。当 `IMAGE_API_URL` 为空时，自动复用 `TTS_API_URL` 中的百炼官方工作空间域名及 `DASHSCOPE_API_KEY`。使用独立工作空间时，在后端环境中填写完整的 HTTPS 文生图同步 `IMAGE_API_URL`，并确认密钥有该空间的模型调用权限。缺少有效工作空间或密钥时仍可用授权模板。需要关闭 AI 插画时显式设置 `IMAGE_MODEL=`。[示例配置](.env.example) · [百炼文生图同步 API](https://help.aliyun.com/en/model-studio/qwen-image-generation-and-editing-api-reference)
