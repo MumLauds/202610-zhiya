@@ -1,3 +1,23 @@
+export function pastVisitEvents(events, session, page, visitIndex) {
+  const visits = session.visitedPageNumbers || []
+  const carried = session.carriedPrefixPageCount ?? 0
+  if (visitIndex !== null && visitIndex < carried) return []
+  const matchingPage = events.filter(event => event.pageNumber === page)
+  const arrivals = events.filter(event => ['STARTED', 'PAGE_CHANGED', 'BRANCH_CHOSEN'].includes(event.eventType))
+  // Carried pages have no events in this session. Branch arrivals store the page they left.
+  if (visitIndex !== null && arrivals[0]?.eventType === 'STARTED' && arrivals.length === visits.length - carried
+      && arrivals.every((event, i) => Number.isSafeInteger(event.interactionEventId)
+        && event.pageNumber === visits[carried + i - (event.eventType === 'BRANCH_CHOSEN' ? 1 : 0)])) {
+    const index = visitIndex - carried
+    const arrival = arrivals[index]?.interactionEventId
+    const departure = arrivals[index + 1]?.interactionEventId
+    return matchingPage.filter(event => event.interactionEventId >= arrival
+      && (departure === undefined || event.interactionEventId < departure))
+  }
+  // A partial snapshot cannot tell which repeat an interaction belonged to.
+  return visits.indexOf(page) === visits.lastIndexOf(page) ? matchingPage : []
+}
+
 export function latestReadingQuestion(events, guidance) {
   // An answer that adds no question does not replace the active prompt.
   const followup = events.findLast(event => event.eventType === 'ANSWER'

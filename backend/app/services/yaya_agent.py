@@ -665,7 +665,7 @@ class YayaAgent:
             # A concrete story moment is a better opener than a short scene-setting fragment.
             excerpt = max(excerpts, key=len, default="")
             observation = "这页哪里最吸引你？" if age_band == "AGE_3_4" else "这页哪个细节让你想多看一会儿？"
-            moment = f"读到「{excerpt}」时，你想到了什么？" if excerpt else observation
+            moment = f"读到「{excerpt}」时，你想到了什么？" if excerpt else "看着这一页，你想说点什么？"
             # Feedback comes from the existing parent controls. Offer space to share, or a simpler observation.
             candidates = (observation, moment) if feedback == "NOT_UNDERSTOOD" else (moment, observation)
             seen = {key_question(old) for old in used}

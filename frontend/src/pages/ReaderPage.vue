@@ -9,7 +9,7 @@ import { synthesize, transcribe } from '../api/voice'
 import { describeApiError } from '../api/client'
 import { readingProfileKey, recordPlanActivity } from '../data/readingPlan'
 import { canContinueStory } from '../data/readingProgress'
-import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion, timedOutReadingTurn } from '../data/readingQuestions'
+import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion, pastVisitEvents, timedOutReadingTurn } from '../data/readingQuestions'
 import { useYayaReplyProgress } from '../components/useYayaReplyProgress'
 
 const props = defineProps({
@@ -132,22 +132,7 @@ const pageEvents = computed(() => {
   if (props.session?.mode !== 'PARENT_CHILD' || props.session.preview) return matchingPage
 
   const visits = props.session.visitedPageNumbers || []
-  const carried = props.session.carriedPrefixPageCount ?? 0
-  const arrivals = events.filter(isArrival)
-  // Carried pages have no events in this session. Branch arrivals store the page they left.
-  if (arrivals[0]?.eventType === 'STARTED' && visitedPages.value.length === visits.length
-      && arrivals.length === visits.length - carried
-      && arrivals.every((event, i) => Number.isSafeInteger(event.interactionEventId)
-        && event.pageNumber === visits[carried + i - (event.eventType === 'BRANCH_CHOSEN' ? 1 : 0)])) {
-    const index = pageIndex.value - carried
-    if (index < 0) return []
-    const arrival = arrivals[index]?.interactionEventId
-    const departure = arrivals[index + 1]?.interactionEventId
-    return matchingPage.filter(event => event.interactionEventId >= arrival
-      && (departure === undefined || event.interactionEventId < departure))
-  }
-  // A partial snapshot cannot tell which repeat an interaction belonged to.
-  return visits.indexOf(page) === visits.lastIndexOf(page) ? matchingPage : []
+  return pastVisitEvents(events, props.session, page, visitedPages.value.length === visits.length ? pageIndex.value : null)
 })
 const storyAnswer = computed(() => pageEvents.value.findLast(event => event.eventType === 'ASK' && event.outputText))
 const latestGuidanceEvent = computed(() => pageEvents.value.findLast(event => ['QUESTION', 'FEEDBACK'].includes(event.eventType)))

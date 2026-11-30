@@ -11,7 +11,7 @@ import { useAudioController } from '../composables/useAudioController'
 import { useReadingSession } from '../composables/useReadingSession'
 import { approvedBranchesAt } from '../../src/data/readingBranches'
 import { canContinueStory } from '../../src/data/readingProgress'
-import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion, timedOutReadingTurn } from '../../src/data/readingQuestions'
+import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion, pastVisitEvents, timedOutReadingTurn } from '../../src/data/readingQuestions'
 import { useYayaReplyProgress } from '../../src/components/useYayaReplyProgress'
 
 const props = defineProps({
@@ -104,7 +104,9 @@ const currentVisitEvents = computed(() => {
   const boundary = events.findLastIndex((event) => ['STARTED', 'PAGE_CHANGED', 'BRANCH_CHOSEN'].includes(event.eventType))
   return events.slice(boundary + 1)
 })
-const currentPageEvents = computed(() => currentVisitEvents.value.filter(event => event.pageNumber === currentPageNumber.value))
+const currentPageEvents = computed(() => reviewing.value && isParentReading.value
+  ? pastVisitEvents(session.state.events, session.state.session, currentPageNumber.value, visitIndex.value)
+  : currentVisitEvents.value.filter(event => event.pageNumber === currentPageNumber.value))
 const storyAnswer = computed(() => currentPageEvents.value.findLast(event => event.eventType === 'ASK' && event.outputText))
 const savedAnswer = computed(() => isParentReading.value && !reviewing.value
   ? currentPageEvents.value.findLast(event => event.eventType === 'ANSWER')
@@ -448,8 +450,7 @@ async function submitAnswerText(text, question) {
 
 function closeAnswerDialog() {
   showAnswerDialog.value = false
-  const draft = asking.value ? questionDraft : answerDraft
-  draft.value = ''
+  if (asking.value) questionDraft.value = ''
 }
 
 function retryReadingTurn() {
@@ -671,7 +672,10 @@ function exitReading() {
           </div>
         </article>
 
-        <p v-if="reviewing" class="inline-notice">正在回看已读页，回到当前进度后可继续互动。</p>
+        <template v-if="reviewing">
+          <p class="inline-notice">正在回看已读页，回到当前进度后可继续互动。</p>
+          <ReaderConversation v-if="isParentReading" :events="currentPageEvents" :visit-key="visitIndex" />
+        </template>
         <InteractionCard v-else
           :result="displayedQuestion"
           :conversation="isParentReading"

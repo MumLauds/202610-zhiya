@@ -163,7 +163,7 @@ describe('ReaderView session recovery and interaction', () => {
       status: 'GENERATED', strategyType: 'CONCRETE_RECALL' }
     const api = await openReader({
       snapshot: { ...questionedPageOne, mode: 'PARENT_CHILD', revision: 3 },
-      events: [savedQuestion(1, 2), oldAnswer],
+      events: [{ eventType: 'STARTED', pageNumber: 1, interactionEventId: 21 }, savedQuestion(1, 2), oldAnswer],
       readerBook: { ...book, branches: [{ branchId: 7, fromPageNumber: 2, nextPageNumber: 1,
         choiceLabel: '回到第一页', reviewStatus: 'APPROVED' }] },
       sessionApi: {
@@ -192,6 +192,40 @@ describe('ReaderView session recovery and interaction', () => {
     expect(api.submitQuestion).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain(newAnswer.outputText)
     expect(wrapper.text()).toContain('播放芽芽的回答')
+
+    await clickButton('上一页')
+    expect(wrapper.get('.page-scene').text()).toBe('第二页')
+    expect(wrapper.find('.reader-conversation li').exists()).toBe(false)
+    await clickButton('上一页')
+    expect(wrapper.get('.reader-conversation').text()).toContain(oldAnswer.outputText)
+    expect(wrapper.text()).not.toContain(newAnswer.outputText)
+    expect(wrapper.find('.mobile-reader-composer').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('播放芽芽的回答')
+    await clickButton('下一页 →')
+    await clickButton('下一页 →')
+    expect(wrapper.get('.reader-conversation').text()).toContain(newAnswer.outputText)
+    expect(wrapper.text()).not.toContain(oldAnswer.outputText)
+    expect(api.addEvent).toHaveBeenCalledTimes(1)
+    expect(api.chooseBranch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the inline draft when the voice dialog is cancelled and clears it after sending', async () => {
+    const api = await openReader({ sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: {
+      interactionEventId: 23, revision: 2, replyText: '我们一起看看。',
+    } }) } })
+    const draft = wrapper.get('.mobile-reader-composer textarea')
+    await draft.setValue('我看到了小熊。')
+    await clickButton('录音或编辑回答')
+    const dialogText = wrapper.get('[role="dialog"] textarea')
+    expect(dialogText.element.value).toBe('我看到了小熊。')
+    await dialogText.setValue('还没有确认的修改')
+    await clickButton('关闭')
+    expect(draft.element.value).toBe('我看到了小熊。')
+    expect(api.addEvent).not.toHaveBeenCalled()
+    await wrapper.get('.mobile-reader-composer').trigger('submit')
+    await flushPromises()
+    expect(api.addEvent).toHaveBeenCalledExactlyOnceWith(42, expect.objectContaining({ inputText: '我看到了小熊。' }))
+    expect(draft.element.value).toBe('')
   })
 
   it('directs an unknown create outcome to growth records without a retry button', async () => {

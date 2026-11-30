@@ -172,7 +172,7 @@ export class ReadingSessionMachine {
 
   async chooseBranch(branchId, { signal, clientEventId = this.keyFactory('branch') } = {}) {
     if (this.session?.status !== 'IN_PROGRESS') throw new Error('请先开始阅读')
-    const { readingSessionId, revision } = this.session
+    const { readingSessionId, revision, currentPage } = this.session
     const payload = { branchId, expectedRevision: revision, clientEventId }
     return this._runMutation({
       canSupersedeInitial: true,
@@ -185,7 +185,7 @@ export class ReadingSessionMachine {
           visitedPageNumbers: data.visitedPageNumbers,
           revision: data.revision,
         }
-        this._addGuardianVisit('BRANCH_CHOSEN', data.currentPage, data)
+        this._addGuardianVisit('BRANCH_CHOSEN', currentPage, data)
         this.answerOptions = null
       },
     })

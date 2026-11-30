@@ -578,6 +578,17 @@ def test_local_guidance_uses_current_safe_excerpt_and_fixed_child_question():
         assert result.outputText.count("？") == 1
 
 
+@pytest.mark.parametrize("page_text", ["小熊去哪里了？", "小熊沿着弯弯的小路走过草地，绕过池塘，终于在山坡上的一棵大树旁找到了朋友。"])
+def test_parent_feedback_without_a_short_excerpt_offers_a_second_question(page_text):
+    agent = YayaAgent(YayaSettings())
+    page = dict(child_mode=False, page_text=page_text, age_band="AGE_4_5")
+    opening = agent.guidance("INITIAL", **page)
+    simpler = agent.guidance("NOT_UNDERSTOOD", used=[opening.outputText], **page)
+
+    assert opening.strategyType == simpler.strategyType == "CONTEXT_QUESTION"
+    assert simpler.outputText and simpler.outputText != opening.outputText
+
+
 def test_reviewed_story_facts_keep_actor_object_state_and_citation():
     source = "synthetic-yaya-staging"
     book = BOOK_ANNOTATIONS[source]
