@@ -763,6 +763,47 @@ describe('guardian answer follow-ups', () => {
     expect(wrapper.text()).not.toContain('再试一次')
   })
 
+  it.each(['ANSWER', 'ASK'])('offers a fresh %s only after same-key recovery confirms the timeout', async kind => {
+    const timeout = { ...receipt, revision: 3, followupQuestion: null,
+      agentReceipt: { version: '2.0', decision: 'FALLBACK', reason: 'API_TIMEOUT' } }
+    const ask = kind === 'ASK'
+    const write = vi.fn()
+      .mockRejectedValueOnce(new ApiError('响应丢失', { code: 'REQUEST_OUTCOME_UNKNOWN' }))
+      .mockResolvedValueOnce({ data: timeout })
+      .mockResolvedValueOnce({ data: { ...receipt, interactionEventId: 24, revision: 4 } })
+    await openReader({ snapshot: parent, events: [question], sessionApi: { [ask ? 'submitQuestion' : 'addEvent']: write,
+      get: vi.fn().mockResolvedValue({ data: { session: { ...parent, revision: 3 }, events: [question, { ...timeout, eventType: kind, pageNumber: 1 }] } }) } })
+    await clickButton(ask ? '提出本页问题' : '孩子回答')
+    await clickButton('改用文字输入')
+    await wrapper.get('textarea').setValue('雨伞')
+    await clickButton(ask ? '确认提问' : '确认回答')
+    expect(wrapper.findAll('button').map(b => b.text())).not.toContain('再试一次')
+    await clickButton('重新核对进度')
+    expect(write.mock.calls[1][1]).toEqual(write.mock.calls[0][1])
+    await clickButton('再试一次')
+    expect(write.mock.calls[2][1]).toMatchObject({ inputText: '雨伞', expectedRevision: 3 })
+    expect(write.mock.calls[2][1].clientEventId).not.toBe(write.mock.calls[0][1].clientEventId)
+  })
+
+  it.each(['ANSWER', 'ASK'])('waits for a slow successful %s receipt', async kind => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', vi.fn(async (_url, { signal }) => {
+        await new Promise(resolve => setTimeout(resolve, 21000))
+        signal.throwIfAborted()
+        return Response.json({ data: receipt })
+      }))
+      const api = new ReadingSessionsApi()
+      const result = kind === 'ASK' ? api.submitQuestion(42, {}) : api.addEvent(42, { eventType: kind })
+      await Promise.all([
+        expect(result).resolves.toMatchObject({ data: receipt }),
+        vi.advanceTimersByTimeAsync(21000),
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('restores a completed answer and its exact follow-up from the current visit', async () => {
     const api = await openReader({ snapshot: { ...parent, revision: 3 }, events: [question, answer] })
     expectFollowup()

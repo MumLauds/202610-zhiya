@@ -9,7 +9,7 @@ import VoiceAnswerDialog from './VoiceAnswerDialog.vue'
 import { useAudioController } from '../composables/useAudioController'
 import { useReadingSession } from '../composables/useReadingSession'
 import { approvedBranchesAt } from '../../src/data/readingBranches'
-import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion } from '../../src/data/readingQuestions'
+import { canPlayYayaReply, describeYayaReceipt, holdsYayaPrompt, isYayaTimeout, latestReadingQuestion, timedOutReadingTurn } from '../../src/data/readingQuestions'
 import { useYayaReplyProgress } from '../../src/components/useYayaReplyProgress'
 
 const props = defineProps({
@@ -45,7 +45,6 @@ const recording = ref(false)
 const asking = ref(false)
 const lastAnswerText = ref('')
 const answerDraft = ref('')
-const timedOutTurn = ref(null)
 const submittingQuestion = ref(false)
 const replyProgress = useYayaReplyProgress()
 const replyProgressMessage = replyProgress.message
@@ -108,11 +107,9 @@ const displayedQuestion = computed(() => {
   return latestReadingQuestion(currentPageEvents.value, guidance) ?? settled
 })
 const answerStatus = computed(() => describeYayaReceipt(savedAnswer.value?.agentReceipt))
-const retryableTurn = computed(() => {
-  const turn = timedOutTurn.value
-  return turn && isParentReading.value && !reviewing.value
-    && turn.eventId === session.state.events.at(-1)?.interactionEventId ? turn : null
-})
+const retryableTurn = computed(() => isParentReading.value && !reviewing.value && !session.state.syncRequired
+  && session.state.session?.status === 'IN_PROGRESS' && !pending.value
+  ? timedOutReadingTurn(session.state.events.at(-1), currentPageNumber.value) : null)
 const quietAnswer = computed(() => holdsYayaPrompt(savedAnswer.value, displayedQuestion.value))
 const previousAnswer = computed(() => questionReady.value
   && displayedQuestion.value?.interactionEventId >= savedAnswer.value?.interactionEventId)
@@ -260,7 +257,6 @@ function checkChildAuthorization() {
 function resetInteractionForPage() {
   requestGeneration += 1
   replyProgress.stop()
-  timedOutTurn.value = null
   resetAudio()
   interactionResult.value = null
   pendingFeedback.value = null
@@ -419,8 +415,6 @@ async function submitAnswerText(text, question) {
   if (!isChildMode.value) answerDraft.value = text
   const generation = requestGeneration
   const isCurrent = () => active && generation === requestGeneration
-  const previousId = session.state.events.at(-1)?.interactionEventId ?? 0
-  timedOutTurn.value = null
   if (isParentReading.value) {
     submittingQuestion.value = question
     replyProgress.start()
@@ -433,11 +427,6 @@ async function submitAnswerText(text, question) {
       if (!isParentReading.value) lastAnswerText.value = text
     }
     if (!isCurrent()) return
-    const event = session.state.events.at(-1)
-    if (event?.interactionEventId > previousId && event.eventType === (question ? 'ASK' : 'ANSWER')
-        && isYayaTimeout(event)) {
-      timedOutTurn.value = { text, question, eventId: event.interactionEventId }
-    }
     answerDraft.value = ''
     showAnswerDialog.value = false
   } catch {

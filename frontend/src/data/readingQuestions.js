@@ -58,6 +58,22 @@ export function describeYayaReceipt(receipt) {
   return yayaActionLabels[receipt.action] ?? yayaActionLabels[receipt.state] ?? ''
 }
 
+// A replay may arrive after a newer event was restored from the session snapshot.
+export function mergeReadingReceipt(events, receipt) {
+  const index = events.findIndex(event => event.interactionEventId >= receipt.interactionEventId)
+  if (index < 0) return [...events, receipt]
+  if (events[index].interactionEventId === receipt.interactionEventId) {
+    return events.map((event, i) => i === index ? { ...event, ...receipt } : event)
+  }
+  return [...events.slice(0, index), receipt, ...events.slice(index)]
+}
+
+export function timedOutReadingTurn(event, pageNumber) {
+  if (event?.pageNumber !== pageNumber || !isYayaTimeout(event) || event.agentReceipt.inputRedacted
+      || !event.inputText || !['ANSWER', 'ASK'].includes(event.eventType)) return null
+  return { text: event.inputText, question: event.eventType === 'ASK' }
+}
+
 export function isYayaTimeout(event) {
   return event?.agentReceipt?.version === '2.0' && event.agentReceipt.decision === 'FALLBACK'
     && event.agentReceipt.reason === 'API_TIMEOUT'

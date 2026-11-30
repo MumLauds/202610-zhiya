@@ -274,8 +274,27 @@ describe('parent transcript review', () => {
     await tryAgain.trigger('click')
     await tryAgain.trigger('click')
     expect(submitAnswer.mock.calls).toEqual([['我想让雨伞飞起来。'], ['我想让雨伞飞起来。']])
+    await wrapper.setProps({ events: [...wrapper.props('events'), {
+      interactionEventId: 12, eventType: 'ANSWER', pageNumber: 1, replyText: '一起看雨伞吧。',
+    }] })
     retry.resolve(true)
     await flushPromises()
+    expect(button('再试一次')).toBeUndefined()
+  })
+
+  it('offers retry after syncing the current answer and hides it after a later event', async () => {
+    const timeout = { interactionEventId: 11, eventType: 'ANSWER', pageNumber: 1, inputText: '雨伞',
+      agentReceipt: { version: '2.0', decision: 'FALLBACK', reason: 'API_TIMEOUT' } }
+    const submitAnswer = vi.fn().mockResolvedValue(false)
+    render({ submitAnswer, syncRequired: true, events: [questionEvent, timeout],
+      refreshReading: async () => { await wrapper.setProps({ syncRequired: false }) } })
+    expect(button('再试一次')).toBeUndefined()
+    await button('确认并同步进度').trigger('click')
+    await flushPromises()
+    expect(submitAnswer).not.toHaveBeenCalled()
+    await button('再试一次').trigger('click')
+    expect(submitAnswer).toHaveBeenCalledWith('雨伞')
+    await wrapper.setProps({ events: [questionEvent, timeout, { ...questionEvent, interactionEventId: 12 }] })
     expect(button('再试一次')).toBeUndefined()
   })
 
