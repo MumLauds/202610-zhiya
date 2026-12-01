@@ -16,7 +16,7 @@ FW = ROOT / "hardware/firmware"
 sys.path.insert(0, str(ROOT / "hardware/tools"))
 sys.path.insert(0, str(ROOT / "hardware/tests/network"))
 from pack_media_https import PREFIX, catalog
-from mock_lab import LabServer, issue_credentials
+from mock_lab import H12_FAULT_DELAY_SECONDS, LabServer, issue_credentials
 
 
 class MediaLabTest(unittest.TestCase):
@@ -61,7 +61,8 @@ class MediaLabTest(unittest.TestCase):
                         response = new.getresponse()
                         self.assertEqual(response.status, 200)
                         self.assertEqual(response.read(), routes[second])
-                        delay.assert_called_once_with(2)
+                        self.assertEqual(H12_FAULT_DELAY_SECONDS, 4)
+                        delay.assert_called_once_with(4)
                     finally:
                         resume.set()
                         old.close()

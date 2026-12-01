@@ -138,7 +138,7 @@ media_pre_error_t demo_media_https_fetch(const demo_media_https_t *config,
     const device_request_t request = {
         .url = url, .mode = DEVICE_DEMO_HTTPS, .method = DEVICE_GET,
         .kind = DEVICE_STREAM_RESPONSE, .demo_ca = config->ca, .demo_ca_size = config->ca_size,
-        .timeout_ms = remaining < MEDIA_PRE_TIMEOUT_MS ? remaining : MEDIA_PRE_TIMEOUT_MS,
+        .timeout_ms = remaining < DEMO_MEDIA_HTTPS_TIMEOUT_MS ? remaining : DEMO_MEDIA_HTTPS_TIMEOUT_MS,
         .stream = body, .stream_context = &stream, .stream_limit = MEDIA_PRE_JPEG_LIMIT,
         .stream_headers = headers,
     };

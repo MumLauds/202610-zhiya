@@ -121,7 +121,7 @@ bool product_media_enable(const char *origin, const unsigned char *ca, size_t ca
     const media_pre_config_t config = {
         .allowlist = transport.allowlist, .asset_count = transport.asset_count, .slots = 1,
         .now_ms = now_ms, .lock = lock, .unlock = unlock, .wake = wake, .allocate = allocate,
-        .release = release, .fetch = fetch,
+        .release = release, .fetch = fetch, .timeout_ms = DEMO_MEDIA_HTTPS_TIMEOUT_MS,
     };
     media_pre_t *media = media_pre_create(&config);
     if (!media) {

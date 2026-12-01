@@ -58,12 +58,16 @@ media_pre_t *media_pre_create(const media_pre_config_t *config)
 {
     if (!config || !config->allowlist || !config->asset_count || config->asset_count > MEDIA_PRE_MAX_ASSETS ||
         !config->slots || config->slots > MEDIA_PRE_MAX_SLOTS || !config->now_ms || !config->lock ||
-        !config->unlock || !config->allocate || !config->release || !config->fetch) {
+        !config->unlock || !config->allocate || !config->release || !config->fetch ||
+        config->timeout_ms > MEDIA_PRE_MAX_TIMEOUT_MS) {
         return NULL;
     }
     media_pre_t *media = calloc(1, sizeof(*media));
     if (media) {
         media->config = *config;
+        if (!media->config.timeout_ms) {
+            media->config.timeout_ms = MEDIA_PRE_TIMEOUT_MS;
+        }
     }
     return media;
 }
@@ -203,7 +207,7 @@ static uint64_t elapsed_ms(media_pre_t *media, media_job_t job)
 media_pre_status_t media_pre_status(media_pre_t *media)
 {
     lock(media);
-    if (media->status.state == MEDIA_PRE_LOADING && elapsed_ms(media, media->current) >= MEDIA_PRE_TIMEOUT_MS) {
+    if (media->status.state == MEDIA_PRE_LOADING && elapsed_ms(media, media->current) >= media->config.timeout_ms) {
         media->status = (media_pre_status_t){MEDIA_PRE_FAILED, MEDIA_PRE_TIMEOUT};
         media->current_pending = false;
         media->prefetch = PREFETCH_IDLE;
@@ -287,11 +291,11 @@ static media_pre_error_t check_work(void *context, uint32_t *remaining_ms)
         return MEDIA_PRE_CANCELED;
     }
     const uint64_t elapsed = elapsed_ms(media, work->job);
-    if (elapsed >= MEDIA_PRE_TIMEOUT_MS) {
+    if (elapsed >= media->config.timeout_ms) {
         return MEDIA_PRE_TIMEOUT;
     }
     if (remaining_ms) {
-        *remaining_ms = MEDIA_PRE_TIMEOUT_MS - (uint32_t)elapsed;
+        *remaining_ms = media->config.timeout_ms - (uint32_t)elapsed;
     }
     return MEDIA_PRE_OK;
 }
@@ -442,7 +446,7 @@ bool media_pre_worker_step(media_pre_t *media)
         lock(media);
         const bool wanted = still_wanted(&work);
         /* Sample the clock at the commit point, after acquiring the state lock. */
-        if (wanted && elapsed_ms(media, work.job) >= MEDIA_PRE_TIMEOUT_MS) {
+        if (wanted && elapsed_ms(media, work.job) >= media->config.timeout_ms) {
             error = MEDIA_PRE_TIMEOUT;
         }
         if (wanted && error == MEDIA_PRE_OK) {

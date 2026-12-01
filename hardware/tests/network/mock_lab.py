@@ -18,6 +18,7 @@ PRIVATE_V4 = tuple(ipaddress.ip_network(net) for net in ("127.0.0.0/8", "10.0.0.
                                                          "172.16.0.0/12", "192.168.0.0/16"))
 
 
+H12_FAULT_DELAY_SECONDS = 4
 H12_FAULTS = ('H12_MISSING', 'H12_SLOW', 'H12_SLOW_BODY', 'H12_BAD_MIME', 'H12_OVERSIZE', 'H12_TRUNCATED')
 
 
@@ -115,7 +116,7 @@ class LabHandler(MockRequestHandler):
         try:
             if scenario == "H12_SLOW":
                 print(f"[H12 LAB] page={page} waiting before headers", flush=True)
-                sleep(2)
+                sleep(H12_FAULT_DELAY_SECONDS)
             self.send_response(200)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(declared))
@@ -126,7 +127,7 @@ class LabHandler(MockRequestHandler):
                 self.wfile.write(data[:split])
                 self.wfile.flush()
                 print(f"[H12 LAB] page={page} partial={split} waiting before remainder", flush=True)
-                sleep(2)
+                sleep(H12_FAULT_DELAY_SECONDS)
                 self.wfile.write(data[split:])
             elif scenario != "H12_OVERSIZE":
                 self.wfile.write(data[:-1] if scenario == "H12_TRUNCATED" else data)

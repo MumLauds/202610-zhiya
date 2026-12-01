@@ -37,7 +37,7 @@ device_result_t device_request(const device_request_t *r, char *buffer, size_t c
 {
     ++requests;
     assert(!buffer && !capacity && r->mode == DEVICE_DEMO_HTTPS && r->method == DEVICE_GET);
-    assert(r->kind == DEVICE_STREAM_RESPONSE && r->stream_limit == 65536 && r->timeout_ms == budget);
+    assert(r->kind == DEVICE_STREAM_RESPONSE && r->stream_limit == 65536 && r->timeout_ms == (budget < DEMO_MEDIA_HTTPS_TIMEOUT_MS ? budget : DEMO_MEDIA_HTTPS_TIMEOUT_MS));
     assert(r->demo_ca == ca && r->demo_ca_size == sizeof(ca) && !r->body && !r->mock_scenario);
     assert(!strcmp(r->url, "https://192.168.2.5:8766/__h12_mock/v1/assets/2/1/1/0"));
     assert(!cancel(context));
@@ -70,6 +70,14 @@ int main(void)
         assert(demo_media_https_fetch(&config, assets, &sink) == expected[scenario]);
         assert(begins == (unsigned)(scenario == 0 || scenario == 7 || scenario == 8));
         assert(writes == (unsigned)(scenario == 0));
+    }
+    scenario = 0;
+    for (uint32_t ms = 2500; ms <= 3500; ms += 500) {
+        begins = writes = 0;
+        state = MEDIA_PRE_OK;
+        budget = ms;
+        assert(demo_media_https_fetch(&config, assets, &sink) == MEDIA_PRE_OK);
+        assert(begins == 1 && writes == 1);
     }
     const unsigned before = requests;
     state = MEDIA_PRE_OK;

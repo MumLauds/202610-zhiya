@@ -2,6 +2,9 @@
 
 #include "media_pre.h"
 
+/* Only the opt-in Mock network reader uses this total budget. */
+enum { DEMO_MEDIA_HTTPS_TIMEOUT_MS = MEDIA_PRE_MAX_TIMEOUT_MS };
+
 typedef struct {
     const char *origin; /* Immutable, private IPv4 HTTPS origin, no path. */
     const unsigned char *ca;

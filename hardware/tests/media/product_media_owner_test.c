@@ -21,7 +21,7 @@ media_pre_t *media_pre_create(const media_pre_config_t *config)
 {
     ++created;
     saved = *config;
-    assert(config->slots == 1 && config->asset_count == 2);
+    assert(config->slots == 1 && config->asset_count == 2 && config->timeout_ms == 3000);
     return &singleton;
 }
 
