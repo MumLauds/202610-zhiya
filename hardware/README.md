@@ -20,9 +20,9 @@
 
 ## 目录与构建
 
-默认构建启动 H02。H06 单本、H06 三本和 H07 通过 `-D ZHIYA_MODE=...` 选择。H08 保留独立诊断工程。`DEMO_COMBINED` 运行单本离线阅读与串口音频、网络诊断；`DEMO_COMBINED` 加 `-D ZHIYA_PRODUCT_UI=ON`（矩阵入口 `DEMO_PRODUCT_UI`）启用产品化离线界面。旧 H06 与 H07 参数可继续使用。各模式的命令、兼容入口和实板验收见 [集成验收手册](docs/hw-integration-bringup.md)。
+默认构建启动 H02。H06 单本、H06 三本和 H07 通过 `-D ZHIYA_MODE=...` 选择。H08 保留独立诊断工程。`DEMO_COMBINED` 运行单本离线阅读与串口音频、网络诊断；`DEMO_COMBINED` 加 `-D ZHIYA_PRODUCT_UI=ON`（矩阵入口 `DEMO_PRODUCT_UI`）启用产品化离线界面。H12-PRE2 使用独立矩阵入口 `DEMO_H12_MEDIA`，由 `hardware/tools/build-integration.ps1 -Mode DEMO_H12_MEDIA` 构建，默认不进入常规构建矩阵。旧 H06 与 H07 参数可继续使用。各模式的命令、兼容入口和实板验收见 [集成验收手册](docs/hw-integration-bringup.md)。
 
-[H06 构建与实板验收](docs/h06-bringup.md) · [H06 设计](docs/h06-reader-design.md) · [H07 音频设计](docs/audio-design.md) · [H07 构建与实板验收](docs/audio-bringup.md) · [H08 网络设计](docs/h08-network-design.md) · [H08 构建与实板验收](docs/h08-bringup.md) · [集成设计](docs/hw-integration-design.md) · [产品 UI](docs/product-ui.md) · [H12-PRE 媒体预开发](docs/h12-media-predevelopment.md)
+[H06 构建与实板验收](docs/h06-bringup.md) · [H06 设计](docs/h06-reader-design.md) · [H07 音频设计](docs/audio-design.md) · [H07 构建与实板验收](docs/audio-bringup.md) · [H08 网络设计](docs/h08-network-design.md) · [H08 构建与实板验收](docs/h08-bringup.md) · [集成设计](docs/hw-integration-design.md) · [产品 UI](docs/product-ui.md) · [H12-PRE 媒体预开发](docs/h12-media-predevelopment.md) · [H12-PRE2 媒体接入与验收](docs/h12-media-integration.md)
 
 | 路径 | 用途 |
 | --- | --- |
@@ -58,6 +58,8 @@ ESP-IDF 分区表位于 `0x8000`。NVS 从 `0x9000` 开始，占 24 KiB，供后
 H06/H07 核心实板验收与 H08 入网、HTTP、栈修复及 HTTPS 结果见 [阶段性实板验收报告](docs/hardware-board-acceptance.md)。H07 合并候选 `52e18b4` 的 H02、H06_SINGLE 和 H07 三种模式已于 2026-12-01 定向实板验收 **PASS**；H06_THREE 与专项统计未复测。H08 候选 `2e4bb9f` 的可信 HTTPS 书架/详情、不同 CA 拒绝、恢复可信证书及热点关闭重开自动恢复均于 2026-12-01 **PASS**；可选 POST 504 实板测试 **NOT_TESTED**，长期压力 **SKIP**。
 
 2026-12-01 另完成三套镜像的轻量实板验收：`DEMO_COMBINED` `204d288` 的离线阅读、近距离录放、翻页停止播放和 HTTPS 协同 **PASS**，异常断网降级 **NOT_TESTED**，长期压力 **SKIP**；`DEMO_PRODUCT_UI` `86c2d27` 的启动、首页、字体、封面、六页阅读与再读、触摸录放、翻页停止、设备状态 **PASS**，阅读小结、联网状态实时显示和请求期间翻页 **NOT_TESTED**，真实绑定 **BLOCKED_BY_BACKEND**；H12-PRE `6569649` 独立串口诊断的解码、缩放、占位、取消、释放和 PSRAM **PASS**，屏幕显示、真实 HTTPS、产品 UI 接入和组合负载 **NOT_TESTED**。组合固件正常距离录音音量偏低、产品 UI 联网内部堆最低 29,388 B 等 P1/P2 问题已登记，本轮不开发修复。详见[阶段性实板验收报告](docs/hardware-board-acceptance.md)与[产品 UI 验收](docs/product-ui.md)。
+
+2026-12-02 完成 H12-PRE2 `a3e0bf0` 的定向主机回归、`DEMO_H12_MEDIA` 构建和核心实板复测：27 项 Python 用例与 24 个 C 宿主 PASS 段、4 组退出码 0，构建 **PASS**；实板烧录启动、本地阅读、Wi-Fi/SNTP 和正常 HTTPS 第 5/6 页图片链路 **PASS**，3000 ms 修复核心目标 **PASS**。普通切页取消与关闭媒体恢复为 **PARTIAL**；指定页 4 秒慢 body 流中取消、404 缺图、音频互斥为 **NOT_TESTED**；屏幕错位及闪烁 **OBSERVED，根因待确认**；长期压力 **SKIP**。旧版 04c036e 的 185 项主机证据仅对应旧版本，不能直接作为新版完整回归。详见 [H12-PRE2 媒体接入与验收](docs/h12-media-integration.md) 与[阶段性实板验收报告](docs/hardware-board-acceptance.md)。
 
 - H00 已提交[硬件设计变更申请](docs/h00-hardware-change-request.md)和[接口决策登记](docs/h00-interface-decisions.md)供团队评审，涵盖选型风险、验收条件和后端依赖。
 

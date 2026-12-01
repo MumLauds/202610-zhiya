@@ -1,8 +1,8 @@
 # 知芽硬件阶段性实板验收报告
 
-记录日期为 2026-12-01。任务采用课程项目的轻量化验收，覆盖核心阅读、录放及网络功能。板卡为 Waveshare ESP32-S3-Touch-LCD-4.3C N16R8（SKU 33799），主机为 Windows、ESP-IDF v5.5.5，显示使用 LVGL 9.2.0。证据来自硬件负责人交接的实板日志摘录及现场操作反馈。独立固件的大小和哈希此前已从原构建目录核对；H07 合并候选只做定向实板复测，未重新构建或核对镜像哈希；H08 HTTPS 候选使用独立构建目录，BIN/ELF 哈希已由负责人核对，Flash 写入校验通过。未收集到完整原始串口文件和照片。主机测试另行报告。
+记录日期为 2026-12-01；H12-PRE2 增补记录日期为 2026-12-02。任务采用课程项目的轻量化验收，覆盖核心阅读、录放及网络功能。板卡为 Waveshare ESP32-S3-Touch-LCD-4.3C N16R8（SKU 33799），主机为 Windows、ESP-IDF v5.5.5，显示使用 LVGL 9.2.0。证据来自硬件负责人交接的实板日志摘录及现场操作反馈。独立固件的大小和哈希此前已从原构建目录核对；H07 合并候选只做定向实板复测，未重新构建或核对镜像哈希；H08 HTTPS 候选使用独立构建目录，BIN/ELF 哈希已由负责人核对，Flash 写入校验通过。未收集到完整原始串口文件和照片。主机测试另行报告。
 
-同一天还完成 DEMO_COMBINED、DEMO_PRODUCT_UI 和 H12-PRE 串口诊断三套镜像的实板验收，均由硬件负责人现场操作或反馈。DEMO_COMBINED 与 DEMO_PRODUCT_UI 的构建目录 `artifacts` 记录了 BIN/ELF 的 SHA-256；H12-PRE 的构建记录给出 BIN SHA-256 和启动 ELF 前缀。本轮在本机对三套镜像的 BIN 和 ELF 逐一套重新计算 SHA-256：BIN 全部与构建记录一致，两套产品镜像的 ELF 与构建记录一致，H12-PRE 的 ELF 完整哈希由本机计算、前缀 `0aa2b9592` 与记录一致。上述属于事后文件复核，不等同于烧录前哈希核对；三套镜像的烧录前完整 BIN/ELF 哈希核对输出均未提供。DEMO_COMBINED 的验收记录显示 Flash 写入校验通过；DEMO_PRODUCT_UI 仅记录启动 ELF 前缀，未单独提供 Flash 写入校验记录；H12-PRE 记录 Flash 写入校验通过。完整原始串口文件和照片仍未提供。
+同一天还完成 DEMO_COMBINED、DEMO_PRODUCT_UI 和 H12-PRE 串口诊断三套镜像的实板验收，均由硬件负责人现场操作或反馈。DEMO_COMBINED 与 DEMO_PRODUCT_UI 的构建目录 `artifacts` 记录了 BIN/ELF 的 SHA-256；H12-PRE 的构建记录给出 BIN SHA-256 和启动 ELF 前缀。本轮在本机对三套镜像的 BIN 和 ELF 逐一套重新计算 SHA-256：BIN 全部与构建记录一致，两套产品镜像的 ELF 与构建记录一致，H12-PRE 的 ELF 完整哈希由本机计算、前缀 `0aa2b9592` 与记录一致。上述属于事后文件复核，不等同于烧录前哈希核对；三套镜像的烧录前完整 BIN/ELF 哈希核对输出均未提供。DEMO_COMBINED 的验收记录显示 Flash 写入校验通过；DEMO_PRODUCT_UI 仅记录启动 ELF 前缀，未单独提供 Flash 写入校验记录；H12-PRE 记录 Flash 写入校验通过。完整原始串口文件和照片仍未提供。2026-12-02 另完成 H12-PRE2 `a3e0bf0` 的定向主机回归、`DEMO_H12_MEDIA` 构建和核心实板复测；本轮证据、状态与限制见下文 H12-PRE2 专节，不能与本页 2026-12-01 的镜像证据混用。
 
 ## 固件标识
 
@@ -17,12 +17,15 @@
 | DEMO_COMBINED 组合 | `204d288f9e8783a04eb9234ee2e3767698732bbd` | 1,579,680 B | `6f6296f9810450d0b2691cfc11fe7b3d1100882fb20e51dff92f855160a6b6c9` |
 | DEMO_PRODUCT_UI 产品化 | `86c2d27bcf5a1a15a6065774b0ab17dc70900a20` | 1,758,496 B | `0d31383233dbe4ff88980d5e6f95f297bc8d34e6fe15947c372768211a0d2fbc` |
 | H12-PRE 诊断 | `6569649715c39e5ad78cc0390bd74106dd550ce6` | 275,712 B | `bb258d3c1b1a36b00a026943d31b92ef13a955f0a1ab5b88ee38e2a03aa068e6` |
+| H12-PRE2 媒体接入 | `a3e0bf0dc2b49d35f95d62dbb10110297c5e0280` | 1,767,600 B | `88ddb2be40aa2ef3de2e7bb192122456a699728ee4f91b597f60d98292650e5c` |
 
 H08 修复版 ELF SHA-256 为 `1d2dfa12b93f0ad0affd1ca0614a0a1b1df1943404c281eb5f3879ae999df497`。原镜像 `0a3ec84` 的 ELF SHA-256 前缀为 `cb2da90d6`。
 
 DEMO_COMBINED 的 ELF SHA-256 为 `4bacd6bbb2232842c2e6827402064d2646291c4cec68af10c503f9b668a4e51e`，启动 ELF 前缀 `4bacd6bbb` 与核对值一致，构建目录为 `D:\zhiya-hardware-workspace\temp\h08-https-47fdef2a\integration-demo\DEMO_COMBINED\build`。DEMO_PRODUCT_UI 的 ELF SHA-256 为 `e0e3f12cbe1c1627a5ef75a30650b66ed6a7980997546214bd0de24bd8277357`，启动前缀 `e0e3f12cb` 一致，构建目录为 `D:\zhiya-hardware-workspace\temp\product-86c2d27\DEMO_PRODUCT_UI\build`。H12-PRE 的 ELF SHA-256 为 `0aa2b95925671f3f71113b59208b5d8fd293f78c3f7110e0a3601f7134974dcd`，启动前缀 `0aa2b9592` 一致，构建目录为 `D:\zhiya-hardware-workspace\temp\h12-media-pre-fix-20261201\build`，应用文件为 `zhiya_h12_media_pre.bin`。
 
 H08 HTTPS 实板候选与修复版源码相同，但为另一次独立构建，构建目录 `D:\zhiya-hardware-workspace\temp\h08-https-47fdef2a\build`。其 ELF SHA-256 为 `e750440bebcdb7e52eb0edac7180a618902e682f533388cef0f70a88a0020cd7`，启动 ELF 前缀 `e750440be` 与核对值一致；BIN/ELF 哈希已由负责人实际核对，Flash 写入校验全部通过。
+
+H12-PRE2 的构建目录为 `D:\zhiya-hardware-workspace\temp\h12-media-timeout-20261202-0001\DEMO_H12_MEDIA\build`，ELF 14,445,808 B，SHA-256 `39227257dd3f8600f6ac693fb46bd3f5851e2f78215da955c40f7a907bba86b3`；测试 CA 607 B，SHA-256 `4871074742ead39a234e8307f1e71f70364b82bf55ed47361ca5fc42a3a29a09`。烧录记录为 COM5、三个文件 `Hash of data verified`、启动 ELF 前缀 `39227257d`；完整烧录前 SHA-256 对比输出未提供，不能将构建哈希或 Flash 写入校验写成烧录前哈希核对。
 
 H07 合并候选把 H02 默认界面、H06 单本阅读和 H07 音频诊断合入同一个公共启动入口，合并 `#98` 后的 main。PR #93 记录的构建大小为 H02 463,248 B、H06 单本 744,576 B、H07 513,648 B；本轮只做定向实板复测，未重新构建或核对镜像哈希。
 
@@ -52,6 +55,16 @@ H07 合并候选把 H02 默认界面、H06 单本阅读和 H07 音频诊断合�
 | DEMO_PRODUCT_UI 阅读小结、联网状态实时显示、请求期间翻页 | NOT_TESTED | 未单独确认 |
 | H12-PRE 诊断 JPEG 解码、等比缩放、占位、取消、释放及 PSRAM | PASS | 独立 Flash Mock 串口诊断摘要 |
 | H12-PRE 屏幕图片显示、真实 HTTPS 图片、产品 UI 接入、组合负载 | NOT_TESTED | 本轮仅有串口诊断 |
+| H12-PRE2 新固件烧录、启动、本地阅读、Wi-Fi 及 SNTP | PASS | COM5 写入校验、启动 ELF 前缀一致；本地前三页 361/241/251 ms；RSSI=-22、SYNCED、retries=0 |
+| H12-PRE2 正常 HTTPS 网络图片核心链路 | PASS | 第 5/6 页三次完整接收并显示；33,842/31,840 B，单次尝试 |
+| H12-PRE2 3000 ms 超时修复核心目标 | PASS | 第 6 页 HTTP 200、33,842 B、elapsed_ms=2043、budget_ms=2986；成功加载已复现 |
+| H12-PRE2 普通切页取消与后续恢复 | PARTIAL | 两次 DEVICE_CANCELED 在切页时、收到正文前发生，后续请求正常完成 |
+| H12-PRE2 指定页 4 秒慢 body 流中取消 | NOT_TESTED | 取消发生在收到正文前，不能作为指定页部分 body 后取消验收 |
+| H12-PRE2 404 缺图降级及恢复 | NOT_TESTED | 本轮未执行 |
+| H12-PRE2 音频网络资源互斥实板测试 | NOT_TESTED | 本轮未执行 |
+| H12-PRE2 屏幕错位及闪烁 | OBSERVED，根因待确认 | 联网媒体期间出现；关闭媒体后负责人反馈恢复；最终成功加载后是否完全无闪烁未明确确认 |
+| H12-PRE2 关闭媒体后的恢复 | PARTIAL | 旧版有明确 Flash ready 日志；新版主要依据负责人反馈 |
+| H12-PRE2 长期压力测试 | SKIP | 按轻量化验收标准省略 |
 | 正式设备授权与业务联调 | BLOCKED_BY_BACKEND | 依赖 H09/H10 的团队评审与后端关口 |
 | 长时间压力与长期内存趋势 | SKIP | 本轮按课程项目轻量化标准省略 |
 
@@ -176,6 +189,41 @@ H12-PRE PASS first=1 missing=1 cancel_in_flight=1 second=1 released=1 psram=1 la
 
 证据限制：本轮为独立 Flash Mock 串口诊断，未提供烧录前完整 BIN/ELF 哈希核对输出；屏幕显示和真实传输不能据此判定通过。
 
+### H12-PRE2 Mock HTTPS 媒体接入
+
+2026-12-02 对提交 `a3e0bf0` 的 `DEMO_H12_MEDIA` 镜像完成新版核心实板复测，板卡与 ESP-IDF 同上。固件大小、BIN/ELF 哈希和构建目录见“固件标识”表；烧录记录为 COM5、ESP32-S3 rev0.2、Bootloader 22,288 B、App 1,767,600 B、Partition table 3,072 B，三个文件均出现 `Hash of data verified`，启动 ELF 前缀 `39227257d`。ESP-IDF v5.5.5、16 MB Flash、8 MB PSRAM 自检通过，H01/H02 正常，LCD 800×480 RGB565、GT911 0x5D、LVGL 9.2.0。完整烧录前 SHA-256 对比输出未提供，不能把构建哈希或 Flash 写入校验当作烧录前核对证据。
+
+| 验收项目 | 状态 | 证据与边界 |
+|---|---|---|
+| 新固件烧录及启动 | PASS | COM5 写入校验通过；启动 ELF 前缀一致；H01/H02、PSRAM、LCD、GT911、LVGL 正常 |
+| 本地阅读回归 | PASS | 联网媒体未开启时本地前三页 ready 361/241/251 ms |
+| Wi-Fi 及时间同步 | PASS | 成功复测前 RSSI=-22 dBm、clock=SYNCED、retries=0 |
+| 正常 HTTPS 网络图片核心链路 | PASS | 第 5/6 页三次完整接收并显示，见下表 |
+| 3000 ms 超时修复核心目标 | PASS | 第 6 页 HTTP 200、33,842 B、elapsed_ms=2043、budget_ms=2986；成功加载已复现 |
+| 普通切页取消与后续恢复 | PARTIAL | 两次 DEVICE_CANCELED 发生在切页时，后续请求正常完成；未做完整专项矩阵 |
+| 指定页 4 秒慢 body 流中取消 | NOT_TESTED | 两次取消均在收到正文前，不能冒充指定页部分 body 后取消验收 |
+| 404 缺图降级及恢复 | NOT_TESTED | 本轮未执行 |
+| 音频网络资源互斥实板测试 | NOT_TESTED | 本轮未执行 |
+| 屏幕错位及闪烁 | OBSERVED，根因待确认 | 联网媒体期间出现；关闭媒体后负责人反馈恢复；最终成功加载后是否完全无闪烁未明确确认 |
+| 关闭媒体后的恢复 | PARTIAL | 旧版有明确 Flash ready 日志；新版主要依据负责人反馈，未单独保留 ready 日志 |
+| 长期压力测试 | SKIP | 按轻量化验收标准省略 |
+
+正常 HTTPS 成功加载记录：
+
+| 页面 | HTTP | 接收/声明 B | elapsed_ms | budget_ms | attempts | UI ready |
+|---|---:|---:|---:|---:|---:|---:|
+| 6 | 200 | 33,842/33,842 | 2,043 | 2,986 | 1 | 2,301 ms |
+| 5 | 200 | 31,840/31,840 | 1,711 | 2,984 | 1 | 1,991 ms |
+| 6 | 200 | 33,842/33,842 | 1,615 | 1,874 | 1 | 3,021 ms |
+
+三次请求均为 `status=0 cause=0 http=200 tls=0 cert_flags=0x0 media_error=0 attempts=1`，确认为单次尝试；下载、JPEG 解码、像素发布和 LVGL 显示链路已在实板运行。最后一次 UI ready 3,021 ms 包含 UI 刷新等待，不能单凭此值判定媒体核心违反 3000 ms 发布期限；第 1～3 页尚无网络图片成功显示的独立日志。
+
+中间故障：首次新版测试出现 `mbedtls_ssl_handshake returned -0x004E`，`status=8 cause=8 http=0 bytes=0 elapsed_ms=414 budget_ms=2976 tls=78`；电脑端 `curl` 确认 Mock 不可达 `HTTP=000 bytes=0`。重启 Mock 后 Windows Schannel 报告本地测试证书吊销状态未知，仅在电脑端诊断命令使用 `--ssl-no-revoke`，保留 CA 与服务端身份校验，得到 `HTTP=200 bytes=23734 time=0.035521s`；未修改设备 TLS 配置，未关闭设备证书验证。同一阶段出现屏幕闪烁及画面错位，负责人反馈关闭媒体后恢复、`leave` 后正常；根因尚未确定，本轮不修改 LCD PCLK、Bounce Buffer 或其他驱动配置，不宣称闪烁已彻底修复。
+
+内存采样：启动后 PSRAM free 7,616,636 B、Internal free 170,055 B、DMA free 162,267 B、Internal largest 94,208 B。成功复测前 Wi-Fi 已连接时，PSRAM free/min/largest 7,374,852/7,374,612/7,340,032 B，Internal 82,663/46,408/31,744 B，DMA 74,875/38,620/31,744 B，媒体任务栈余量 2,796 B，sys_evt low water 1,604 B。上述采样在成功请求之前，不能作为成功请求后的回收证据，也不能证明不存在内存泄漏。
+
+证据限制：核心功能验收成功不等于全部实板验收项目通过；普通切页取消与关闭媒体恢复仅 PARTIAL，指定页 4 秒流中取消、404 缺图、音频互斥为 NOT_TESTED，屏幕错位及闪烁为 OBSERVED，长期压力为 SKIP。正式 H12 授权与真实在线阅读联调继续等待 H10-A、H11 及正式协议接入，状态为 `BLOCKED_BY_BACKEND`。归档提交只修改文档，不改固件源码；实板证据对应固件提交 `a3e0bf0`。
+
 ## 组合与产品化镜像结论
 
 各独立固件的 PASS 只对应“固件标识”表中指定镜像。2026-12-01 的三套镜像状态如下：
@@ -183,6 +231,7 @@ H12-PRE PASS first=1 missing=1 cancel_in_flight=1 second=1 released=1 psram=1 la
 - DEMO_COMBINED `204d288`：I05、I06（近距离人声）、I07 可信 HTTPS 请求与阅读协同 PASS，I07 异常断网降级及恢复 NOT_TESTED，I08 SKIP。Git 核对：`204d288` 不是 `#98` 合并提交 `267e200` 的祖先，但包含 `#98` 分支头 `1bd4be6`，二者为不同父线；`204d288` 是 `#124` 合并的祖先但不含其 H12 组件，因此不是最新集成分支。
 - DEMO_PRODUCT_UI `86c2d27`：启动、首页、字体、封面、六页阅读及再读、触摸录放、翻页停止、设备状态、可信 HTTPS 请求 PASS；阅读小结、联网状态实时显示、请求期间翻页及网络变化期间阅读协同 NOT_TESTED；长期压力 SKIP；真实绑定 BLOCKED_BY_BACKEND。
 - H12-PRE `6569649`：核心解码、缩放、占位、取消、释放和 PSRAM 诊断 PASS；屏幕显示、真实 HTTPS、产品 UI 接入和组合负载 NOT_TESTED。
+- H12-PRE2 `a3e0bf0`：烧录启动、本地阅读、Wi-Fi/SNTP、正常 HTTPS 第 5/6 页图片链路 PASS；普通切页取消与关闭媒体恢复 PARTIAL；指定页 4 秒慢 body 流中取消、404 缺图、音频互斥 NOT_TESTED；屏幕错位及闪烁 OBSERVED；长期压力 SKIP。正式授权与在线联调 BLOCKED_BY_BACKEND。
 
 合并后的 `integration/hw-demo`（含 `#124` 与 `#125`）尚未重新构建这三套镜像。产品 UI 的固件源码与 `86c2d27` 一致（合并只新增了未被引用的 H12 组件）。`204d288` 不是 `#98` 合并提交 `267e200` 的祖先（其包含 `#98` 分支头 `1bd4be6`），也不含 `#124` 组件；集成分支还包含后续组合启动入口改动，建议对合并基线做一次按需重建和 I05–I07 冒烟复测后再作为发布候选。
 
@@ -195,6 +244,7 @@ H12-PRE PASS first=1 missing=1 cancel_in_flight=1 second=1 released=1 psram=1 la
 | P1 | 组合固件正常使用距离录音音量偏低 | 需优化麦克风增益、输入通道和听感；当前仅近距离可听 |
 | P1 | 产品 UI 联网时内部堆最低 29,388 B、DMA 堆最低 21,600 B | 图片解码与 AI 语音接入前需控制并发资源占用 |
 | P1 | H12-PRE 未接入产品 UI，也未做真实 HTTPS 图片传输 | 正式 H12 依赖 H09/H10 与 API-024 权限评审 |
+| P1 | H12-PRE2 联网媒体期间出现屏幕错位/闪烁 | 关闭媒体后负责人反馈恢复；根因未确认；暂不修改 LCD PCLK、Bounce Buffer，需定向复测 |
 | P2 | 产品 UI 联网状态实时更新及联网期间翻页未单独确认 | 需定向复测 |
 | P2 | 组合固件异常断网降级未专项验证 | 需按 H08 断网流程补测 |
 | P2 | TLS 证书失败时 `cert_flags` 诊断信息不完整 | 诊断字段不足，不影响已记录的证书拒绝结论 |
@@ -208,3 +258,4 @@ H12-PRE PASS first=1 missing=1 cancel_in_flight=1 second=1 released=1 psram=1 la
 - H08 [PR #99](https://github.com/MumLauds/202610-zhiya/pull/99) · [设计](https://github.com/MumLauds/202610-zhiya/blob/feat/hw-network/hardware/docs/h08-network-design.md) · [构建与实板指南](https://github.com/MumLauds/202610-zhiya/blob/feat/hw-network/hardware/docs/h08-bringup.md)
 - 产品化 UI [PR #125](https://github.com/MumLauds/202610-zhiya/pull/125) · [界面规格与验收](product-ui.md)
 - H12-PRE [PR #124](https://github.com/MumLauds/202610-zhiya/pull/124) · [有界媒体预开发与诊断](h12-media-predevelopment.md)
+- H12-PRE2 [PR #136](https://github.com/MumLauds/202610-zhiya/pull/136) · [Mock HTTPS 媒体接入与验收](h12-media-integration.md)
