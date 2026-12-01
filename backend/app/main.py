@@ -56,7 +56,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     async def lifespan(app: FastAPI):
         # Single-worker first release: settle leftover PENDING reports before serving requests.
         recover_pending_reports()
-        operations.maintain(install=True)
+        operations.maintain()
         async with ModelGateway(config) as gateway, VoiceGateway(speech_config) as voice_gateway, AsyncExitStack() as stack:
             app.state.model_settings = config
             app.state.model_gateway = gateway

@@ -1,5 +1,5 @@
 """Bounded, metadata-only diagnostics collected within one application request."""
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from contextvars import ContextVar
 from functools import wraps
 import asyncio
@@ -36,15 +36,14 @@ DDL = (
 )
 
 
-def maintain(*, install=False):
-    if install and not database_ready(database_path()):
+def maintain():
+    if not database_ready(database_path()):
         return
     try:
         with closing(connect(timeout=0.2)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            if install:
-                for statement in DDL:
-                    db.execute(statement)
+            for statement in DDL:
+                db.execute(statement)
             db.execute("DELETE FROM operational_events WHERE occurred_at < ?", (cutoff(),))
             db.execute("DELETE FROM operational_events WHERE id <= (SELECT max(id) FROM operational_events)-?",
                        (MAX_EVENTS,))
@@ -78,13 +77,27 @@ def persist(request_id, events):
     if not events or not re.fullmatch(r"[a-f0-9]{32}", request_id):
         return
     try:
-        with closing(connect(timeout=0.1)) as db, db:
+        # Background writes may briefly coincide with the workshop's SQLite checkpoint.
+        with closing(connect(timeout=1.0)) as db, db:
             db.executemany("""INSERT INTO operational_events (request_id, occurred_at, service, outcome, reason,
                 duration_ms, prompt_tokens, completion_tokens, http_status, route, model) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 [(request_id, *event) for event in events])
     except sqlite3.Error:
         # Liveness of the business request does not depend on telemetry availability.
         logger.warning("operational_history_write_unavailable")
+
+
+@asynccontextmanager
+async def capture_job_step(request_id):
+    """A worker has no HTTP context; link actual provider attempts to the original submission."""
+    events = []
+    token = capture.set(events)
+    try:
+        yield
+    finally:
+        capture.reset(token)
+        if events:
+            await asyncio.to_thread(persist, request_id, events)
 
 
 def observe_image(service):

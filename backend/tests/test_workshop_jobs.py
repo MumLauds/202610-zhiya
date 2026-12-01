@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 import sqlite3
 import time
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -204,6 +205,49 @@ def test_dispatched_text_and_revoked_session_do_not_call_provider(manual_worker,
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT status FROM request_executions WHERE id=?", (denied,)).fetchone() == ("FAILED",)
         assert db.execute("SELECT text_attempts FROM workshop_generation_jobs WHERE id=?", (denied,)).fetchone() == (0,)
+
+
+def test_cancelled_text_worker_emits_original_trace_without_resending(manual_worker, cont_env, monkeypatch):
+    from app.adapters.model import ModelAdapter
+    from app.config import Settings
+    from app.model_gateway import ModelGateway
+    from app.services import workshop_jobs as jobs
+
+    parent, admin, path, _ = cont_env
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE accounts SET role='ADMIN' WHERE account='guardian-two'")
+    job = submit(parent, "cancel-running-text")
+    with closing(sqlite3.connect(path)) as db:
+        request_id, = db.execute("SELECT request_id FROM workshop_generation_jobs WHERE id=?", (job,)).fetchone()
+    attempts = []
+
+    async def exercise():
+        entered = asyncio.Event()
+
+        async def interrupted(request):
+            attempts.append(1)
+            entered.set()
+            await asyncio.Event().wait()
+
+        settings = Settings(model_api_key="synthetic-key", model_name="qwen-test")
+        async with ModelGateway(settings, transport=httpx.MockTransport(interrupted)) as gateway:
+            monkeypatch.setattr(app.state, "model_adapter", ModelAdapter(gateway))
+            task = asyncio.create_task(jobs.run_one(app))
+            await asyncio.wait_for(entered.wait(), 10)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE workshop_generation_jobs SET lease_until=0 WHERE id=?", (job,))
+            await jobs.run_one(app)
+
+    asyncio.run(exercise())
+    receipt = parent.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
+    assert attempts == [1] and receipt["status"] == "UNKNOWN"
+    assert receipt["usage"]["unconfirmedCalls"] == 1 and receipt["usage"]["actualCost"] is None
+    rows = admin.get("/api/v1/admin/diagnostics", params={"requestId": request_id}).json()["data"]["items"]
+    model, = [row for row in rows if row["service"] == "TEXT_MODEL"]
+    assert model["outcome"] == "CANCELLED" and model["promptTokens"] is None
 
 
 def test_restart_keeps_each_finished_illustration_and_pinned_media(manual_worker, cont_env, monkeypatch):

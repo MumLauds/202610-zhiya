@@ -183,7 +183,7 @@ function format(field, value) {
           <template v-else>
             <p v-if="!data.items.length">暂无已记录的调用。</p>
             <div v-for="m in data.items" :key="m.service">
-              <h3>{{ { TEXT_MODEL: '文本模型', IMAGE_BATCH: '插画生成任务', IMAGE_PAGE: '单页插画下载', YAYA_TURN: '芽芽对话' }[m.service] }}</h3>
+              <h3>{{ { TEXT_MODEL: '文本模型', IMAGE_BATCH: '插画调用批次', IMAGE_PAGE: '单页插画请求', YAYA_TURN: '芽芽对话' }[m.service] }}</h3>
               <p v-if="m.service === 'YAYA_TURN'">{{ m.attempts }} 轮 · 本地 {{ m.localTurns }} 轮 · 降级 {{ m.fallbacks }} 轮</p>
               <p v-else>{{ m.attempts }} 次尝试 · 成功 {{ m.succeeded }} · 失败 {{ m.failed }} · 取消 {{ m.cancelled }}
                 · {{ m.service === 'TEXT_MODEL' ? '有效响应率' : '失败率' }}

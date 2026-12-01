@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1 import story_generations as stories
 from app.api.v1.auth import error
+from app.db.operational_events import capture_job_step
 from app.db.connection import connect
 
 POLL_SECONDS = 1
@@ -198,23 +199,25 @@ async def run_one(app):
     if prepared is None:
         return True
     request, spec, row, source, carried, settings = prepared
-    issue = draft = images = None
-    try:
-        if row["phase"] == "TEXT":
-            draft = await stories.generate_text(request, spec, source, carried, row["total_pages"], row["decision_page"],
-                                               include_illustrations=row["art_mode"] == "AI")
-        else:
-            draft = stories.GeneratedText.model_validate_json(row["draft_json"])
-            index = row["completed_images"]
-            images = await stories.generate_story_illustrations(
-                settings, [draft.imageScenes[index]],
-                page_casts=[{name: draft.imageCharacters[name] for name in draft.imageCast[index]}],
-                topic=spec.catalog_topic, scene=spec.scene or "依照本页画面描述")
-    except Exception as exc:
-        issue = exc
-        logger.warning("workshop step failed job=%d phase=%s error=%s", row["id"], row["phase"], type(exc).__name__)
+    async with capture_job_step(request.state.request_id):
+        issue = draft = images = None
+        try:
+            if row["phase"] == "TEXT":
+                draft = await stories.generate_text(request, spec, source, carried, row["total_pages"], row["decision_page"],
+                                                   include_illustrations=row["art_mode"] == "AI")
+            else:
+                draft = stories.GeneratedText.model_validate_json(row["draft_json"])
+                index = row["completed_images"]
+                images = await stories.generate_story_illustrations(
+                    settings, [draft.imageScenes[index]],
+                    page_casts=[{name: draft.imageCharacters[name] for name in draft.imageCast[index]}],
+                    topic=spec.catalog_topic, scene=spec.scene or "依照本页画面描述")
+        except Exception as exc:
+            issue = exc
+            logger.warning("workshop step failed job=%d phase=%s error=%s", row["id"], row["phase"], type(exc).__name__)
 
-    await asyncio.to_thread(checkpoint, *claimed, request, draft, images, issue)
+        # Checkpoint a completed paid call before any best-effort diagnostic write.
+        await asyncio.to_thread(checkpoint, *claimed, request, draft, images, issue)
     return True
 
 def checkpoint(job, lease, request, draft, images, issue):

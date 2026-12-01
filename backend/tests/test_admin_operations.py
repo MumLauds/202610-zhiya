@@ -3,6 +3,8 @@ import json
 import sqlite3
 import asyncio
 import time
+import threading
+from pathlib import Path
 import httpx
 
 from app.config import Settings
@@ -10,6 +12,107 @@ from app.db import operational_events as operations
 from app.model_gateway import ModelGateway
 
 from test_admin_content import ADMIN, editorial
+
+
+def test_diagnostics_wait_for_a_short_worker_checkpoint(editorial):
+    _, _, path, _ = editorial
+    request_id = "c" * 32
+    event = (int(time.time() * 1000), "TEXT_MODEL", "OK", None, 5, 8, 2, None, None, "qwen-test")
+    with closing(sqlite3.connect(path, check_same_thread=False)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        release = threading.Timer(0.3, db.commit)
+        release.start()
+        try:
+            operations.persist(request_id, [event])
+        finally:
+            release.join()
+        assert db.execute("SELECT COUNT(*) FROM operational_events WHERE request_id=?", (request_id,)).fetchone() == (1,)
+
+
+def test_periodic_maintenance_installs_history_after_a_busy_startup(tmp_path, monkeypatch):
+    path = tmp_path / "existing-family.sqlite3"
+    monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
+    schema = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript(schema.read_text(encoding="utf-8"))
+        db.execute("BEGIN IMMEDIATE")
+        operations.maintain()
+        assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='operational_events'").fetchone()
+        db.commit()
+        operations.maintain()
+        operations.maintain()
+        installed = db.execute("SELECT name FROM sqlite_schema WHERE name LIKE 'idx_operations_%'").fetchall()
+        assert set(installed) == {("idx_operations_request",), ("idx_operations_time",)}
+
+
+def test_enqueued_workshop_worker_records_provider_events_under_original_request(editorial, monkeypatch):
+    from app.adapters.model import ModelAdapter
+    from app.main import app
+    from test_admin_content import auth
+    from test_image_generation import mock_provider
+
+    admin, parent, _, _ = editorial
+    monkeypatch.delenv("ZHIYA_MEDIA_ROOT")
+    monkeypatch.setenv("IMAGE_API_URL", "https://images.example.test/generate")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "synthetic-image-key")
+    attempts = []
+    story = {"title": "海边的花", "pages": ["海鸟飞过。", "沙滩开花。", "雨点落下。", "天色暗了。"],
+             "imageScenes": ["夕阳下的白鸟", "沙滩上的粉花", "叶子上的水珠", "夜空下的弯月"],
+             "imageCharacters": {}, "imageCast": [[], [], [], []]}
+
+    def text_provider(request):
+        attempts.append("text")
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant", "content": json.dumps(story, ensure_ascii=False)}}],
+            "usage": {"prompt_tokens": 37, "completion_tokens": 11}})
+
+    def image_provider(request):
+        attempts.append("image")
+        return httpx.Response(503)
+
+    async def run():
+        settings = Settings(model_api_key="synthetic-text-key", model_name="qwen-test")
+        async with ModelGateway(settings, transport=httpx.MockTransport(text_provider)) as gateway:
+            monkeypatch.setattr(app.state, "model_adapter", ModelAdapter(gateway))
+            monkeypatch.setattr(app.state, "model_settings", settings)
+            mock_provider(monkeypatch, image_provider)
+            payload = {"creationMode": "FREE", "ageBand": "AGE_4_5", "creativeBrief": "想画海边的小花",
+                       "branching": False, "generateIllustrations": True, "clientRequestId": "trace-job"}
+            submit = parent.post("/api/v1/story-generation-jobs", headers=auth(parent), json=payload)
+            assert submit.status_code == 202, submit.text
+            job_id = submit.json()["data"]["jobId"]
+            request_id = submit.headers["X-Request-ID"]
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                receipt = parent.get(f"/api/v1/story-generation-jobs/{job_id}").json()["data"]
+                if receipt["status"] != "RUNNING":
+                    break
+                await asyncio.sleep(0.1)
+            assert receipt["status"] == "SUCCEEDED"
+            assert receipt["result"]["illustration"] == {"status": "FALLBACK", "reason": "PROVIDER_UNAVAILABLE"}
+            assert (receipt["usage"]["textAttempts"], receipt["usage"]["imageAttempts"]) == (1, 1)
+            replay = parent.post("/api/v1/story-generation-jobs", headers=auth(parent), json=payload)
+            assert replay.json()["data"]["jobId"] == job_id and attempts == ["text", "image"]
+            return request_id, replay.headers["X-Request-ID"]
+
+    original, replay_id = asyncio.run(run())
+
+    def trace(request_id):
+        return admin.get(ADMIN + "/diagnostics", params={"requestId": request_id}).json()["data"]["items"]
+
+    rows = trace(original)
+    assert {(row["service"], row["outcome"]) for row in rows} == {
+        ("HTTP", "OK"), ("TEXT_MODEL", "OK"), ("IMAGE_PAGE", "FAILED"), ("IMAGE_BATCH", "FAILED")}, rows
+    text_event, = [row for row in rows if row["service"] == "TEXT_MODEL"]
+    assert (text_event["promptTokens"], text_event["completionTokens"]) == (37, 11)
+    assert all(row["requestId"] == original for row in rows)
+    assert "想画海边的小花" not in json.dumps(rows, ensure_ascii=False)
+    assert [row["service"] for row in trace(replay_id)] == ["HTTP"]
+    assert parent.get(ADMIN + "/diagnostics", params={"requestId": original}).status_code == 403
+    metrics = admin.get(ADMIN + "/operations/metrics").json()["data"]
+    by_service = {item["service"]: item for item in metrics["items"]}
+    assert by_service["TEXT_MODEL"]["succeeded"] == by_service["TEXT_MODEL"]["metered"] == 1
+    assert by_service["IMAGE_PAGE"]["failed"] == by_service["IMAGE_BATCH"]["failed"] == 1
 
 
 def test_traces_are_admin_only_and_contain_no_query_or_raw_identity(editorial):
