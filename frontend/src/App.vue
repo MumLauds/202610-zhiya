@@ -14,7 +14,7 @@ import { childAvatarKey, childAvatarPrefix, guardianAvatarKey, readProfileAvatar
 
 const loadingPage = { render: () => h('p', { role: 'status' }, '正在载入页面…') }
 const unavailablePage = { render: () => h('p', { role: 'alert' }, '页面加载失败，请刷新重试。') }
-const AdminPage = defineAsyncComponent({ loader: () => import('./pages/AdminPage.vue'), loadingComponent: loadingPage, errorComponent: unavailablePage })
+const AdminPage = defineAsyncComponent({ loader: () => import('./pages/admin/AdminConsole.vue'), loadingComponent: loadingPage, errorComponent: unavailablePage })
 const WorkshopPage = defineAsyncComponent({ loader: () => import('./pages/WorkshopPage.vue'), loadingComponent: loadingPage, errorComponent: unavailablePage })
 const state = zhiya
 const publicSite = import.meta.env.MODE === 'public'
@@ -133,7 +133,7 @@ onBeforeUnmount(() => {
   />
   <div v-else :key="state.accountViewKey" class="app">
     <AppHeader
-      v-if="!publicSite || state.auth.authenticated"
+      v-if="(!publicSite || state.auth.authenticated) && !(state.route.name === 'admin' && state.auth.role === 'ADMIN')"
       :route="state.route"
       :auth="state.auth"
       :guardian-avatar="guardianAvatar"
@@ -281,14 +281,16 @@ onBeforeUnmount(() => {
       @sign-out="zhiyaActions.signOut"
     />
     <AdminPage
-      v-else-if="state.route.name === 'admin'"
+      v-else-if="state.route.name === 'admin' && state.auth.role === 'ADMIN'"
       :section="state.route.section"
+      :auth="state.auth"
       :admin="state.admin"
       :create-story-action="zhiyaActions.adminCreateStory"
       :set-story-status-action="zhiyaActions.adminSetStoryStatus"
       :create-knowledge-action="zhiyaActions.adminCreateKnowledge"
       :update-knowledge-action="zhiyaActions.adminUpdateKnowledge"
       @more="section => zhiyaActions.loadAdminContent(section, { append: true })"
+      @filter="(section, filters) => zhiyaActions.loadAdminContent(section, { filters })"
       @sign-out="zhiyaActions.signOut"
       @navigate="zhiyaActions.navigate"
     />

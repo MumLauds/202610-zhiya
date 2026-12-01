@@ -51,6 +51,14 @@ def error(request: Request, status: int, code: str, message: str, *, retryable: 
     )
 
 
+def no_store_response(request: Request, data, *, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(
+        {"data": data, "requestId": request.state.request_id},
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 

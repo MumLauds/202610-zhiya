@@ -167,8 +167,9 @@ class DatabaseTests(unittest.TestCase):
     def test_schema_constraints(self):
         with closing(connect(self.path)) as db, db:
             business_tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
-            self.assertEqual(len(business_tables), 16)
+            self.assertEqual(len(business_tables), 17)
             self.assertIn("admin_write_receipts", business_tables)
+            self.assertIn("admin_audit_events", business_tables)
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("INSERT INTO accounts VALUES (9007199254740992, 'a', 'digest', 'ADMIN', 0)")
             with self.assertRaises(sqlite3.IntegrityError):
