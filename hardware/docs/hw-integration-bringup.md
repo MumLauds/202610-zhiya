@@ -9,9 +9,10 @@
 | 三本离线读 17 页 | 主工程，`H06_THREE` | `-D ZHIYA_H06=ON` 默认三本，也可显式选 3 |
 | 板载音频诊断 | 主工程，`H07` | `-D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.h07'` |
 | 单本组合演示 | 主工程，`DEMO_COMBINED` | 使用新模式参数 |
+| 产品化离线演示 | 主工程，`DEMO_COMBINED` 加 `-D ZHIYA_PRODUCT_UI=ON`，矩阵入口 `DEMO_PRODUCT_UI` | 必须配 `DEMO_COMBINED`，切换后需新的 build 和 sdkconfig |
 | 网络诊断 | `hardware/firmware/diagnostics/h08`，`H08_DIAG` | 可省略模式，测试 CA 参数保持 `ZHIYA_H08_DEMO_CA` |
 
-主工程使用 `-D ZHIYA_MODE=<模式>`。每个模式使用新的 build 和 sdkconfig。旧手工写入的 H07 sdkconfig 请改用表中的入口。CMake 检测到模式冲突、未知值或错误的 H07 Kconfig 标记会中止配置。
+主工程使用 `-D ZHIYA_MODE=<模式>`。每个模式使用新的 build 和 sdkconfig。旧手工写入的 H07 sdkconfig 请改用表中的入口。CMake 检测到模式冲突、未知值、错误的 H07 Kconfig 标记或产品 UI 与 `DEMO_COMBINED` 不匹配会中止配置。`ZHIYA_PRODUCT_UI` 切换同样要求新的 build 和 sdkconfig。
 
 在激活 ESP-IDF v5.5.5 的 PowerShell 从仓库根目录运行。请把 `$out` 指向短的纯 ASCII 新目录。CA 嵌入项使用公开证书，私钥留在 PC 测试目录。
 
@@ -79,16 +80,24 @@ try {
 | I02 H06 单本及三本 | 六页和 17 页，中文、图色、触摸、首尾、缺图、再读 | NOT_TESTED |
 | I03 H07 | PGA 读回、双 slot、固定距离听感、半双工、功放 | NOT_TESTED |
 | I04 H08 独立诊断 | 2.4 GHz、TLS 信任与错证书、取消、断线恢复、Mock 504 | NOT_TESTED |
-| I05 组合离线 | 断网完整读完六页，页面及失败降级 | NOT_TESTED |
-| I06 组合音频 | 主动开始录放，切页或离开停止旧音频 | NOT_TESTED |
-| I07 组合网络 | 同时翻页与可信 Mock GET，恢复后新请求 | NOT_TESTED |
-| I08 资源及故障 | 20 轮混合、10 次断网恢复、30 分钟趋势 | NOT_TESTED |
+| I05 组合离线 | 断网完整读完六页，页面及失败降级 | PASS（`204d288`） |
+| I06 组合音频 | 主动开始录放，切页或离开停止旧音频 | PASS（`204d288`，近距人声；正常距离音量偏低登记 P1） |
+| I07 组合网络 | 同时翻页与可信 Mock GET，恢复后新请求 | PASS（`204d288`，负责人反馈，未单独保留串口日志） |
+| I08 资源及故障 | 20 轮混合、10 次断网恢复、30 分钟趋势 | SKIP；异常断网降级 NOT_TESTED |
+
+上表 I05–I07 的 PASS 对应 DEMO_COMBINED 的 `204d288` 镜像，不是当前集成分支；I08 未执行。产品化 UI 的 `DEMO_PRODUCT_UI` 另行做了一轮离线与 HTTPS 验收，结论和证据限制见 [产品 UI 文档](product-ui.md) 与 [阶段性实板验收报告](hardware-board-acceptance.md)。
+
+## 产品化 UI 模式
+
+`DEMO_PRODUCT_UI` 复用 `DEMO_COMBINED` 的公共启动入口，配置为 `-D ZHIYA_PRODUCT_UI=ON`。构建矩阵入口为 `DEMO_PRODUCT_UI`，脚本把产物放在独立的 `DEMO_PRODUCT_UI` 目录。界面规格、预览和实板步骤见 [产品 UI](product-ui.md)。
+
+2026-12-01 对提交 `86c2d27` 的镜像完成一轮实板验收：启动、首页、中文字体、封面与图文、六页阅读及重复阅读 PASS；触摸录放、翻页停止播放、设备状态页和绑定入口依据负责人现场反馈 PASS；阅读小结、联网状态实时显示和请求期间翻页 NOT_TESTED；真实绑定 BLOCKED_BY_BACKEND；长期压力 SKIP。该镜像的固件源码与合并后的集成分支一致（合并只新增未被产品 UI 引用的 H12 组件），但合并基线尚未重新构建，发布前建议按需重建并做冒烟复测。
 
 ## 组合诊断
 
 - 断开 Wi-Fi 后冷启动。从欢迎页进入书架，打开《小狐狸的雨伞》，读完六页并再读。确认 DEMO 标签一直可见。
 - 停在同一页，通过串口执行 `audio init`，等 `audio status` 显示空闲。使用经同意的成人声音录制。依次用 `audio record`、`audio stop`、`audio replay`、`audio clear`。用 `audio tone` 对照功放输出。录音或回放期间翻页，核对串口的 `page changed, release`、听感、无旧录音回放。需要再次录放时重新执行 `audio init`。
 - 用户确认 PC 的私网 IPv4、2.4 GHz 网络和防火墙后，用该 IP 生成测试服务证书的 SAN，并将同轮公开 CA 传给 `-DemoCa`。启动 Mock 后在设备串口执行 `join`，等 `status` 显示 `clock=SYNCED`。用 `shelf https://PC_IP:8766`，再用 `detail https://PC_IP:8766 VERSION`，以实际地址和 shelf 的版本号替换占位符。将 `H08_SLOW` 加在命令末尾验证延时和取消。断网时持续阅读，用 `leave`、`join` 后发新 GET。完成后撤销临时放行。
-- 串口记录启动、图片加载、录放、IP、请求、取消和释放后的堆与任务栈数据。记录真实轮次和用时。当前只有代码预算及主机、构建数据，板上听感、无线、内存和长期时序待测试。
+- 串口记录启动、图片加载、录放、IP、请求、取消和释放后的堆与任务栈数据。记录真实轮次和用时。本轮已记录 DEMO_COMBINED 的启动、录放、翻页释放和堆栈数据；完整原始串口文件和照片未留档，板上听感、无线长期时序和组合负载仍需复测。
 
 正式服务联动为 **BLOCKED_BY_BACKEND**。

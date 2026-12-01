@@ -96,7 +96,35 @@ idf.py -C hardware/firmware/diagnostics/h12 -B "$buildRoot/build" -D "SDKCONFIG=
 
 本机构建目录为 `D:/zhiya-hardware-workspace/temp/h12-media-pre-fix-20261201/build`。`zhiya_h12_media_pre.bin` 的 SHA-256 为 `bb258d3c1b1a36b00a026943d31b92ef13a955f0a1ab5b88ee38e2a03aa068e6`。
 
-诊断仅驱动 Flash 替身和串口输出。最小实板验收先确认版本 2 两页的 RGB565 尺寸和校验值，观察一次缺图占位和一次请求中切页。接入产品 UI 后验证两页都居中、缺图仍有正文、迟到图未覆盖新页以及旧图租约释放。至少记录一次 PSRAM 最大可分配块及工作任务栈余量。实板烧录、显示、组合模式运行时内存及音频负载均为 `NOT_TESTED`。
+诊断仅驱动 Flash 替身和串口输出。2026-12-01 已用提交 `6569649` 的镜像完成一次串口诊断实板验收，核心解码、等比缩放、缺图占位、加载期间取消、资源释放和 PSRAM 通过；屏幕图片显示、真实 HTTPS 图片、产品 UI 接入和组合负载仍为 `NOT_TESTED`。证据与限制见[阶段性实板验收报告](hardware-board-acceptance.md)。
+
+## 实板验收（2026-12-01，Flash Mock 串口诊断）
+
+板卡 ESP32-S3-Touch-LCD-4.3C N16R8，ESP-IDF v5.5.5，4 MiB factory 分区。源码为提交 `6569649715c39e5ad78cc0390bd74106dd550ce6`，构建目录 `D:\zhiya-hardware-workspace\temp\h12-media-pre-fix-20261201\build`。应用 `zhiya_h12_media_pre.bin` 为 275,712 B，SHA-256 `bb258d3c1b1a36b00a026943d31b92ef13a955f0a1ab5b88ee38e2a03aa068e6`；ELF SHA-256 为 `0aa2b95925671f3f71113b59208b5d8fd293f78c3f7110e0a3601f7134974dcd`，启动 ELF 前缀 `0aa2b9592` 与核对值一致。`esptool image_info` 显示 `Checksum: 42 (valid)`、`Validation Hash: ... (valid)`，Flash 写入校验全部通过。
+
+```text
+page=1 RGB565=400x300 checksum=5ec2b259
+page=2 RGB565=176x132 checksum=996fb3f0
+JPEG worker stack_free=2832
+H12-PRE PASS first=1 missing=1 cancel_in_flight=1 second=1 released=1 psram=1 largest=8257536
+```
+
+| 项目 | 结果 | 说明 |
+| --- | --- | --- |
+| 第一页 JPEG 解码 | PASS | 400×300，校验和 `5ec2b259` |
+| 第二页 JPEG 解码及等比缩放 | PASS | 176×132，校验和 `996fb3f0` |
+| 缺图占位 | PASS | `missing=1` |
+| 加载期间取消 | PASS | `cancel_in_flight=1` |
+| 图片资源释放 | PASS | `released=1`，PSRAM 恢复 |
+| PSRAM 初始化 | PASS | 最大可分配块 8,257,536 B |
+| JPEG 任务栈 | 正常 | 剩余 2,832 B |
+| 实际屏幕图片显示 | NOT_TESTED | 本轮只有串口诊断 |
+| 真实 HTTPS 图片下载 | NOT_TESTED | 网络适配未接入 |
+| 产品 UI 接入 | 未完成 | 仅独立诊断工程引用该组件 |
+| 组合负载 | NOT_TESTED | 未与音频、网络并发验证 |
+| 正式设备媒体权限 | BLOCKED_BY_BACKEND | 依赖 H09/H10 与 API-024 评审 |
+
+证据限制：本轮为独立 Flash Mock 串口诊断，未提供烧录前完整 BIN/ELF 哈希核对输出；屏幕显示和真实传输不能据此判定通过。
 
 ## 正式 H12 仍待后端
 

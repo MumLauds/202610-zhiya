@@ -2,6 +2,8 @@
 
 记录日期为 2026-12-01。任务采用课程项目的轻量化验收，覆盖核心阅读、录放及网络功能。板卡为 Waveshare ESP32-S3-Touch-LCD-4.3C N16R8（SKU 33799），主机为 Windows、ESP-IDF v5.5.5，显示使用 LVGL 9.2.0。证据来自硬件负责人交接的实板日志摘录及现场操作反馈。独立固件的大小和哈希此前已从原构建目录核对；H07 合并候选只做定向实板复测，未重新构建或核对镜像哈希；H08 HTTPS 候选使用独立构建目录，BIN/ELF 哈希已由负责人核对，Flash 写入校验通过。未收集到完整原始串口文件和照片。主机测试另行报告。
 
+同一天还完成 DEMO_COMBINED、DEMO_PRODUCT_UI 和 H12-PRE 串口诊断三套镜像的实板验收，均由硬件负责人现场操作或反馈。三套镜像的 BIN/ELF 大小和 SHA-256 已在本地构建目录和构建记录中复核；烧录前完整哈希核对输出、完整原始串口文件和照片仍未提供。
+
 ## 固件标识
 
 | 固件 | 实测提交 | 应用大小 | BIN SHA-256 |
@@ -12,8 +14,13 @@
 | H07 合并候选 H02 / H06_SINGLE / H07 | `52e18b424e8a27db6cbf2a1696cfacc445aa5edd` | 见 PR #93 构建记录 | 本轮未保留 BIN 哈希 |
 | H08 修复版 | `2e4bb9f9bb47be5aac5064a97582adcf55daeb42` | 1,265,616 B | `e35ba425ea6c2742c138dc0f141b7064bd928ea2e0a56b432e7abd3e75e6d063` |
 | H08 HTTPS 实板候选 | `2e4bb9f9bb47be5aac5064a97582adcf55daeb42` | 1,265,616 B | `064ec96b194371db304dff02d52220ed4f130b85eb074954c63dc96352997e65` |
+| DEMO_COMBINED 组合 | `204d288f9e8783a04eb9234ee2e3767698732bbd` | 1,579,680 B | `6f6296f9810450d0b2691cfc11fe7b3d1100882fb20e51dff92f855160a6b6c9` |
+| DEMO_PRODUCT_UI 产品化 | `86c2d27bcf5a1a15a6065774b0ab17dc70900a20` | 1,758,496 B | `0d31383233dbe4ff88980d5e6f95f297bc8d34e6fe15947c372768211a0d2fbc` |
+| H12-PRE 诊断 | `6569649715c39e5ad78cc0390bd74106dd550ce6` | 275,712 B | `bb258d3c1b1a36b00a026943d31b92ef13a955f0a1ab5b88ee38e2a03aa068e6` |
 
 H08 修复版 ELF SHA-256 为 `1d2dfa12b93f0ad0affd1ca0614a0a1b1df1943404c281eb5f3879ae999df497`。原镜像 `0a3ec84` 的 ELF SHA-256 前缀为 `cb2da90d6`。
+
+DEMO_COMBINED 的 ELF SHA-256 为 `4bacd6bbb2232842c2e6827402064d2646291c4cec68af10c503f9b668a4e51e`，启动 ELF 前缀 `4bacd6bbb` 与核对值一致，构建目录为 `D:\zhiya-hardware-workspace\temp\h08-https-47fdef2a\integration-demo\DEMO_COMBINED\build`。DEMO_PRODUCT_UI 的 ELF SHA-256 为 `e0e3f12cbe1c1627a5ef75a30650b66ed6a7980997546214bd0de24bd8277357`，启动前缀 `e0e3f12cb` 一致，构建目录为 `D:\zhiya-hardware-workspace\temp\product-86c2d27\DEMO_PRODUCT_UI\build`。H12-PRE 的 ELF SHA-256 为 `0aa2b95925671f3f71113b59208b5d8fd293f78c3f7110e0a3601f7134974dcd`，启动前缀 `0aa2b9592` 一致，构建目录为 `D:\zhiya-hardware-workspace\temp\h12-media-pre-fix-20261201\build`，应用文件为 `zhiya_h12_media_pre.bin`。
 
 H08 HTTPS 实板候选与修复版源码相同，但为另一次独立构建，构建目录 `D:\zhiya-hardware-workspace\temp\h08-https-47fdef2a\build`。其 ELF SHA-256 为 `e750440bebcdb7e52eb0edac7180a618902e682f533388cef0f70a88a0020cd7`，启动 ELF 前缀 `e750440be` 与核对值一致；BIN/ELF 哈希已由负责人实际核对，Flash 写入校验全部通过。
 
@@ -36,6 +43,14 @@ H07 合并候选把 H02 默认界面、H06 单本阅读和 H07 音频诊断合�
 | H08 HTTP 书架、详情及认证异常 | PASS | 200、200、401 的串口响应摘要 |
 | H08 可信 HTTPS 书架、详情、不同 CA 拒绝、恢复可信证书及热点关闭重开后的自动恢复 | PASS | 2026-12-01 现场操作与串口响应摘要；完整断网事件轨迹未留档 |
 | H08 可选 POST 504 实板测试 | NOT_TESTED | 保留既有主机测试证据，本轮未做实板 504 |
+| DEMO_COMBINED 启动、I05 离线阅读、I06 录放、播放中翻页及释放 | PASS | 2026-12-01 负责人现场操作与串口摘要 |
+| DEMO_COMBINED I07 Wi-Fi、HTTPS 请求与阅读协同 | PASS | 负责人实际操作反馈，未单独保留完整串口日志 |
+| DEMO_COMBINED I08 异常断网降级 | NOT_TESTED | 本轮未专项验证 |
+| DEMO_PRODUCT_UI 启动、首页、中文字体、封面、六页阅读及再读 | PASS | 2026-12-01 负责人现场操作 |
+| DEMO_PRODUCT_UI 触摸录放、翻页停止播放、设备状态与绑定入口 | PASS | 负责人现场反馈；绑定页为占位功能 |
+| DEMO_PRODUCT_UI 阅读小结、联网状态实时显示、请求期间翻页 | NOT_TESTED | 未单独确认 |
+| H12-PRE 诊断 JPEG 解码、等比缩放、占位、取消、释放及 PSRAM | PASS | 独立 Flash Mock 串口诊断摘要 |
+| H12-PRE 屏幕图片显示、真实 HTTPS 图片、产品 UI 接入、组合负载 | NOT_TESTED | 本轮仅有串口诊断 |
 | 正式设备授权与业务联调 | BLOCKED_BY_BACKEND | 依赖 H09/H10 的团队评审与后端关口 |
 | 长时间压力与长期内存趋势 | SKIP | 本轮按课程项目轻量化标准省略 |
 
@@ -89,12 +104,104 @@ H07 合并候选把 H02 默认界面、H06 单本阅读和 H07 音频诊断合�
 
 内存与稳定性：`sys_evt` 配置 4096 B，实际分配 4608 B，最小剩余栈 1472 B；网络任务最小已观测剩余栈 2240 B。PSRAM 在请求前和结束时均为 7,616,520 B；内部堆初始 102,887 B、最终 102,479 B、历史最低 39,828 B；DMA 堆历史最低 32,040 B。本轮未观察到异常重启、栈溢出或明显持续性资源泄漏。长期压力测试为 SKIP，结果为短程采样。
 
-## 组合固件验收预留
+### DEMO_COMBINED 组合固件
 
-各独立固件的 PASS 对应上表指定镜像。H07 合并候选已完成 H02、H06_SINGLE 和 H07 三种共用启动入口模式的定向实板验收，均为 PASS；H06_THREE 及候选上的触摸/音频专项统计未复测。H08 独立固件的可信 HTTPS、不同 CA 拒绝、恢复可信证书及热点重开自动恢复已完成定向实板验收；`integration/hw-demo` 的 DEMO_COMBINED、主动录放联动、切页停止音频、组合 TLS、异常断网恢复和资源生命周期仍等待定向实板验证；集成构建及主机回归属于独立证据，发布状态待记录。
+2026-12-01 对 `integration/hw-demo` 提交 `204d288` 的 DEMO_COMBINED 镜像做轻量化实板验收，板卡和 ESP-IDF 同上。该镜像来自 `D:\zhiya-hardware-workspace\temp\h08-https-47fdef2a\integration-demo\DEMO_COMBINED\build`，Flash 写入校验全部通过，启动 ELF 前缀与构建记录一致。
+
+| 用例 | 结果 | 说明 |
+| --- | --- | --- |
+| I05 组合离线阅读 | PASS | 六页绘本、触摸翻页、结束及再次阅读正常 |
+| I06 音频初始化与测试音 | PASS | 板载音频初始化正常，测试音可闻 |
+| I06 人声录音及回放 | PASS（近距离） | 距麦克风约 10–15 cm 重录后可听到人声 |
+| I06 播放期间翻页 | PASS | 串口记录 `cancelled=1`、`error=ESP_OK` |
+| I06 翻页自动停止并释放 | PASS | `page changed, release=ESP_OK`，释放后 PSRAM 恢复至 7,374,968 B |
+| I07 Wi-Fi、HTTPS 与阅读协同 | PASS | 负责人实际操作反馈 |
+| I07 异常断网降级 | NOT_TESTED | 本轮未做专项验证 |
+| I08 长期压力 | SKIP | 本轮按轻量化标准省略 |
+
+首次录音幅度明显偏低：录音长度 240,000 samples（15 s），slot0 RMS=10、peak=127，slot1 RMS=11、peak=64，软件放大 16 倍，默认播放音量 20%，DAC 配置 -18 dB，mute=0，最终播放 RMS=34。负责人确认测试音正常；约 10–15 cm 距离重录后确认人声可以听见。**不能据此宣称正常使用距离下的听感已经解决**，已登记为 P1。音频任务剩余栈为 1,548 B。
+
+证据限制：I07 依据负责人反馈，未单独保留完整串口日志；该镜像源码为 `204d288`，早于 `#98` 和 `#124`，不代表最新集成分支；未提供烧录前完整 BIN/ELF 哈希核对输出。
+
+### DEMO_PRODUCT_UI 产品化 UI
+
+2026-12-01 对提交 `86c2d27` 的 DEMO_PRODUCT_UI 镜像完成离线与联网实板验收。镜像大小、BIN/ELF 哈希和配置见“固件标识”表与构建记录；构建配置包含 `sys_evt` 4096 B、栈溢出 canary、mbedTLS 外部内存分配及时间校验、`ZHIYA_CONFIGURED_PRODUCT_UI=ON`、H08 测试 CA 和 4 MiB factory 分区。
+
+| 项目 | 结果 | 说明 |
+| --- | --- | --- |
+| 启动及产品化首页 | PASS | 冷启动进入产品化首页 |
+| 中文字体、绘本封面和图文显示 | PASS | 现场显示正常 |
+| 六页绘本完整阅读及重复阅读 | PASS | 完成两轮 |
+| 触摸控制录音及播放 | PASS | 负责人现场反馈，近距离人声可闻 |
+| 翻页停止播放 | PASS | 负责人现场反馈 |
+| 设备状态页面及绑定入口 | PASS | 负责人现场反馈；绑定页为占位 |
+| 阅读小结专项检查 | NOT_TESTED | 未单独确认 |
+| 联网状态实时显示、请求期间翻页 | NOT_TESTED | 未单独获得明确确认 |
+| 真实设备绑定 | BLOCKED_BY_BACKEND | 依赖 H09/H10 |
+| 长期压力 | SKIP | 本轮省略 |
+
+阅读性能：完成两轮六页阅读，JPEG 解码约 162–187 ms，页面图片就绪 241 ms，JPEG 工作任务剩余栈 1,064 B。两轮结束后的资源余量均为 PSRAM 7,616,636 B、内部堆 151,723 B、DMA 堆 143,935 B。
+
+HTTPS 实板：Wi-Fi `ESP_OK`、SNTP `SYNCED`、书架请求 OK/HTTP 200、响应 16,398 B、耗时 1,415 ms、attempts=1、tls=0、`cert_flags=0x0`，DTO 解析 20 本绘本；`sys_evt` 最小剩余栈 1,608 B，网络任务剩余栈 2,288 B。请求结束后 PSRAM 7,616,520 B、内部堆 82,947 B、DMA 堆 75,195 B。历史最低余量为 PSRAM 7,374,968 B、内部堆 29,388 B、DMA 堆 21,600 B；未观察到异常重启或内存分配失败。
+
+证据限制：触摸录放及部分界面依据负责人现场反馈，未保留完整串口日志；联网状态实时显示和请求期间翻页未单独确认；阅读小结未单独确认；未提供烧录前完整哈希核对输出；未做长期压力测试；绑定页面为占位功能，不代表 H09/H10 已实现。
+
+### H12-PRE 独立串口诊断
+
+2026-12-01 对提交 `6569649` 的 H12-PRE 独立诊断镜像完成 Flash Mock 串口验收，应用为 `zhiya_h12_media_pre.bin`（275,712 B），ESP-IDF v5.5.5，4 MiB factory 分区。镜像校验和与内部校验哈希均有效，启动 ELF 前缀与构建记录一致。
+
+```text
+page=1 RGB565=400x300 checksum=5ec2b259
+page=2 RGB565=176x132 checksum=996fb3f0
+JPEG worker stack_free=2832
+H12-PRE PASS first=1 missing=1 cancel_in_flight=1 second=1 released=1 psram=1 largest=8257536
+```
+
+| 项目 | 结果 | 说明 |
+| --- | --- | --- |
+| 第一页 JPEG 解码 | PASS | 400×300，校验和 `5ec2b259` |
+| 第二页 JPEG 解码及等比缩放 | PASS | 输出 176×132，校验和 `996fb3f0` |
+| 缺图占位 | PASS | `missing=1` |
+| 加载期间取消 | PASS | `cancel_in_flight=1` |
+| 图片资源释放 | PASS | `released=1`，PSRAM 恢复 |
+| PSRAM 与 JPEG 任务栈 | PASS | 最大可分配块 8,257,536 B，任务栈剩余 2,832 B |
+| 实际屏幕图片显示 | NOT_TESTED | 本轮只有串口诊断 |
+| 真实 HTTPS 图片下载 | NOT_TESTED | 网络适配未接入 |
+| 产品 UI 媒体组件接入 | 未完成 | 仅诊断工程引用该组件 |
+| 组合负载 | NOT_TESTED | 未与音频、网络并发验证 |
+| 正式设备媒体权限 | BLOCKED_BY_BACKEND | 依赖 H09/H10 与 API-024 评审 |
+
+证据限制：本轮为独立 Flash Mock 串口诊断，未提供烧录前完整 BIN/ELF 哈希核对输出；屏幕显示和真实传输不能据此判定通过。
+
+## 组合与产品化镜像结论
+
+各独立固件的 PASS 只对应“固件标识”表中指定镜像。2026-12-01 的三套镜像状态如下：
+
+- DEMO_COMBINED `204d288`：I05、I06（近距离人声）、I07 PASS，I08 SKIP，异常断网降级 NOT_TESTED。该镜像早于 `#98` 和 `#124`，不是最新集成分支。
+- DEMO_PRODUCT_UI `86c2d27`：启动、首页、字体、封面、六页阅读及再读、触摸录放、翻页停止、设备状态 PASS；阅读小结、联网状态实时显示和请求期间翻页 NOT_TESTED；长期压力 SKIP；真实绑定 BLOCKED_BY_BACKEND。
+- H12-PRE `6569649`：核心解码、缩放、占位、取消、释放和 PSRAM 诊断 PASS；屏幕显示、真实 HTTPS、产品 UI 接入和组合负载 NOT_TESTED。
+
+合并后的 `integration/hw-demo`（`b4a5f68`，含 `#124` 与 `#125`）尚未重新构建这三套镜像。产品 UI 的固件源码与 `86c2d27` 一致（合并只新增了未被引用的 H12 组件），但 DEMO_COMBINED 自 `204d288` 起经过 `#98` 及组合启动入口改动，建议对合并基线做一次按需重建和 I05–I07 冒烟复测后再作为发布候选。
+
+## 遗留问题登记（2026-12-01）
+
+本轮只登记，不开发修复。
+
+| 级别 | 问题 | 影响与后续 |
+| --- | --- | --- |
+| P1 | 组合固件正常使用距离录音音量偏低 | 需优化麦克风增益、输入通道和听感；当前仅近距离可听 |
+| P1 | 产品 UI 联网时内部堆最低 29,388 B、DMA 堆最低 21,600 B | 图片解码与 AI 语音接入前需控制并发资源占用 |
+| P1 | H12-PRE 未接入产品 UI，也未做真实 HTTPS 图片传输 | 正式 H12 依赖 H09/H10 与 API-024 权限评审 |
+| P2 | 产品 UI 联网状态实时更新及联网期间翻页未单独确认 | 需定向复测 |
+| P2 | 组合固件异常断网降级未专项验证 | 需按 H08 断网流程补测 |
+| P2 | TLS 证书失败时 `cert_flags` 诊断信息不完整 | 诊断字段不足，不影响已记录的证书拒绝结论 |
+| P2 | I2C 上拉电阻警告仍存在 | 目前未观察到初始化失败，保留观察 |
+| P2 | 产品 UI 可继续美化 | 增强知芽角色表现及儿童交互亲和力 |
 
 ## 索引
 
 - H06 [PR #98](https://github.com/MumLauds/202610-zhiya/pull/98) · [设计](h06-reader-design.md) · [构建与实板指南](h06-bringup.md)
 - H07 [PR #93](https://github.com/MumLauds/202610-zhiya/pull/93) · [设计](https://github.com/MumLauds/202610-zhiya/blob/feat/hw-audio/hardware/docs/audio-design.md) · [构建与实板指南](https://github.com/MumLauds/202610-zhiya/blob/feat/hw-audio/hardware/docs/audio-bringup.md)
 - H08 [PR #99](https://github.com/MumLauds/202610-zhiya/pull/99) · [设计](https://github.com/MumLauds/202610-zhiya/blob/feat/hw-network/hardware/docs/h08-network-design.md) · [构建与实板指南](https://github.com/MumLauds/202610-zhiya/blob/feat/hw-network/hardware/docs/h08-bringup.md)
+- 产品化 UI [PR #125](https://github.com/MumLauds/202610-zhiya/pull/125) · [界面规格与验收](product-ui.md)
+- H12-PRE [PR #124](https://github.com/MumLauds/202610-zhiya/pull/124) · [有界媒体预开发与诊断](h12-media-predevelopment.md)
