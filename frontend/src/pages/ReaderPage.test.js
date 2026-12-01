@@ -1154,20 +1154,6 @@ describe('reader state and visual progress', () => {
 })
 
 describe('guided reading interactions', () => {
-  it('preserves the child answer when cancelling a separate story question', async () => {
-    render({ askQuestion: vi.fn() })
-    const editor = wrapper.get('.reader-answer textarea')
-    await editor.setValue('这是孩子的回答。')
-    await button('问问芽芽').trigger('click')
-    const dialog = wrapper.get('[role="dialog"]')
-    expect(dialog.get('textarea').element.value).toBe('')
-    await dialog.get('textarea').setValue('这是给芽芽的问题。')
-    await dialog.get('.modal-close').trigger('click')
-    expect(editor.element.value).toBe('这是孩子的回答。')
-    expect(wrapper.props('submitAnswer')).not.toHaveBeenCalled()
-    expect(wrapper.props('askQuestion')).not.toHaveBeenCalled()
-  })
-
   it('plays the saved Agent reply and detaches the avatar from audio after playback', async () => {
     const answer = { eventType: 'ANSWER', pageNumber: 1, interactionEventId: 44, revision: 2,
       replyText: '一起听一听雨声。', agentReceipt: { version: '2.0', action: 'RESPOND' } }
@@ -1186,23 +1172,21 @@ describe('guided reading interactions', () => {
     expect(button('播放芽芽的回应')).toBeUndefined()
   })
 
-  it('submits a guardian-confirmed question separately and plays only its saved event', async () => {
+  it('submits a story question from the shared composer and plays its saved event', async () => {
     const askQuestion = vi.fn().mockResolvedValue(true)
     const submitAnswer = vi.fn()
     render({ askQuestion, submitAnswer })
     const editor = wrapper.get('.reader-answer textarea')
-    await editor.setValue('本页回答草稿。')
-    await button('问问芽芽').trigger('click')
-    await wrapper.get('[role="dialog"] textarea').setValue(' 谁拿着伞？ ')
-    await button('确认文字').trigger('click')
+    expect(button('问问芽芽')).toBeUndefined()
+    await editor.setValue(' 谁拿着伞？ ')
     expect(askQuestion).not.toHaveBeenCalled()
-    await button('提交问题').trigger('click')
+    await wrapper.get('.reader-answer').trigger('submit')
     await flushPromises()
     expect(askQuestion).toHaveBeenCalledWith('谁拿着伞？')
     expect(submitAnswer).not.toHaveBeenCalled()
     const answer = { eventType: 'ASK', pageNumber: 1, outputText: '小狐狸举着伞。', interactionEventId: 19, revision: 2 }
     await wrapper.setProps({ session: { ...initialSession, revision: 2 }, events: [questionEvent, answer] })
-    expect(editor.element.value).toBe('本页回答草稿。')
+    expect(editor.element.value).toBe('')
     synthesize.mockResolvedValueOnce({ audioUrl: '/api/v1/media/audio-test' })
     await button('播放故事回答').trigger('click')
     await flushPromises()

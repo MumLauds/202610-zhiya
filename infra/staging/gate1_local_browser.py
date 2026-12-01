@@ -107,6 +107,7 @@ def browser_checks(origin, client, profile, voice, wires):
         assert started.value.status == 201
         result["desktop"].append("create_start")
         expect(page.get_by_role("heading", name="和芽芽聊聊")).to_be_visible()
+        expect(page.get_by_role("button", name="问问芽芽", exact=True)).to_have_count(0)
         opening = page.locator(".reader-conversation-opening p")
         expect(opening).to_be_visible()
         for width, height in ((1440, 900), (1366, 768), (1280, 800)):

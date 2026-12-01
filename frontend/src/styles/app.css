@@ -1671,7 +1671,6 @@
       background: var(--paper);
       box-shadow: 0 30px 90px rgba(24, 30, 24, .32);
     }
-    .modal-card.voice-card { width: min(100%, 460px); background: var(--cream); }
     .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
     .modal-head h2 { margin: 0; font-family: var(--font-story); font-size: 26px; line-height: 34px; }
     .modal-head p { margin: 5px 0 0; color: var(--muted); font-size: 10px; line-height: 17px; }
@@ -1689,16 +1688,9 @@
     .voice-progress span { flex: 1; padding: 7px 4px; border: 1px solid #d6cec2; border-radius: 999px; color: var(--muted); font-size: 9px; text-align: center; }
     .voice-progress span.active { color: var(--brown); border-color: var(--gold); background: #fff5df; }
     .voice-progress span.done { color: var(--leaf); border-color: #b9c9b4; background: var(--leaf-pale); }
-    .voice-center { text-align: center; }
     .mic-button { width: 88px; height: 88px; margin: 4px auto 17px; display: grid; place-items: center; border: 0; border-radius: 50%; color: #5f4317; background: var(--gold); box-shadow: 0 10px 22px rgba(170, 119, 41, .2); font-size: 34px; }
-    .voice-center h3 { margin: 0; font-family: var(--font-story); font-size: 20px; line-height: 28px; }
-    .voice-center p { max-width: 360px; margin: 8px auto 16px; color: var(--muted); font-size: 11px; line-height: 19px; }
     .voice-wait { min-height: 180px; display: grid; place-items: center; text-align: center; }
     .voice-error { margin-bottom: 14px; padding: 14px; border-radius: 12px; color: var(--danger); background: var(--danger-soft); font-size: 11px; line-height: 19px; }
-    .transcript-box { padding: 15px; border: 1px solid #e3d7c6; border-radius: 13px; background: var(--paper); }
-    .transcript-box label { display: flex; justify-content: space-between; gap: 10px; color: var(--brown); font-size: 11px; font-weight: 600; }
-    .transcript-box label span { color: var(--muted); font-weight: 400; }
-    .transcript-box textarea { width: 100%; min-height: 100px; margin-top: 10px; padding: 10px; border: 1px solid #ded2c2; border-radius: 8px; resize: vertical; color: var(--ink); background: var(--paper); font-size: 14px; line-height: 23px; }
     .answer-card { margin-top: 12px; padding: 16px; border-radius: 13px; background: var(--leaf-pale); }
     .answer-card strong { display: block; color: var(--leaf); font-size: 11px; }
     .answer-card p { margin: 8px 0 0; font-family: var(--font-story); font-size: 14px; line-height: 24px; }
@@ -1904,7 +1896,6 @@
     .child-card.active { border-color: #9bb791; box-shadow: 0 0 0 3px rgba(120, 158, 109, .12); }
     .child-avatar { width: 62px; height: 62px; display: grid; place-items: center; border-radius: 50%; color: var(--leaf); background: var(--leaf-pale); font-family: var(--font-story); font-size: 26px; }
     .profile-form { display: grid; gap: 12px; }
-    .voice-center .mic-button.recording { color: #fff; background: var(--danger); }
     .child-handoff-page {
       min-height: 100vh;
       display: grid;
