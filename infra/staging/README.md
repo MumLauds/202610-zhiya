@@ -15,6 +15,18 @@ docker compose --env-file infra/staging/.env -f infra/staging/compose.yaml up -d
 
 使用专用空卷和合成输入。线上账号、凭证、数据卷、备份和模型配置均不得用于此环境。详见 [Staging 计划](../../docs/production-readiness/staging-plan.md) 和 [发布与回滚](../../docs/production-readiness/deployment-and-rollback.md)。
 
+## 候选版本失败后的回滚演练
+
+在有本机 Linux Docker、Compose、curl、jq 和 Python 的环境，从仓库根目录运行下列命令。演练复用 staging 已构建的前后端镜像，另外分配一个 Compose 项目、两个空卷、随机回环端口和临时 TLS 证书。
+
+```bash
+STAGING_ROLLBACK_REVISION=42bd04626979d3c93f36f8619e92072ca6fe654a bash infra/staging/smoke_ci.sh
+```
+
+家长在旧版本创建一条合成档案，原发布脚本备份 SQLite。候选镜像启动后，同一家长通过 HTTPS 创建第二条档案，其首页探针随后收到预设的 HTTP 503。演练检查发布脚本的退出状态、恢复的前后端镜像 ID、数据库文件身份、备份中只有第一条档案、旧 API 能读出两条档案并接收第三次写入，以及下次定时执行恢复旧发布回执。
+
+设置 `CUTOVER_EVIDENCE_DIR` 后还会保存机器可读的结果和恢复后首页的 Chrome 截图；此模式需要 OpenSSL 和 Google Chrome。CI 将两者上传为 `isolated-cutover-evidence`。时长覆盖候选切换、故障探测、旧版本恢复及上述核验，单位为秒。
+
 语音默认关闭。真实语音验收时，在独立主机的受限环境文件注入 `STAGING_SPEECH_API_KEY`，使用获准调用 `qwen3-asr-flash` 与 `qwen-audio-3.1-tts-flash` 的独立测试 Key。Agent 文本模型继续使用 `YAYA_AGENT2_API_KEY`。在北京语音测试空间的专属 Host 下，将 `STAGING_ASR_API_URL` 设置为 `/compatible-mode/v1/chat/completions`，将 `STAGING_TTS_API_URL` 设置为 `/api/v1/services/audio/tts/SpeechSynthesizer`。两项均填写完整 HTTPS URL。使用成人朗读的虚构绘本测试句验证录音、转写、确认提交与播放。[百炼 ASR](https://help.aliyun.com/zh/model-studio/qwen-asr-api-reference) · [百炼 TTS](https://help.aliyun.com/zh/model-studio/non-realtime-tts-user-guide)
 
 在 CI 或有 Docker Compose 的本机可执行 `bash infra/staging/smoke_ci.sh`。测试使用另一个 Compose 项目和独立卷，从构建一直验证到关闭和版本隔离。其北京工作空间和密钥值是合成占位符，运行时检查无需供应商调用。

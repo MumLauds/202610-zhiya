@@ -238,7 +238,7 @@ def _illustration_role_issue(
     return None
 
 
-def reserve_generation(request, payload, digest, image_settings: ImageSettings | None):
+def reserve_generation(request, payload, digest, image_settings: ImageSettings | None, *, queued=False):
     with authorized_db(request, write=True, guardian_only=True) as (db, principal, failure):
         if failure:
             return failure
@@ -247,6 +247,11 @@ def reserve_generation(request, payload, digest, image_settings: ImageSettings |
         source = source_session(db, owner, source_id) if source_id is not None else None
         if source_id is not None and source is None:
             return error(request, 404, "RESOURCE_NOT_FOUND", "可续写的原创亲子会话不可用")
+        if queued:
+            from app.services.workshop_jobs import existing_receipt
+            receipt = existing_receipt(db, request, owner, payload.clientRequestId, digest)
+            if receipt is not None:
+                return receipt
         replay = replay_execution(
             db, request, SCOPE, owner, payload.clientRequestId, digest, source_session_id=source_id,
         )
@@ -303,13 +308,23 @@ def reserve_generation(request, payload, digest, image_settings: ImageSettings |
         token = str(uuid4())
         now = int(time.time() * 1000)
         deadline = now + 65_000 + ((IMAGE_GENERATION_SECONDS + 5) * 1000 if image_settings else 0)
-        db.execute(
+        execution = db.execute(
             """INSERT INTO request_executions
                (owner_account_id, scope_type, scope_id, client_request_id, request_digest, status,
                 execution_token, started_at, deadline_at, source_reading_session_id)
                VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?)""",
-            (owner, SCOPE, owner, payload.clientRequestId, digest, token, now, deadline, source_id),
+            # A durable execution expires through individual step leases, not the legacy HTTP deadline.
+            (owner, SCOPE, owner, payload.clientRequestId, digest, token, now, MAX_ID if queued else deadline, source_id),
         )
+        if queued:
+            job = execution.lastrowid
+            art_mode = "AI" if image_settings else ("NOT_CONFIGURED" if payload.generateIllustrations else "TEMPLATE")
+            db.execute("""INSERT INTO workshop_generation_jobs
+                (id,guardian_session_id,request_id,phase,art_mode,payload_json,images_json,total_pages,
+                 decision_page,new_page_count) VALUES (?,?,?,'TEXT',?,?,?,?,?,?)""",
+                       (job, principal.auth_session_id, request.state.request_id, art_mode, payload.model_dump_json(exclude_none=True),
+                        json.dumps(new_images), total, decision, total-len(prefix)))
+            return existing_receipt(db, request, owner, payload.clientRequestId, digest)
         return owner, token, new_images, source, carried_pages, total, decision
 
 
@@ -363,6 +378,7 @@ async def generate_text(request, payload, source, carried_pages, total, decision
     with model_response_diagnostics(request.state.request_id, inspect_content,
                                     content_safety_passed=None, image_scene_copies_page=None,
                                     requested_character_count=len(payload.characters or []), **expected) as diagnostics:
+        request.state.workshop_usage = diagnostics
         async with asyncio.timeout(WORKSHOP_TEXT_TIMEOUT_SECONDS):
             result = await adapter.generate(ModelGenerateRequest(
                 system_prompt=prompt,
@@ -631,6 +647,41 @@ def get_review_draft(request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
 
 @router.post("/story-generations", status_code=201)
 async def generate_story(payload: StoryCreationSpec, request: Request):
+    return await _generate_story(payload, request)
+
+
+@router.post("/story-generation-jobs", status_code=202)
+async def enqueue_story(payload: StoryCreationSpec, request: Request):
+    return await _generate_story(payload, request, queued=True)
+
+
+@router.get("/story-generation-jobs")
+def list_generation_jobs(request: Request, page: int = Query(default=1, ge=1, le=MAX_ID)):
+    from app.services import workshop_jobs as jobs
+    with authorized_db(request, guardian_only=True) as (db, principal, failure):
+        if failure:
+            return failure
+        rows = db.execute(f"""SELECT {jobs.PUBLIC} {jobs.JOIN} WHERE e.owner_account_id=?
+                          ORDER BY j.id DESC LIMIT 13 OFFSET ?""", (principal.guardian_id, (page-1)*12)).fetchall()
+        return {"data": {"items": [jobs.summary(row) for row in rows[:12]], "hasMore": len(rows)>12},
+                "requestId": request.state.request_id}
+
+
+@router.get("/story-generation-jobs/{job_id}")
+def get_generation_job(request: Request, job_id: int = Path(ge=1, le=MAX_ID)):
+    from app.services import workshop_jobs as jobs
+    with authorized_db(request, guardian_only=True) as (db, principal, failure):
+        if failure:
+            return failure
+        row = db.execute(f"""SELECT {jobs.PUBLIC},e.response_body,e.response_status {jobs.JOIN}
+                         WHERE j.id=? AND e.owner_account_id=?""",
+                         (job_id, principal.guardian_id)).fetchone()
+        if row is None:
+            return error(request, 404, "RESOURCE_NOT_FOUND", "生成任务不可用")
+        return jobs.job_receipt(db, request, row)
+
+
+async def _generate_story(payload, request, *, queued=False):
     image_settings = image_generation_settings() if payload.generateIllustrations else None
     # Preserve previously recorded keys for requests that use template illustrations.
     excluded = {field for field in ("creativeBrief", "tone", "length") if getattr(payload, field) is None}
@@ -640,7 +691,10 @@ async def generate_story(payload: StoryCreationSpec, request: Request):
         excluded.add("generateIllustrations")
     digest = request_digest(PATH, payload.model_dump(exclude=excluded))
     try:
-        reserved = reserve_generation(request, payload, digest, image_settings)
+        if queued:
+            reserved = await asyncio.to_thread(reserve_generation, request, payload, digest, image_settings, queued=True)
+        else:
+            reserved = reserve_generation(request, payload, digest, image_settings)
     except MediaDependencyError:
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "绘本媒体暂不可用", retryable=True)
     except sqlite3.Error:

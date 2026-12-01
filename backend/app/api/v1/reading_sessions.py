@@ -120,7 +120,7 @@ class ModeSettings(BaseModel):
 def current_question(db: sqlite3.Connection, session: sqlite3.Row, *, after_id: int = 0,
                      before_id: int = MAX_ID + 1) -> sqlite3.Row | None:
     questions = db.execute(
-        """SELECT id, event_type, output_text, response_json FROM interaction_events
+        """SELECT id, event_type, output_text, response_json, created_at FROM interaction_events
            WHERE session_id = ? AND version_id = ? AND page_no = ? AND id > ? AND id < ?
              AND (event_type = 'QUESTION' OR
                   (event_type = 'FEEDBACK' AND feedback IN ('UNDERSTOOD', 'NOT_UNDERSTOOD')))
@@ -151,7 +151,7 @@ def current_parent_question(
     question = current_question(db, session, after_id=arrival_id, before_id=before_id)
     # An answer without a follow-up does not replace an already-emitted question.
     followups = db.execute(
-        """SELECT id, event_type, output_text FROM interaction_events
+        """SELECT id, event_type, output_text, created_at FROM interaction_events
            WHERE session_id = ? AND version_id = ? AND page_no = ? AND id > ? AND id < ?
            AND event_type = 'ANSWER' AND result_status = 'SUCCESS' AND output_text IS NOT NULL
            ORDER BY id DESC""",
@@ -863,7 +863,9 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
             if payload.eventType == "ANSWER" and principal.role == "GUARDIAN" and row["mode"] == "PARENT_CHILD":
                 if yaya_db.pinned(db, session_id):
                     arrival = current_page_arrival_id(db, row)
-                    context = request.app.state.yaya_agent.reading_context(db, row, payload.inputText, arrival, parent_visit_questions(db, row, arrival))
+                    context = request.app.state.yaya_agent.reading_context(
+                        db, row, payload.inputText, arrival, parent_visit_questions(db, row, arrival),
+                        active_question=current_parent_question(db, row, arrival_id=arrival))
                     request.state.yaya_guardian = principal.guardian_id
                 else:
                     context = answer_context(db, row, payload.inputText)

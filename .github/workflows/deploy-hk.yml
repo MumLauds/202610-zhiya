@@ -99,11 +99,27 @@ jobs:
           python infra/hk/test_release.py
           python infra/hk/test_verify_public.py
           bash infra/hk/test_cutover.sh
+      - name: Provide Chinese glyphs for the restored-page screenshot
+        if: needs.plan.outputs.staging == 'true'
+        run: |
+          if [[ -z "$(fc-list :lang=zh-cn family)" ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fi
+          test -n "$(fc-list :lang=zh-cn family)"
       - name: Build and smoke test isolated Yaya staging
         if: needs.plan.outputs.staging == 'true'
         env:
           STAGING_ROLLBACK_REVISION: 42bd04626979d3c93f36f8619e92072ca6fe654a
+          CUTOVER_EVIDENCE_DIR: ${{ runner.temp }}/cutover-evidence
         run: bash infra/staging/smoke_ci.sh
+      - uses: actions/upload-artifact@v4
+        if: needs.plan.outputs.staging == 'true'
+        with:
+          name: isolated-cutover-evidence
+          path: ${{ runner.temp }}/cutover-evidence
+          if-no-files-found: error
+          retention-days: 7
 
   browser:
     name: CI-03 Browser

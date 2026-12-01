@@ -1,6 +1,8 @@
 <script setup>
+import ReadingHistoryGroups from '../src/components/ReadingHistoryGroups.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { ageLabels } from '../src/data/bookMetadata'
+import EmptyState from '../src/components/EmptyState.vue'
 import { countReadPages } from '../src/data/readingProgress'
 import { accountSections } from '../src/data/accountSections'
 import { mobileSignInUrl, parseMobileRoute } from '../src/data/mobileRoute'
@@ -78,6 +80,7 @@ const pageSize = 20
 let accountCookie = ''
 let accountScope
 const workshopAccountRequest = shallowRef(null)
+const historyRequest = shallowRef(null)
 let historyGeneration = 0
 const liveFilteredBooks = computed(() => liveBooks.value.filter((book) =>
   book.title.toLowerCase().includes(searchQuery.value.trim().toLowerCase())))
@@ -292,6 +295,8 @@ function syncAccount() {
   accountCookie = cookie
   accountScope = new AbortController()
   workshopAccountRequest.value = accountRequest(accountScope)
+  const scopedRequest = workshopAccountRequest.value
+  historyRequest.value = (path, options) => scopedRequest(`/api/v1${path}`, options)
   if (changed && (readerConfig.value || ['book', 'reader'].includes(parseMobileRoute(window.location.hash).name))) {
     goTo('#home')
   }
@@ -582,7 +587,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <label v-if="activeTab === 'library'" class="search-box"><span>⌕</span><input ref="searchInput" v-model="searchQuery" type="search" placeholder="搜索已加载的书名"></label>
         <p v-if="booksError" class="inline-error" role="alert">{{ booksError }}</p>
         <p v-if="booksPending" role="status">加载绘本中…</p>
-        <p v-else-if="!displayedBooks.length && !booksError">暂无可展示的绘本。</p>
+        <EmptyState v-else-if="!displayedBooks.length && !booksError" title="暂无可展示的绘本。" />
         <div class="library-phone-grid">
           <article v-for="book in displayedBooks" :key="book.storyVersionId">
             <button class="library-phone-card" type="button" :disabled="readerPending || !activeProfile" @click="startLive({ versionId: book.storyVersionId })">
@@ -627,8 +632,11 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       </template>
 
       <template v-else-if="activeTab === 'growth'">
-        <section class="inner-page-head"><div><p class="eyebrow">成长记录</p><h1>每一次共读</h1></div><span>{{ recordCount }} 条</span></section>
+        <section class="inner-page-head"><div><p class="eyebrow">成长记录</p><h1>每一次共读</h1></div><span v-if="mode === 'demo'">{{ recordCount }} 条</span></section>
         <template v-if="mode === 'live'">
+          <ReadingHistoryGroups v-if="historyRequest" :profiles="profiles" :active-profile-id="childProfileId"
+            :request="historyRequest" @open="s => startLive({ restoreId: s.readingSessionId })" />
+          <details><summary>按会话查看家庭阅读记录</summary>
           <p v-if="historyError" class="inline-error" role="alert">{{ historyError }}</p>
           <p v-if="historyPending" role="status">加载阅读记录中…</p>
           <div v-if="liveRecords.length" class="record-list">
@@ -644,6 +652,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
           <p v-else-if="!historyPending && !historyError">还没有阅读记录。</p>
           <p v-if="readerPending" role="status">加载阅读内容…</p>
           <button v-if="moreHistory && !historyPending" class="button button-ghost" type="button" @click="loadHistory">{{ historyError ? '重试' : '加载更多记录' }}</button>
+          </details>
         </template>
         <div v-else-if="demoRecords.length" class="record-list"><article v-for="record in demoRecords" :key="record.id" class="record-card"><img :src="record.cover" :alt="record.title"><div><strong>{{ record.title }}</strong><span>{{ record.date }} · {{ record.pages }} 页 · rev {{ record.revision }}</span><p>{{ record.summary || '本次没有可展示的小结内容。' }}</p></div></article></div>
         <div v-else class="empty-state"><span>叶</span><strong>还没有阅读记录</strong><p>完成一次阅读后，记录会出现在这里。</p><button class="button button-primary button-small" type="button" @click="selectTab('library')">去绘本馆</button></div>
@@ -669,7 +678,9 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             <img :src="book.cover" :alt="book.title"><strong>{{ book.title }}</strong><small>{{ book.age }} · {{ book.themes[0] }}</small>
           </button>
         </div>
-        <div v-else class="empty-state"><span>书</span><strong>书架还是空的</strong><p>在绘本详情页点击“加入书架”。</p><button class="button button-primary button-small" type="button" @click="selectTab('library')">去绘本馆</button></div>
+        <EmptyState v-else title="书架还是空的" description="在绘本详情页点击“加入书架”。" symbol="书">
+          <button class="button button-primary button-small" type="button" @click="selectTab('library')">去绘本馆</button>
+        </EmptyState>
       </template>
 
       <template v-else-if="activeTab === 'profile'">

@@ -82,7 +82,7 @@ def require_receipt(response, action):
     return data
 
 
-def browser_checks(origin, client, profile, voice, wires):
+def browser_checks(origin, client, profile, voice, wires, screenshots=None):
     result = {"desktop": [], "mobile": [], "voice": [], "browser_response_ms_local": []}
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", args=["--disable-background-networking"])
@@ -143,6 +143,8 @@ def browser_checks(origin, client, profile, voice, wires):
         type_answer("我们先休息一下。", "PAUSE", "先歇一会儿")
         type_answer("好了，我想聊聊小熊的帽子。", "RESPOND", REPLY)
         result["desktop"].append("multi_turn_listen_pause_resume")
+        if screenshots:
+            page.screenshot(path=screenshots / "desktop-reading.png")
 
         detail = client.get(origin + "/api/v1" + route).json()["data"]
         rev = detail["session"]["revision"]
@@ -244,6 +246,9 @@ def browser_checks(origin, client, profile, voice, wires):
         expect(handset.get_by_text("这本绘本暂不支持芽芽在线回应", exact=False).first).to_be_visible()
         result["mobile"].append("approved_original_local_fallback")
         result["mobile"].append("reader_interaction_listen_pause_resume_refresh")
+        if screenshots:
+            send.scroll_into_view_if_needed()
+            handset.screenshot(path=screenshots / "mobile-reading.png")
         next_button = handset.get_by_role("button", name=re.compile("下一页"))
         phone.set_offline(True)
         next_button.click()
@@ -272,7 +277,7 @@ def browser_checks(origin, client, profile, voice, wires):
     return result
 
 
-def launch(certificate_tool):
+def launch(certificate_tool, screenshots=None):
     with tempfile.TemporaryDirectory(prefix="gate1-synthetic-") as temp:
         path = Path(temp)
         db_path = path / "staging.sqlite3"
@@ -352,7 +357,7 @@ def launch(certificate_tool):
                         model_input_profiles=frozenset({(guardian, profile)}), ledger_secret="isolated-" * 5)
                     app.state.yaya_agent = YayaAgent(settings, gateway)
                     app.state.voice_gateway = voice
-                    result = browser_checks(origin, client, profile, voice, wires)
+                    result = browser_checks(origin, client, profile, voice, wires, screenshots)
             finally:
                 server.should_exit = True
                 worker.join(timeout=10)
@@ -368,7 +373,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--openssl", default="openssl")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--screenshots", type=Path, help="Directory for the two synthetic reading views")
     args = parser.parse_args()
-    measured = launch(args.openssl)
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
+    measured = launch(args.openssl, args.screenshots)
     args.output.write_text(json.dumps(measured, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(measured, ensure_ascii=False))

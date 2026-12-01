@@ -37,6 +37,8 @@ def select(paths):
             selected.update(("frontend", "browser"))
         elif path.startswith(("infra/hk/", "infra/staging/")):
             selected.update(("deploy", "staging"))
+            if path in {"infra/staging/dialogue_cases.py", "infra/staging/natural_conversation_probe.py"}:
+                selected.add("backend")
             if path in {
                 "infra/hk/Caddyfile", "infra/hk/Web.Dockerfile", "infra/staging/Caddyfile", "infra/staging/seed.py",
             }:

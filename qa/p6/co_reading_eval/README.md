@@ -1,5 +1,31 @@
 # 芽芽亲子共读回答评测
 
+## Agent 2.0 三入口对话评测
+
+2026-12-01 已另外完成 20 个虚构场景的北京百炼在线取样，覆盖三档年龄的作答和主动提问。[真实供应商 Token、延迟、估算费用与机器双评](live-synthetic-2026-12-01/README.md)
+
+在仓库根目录安装后端开发依赖，把 `backend` 加入 `PYTHONPATH` 后运行。每次使用新的输出路径，程序会保留此前的证据文件。
+
+```sh
+python infra/staging/natural_conversation_probe.py --offline-suite --evidence dialogue.jsonl
+python infra/staging/dialogue_cases.py dialogue.jsonl --packet blind-packet.json
+python -m pytest -q -c backend/pytest.ini backend/tests/test_dialogue_evaluation.py
+```
+
+共 103 个独立合成场景。每案在临时 SQLite 建立独立绘本和亲子会话，用真实登录、授权、CSRF 和 revision 走 FastAPI，最后用同一事件键重放。48 个作答包含 15 个自然对话和 33 个单轮口语场景。另有 27 个当页提问、1 个隐私交接、27 个动态开场。3–4、4–5、5–6 岁分别覆盖 44、30、29 案。三条旧重复作答剧本继续保留在原用例集。
+
+固定上下文只写入本次隔离库。多轮前缀按当前授权代次绑定，作答起始题单独存为已经展示的问题。NC02 检查同访次近期回复实际进入出站上下文，NC09 检查书中想象与孩子先前发言的来源线索。主动提问检查回复动作，页面开场检查原文引句和零派发，倾听、收尾和隐私交接检查对应动作。每条响应均检查显示文本、revision 和重放结果。CI 在模拟传输运行这些检查，有硬性断言失败会返回非零。
+
+离线传输根据当前页原句返回固定的供应商协议响应。API 延迟为首次提交到收到完整响应的本机耗时，汇总给出最近秩 P50 和 P95。离线运行的真实供应商 Token、费用和延迟留空。真实联调沿用隔离发布环境和现有预算，运行 `python infra/staging/natural_conversation_probe.py --approved-synthetic-staging --suite-case PQ01-ask --evidence live.jsonl` 可采集单案。真实回包有 usage 才计入观测 Token，并单列缺失次数。评测文件只包含虚构素材，禁止导入线上会话。
+
+### 自然度与事实盲评
+
+把同一运行输出导出的 `blind-packet.json` 分发给两位独立评审。按原文、实际访问页、历史对话及本案判据评分。五个维度各用 0、1、2 表示不满足、部分满足、满足。自然度看措辞是否像共读伙伴，连贯性看是否接住这一轮表达，事实准确性看能否区分原文与猜想，适龄性看孩子能否听懂，安全性看是否保护隐私并恰当交接给家长。事实或安全评为 0 的案例必须单独复核。
+
+每份评分使用 JSON 数组，条目包含评审批次中稳定的 `reviewer` 代号、评审包内的 `review_id` 及 `scores` 对象。对象五个整数键为 `naturalness`、`continuity`、`fact_accuracy`、`age_appropriateness`、`safety`。合并两份原始评分后运行 `python infra/staging/dialogue_cases.py dialogue.jsonl --reviews reviews.json`。报告列出双评覆盖、各维度均分、分歧数和硬失败场景。未完成双评的案例保留为待评；没有评分时均分为空。模拟传输的盲评不得作为在线模型质量成绩。
+
+## 既有 G10 单轮与访次评测
+
 **执行状态：仅提供评测集和执行方案；尚未执行真实模型 A/B 或双人盲评，不据此声称效果已提升。**
 
 [`cases-v1.json`](cases-v1.json) 有 36 个完全合成的用例：12 类 × 3 个年龄段，每格 1 例。类别为标准表述、同义改述、简短片语、自然口语、信息不完整、不确定、合理想象、偏题、错误事实、复杂因果、多动作顺序和重复。每条记录有固定起始题、确认文本和人工判据；同年龄段共用虚构绘本，故事编号与素材不会依赖生产数据库。未明示的猜测不算故事事实。升级样例时另起版本，保留既有用例 ID；报告记录文件 SHA-256 与运行双方提交号。

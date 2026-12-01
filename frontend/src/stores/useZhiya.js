@@ -69,6 +69,7 @@ function emptyWorkshopState() {
   return {
     draft: null,
     generationStatus: 'idle',
+    generationJob: null,
     reviewFromList: false,
     generationError: '',
     pendingGeneration: null,
@@ -686,8 +687,13 @@ async function runWorkshopGeneration(payload, checking = false) {
   state.workshop.pendingGeneration = payload
   state.workshop.generationStatus = checking ? 'checking' : 'running'
   state.workshop.generationError = ''
+  state.workshop.generationJob = null
   try {
-    const draft = await generateStory(payload)
+    const draft = await generateStory(payload, job => {
+      if (epoch !== authEpoch || request !== workshopRequest) return false
+      state.workshop.generationJob = job
+      return true
+    })
     if (epoch !== authEpoch || request !== workshopRequest) return false
     state.workshop.draft = draft
     state.workshop.approvedVersion = null

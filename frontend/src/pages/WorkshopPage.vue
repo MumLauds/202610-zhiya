@@ -5,6 +5,8 @@ import { getIllustrationCapability } from '../api/storyWorkshop'
 import AccountIcon from '../components/AccountIcon.vue'
 import FreeCreationForm from '../components/FreeCreationForm.vue'
 import WorkshopCreations from '../components/WorkshopCreations.vue'
+import WorkshopGenerationJobs from '../components/WorkshopGenerationJobs.vue'
+import { generationProgress } from '../api/storyWorkshop'
 
 const props = defineProps({
   workshop: { type: Object, required: true },
@@ -314,6 +316,8 @@ function branchTarget(branch) {
           </span>
         </button>
       </div>
+      <WorkshopGenerationJobs v-if="auth.authenticated && auth.role === 'GUARDIAN'" :account-id="auth.accountId"
+        @open-draft="opened => props.restoreDraftAction(opened) && selectMode(lastCreationMode)" />
       <WorkshopCreations v-if="auth.authenticated && auth.role === 'GUARDIAN'" :account-id="auth.accountId" :current-draft-id="draft?.storyVersionId"
         :approved-version-id="approvedVersion?.storyVersionId"
         :review-disabled="generationBusy || generationUnknown || props.workshop.approvalBusy || props.workshop.switchBusy"
@@ -554,12 +558,12 @@ function branchTarget(branch) {
         <div v-if="generationBusy" class="workshop-state workshop-loading-state">
           <div class="story-spinner" aria-hidden="true"><span /><span /><span /></div>
           <p class="eyebrow">正在组织故事</p>
-          <h2>{{ props.workshop.generationStatus === 'checking' ? '正在确认原生成请求' : '让文字、配图和分支落到每一页' }}</h2>
+          <h2>{{ props.workshop.generationJob ? generationProgress(props.workshop.generationJob) : '正在确认生成请求' }}</h2>
           <p>{{ selectedAge }} · {{ previewTopic }}<template v-if="!isFree"> · {{ form.characters.join('、') }} · {{ form.scene }}</template></p>
           <div class="draft-skeleton" aria-hidden="true">
             <span /><span /><span />
           </div>
-          <small>页面会保留这一次请求。生成插画可能需要更长时间。</small>
+          <small>可以离开本页，回来后在创作工坊查看任务进度。</small>
         </div>
 
         <div v-else-if="generationUnknown || generationEnded" class="workshop-state workshop-result-state">

@@ -1,0 +1,13 @@
+[Unit]
+Description=Capture and verify private Zhiya database and story media
+
+[Service]
+Type=oneshot
+UMask=0077
+User=zhiya-backup
+Group=zhiya-backup
+EnvironmentFile=/etc/zhiya/private-backup.env
+ExecStart=/usr/bin/python3 /opt/zhiya-release/media_backup.py verified-backup --database ${ZHIYA_DB_PATH} --media ${ZHIYA_MEDIA_ROOT} --mapping ${ZHIYA_COVER_MAPPING_PATH} --destination ${PRIVATE_BACKUP_DIR} --receipts ${BACKUP_RECEIPT_DIR}
+ExecStartPost=/usr/bin/python3 /opt/zhiya-release/media_backup.py expire --directory ${PRIVATE_BACKUP_DIR} --apply
+NoNewPrivileges=true
+PrivateTmp=true

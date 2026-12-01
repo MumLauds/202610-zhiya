@@ -144,7 +144,7 @@ describe('workshop state and API sequencing', () => {
       scene: '森林',
       branching: true,
       clientRequestId: expect.stringMatching(/^story-/),
-    }))
+    }), expect.any(Function))
     expect(state.workshop.generationStatus).toBe('review')
     expect(state.workshop.draft).toEqual(draft)
     expect(state.workshop.pendingGeneration).toBeNull()
@@ -157,7 +157,7 @@ describe('workshop state and API sequencing', () => {
     expect(storyWorkshop.generateStory).toHaveBeenCalledWith({
       ageBand: form.ageBand, creationMode: 'FREE', creativeBrief: creativeBrief.trim(), tone: '温暖', length: 'STANDARD',
       branching: true, clientRequestId: expect.stringMatching(/^story-/),
-    })
+    }, expect.any(Function))
   })
 
   it('confirms an uncertain generation with the exact original payload and idempotency key', async () => {

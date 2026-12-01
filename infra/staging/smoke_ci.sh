@@ -140,6 +140,7 @@ YAML
   [[ $(db_identity) == "$db_before" ]]
   curl --silent --show-error --fail --cacert "$ca" --max-time 10 "https://localhost:$STAGING_HTTPS_PORT/mobile.html" >/dev/null
   echo "PASS: actual backend and web image rollback to $revision; same SQLite file and trusted HTTPS"
+  bash infra/staging/test_failed_cutover.sh "$baseline_backend" "$baseline_web" "$candidate_backend" "$candidate_web"
 else
   "${compose[@]}" up -d --wait --wait-timeout 120 --no-build backend
 fi

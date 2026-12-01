@@ -195,6 +195,37 @@ def test_repeated_action_requires_same_actor_action_and_object_on_current_page(c
     assert outcome.reply == expected
 
 
+@pytest.mark.parametrize(("child", "quotes", "draft", "expected"), [
+    # Recorded synthetic NC03 provider draft. The same wording was displayed unchanged.
+    ("它又滚到草丛里了。", ("小球从斜坡滚下来，钻进草丛。",),
+     "书里只写了滚进草丛这一次呀。", "小球从斜坡滚下来，钻进草丛。"),
+    ("它又拿出纸伞啦！", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "小熊打开木盒，取出纸伞。"),
+    ("它又推窗了。", ("小熊推窗，伸出手。",), "小熊把窗推开啦。", "小熊把窗推开啦。"),
+    ("它又拿出纸伞几次了？", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("我说它又拿出纸伞三次", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("它是不是又拿出纸伞了", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("它又开了蓝门。", ("小鹿只打开了红门。",), "不是蓝门，小鹿打开的是红门。", "不是蓝门，小鹿打开的是红门。"),
+    ("我想象它又拿出纸伞啦！", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("也许它又拿出纸伞啦。", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("它又拿出纸伞没有", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("它又捡起贝壳了。", ("小鸭捡起贝壳。", "小熊也捡起贝壳。"),
+     "书里只写了捡起贝壳一次。", "书里只写了捡起贝壳一次。"),
+    ("它又推窗啦。", ("小鹿只推窗一次。",), "书里只写了推窗一次。", "书里只写了推窗一次。"),
+])
+def test_retelling_is_distinct_from_counting(child, quotes, draft, expected):
+    outcome = project(ModelReply(json.dumps({"reply": draft, "next_action": "RESPOND"}, ensure_ascii=False)),
+                      (), child_text=child, current_page_quotes=quotes)
+    assert outcome.reply == expected
+    assert outcome.decision == ("UNCHANGED" if draft == expected else "REPLY_ONLY")
+
+
 def test_repetition_projection_preserves_output_safety():
     draft = ModelReply(json.dumps({"reply": "小熊吞又药啦。", "next_action": "RESPOND"}))
     outcome = project(draft, (), child_text="又一下！", current_page_quotes=("小熊看向窗外。",))
@@ -602,6 +633,30 @@ def test_parent_openers_use_current_page_details_and_vary_across_visits():
     replacement = agent.guidance("INITIAL", child_mode=False, page_text="小狐狸站在门口看着雨。",
                                  age_band="AGE_3_4", used=(openers[0],))
     assert replacement.outputText != openers[0] and replacement.outputText.startswith("「小狐狸")
+
+
+def test_parent_openers_adapt_locally_across_all_three_ages():
+    agent = YayaAgent(YayaSettings())
+    page = "小熊把蓝布放进篮子。"
+    invitations = [agent.guidance("INITIAL", page_text=page, child_mode=False, age_band=age).outputText
+                   for age in ("AGE_3_4", "AGE_4_5", "AGE_5_6")]
+    assert len(set(invitations)) == 3
+    assert all(text.startswith("「小熊把蓝布放进篮子」，") and text.endswith("？") for text in invitations)
+
+
+def test_followup_focus_uses_current_grant_and_fixed_categories():
+    from app.services.yaya_agent import displayed_question_cue
+
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE yaya_agent_event_consents (event_id, consent_generation)")
+        db.execute("INSERT INTO yaya_agent_event_consents VALUES (4, 'current')")
+        question = dict(id=4, created_at=11, event_type="ANSWER", output_text="你给叶子画了什么颜色？")
+        args = (("小熊拿着蓝布。",), project_input("蓝色。"), 10)
+        assert displayed_question_cue(db, question, *args, "current") == {"focus": "COLOR"}
+        assert displayed_question_cue(db, question, *args, "old") == {}
+        assert displayed_question_cue(db, question, (), project_input("谁拿着布"), 10, "current") == {}
+        assert displayed_question_cue(db, {**question, "created_at": 10}, *args, "current") == {}
+        assert displayed_question_cue(db, {**question, "output_text": "我的家庭地址是什么？"}, *args, "current") == {}
 
 
 def test_reviewed_story_facts_keep_actor_object_state_and_citation():

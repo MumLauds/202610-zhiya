@@ -1,4 +1,6 @@
 
+@import './foundations.css';
+
     :root {
       --ink: #24372d;
       --ink-soft: #4e5c53;
@@ -8,7 +10,6 @@
       --leaf-pale: #e8efe5;
       --leaf-wash: #f1f5ef;
       --cream: #fff9ee;
-      --paper: #fffdf8;
       --paper-soft: #fbf5ea;
       --sand: #fae9d0;
       --line: #e4d8c7;
@@ -20,12 +21,8 @@
       --shadow-sm: 0 8px 22px rgba(73, 47, 25, .08);
       --shadow-md: 0 18px 48px rgba(73, 47, 25, .13);
       --radius-sm: 10px;
-      --radius-md: 18px;
-      --radius-lg: 24px;
       --header-h: 68px;
       --page-max: 1392px;
-      --font-ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-      --font-story: "Noto Serif SC", "Songti SC", STSong, SimSun, serif;
     }
 
     * { box-sizing: border-box; }
@@ -69,13 +66,8 @@
         radial-gradient(circle at 86% 18%, rgba(241, 203, 130, .2), transparent 28rem),
         linear-gradient(rgba(255, 251, 244, .82), rgba(247, 239, 227, .92));
     }
-    button, input, textarea, select { font: inherit; }
     button { cursor: pointer; }
     button, input, textarea, select, a { -webkit-tap-highlight-color: transparent; }
-    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible {
-      outline: 3px solid rgba(241, 203, 130, .85);
-      outline-offset: 2px;
-    }
     button:disabled { cursor: not-allowed; opacity: .5; }
     img, svg { display: block; }
     img { max-width: 100%; }
@@ -311,7 +303,7 @@
     .section-heading p { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 18px; }
 
     .primary, .secondary, .danger, .text-button {
-      min-height: 44px;
+      min-height: var(--control-height);
       border-radius: 10px;
       font-size: 13px;
       font-weight: 600;

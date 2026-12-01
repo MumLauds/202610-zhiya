@@ -20,6 +20,52 @@ from app.model_gateway import ModelGateway, ModelReply
 from reading_fixtures import child_guidance_session, env, guidance, started_session
 
 
+def test_current_question_context_belongs_to_this_visit_and_consent(started_session, monkeypatch):
+    from app.db import yaya_agent as ledger
+    from app.services.yaya_agent import YayaAgent
+    from app.services.yaya_agent_config import MODEL, YayaSettings
+
+    client, headers, path, sid = started_session
+    ledger.install()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO yaya_agent_sessions VALUES (?, '2.0')", (sid,))
+        profile = db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (sid,)).fetchone()[0]
+        db.execute("UPDATE story_pages SET body_text='小熊拿着蓝布。小兔捧着黄花。' WHERE version_id=11 AND page_no=1")
+    grant = dict(notice_version=ledger.YAYA_CONSENT_NOTICE_VERSION)
+    expiry = int(time.time() * 1000) + 3_600_000
+    ledger.grant_input_consent(1, profile, expiry, now_ms=int(time.time() * 1000) - 2000, **grant)
+    model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                     model_api_key="synthetic-context", model_name=MODEL)
+    adapter = AsyncMock(return_value=ModelReply('{"reply":"小熊拿着蓝布。","next_action":"RESPOND"}'))
+    agent = YayaAgent(YayaSettings(mode="default", model=model, ledger_secret="x" * 32),
+                      SimpleNamespace(generate_detailed=adapter))
+    monkeypatch.setitem(client.app.state._state, "yaya_agent", agent)
+    base = f"/api/v1/reading-sessions/{sid}"
+    revision = 1
+
+    def post(endpoint, event_id, **fields):
+        nonlocal revision
+        response = client.post(f"{base}/{endpoint}", headers=headers, json={
+            "pageNumber": 1, "expectedRevision": revision, "clientEventId": event_id, **fields,
+        })
+        assert response.status_code == 201, response.text
+        revision = response.json()["data"]["revision"]
+        return response.json()["data"]
+
+    displayed = post("guidance", "initial", feedback="INITIAL")["outputText"]
+    post("events", "brief", eventType="ANSWER", inputText="蓝色的。")
+    context = json.loads(adapter.await_args.kwargs["context_text"])
+    assert context["activeQuestion"]["pageQuote"][:-1] in displayed
+    assert displayed not in adapter.await_args.kwargs["context_text"]
+    assert "ageBand" not in context and "AGE_" not in adapter.await_args.kwargs["context_text"]
+    post("questions", "ask", inputText="小兔捧的是什么？")
+    assert "activeQuestion" not in json.loads(adapter.await_args.kwargs["context_text"])
+    ledger.revoke_input_consent(1, profile)
+    ledger.grant_input_consent(1, profile, expiry, **grant)
+    post("events", "after-grant", eventType="ANSWER", inputText="蓝的。")
+    assert "activeQuestion" not in json.loads(adapter.await_args.kwargs["context_text"])
+
+
 def test_yaya2_migration_pins_existing_and_new_sessions(started_session, env, monkeypatch):
     from app.db import yaya_agent as yaya_db
     from app.services.yaya_agent import YayaAgent

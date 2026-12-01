@@ -167,7 +167,11 @@ class DatabaseTests(unittest.TestCase):
     def test_schema_constraints(self):
         with closing(connect(self.path)) as db, db:
             business_tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}
-            self.assertEqual(len(business_tables), 17)
+            self.assertEqual(len(business_tables), 18)
+            self.assertIn("workshop_generation_jobs", business_tables)
+            job_links = {(row[2], row[3], row[6]) for row in db.execute("PRAGMA foreign_key_list(workshop_generation_jobs)")}
+            self.assertEqual(job_links, {("request_executions", "id", "CASCADE"),
+                                         ("auth_sessions", "guardian_session_id", "SET NULL")})
             self.assertIn("admin_write_receipts", business_tables)
             self.assertIn("admin_audit_events", business_tables)
             with self.assertRaises(sqlite3.IntegrityError):

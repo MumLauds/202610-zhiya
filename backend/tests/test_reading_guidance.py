@@ -1446,6 +1446,20 @@ def test_parent_guidance_uses_current_page_without_retrieved_knowledge(started_s
     assert guidance_model.await_count == 2
 
 
+def test_knowledge_read_failure_uses_existing_dependency_error(started_session, guidance_model, tmp_path, monkeypatch):
+    from app.agent import KnowledgeRetriever
+
+    client, headers, path, sid = started_session
+    monkeypatch.setattr(KnowledgeRetriever, "_db_path", lambda self: tmp_path / "unavailable.sqlite3")
+    for _ in range(2):
+        failed = guidance(client, headers, sid, "knowledge-read-failure")
+        assert failed.status_code == 503
+        assert failed.json()["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert guidance_model.await_count == 0
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT revision FROM reading_sessions WHERE id=?", (sid,)).fetchone() == (1,)
+
+
 def test_guidance_feedback_ignores_skipped_and_blocked_events(started_session, guidance_model):
     client, headers, path, sid = started_session
     assert guidance(client, headers, sid, "initial").status_code == 201

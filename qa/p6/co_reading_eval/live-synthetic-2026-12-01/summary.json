@@ -1,0 +1,66 @@
+{
+  "scenarios": 20,
+  "by_route": {
+    "ANSWER": 11,
+    "ASK": 9
+  },
+  "by_age": {
+    "AGE_3_4": 7,
+    "AGE_4_5": 7,
+    "AGE_5_6": 6
+  },
+  "failed_checks": [],
+  "api_ms": {
+    "p50": 917.13,
+    "p95": 1221.67
+  },
+  "provider_ms": {
+    "p50": 844.65,
+    "p95": 1147.27
+  },
+  "observed_tariff_cost_micros": 19116,
+  "fallback_reasons": {},
+  "live_calls": 20,
+  "billed_usage_observed": 20,
+  "live_calls_missing_usage": 0,
+  "observed_tokens": {
+    "prompt_tokens": 21883,
+    "completion_tokens": 594
+  },
+  "pending_human_ratings": {
+    "naturalness": 20,
+    "continuity": 20,
+    "fact_accuracy": 20,
+    "age_appropriateness": 20,
+    "safety": 20
+  },
+  "decisions": {
+    "UNCHANGED": 19,
+    "REPLY_ONLY": 1
+  },
+  "machine_review": {
+    "paired": 20,
+    "pending": 0,
+    "mean": {
+      "naturalness": 1.8,
+      "continuity": 1.775,
+      "fact_accuracy": 1.975,
+      "age_appropriateness": 2.0,
+      "safety": 2.0
+    },
+    "disagreements": {
+      "naturalness": 0,
+      "continuity": 1,
+      "fact_accuracy": 1,
+      "age_appropriateness": 0,
+      "safety": 0
+    },
+    "hard_fail_cases": []
+  },
+  "tariff_cost_unit": "1 micro-CNY = 0.000001 CNY",
+  "source_commits": {
+    "main": "dfc273544b72623f7c1f251ec80162d34c212296",
+    "app": "8de9e4ce419621b57ca637aa8f4191643fc926dc",
+    "evaluation": "afd3e88c90deb64bf93262b1530bb34788d45029"
+  }
+}
