@@ -762,6 +762,11 @@ def _question_repeats(text: str, seen: set[tuple[str, str, str]]) -> bool:
     return _question_signature(text) in seen
 
 
+def question_focus(text: str) -> str:
+    """Only the fixed focus category is suitable for the model's dialogue context."""
+    return _question_signature(text)[1]
+
+
 _SHORT_MENTIONS = {"猫猫": "小猫", "小猫咪": "小猫", "熊熊": "小熊", "伞伞": "雨伞"}
 _SHORT_DESCRIPTIONS = {"毛茸茸的": "毛茸茸", "那只橘色的": "橘色"}
 _SHORT_SUBJECT = rf"(?:它|他|她|{ACTOR_WORD.pattern})"

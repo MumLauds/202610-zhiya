@@ -7,6 +7,7 @@ from contextlib import closing
 from pathlib import Path
 
 from app.core.config import database_path
+from app.errors import ServiceError
 from app.schemas.agent import KnowledgeItem, KnowledgeQuery, KnowledgeRetrievalResult
 
 APPROVED = "APPROVED"
@@ -91,7 +92,7 @@ class KnowledgeRetriever:
                     (APPROVED,),
                 ))
         except sqlite3.Error:
-            return []
+            raise ServiceError("DEPENDENCY_UNAVAILABLE", "知识检索暂不可用") from None
 
     def retrieve(self, query: KnowledgeQuery) -> KnowledgeRetrievalResult:
         topics = set(query.topics)

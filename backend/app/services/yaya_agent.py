@@ -21,7 +21,7 @@ from app.db import yaya_agent as ledger
 from app.errors import ServiceError
 from app.model_gateway import InvalidModelOutput, ModelGateway, ModelReply, format_user_content
 from app.schemas.agent import AgentResult
-from app.services.reading_agent import answer_is_unsafe
+from app.services.reading_agent import answer_is_unsafe, question_focus
 from app.services.yaya_agent_config import AGENT_VERSION, MAX_INPUT_TOKENS, MAX_OUTPUT_TOKENS, MODEL, YayaSettings
 
 logger = logging.getLogger("zhiya.yaya_agent")
@@ -276,9 +276,34 @@ class Context:
         return self._input_projection or project_input(self.input_text)
 
 
+def displayed_question_cue(db, question, quotes, projection, history_since, consent_generation):
+    """A short answer may refer to the active question. Send only its category and an exact safe book quote."""
+    if (question is None or history_since is None or not consent_generation
+            or question["created_at"] <= history_since or not projection.text
+            or len(key_question(projection.text)) > 16
+            or re.search(r"[？?]|谁|什么|哪[个位里儿种]|怎么|多少|几[次个只]|吗[。！!]*$", projection.text)):
+        return {}
+    if question["event_type"] == "ANSWER" and not db.execute(
+        "SELECT 1 FROM yaya_agent_event_consents WHERE event_id=? AND consent_generation=?",
+        (question["id"], consent_generation),
+    ).fetchone():
+        return {}
+    displayed = question["output_text"]
+    if len(displayed) > 200 or unsafe(displayed):
+        return {}
+    detail = {}
+    if focus := question_focus(displayed.rsplit("」，", 1)[-1]):
+        detail["focus"] = focus
+    for quote in quotes:
+        if "「" + quote.rstrip("。！？.!?") + "」" in displayed:
+            detail["pageQuote"] = quote
+            break
+    return detail
+
+
 def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str, ...], *,
                     credential: str | None = None, history_since: int | None = None,
-                    consent_generation: str | None = None) -> Context:
+                    consent_generation: str | None = None, active_question=None) -> Context:
     """Build context for a session already admitted by the reading API."""
     current, session_id, version = row["current_page_no"], row["id"], row["version_id"]
     # Only actual arrival events through the current visit and the carried, authorized prefix qualify.
@@ -309,6 +334,10 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
     evidence = BookEvidenceIndex((page, text, source_ref if library else None)
                                  for page, text, source_ref in pages)
     material = evidence.context(current, prior, projection.text or "")
+    cue = displayed_question_cue(db, active_question, evidence.quotes.get(current, ()), projection,
+                                 history_since, consent_generation)
+    if cue:
+        material["activeQuestion"] = cue
     # Millisecond ties do not establish that an event followed the current grant.
     visit_scope = """session_id=? AND version_id=? AND page_no=? AND id>? AND created_at>?
         AND EXISTS (SELECT 1 FROM yaya_agent_event_consents c
@@ -634,7 +663,7 @@ class YayaAgent:
         self.settings = settings
         self.gateway = gateway
 
-    def reading_context(self, db, row, input_text, arrival, questions):
+    def reading_context(self, db, row, input_text, arrival, questions, *, active_question=None):
         credential = self.settings.model.model_api_key if self.settings.model else None
         consent = check = None
         if self.settings.mode != "off":
@@ -646,6 +675,7 @@ class YayaAgent:
         current_consent = check is not None and check.failure is None
         history_since = consent["granted_at"] if current_consent else None
         context = reading_context(db, row, input_text, arrival, questions, credential=credential,
+                                  active_question=active_question,
                                   history_since=history_since,
                                   consent_generation=consent["consent_generation"] if current_consent else None)
         if check is None:
@@ -664,10 +694,13 @@ class YayaAgent:
             question = f"书里说「{excerpt}」。你看到这一幕了吗？" if excerpt else "你看到这一页的图了吗？"
         else:
             excerpt = max(excerpts, key=len, default="")
-            observation = "你先注意到了什么？" if age_band == "AGE_3_4" else "你想再看看哪个细节？"
-            interpretation = "你怎么想这件事？"
-            emotion = "如果你也在场，会有什么感觉？"
-            imagination = "你猜接下来会发生什么？"
+            # Apply profile age locally. Model requests contain no age or profile-derived style label.
+            turns_by_age = {
+                "AGE_3_4": ("你先看见了什么？", "它在做什么呀？", "你有什么感觉呀？", "接下来会怎样呀？"),
+                "AGE_4_5": ("你想再看看哪个细节？", "你怎么想这件事？", "如果你也在场，会有什么感觉？", "你猜接下来会发生什么？"),
+                "AGE_5_6": ("哪处细节让你想停一下？", "哪句话告诉了你它在做什么？", "哪处细节让你有这样的感觉？", "你想象接下来会怎样？"),
+            }
+            observation, interpretation, emotion, imagination = turns_by_age.get(age_band, turns_by_age["AGE_4_5"])
             invitations = [observation, interpretation, emotion, imagination]
             if feedback != "NOT_UNDERSTOOD" and re.search(r"开心|难过|紧张|害怕|着急|喜欢|担心", excerpt):
                 invitations.remove(emotion)

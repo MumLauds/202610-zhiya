@@ -604,6 +604,30 @@ def test_parent_openers_use_current_page_details_and_vary_across_visits():
     assert replacement.outputText != openers[0] and replacement.outputText.startswith("「小狐狸")
 
 
+def test_parent_openers_adapt_locally_across_all_three_ages():
+    agent = YayaAgent(YayaSettings())
+    page = "小熊把蓝布放进篮子。"
+    invitations = [agent.guidance("INITIAL", page_text=page, child_mode=False, age_band=age).outputText
+                   for age in ("AGE_3_4", "AGE_4_5", "AGE_5_6")]
+    assert len(set(invitations)) == 3
+    assert all(text.startswith("「小熊把蓝布放进篮子」，") and text.endswith("？") for text in invitations)
+
+
+def test_followup_focus_uses_current_grant_and_fixed_categories():
+    from app.services.yaya_agent import displayed_question_cue
+
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE yaya_agent_event_consents (event_id, consent_generation)")
+        db.execute("INSERT INTO yaya_agent_event_consents VALUES (4, 'current')")
+        question = dict(id=4, created_at=11, event_type="ANSWER", output_text="你给叶子画了什么颜色？")
+        args = (("小熊拿着蓝布。",), project_input("蓝色。"), 10)
+        assert displayed_question_cue(db, question, *args, "current") == {"focus": "COLOR"}
+        assert displayed_question_cue(db, question, *args, "old") == {}
+        assert displayed_question_cue(db, question, (), project_input("谁拿着布"), 10, "current") == {}
+        assert displayed_question_cue(db, {**question, "created_at": 10}, *args, "current") == {}
+        assert displayed_question_cue(db, {**question, "output_text": "我的家庭地址是什么？"}, *args, "current") == {}
+
+
 def test_reviewed_story_facts_keep_actor_object_state_and_citation():
     source = "synthetic-yaya-staging"
     book = BOOK_ANNOTATIONS[source]

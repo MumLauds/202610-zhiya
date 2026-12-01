@@ -53,7 +53,7 @@ result = KnowledgeRetriever().retrieve(query)
 4. `task_types_json` 必须包含 `query.task_type`，枚举值大写。
 5. 同一 `item_key` 只返回最新批准版本（DCL-003）。
 6. 排序：主题命中数 > 关键词命中 > 全龄优先 > 版本号/ID。默认最多返回 5 条。
-7. 数据库缺失或不可读时返回空结果，不抛异常，交由 G10 走 `NO_KNOWLEDGE_FALLBACK`。
+7. 查询成功且没有匹配知识时，返回健康空集。数据库缺失、缺少知识表、锁超时或其他 SQLite 查询故障使用 `DEPENDENCY_UNAVAILABLE`。G10 在已有请求执行记录中保存失败结果，前端可以继续阅读。
 8. 关键词匹配支持连续中文：`query_text` 是自然问句（如“小兔子为什么把雨伞借给小熊”）时，按虚词切分并补充 2～3 字片段，不会因整句未出现而退化为按主题/ID 排序；非空切分片段中的单字（如“伞”“雨”“火”）也保留为关键词，纯停用字/空白/标点不产生关键词（PR #32 review 修复）。
 
 ### 3.2 适龄提示词
@@ -97,7 +97,7 @@ draft = await service.generate(
 
 PR #32 review 后的三项修复（G10 需知）：
 
-1. **无可用知识时短路**：检索为空（无 APPROVED / 全部 DRAFT / 缺库），或 `max_items <= 0` 使上下文为空时 `generate()` 在调用模型前直接返回 `ContentDraft(text="", sources=[], has_knowledge=False, model_error_code=None)`，模型调用次数为 0。G10 据此构造 `NO_KNOWLEDGE_FALLBACK`，不必等到模型超时。
+1. 检索成功但无匹配的批准知识，或 `max_items <= 0` 使上下文为空时，`generate()` 直接返回 `ContentDraft(text="", sources=[], has_knowledge=False, model_error_code=None)`。查询故障在模型派发前抛出安全的依赖异常。两条路径的模型调用次数均为 0。
 2. **来源与上下文一致**：`build_prompt` 与 `sources` 使用同一份经 `max_items` 截断的知识集合（`select_knowledge_items`）。检索命中数大于 `max_items` 时，`sources` 只列出真正进入模型上下文的条目，不会引用被截断的知识。
 3. **连续中文匹配**：见检索规则第 8 条。
 

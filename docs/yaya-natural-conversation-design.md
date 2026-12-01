@@ -4,6 +4,12 @@
 
 ## 交流与书证
 
+### 分龄开场与当前问题
+
+亲子共读的页面开场在本地依据当前页短句组织。3～4 岁优先指认或说动作，4～5 岁邀请描述细节与感受，5～6 岁可以在书中找依据。已用开场继续按访次去重。年龄档只用于本地选句。
+
+短回答可以引用同一访次里真正展示的最近一道题。服务端沿用阅读页已有的活跃题选择规则，从题目投影固定焦点类别与确实出现在本页的原文短引。模型只收到这两类提示。作答中的旧问题、儿童原话与档案年龄均不随此提示发送。生成追问必须绑定当前授权代次，所有题目都必须晚于这次授权。直接提问、跨访次、缺少当前授权或无法定位有效线索时省略该提示。对事实和想象的判断继续使用已有书证及输出校验。
+
 芽芽先接孩子正在分享的事。孩子在想象时，用一句想象语气接出一个新动作或小细节。沿用孩子设定的参与者和分工，保留动作发起者、受益者和接收者。新细节留在想象中，省略对原话的复述。孩子在观察时，回应跟着画面里的对象和动作。孩子说出感受时，先承认感受。只有明确问到书中事实时才直接用书证回答，解释和追问按对话需要决定。
 
 对话式共读强调让孩子成为讲述者。PEER 与 CROWD 提供扩展表达和开启对话的方式，本项目选用了追随注意、顺势扩展和按需提问的做法。温暖、短句、表达变化用于提高听感，示例只用于说明回应方式。 [EEF《Preparing for Literacy》第 11 页](https://d2tic4wvo1iusb.cloudfront.net/production/eef-guidance-reports/literacy-early-years/Preparing_Literacy_Guidance_2018.pdf#page=11) · [WWC Dialogic Reading](https://ies.ed.gov/ncee/wwc/Intervention/271) · [AAP 共读技术报告](https://doi.org/10.1542/peds.2024-069091) · [Google 对话用语](https://developers.google.com/assistant/conversation-design/language) · [OpenAI 示例与表达变化](https://developers.openai.com/api/docs/guides/voice-prompting)
