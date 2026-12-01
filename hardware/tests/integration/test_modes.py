@@ -22,6 +22,13 @@ class ModeTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn(message, result.stdout)
 
+    def test_product_ui_requires_combined(self):
+        self.rejects("ZHIYA_PRODUCT_UI requires DEMO_COMBINED", "-DZHIYA_PRODUCT_UI=ON")
+
+    def test_product_ui_toggle_requires_fresh_build(self):
+        self.rejects("Product UI option changed", "-DZHIYA_MODE=DEMO_COMBINED",
+                     "-DZHIYA_PRODUCT_UI=ON", "-DZHIYA_CONFIGURED_PRODUCT_UI=OFF")
+
     def test_unknown_mode(self):
         self.rejects("Unknown ZHIYA_MODE", "-DZHIYA_MODE=H99")
 

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('H02','H06_SINGLE','H06_THREE','H07','H08_DIAG','DEMO_COMBINED')]
+    [ValidateSet('H02','H06_SINGLE','H06_THREE','H07','H08_DIAG','DEMO_COMBINED','DEMO_PRODUCT_UI')]
     [string[]]$Mode = @('H02','H06_SINGLE','H06_THREE','H07','H08_DIAG','DEMO_COMBINED'),
     [Parameter(Mandatory)] [string]$Out,
     [string]$DemoCa,
@@ -14,7 +14,8 @@ $cmake = (Get-Command cmake -ErrorAction Stop).Source
 $idf = Join-Path $env:IDF_PATH 'tools/idf.py'
 $version = & $python $idf --version
 if ($LASTEXITCODE -ne 0 -or $version -notmatch 'ESP-IDF v5\.5\.5$') { throw "Expected ESP-IDF v5.5.5: $version" }
-if (($Mode -contains 'H08_DIAG' -or $Mode -contains 'DEMO_COMBINED') -and -not $DemoCa) {
+$networkModes = @('H08_DIAG','DEMO_COMBINED','DEMO_PRODUCT_UI')
+if (($Mode | Where-Object { $_ -in $networkModes }) -and -not $DemoCa) {
     throw 'Provide the public CA PEM with -DemoCa for network modes.'
 }
 if ($DemoCa) { $DemoCa = (Resolve-Path -LiteralPath $DemoCa).Path }
@@ -41,8 +42,11 @@ foreach ($entry in $Mode) {
     $build = Join-Path $dir 'build'
     $config = Join-Path $dir 'sdkconfig'
     $meta = Join-Path $dir 'artifacts.txt'
-    $defs = @('-D', "SDKCONFIG=$config", '-D', 'IDF_TARGET=esp32s3', '-D', "ZHIYA_MODE=$entry")
-    if ($entry -in 'H08_DIAG','DEMO_COMBINED') { $defs += @('-D', "ZHIYA_H08_DEMO_CA=$DemoCa") }
+    $product = $entry -eq 'DEMO_PRODUCT_UI'
+    $cmakeMode = if ($product) { 'DEMO_COMBINED' } else { $entry }
+    $defs = @('-D', "SDKCONFIG=$config", '-D', 'IDF_TARGET=esp32s3', '-D', "ZHIYA_MODE=$cmakeMode")
+    if ($product) { $defs += @('-D', 'ZHIYA_PRODUCT_UI=ON') }
+    if ($entry -in $networkModes) { $defs += @('-D', "ZHIYA_H08_DEMO_CA=$DemoCa") }
     @("commit=$sha", "idf=$version", "project=$project", "mode=$entry", "jobs=$Jobs",
       "configure=idf.py -B `"$build`" $($defs -join ' ') reconfigure",
       "build=cmake --build `"$build`" --parallel $Jobs") | Set-Content -LiteralPath $meta
@@ -53,11 +57,24 @@ foreach ($entry in $Mode) {
         & $cmake --build $build --parallel $Jobs *> (Join-Path $dir 'build.log')
         if ($LASTEXITCODE -ne 0) { throw "Build failed for $entry. See $dir/build.log" }
 
+        $effectiveConfig = Get-Content -LiteralPath $config
+        $effectiveConfig | Where-Object {
+            $_ -match '^CONFIG_(IDF_TARGET=|ESP_SYSTEM_EVENT_TASK_STACK_SIZE=|FREERTOS_CHECK_STACKOVERFLOW_|SPIRAM=|SPIRAM_MODE_OCT=|MBEDTLS_EXTERNAL_MEM_ALLOC=|MBEDTLS_HAVE_TIME=|MBEDTLS_HAVE_TIME_DATE=|PARTITION_TABLE_CUSTOM=)'
+        } | Add-Content -LiteralPath $meta
+        if ($product) {
+            $cache = Get-Content -LiteralPath (Join-Path $build 'CMakeCache.txt')
+            if ($cache -notcontains 'ZHIYA_CONFIGURED_PRODUCT_UI:INTERNAL=ON' -or
+                $effectiveConfig -notcontains 'CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y') {
+                throw 'Product UI or stack canary is missing from the effective configuration.'
+            }
+            'ZHIYA_CONFIGURED_PRODUCT_UI=ON' | Add-Content -LiteralPath $meta
+        }
+
         $description = Get-Content -Raw -LiteralPath (Join-Path $build 'project_description.json') | ConvertFrom-Json
         $expected = @('board_4_3c', 'lvgl__lvgl')
-        if ($entry -in 'H06_SINGLE','H06_THREE','DEMO_COMBINED') { $expected += 'reader_core' }
-        if ($entry -in 'H07','DEMO_COMBINED') { $expected += 'board_audio','espressif__esp_codec_dev' }
-        if ($entry -in 'H08_DIAG','DEMO_COMBINED') { $expected += 'device_api' }
+        if ($entry -in 'H06_SINGLE','H06_THREE','DEMO_COMBINED','DEMO_PRODUCT_UI') { $expected += 'reader_core' }
+        if ($entry -in 'H07','DEMO_COMBINED','DEMO_PRODUCT_UI') { $expected += 'board_audio','espressif__esp_codec_dev' }
+        if ($entry -in $networkModes) { $expected += 'device_api' }
         foreach ($component in 'board_4_3c','lvgl__lvgl','reader_core','board_audio','espressif__esp_codec_dev','device_api') {
             if (($expected -contains $component) -ne ($description.build_components -contains $component)) {
                 throw "Unexpected component selection for $entry ($component)."
@@ -66,11 +83,14 @@ foreach ($entry in $Mode) {
         "components=$($description.build_components -join ',')" | Add-Content -LiteralPath $meta
         $app = Join-Path $build "$projectName.bin"
         $partitionBin = Join-Path $build 'partition_table/partition-table.bin'
+        if ((Get-Item -LiteralPath $app).Length -gt 4MB) {
+            throw "Application does not fit the 4 MiB factory partition ($entry)."
+        }
         $files = @($app, (Join-Path $build "$projectName.elf"), (Join-Path $build "$projectName.map"),
             (Join-Path $build 'flash_args'), (Join-Path $build 'bootloader/bootloader.bin'), $partitionBin, $config,
             (Join-Path $build 'dependencies.lock'))
-        if ($entry -in 'H08_DIAG','DEMO_COMBINED') { $files += $DemoCa }
-        if ($entry -in 'H06_SINGLE','H06_THREE','DEMO_COMBINED') {
+        if ($entry -in $networkModes) { $files += $DemoCa }
+        if ($entry -in 'H06_SINGLE','H06_THREE','DEMO_COMBINED','DEMO_PRODUCT_UI') {
             $files += (Join-Path $build 'reader_pack/h06_media.bin'), (Join-Path $build 'reader_pack/inputs.txt')
         }
         foreach ($file in $files) {

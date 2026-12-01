@@ -12,13 +12,28 @@
 #endif
 
 LV_FONT_DECLARE(h06_reader_font);
+#ifdef ZHIYA_PRODUCT_UI
+#include "product_device.h"
+LV_FONT_DECLARE(product_ui_font);
+LV_FONT_DECLARE(product_heading_font);
+#endif
 extern const reader_catalog_t reader_demo;
 
 enum { CREAM = 0xf8f3e8, PAPER = 0xfffdf7, FOREST = 0x214739,
        SAGE = 0xdde8d6, INK = 0x2b342c, PEACH = 0xeacb99, GOLD = 0xe4b94e };
-typedef enum { WELCOME, HOME, SHELF, DETAIL, READING, CONFIRM, SUMMARY } scene_t;
+typedef enum {
+    WELCOME, HOME, SHELF, DETAIL, READING, CONFIRM, SUMMARY,
+#ifdef ZHIYA_PRODUCT_UI
+    SETTINGS, BINDING,
+#endif
+} scene_t;
 typedef enum { NO_ACTION, ENTER, OPEN_SHELF, BACK, FIRST_BOOK, SECOND_BOOK, SHELF_PREV, SHELF_NEXT,
-               START, READ_AGAIN, PREVIOUS, NEXT, TEXT_PREV, TEXT_NEXT, ASK_FINISH, KEEP_READING, FINISH } action_t;
+               START, READ_AGAIN, PREVIOUS, NEXT, TEXT_PREV, TEXT_NEXT, ASK_FINISH, KEEP_READING, FINISH,
+#ifdef ZHIYA_PRODUCT_UI
+               OPEN_SETTINGS, OPEN_BINDING, RESUME, COMPLETE, OPEN_VOICE, CLOSE_VOICE,
+               RECORD_TOGGLE, REPLAY, QUIETER, LOUDER,
+#endif
+} action_t;
 enum {
     TURN_COOLDOWN_MS = 250, SWIPE_MAX_MS = 500, SWIPE_MIN_X = 60, SWIPE_MAX_Y = 40,
     TAP_MAX_MS = 600, TAP_MAX_MOVE = 8, TOUCH_SWIPE = 1 << 8,
@@ -160,6 +175,10 @@ static lv_obj_t *button(const char *text, int x, int y, int width, action_t acti
     if (!object) {
         return NULL;
     }
+#ifdef ZHIYA_PRODUCT_UI
+    lv_obj_remove_style_all(object);
+    lv_obj_set_style_bg_opa(object, LV_OPA_COVER, 0);
+#endif
     lv_obj_set_pos(object, x, y);
     lv_obj_set_size(object, width, 60);
     lv_obj_set_style_radius(object, 16, 0);
@@ -167,6 +186,12 @@ static lv_obj_t *button(const char *text, int x, int y, int width, action_t acti
     lv_obj_set_style_text_color(object, lv_color_hex(primary ? PAPER : FOREST), 0);
     lv_obj_set_style_bg_color(object, lv_color_hex(SAGE), LV_STATE_DISABLED);
     lv_obj_set_style_text_color(object, lv_color_hex(0x596758), LV_STATE_DISABLED);
+#ifdef ZHIYA_PRODUCT_UI
+    lv_obj_set_style_border_width(object, primary ? 0 : 1, 0);
+    lv_obj_set_style_border_color(object, lv_color_hex(0xDED4C0), 0);
+    lv_obj_set_style_shadow_width(object, 0, 0);
+    lv_obj_set_style_bg_color(object, lv_color_hex(primary ? 0x3F6653 : SAGE), LV_STATE_PRESSED);
+#endif
     lv_obj_t *caption = lv_label_create(object);
     if (caption) {
         lv_label_set_text(caption, text);
@@ -181,6 +206,7 @@ static lv_obj_t *button(const char *text, int x, int y, int width, action_t acti
     return object;
 }
 
+#ifndef ZHIYA_PRODUCT_UI
 static void status_bar(const char *title)
 {
     lv_obj_t *bar = panel(0, 0, 800, 44, PAPER);
@@ -202,6 +228,8 @@ static void status_bar(const char *title)
         }
     }
 }
+
+#endif
 
 static void picture(unsigned slot, reader_asset_t asset, int x, int y, int width, int height)
 {
@@ -242,7 +270,11 @@ static void reading_body(const char *text)
     lv_point_t size;
     lv_text_get_size(&size, text, &h06_reader_font, 0, line_space, BODY_WIDTH, LV_TEXT_FLAG_NONE);
     const bool split = size.y > BODY_HEIGHT;
+#ifdef ZHIYA_PRODUCT_UI
+    lv_obj_t *viewport = panel(516, 88, BODY_WIDTH, split ? BODY_SECTION_HEIGHT : BODY_HEIGHT, PAPER);
+#else
     lv_obj_t *viewport = panel(516, 76, BODY_WIDTH, split ? BODY_SECTION_HEIGHT : BODY_HEIGHT, PAPER);
+#endif
     if (!viewport) {
         return;
     }
@@ -265,6 +297,10 @@ static void reading_body(const char *text)
     }
 }
 
+#ifdef ZHIYA_PRODUCT_UI
+#include "product_ui.inc"
+#endif
+
 static void render(void)
 {
     render_tick = lv_tick_get();
@@ -282,10 +318,13 @@ static void render(void)
     if (++generation == 0) {
         ++generation;
     }
-#ifdef ZHIYA_COMBINED_MODE
+#if defined(ZHIYA_COMBINED_MODE) && !defined(ZHIYA_PRODUCT_UI)
     demo_audio_page_changed(generation);
 #endif
     request = (reader_media_request_t){.generation = generation};
+#ifdef ZHIYA_PRODUCT_UI
+    product_draw();
+#else
     char line[96];
     switch (scene) {
     case WELCOME:
@@ -384,6 +423,7 @@ static void render(void)
         button("返回书架", 420, 396, 228, BACK, true, false);
         break;
     }
+#endif
     if (request.assets[0].size || request.assets[1].size) {
         if (!reader_media_request(&request)) {
             for (unsigned slot = 0; slot < READER_MEDIA_SLOTS; ++slot) {
@@ -401,6 +441,15 @@ static void handle(action_t action)
     case ENTER: if (scene == WELCOME) { scene = HOME; break; } return;
     case OPEN_SHELF: if (scene == HOME) { scene = SHELF; break; } return;
     case BACK:
+#ifdef ZHIYA_PRODUCT_UI
+        if (scene == SETTINGS) {
+            scene = settings_from;
+        } else if (scene == BINDING) {
+            scene = SETTINGS;
+        } else if (scene == READING || scene == DETAIL) {
+            scene = SHELF;
+        } else
+#endif
         if (scene == SHELF) {
             scene = HOME;
         } else if (scene == DETAIL || scene == SUMMARY) {
@@ -421,10 +470,76 @@ static void handle(action_t action)
     }
     case SHELF_PREV: if (scene != SHELF || !shelf_page) { return; } --shelf_page; break;
     case SHELF_NEXT: if (scene != SHELF || (shelf_page + 1) * 2 >= reader_demo.count) { return; } ++shelf_page; break;
+#ifdef ZHIYA_PRODUCT_UI
+    case OPEN_SETTINGS:
+        if (scene != HOME && scene != WELCOME) { return; }
+        settings_from = scene;
+        scene = SETTINGS;
+        break;
+    case OPEN_BINDING:
+        if (scene != SETTINGS) { return; }
+        scene = BINDING;
+        break;
+    case QUIETER:
+    case LOUDER: {
+        if (scene != SETTINGS) { return; }
+        const int volume = (int)product_device_status().volume + (action == QUIETER ? -5 : 5);
+        const unsigned bounded = volume < 0 ? 0 : volume > PRODUCT_VOLUME_MAX ? PRODUCT_VOLUME_MAX : volume;
+        if (!product_device_send(PRODUCT_VOLUME, product_context, bounded)) {
+            lv_label_set_text(product_volume_label, product_retry);
+        }
+        return;
+    }
+    case OPEN_VOICE:
+        if (scene == READING && !voice_layer) { product_open_voice(); }
+        return;
+    case CLOSE_VOICE:
+        if (voice_layer) { product_close_voice(); }
+        return;
+    case RECORD_TOGGLE:
+    case REPLAY: {
+        if (scene != READING || !voice_layer) { return; }
+        const product_device_status_t status = product_device_status();
+        const product_voice_t voice = status.voice_context == product_context ? status.voice : PRODUCT_VOICE_IDLE;
+        product_command_t command;
+        if (action == REPLAY && voice == PRODUCT_VOICE_READY) {
+            command = PRODUCT_REPLAY;
+        } else if (action == RECORD_TOGGLE && voice == PRODUCT_VOICE_RECORDING) {
+            command = PRODUCT_STOP;
+        } else if (action == RECORD_TOGGLE &&
+                   (voice == PRODUCT_VOICE_IDLE || voice == PRODUCT_VOICE_READY || voice == PRODUCT_VOICE_ERROR)) {
+            command = PRODUCT_RECORD;
+        } else {
+            return;
+        }
+        voice_submit_failed = !product_device_send(command, product_context, 0);
+        status_dirty = true;
+        return;
+    }
+    case COMPLETE: {
+        const reader_page_t *page = reader_current(&session);
+        if (scene != READING || !page || page->next || !reader_finish(&session)) { return; }
+        scene = SUMMARY;
+        break;
+    }
+    case RESUME:
+        if (scene != HOME || !(selected = home_book())) { return; }
+        /* Fall through to the same new/resumed session entry point as the detail page. */
+    case START:
+    case READ_AGAIN:
+        if ((action == START && scene != DETAIL) || (action == READ_AGAIN && scene != SUMMARY)) { return; }
+        if (session.status == READER_IN_PROGRESS && session.book == selected) {
+            scene = READING;
+            break;
+        }
+        if (session.status == READER_IN_PROGRESS) { reader_reset(&session); }
+        if (!reader_start(&session, selected, session_id + 1)) { return; }
+#else
     case START:
     case READ_AGAIN:
         if ((action == START ? scene != DETAIL : scene != SUMMARY) ||
             !reader_start(&session, selected, session_id + 1)) { return; }
+#endif
         ++session_id;
         body.section = 0;
         scene = READING;
@@ -517,6 +632,9 @@ static void tick(lv_timer_t *timer)
     if (reader_media_receive(&result)) {
         accept_media(&result);
     }
+#ifdef ZHIYA_PRODUCT_UI
+    product_poll();
+#endif
 }
 
 esp_err_t reader_ui_create(lv_display_t *display)
@@ -525,7 +643,11 @@ esp_err_t reader_ui_create(lv_display_t *display)
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(screen, lv_color_hex(CREAM), 0);
     lv_obj_set_style_text_color(screen, lv_color_hex(INK), 0);
+#ifdef ZHIYA_PRODUCT_UI
+    lv_obj_set_style_text_font(screen, &product_ui_font, 0);
+#else
     lv_obj_set_style_text_font(screen, &h06_reader_font, 0);
+#endif
     render();
     return lv_timer_create(tick, 25, NULL) ? ESP_OK : ESP_ERR_NO_MEM;
 }
