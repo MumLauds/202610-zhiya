@@ -218,8 +218,31 @@ def _contains_copied_page(scenes: list[str], pages: list[str]) -> bool:
     return False
 
 
+def _parse_illustrated_draft(model_data):
+    try:
+        return GeneratedText.model_validate(model_data), set()
+    except ValidationError as exc:
+        # Array shape and shared character profiles must still validate as a whole.
+        invalid = set()
+        for error in exc.errors(include_input=False, include_context=False, include_url=False):
+            loc = error["loc"]
+            if len(loc) < 2 or loc[0] not in ("imageScenes", "imageCast") or not isinstance(loc[1], int):
+                raise
+            invalid.add((loc[0], loc[1]))
+
+    # Keep positional slots in the durable draft. Flagged pages skip the provider at dispatch.
+    corrected = dict(model_data)
+    for field in {field for field, _ in invalid}:
+        corrected[field] = list(model_data[field])
+    for field, index in invalid:
+        corrected[field][index] = "模板插画" if field == "imageScenes" else []
+    draft = GeneratedText.model_validate(corrected)
+    draft._illustration_page_issues = {index: "ILLUSTRATION_METADATA_INVALID" for _, index in invalid}
+    return draft, {index for field, index in invalid if field == "imageCast"}
+
+
 def _illustration_role_issue(
-    draft: GeneratedText, raw_json: str, selected_roles: list[str], previous_pages: list[str],
+    draft: GeneratedText, raw_json: str, selected_roles: list[str], previous_pages: list[str], invalid_cast_pages: set[int],
 ) -> str | None:
     character_maps = [value for key, value in json.loads(raw_json, object_pairs_hook=tuple)
                       if key == "imageCharacters"]
@@ -249,7 +272,7 @@ def _illustration_role_issue(
     previous_roles = {name for page in previous_pages for name in role_names.findall(page)}
     story_roles = new_roles | previous_roles
     cast_roles = {name for cast in draft.imageCast for name in cast}
-    if not cast_roles <= story_roles:
+    if not (cast_roles & draft.imageCharacters.keys()) <= story_roles:
         return "STORY_CAST_MISMATCH"
     for index, (scene, cast, named_roles) in enumerate(zip(draft.imageScenes, draft.imageCast, page_roles, strict=True)):
         if set(role_names.findall(scene)) != set(cast):
@@ -262,7 +285,8 @@ def _illustration_role_issue(
     required_new_roles = required_roles & new_roles
     if not required_new_roles <= draft.imageCharacters.keys():
         return "MISSING_CHARACTER_PROFILE"
-    if not required_new_roles <= cast_roles:
+    roles_on_invalid_cast_pages = {name for index in invalid_cast_pages for name in page_roles[index]}
+    if not required_new_roles <= cast_roles | roles_on_invalid_cast_pages:
         return "MISSING_CHARACTER_APPEARANCE"
     return None
 
@@ -471,14 +495,11 @@ async def generate_text(request, payload, source, carried_pages, total, decision
                 values.extend(value.values())
             elif isinstance(value, list):
                 values.extend(value)
-        try:
-            candidate = GeneratedText.model_validate(model_data)
-        except ValidationError:
-            if include_illustrations:
+        if include_illustrations:
+            try:
+                draft, invalid_cast_pages = _parse_illustrated_draft(model_data)
+            except ValidationError:
                 draft._illustration_role_issue = "ILLUSTRATION_METADATA_INVALID"
-        else:
-            if include_illustrations:
-                draft = candidate
         matches = _draft_structure_matches(draft, **expected)
         if include_illustrations and not draft._illustration_role_issue:
             if not matches["image_scene_count_match"]:
@@ -487,12 +508,12 @@ async def generate_text(request, payload, source, carried_pages, total, decision
                 draft._illustration_role_issue = "ILLUSTRATION_METADATA_INVALID"
             else:
                 pages = [*draft.pages, *context["previousPages"]]
-                for index, scene in enumerate(draft.imageScenes):
-                    if _contains_copied_page([scene], pages):
-                        draft._illustration_page_issues[index] = "ILLUSTRATION_METADATA_INVALID"
-                diagnostics["image_scene_copies_page"] = bool(draft._illustration_page_issues)
+                copied = [index for index, scene in enumerate(draft.imageScenes) if _contains_copied_page([scene], pages)]
+                for index in copied:
+                    draft._illustration_page_issues[index] = "ILLUSTRATION_METADATA_INVALID"
+                diagnostics["image_scene_copies_page"] = bool(copied)
                 draft._illustration_role_issue = _illustration_role_issue(draft, raw_json, payload.characters or [],
-                                                                          context["previousPages"])
+                                                                          context["previousPages"], invalid_cast_pages)
         diagnostics["illustration_issue"] = (
             "UNDEFINED_OR_DUPLICATE_CAST" if matches["image_cast_reference_valid"] is False
             else draft._illustration_role_issue or next(iter(draft._illustration_page_issues.values()), None)

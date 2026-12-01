@@ -172,7 +172,7 @@ watch(() => props.activeProfile?.ageBand, (ageBand) => {
   }
 })
 
-watch(() => props.workshop.draft?.storyVersionId, () => {
+watch([() => props.workshop.draft?.storyVersionId, () => props.workshop.draft?.illustrationReviewToken], () => {
   reviewedAll.value = false
   pageIndex.value = 0
   previewOnly.value = false

@@ -266,6 +266,19 @@ describe('original story workshop', () => {
     expect(approveAction).toHaveBeenCalledTimes(1)
   })
 
+  it('requires a fresh confirmation when the same draft is reopened after redrawing', async () => {
+    const wrapper = render({ draft, generationStatus: 'review' })
+    await wrapper.findAll('.studio-thumbnails button')[1].trigger('click')
+    await wrapper.get('.approval-check input').setValue(true)
+    await wrapper.get('.draft-review .studio-back').trigger('click')
+    await wrapper.setProps({ workshop: workshop({ draft: { ...draft, illustrationReviewToken: 'a'.repeat(32) },
+      generationStatus: 'review' }) })
+    await wrapper.get('.quick-entry').trigger('click')
+    expect(wrapper.get('.approval-check input').element.checked).toBe(false)
+    expect(wrapper.get('.approval-panel .primary').element.disabled).toBe(true)
+    expect(wrapper.get('.studio-page-controls').text()).toContain('第 1 页')
+  })
+
   it('shows a recoverable generation result instead of creating a second request', async () => {
     const retryGenerationAction = vi.fn(async () => true)
     const wrapper = render({

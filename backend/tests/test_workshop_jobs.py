@@ -328,6 +328,98 @@ def test_restart_keeps_each_finished_illustration_and_pinned_media(manual_worker
     assert len({first.get("/api/v1/media/" + page["imageRef"]).content for page in result["pages"]}) == 4
 
 
+@pytest.mark.parametrize("cause", ["imageScenes", "imageCast", "cast_reference", "provider"])
+def test_page_metadata_and_template_reads_are_isolated(manual_worker, cont_env, monkeypatch, cause):
+    from app.api.v1 import story_generations as stories
+    from app.schemas.agent import ModelGenerateResult
+    from app.services import story_media as media, workshop_jobs as jobs
+
+    first, _, _, _ = cont_env
+    scenes = ["草地上的露珠", "路旁的石头", "桥下的沙滩", "树梢的落叶"]
+    model_data = {"title": "散步", "pages": ["出门了。", "经过山路。", "走到了河边。", "到家了。"],
+                  "imageScenes": scenes.copy(), "imageCast": [[], [], [], []]}
+    if cause == "imageScenes":
+        model_data["imageScenes"][1] = ""
+    elif cause == "imageCast":
+        model_data["imageCast"][1] = [None]
+    elif cause == "cast_reference":
+        model_data["imageCast"][1] = ["未登记角色"]
+    async def text(_):
+        return ModelGenerateResult(success=True, text=json.dumps(model_data))
+
+    buffer = BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(buffer, format="PNG")
+    calls = []
+    async def image(_settings, descriptions, **kwargs):
+        calls.extend(descriptions)
+        if cause == "provider" and descriptions == [scenes[1]]:
+            raise stories.ImageGenerationError("IMAGE_RATE_LIMITED")
+        return media.pin_generated_illustrations([buffer.getvalue()])
+
+    # Only the template for page two exists. The other three pages get AI artwork.
+    candidate = next(items for items in media._template_candidates("AGE_4_5", "自由创作", 4) if len(items) == 4)
+    template = [item if i == 1 else ("missing.png", item[1]) for i, item in enumerate(candidate)]
+    monkeypatch.setattr(media, "_template_candidates", lambda *args: [template])
+    monkeypatch.setattr(stories, "image_generation_settings", lambda: object())
+    monkeypatch.setattr(first.app.state.model_adapter, "generate", text)
+    monkeypatch.setattr(stories, "generate_story_illustrations", image)
+    job = submit(first, "one-invalid-page", illustrations=True)
+    while asyncio.run(jobs.run_one(app)):
+        pass
+    assert calls == (scenes if cause == "provider" else [scenes[0], *scenes[2:]])
+    data = first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
+    assert data["result"]["illustration"]["fallbackPageNumbers"] == [2]
+    assert [page["imageSource"] for page in data["result"]["pages"]] == [
+        "AI_GENERATED", "TEMPLATE", "AI_GENERATED", "AI_GENERATED"]
+
+
+def test_retry_replaces_missing_image_in_both_review_entries(manual_worker, cont_env, monkeypatch, tmp_path):
+    from app.api.v1 import story_generations as stories
+    from app.services import story_media as media, workshop_jobs as jobs
+
+    first, _, _, profile = cont_env
+    monkeypatch.setenv("ZHIYA_MEDIA_ROOT", str(tmp_path))
+    headers = {"X-CSRF-Token": first.cookies["zhiya_csrf"]}
+    session = first.post("/api/v1/reading-sessions", headers=headers, json={
+        "childProfileId": profile, "storyVersionId": 301, "mode": "PARENT_CHILD"}).json()["data"]["readingSessionId"]
+    assert first.post(f"/api/v1/reading-sessions/{session}/events", headers=headers, json={
+        "eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0, "clientEventId": "start"}).status_code == 201
+    async def text(_request, _spec, _source, carried, total, _decision, **kwargs):
+        size = total - len(carried)
+        return stories.GeneratedText(title="散步", pages=["小兔来了。"] * size,
+                                     imageScenes=["小路"] * size, imageCast=[[] for _ in range(size)])
+
+    buffer = BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buffer, format="PNG")
+    attempts = 0
+    async def image(*args, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise stories.ImageGenerationError("IMAGE_RATE_LIMITED")
+        return media.pin_generated_illustrations([buffer.getvalue()])
+
+    monkeypatch.setattr(stories, "image_generation_settings", lambda: object())
+    monkeypatch.setattr(stories, "generate_text", text)
+    monkeypatch.setattr(stories, "generate_story_illustrations", image)
+    reply = first.post("/api/v1/story-generation-jobs", headers=headers, json={
+        "sourceReadingSessionId": session, "expectedRevision": 1, "characters": ["小兔"], "topic": "散步",
+        "scene": "花园", "branching": False, "generateIllustrations": True, "clientRequestId": "redraw-missing"})
+    base = f'/api/v1/story-generation-jobs/{reply.json()["data"]["jobId"]}'
+    while asyncio.run(jobs.run_one(app)):
+        pass
+    original = first.get(base).json()["data"]["result"]
+    assert original["pages"][1]["imageRef"] is None
+    assert first.post(base + "/pages/2/retry", headers=headers).status_code == 202
+    assert asyncio.run(jobs.run_one(app))
+    updated = first.get(base).json()["data"]["result"]
+    review = first.get(f'/api/v1/story-generations/{updated["storyVersionId"]}').json()["data"]
+    assert updated["illustrationReviewToken"] == review["illustrationReviewToken"]
+    assert updated["pages"][1] == review["pages"][1]
+    assert updated["coverRef"] == review["coverRef"] == updated["pages"][1]["imageRef"]
+    assert first.get("/api/v1/media/" + updated["coverRef"]).content == buffer.getvalue()
+
+
 @pytest.mark.parametrize("failures", [(), (3,), (3, 5), (1, 2, 3, 4, 5, 6)])
 def test_six_page_draft_keeps_successes_and_only_retries_known_rejection(manual_worker, cont_env, monkeypatch, failures):
     import httpx

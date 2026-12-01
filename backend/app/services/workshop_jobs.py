@@ -155,10 +155,14 @@ def finalize(db, row, request, spec, source, carried):
             retry_specs[str(outcome["pageNumber"])] = page_spec(draft, spec, index)
     db.execute("SAVEPOINT workshop_draft")
     try:
-        if len(images) != row["new_page_count"] or any(asset is None for asset in images):
+        images.extend([None] * (row["new_page_count"] - len(images)))
+        missing = [index for index, asset in enumerate(images) if asset is None]
+        if missing:
             age_band = source["age_band"] if source else spec.ageBand
-            templates = stories.pin_generation_illustrations(age_band, spec.catalog_topic, row["new_page_count"], len(carried))
-            images = [images[i] or fallback if i < len(images) else fallback for i, fallback in enumerate(templates)]
+            templates = stories.pin_generation_illustrations(age_band, spec.catalog_topic, len(images), len(carried),
+                                                            page_indexes=missing)
+            for index, template in zip(missing, templates, strict=True):
+                images[index] = template
         response = stories.save_draft(db, request, spec, row["owner_account_id"], source, carried, row["total_pages"],
                                       row["decision_page"], draft, images, millis(), illustration)
     except stories.MediaDependencyError:
@@ -325,7 +329,11 @@ def finish_retry(db, row, asset, reason, *, unknown=False, diagnostics=None):
             note += f"；{GENERATED_PAGE_LICENSE}"
         db.execute("UPDATE story_versions SET approved_page_media_json=?,license_note=? WHERE id=?",
                    (json.dumps(manifest), note, version_id))
-        next(page for page in data["pages"] if page["pageNumber"] == page_no)["imageSource"] = "AI_GENERATED"
+        for page in data["pages"]:
+            page["imageRef"] = stories.page_image_ref_from_manifest(version_id, page["pageNumber"], {"pages": manifest})
+            if page["pageNumber"] == page_no:
+                page["imageSource"] = "AI_GENERATED"
+        data["coverRef"] = next((page["imageRef"] for page in data["pages"] if page["imageRef"]), None)
         data["illustrationReviewToken"] = uuid4().hex
     completed = row["completed_images"] + int(asset is not None)
     data["illustration"] = illustration_summary(row["art_mode"], results, completed)

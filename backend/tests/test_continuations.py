@@ -131,7 +131,8 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, ca
             if issue == "missing_art":
                 assert draft._illustration_role_issue == "ILLUSTRATION_SCENE_MISSING"
             elif issue == "cast_reference":
-                assert draft._illustration_role_issue == "STORY_CAST_MISMATCH"
+                assert draft._illustration_role_issue is None
+                assert draft._illustration_page_issues == {0: "UNDEFINED_OR_DUPLICATE_CAST"}
             elif issue in ("copied_page", "copied_prefix"):
                 assert draft._illustration_page_issues == {0: "ILLUSTRATION_METADATA_INVALID"}
             else:
