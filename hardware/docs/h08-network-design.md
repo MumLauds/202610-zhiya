@@ -41,6 +41,14 @@ HTTP 状态、契约错误码和合法的 `Retry-After` 秒数同时保留。GET
 | 409 `REQUEST_IN_PROGRESS` | 保留独立状态及合法的 `Retry-After` 秒数。上层若按契约恢复，须等候后使用原键、原请求体和原修订号。 |
 | 504 或传输结果未知 | 先查询可用的会话状态，保留原请求及幂等键。API-011 普通创建若尚无会话号，按其契约用原参数和原键核对。 |
 
+## sys_evt 栈预算
+
+ESP-IDF v5.5.5 的默认循环创建 `sys_evt`，栈来自 `ESP_TASKD_EVENT_STACK`。本工程的 Newlib 非 nano 配置额外分配 512 B，lwIP TCP/IP 核心锁关闭。原配置 2304 B 对应实际分配 2816 B。获取 IP 时，SDK STA 回调调用 `esp_netif_action_got_ip()` 并格式化 IPv4、掩码与网关日志。H08 的 GOT_IP 回调只校验 netif 并零等待投递事件，串口任务在 `device_wifi_poll()` 消费后才启动 SNTP。默认 SNTP 配置关闭 DHCP 获 IP 后的服务器更新回调。
+
+原 ELF 解码确认进入 FreeRTOS 栈检测和 panic 路径。损坏帧不提供触发函数证据。独立诊断现将配置提高到 4096 B，实际分配 4608 B，增加内部堆 1792 B。若配置提高到 6144 B，则比原配置多占 3840 B。主任务配置保持 6144 B，保留 canary 和串口 `status` 堆统计，另从串口任务记录 `sys_evt` 栈低水位。实板记录用于核对真实余量。
+
+同步至 `integration/hw-demo` 时，H08_DIAG 与 DEMO_COMBINED 的现有生成配置均需检查。H08_DIAG 从 `sdkconfig.h08` 取值，DEMO_COMBINED 需在 `sdkconfig.demo` 同样设置事件栈。用两个新的构建目录核对有效配置与 canary，再分别做获 IP、`status` 及 `leave` 后重入网。
+
 ## 内存和集成交接
 
 - H02 RGB 帧缓冲约 768,000 B PSRAM。H08 另分配 32,769 B PSRAM 响应缓冲，书架/详情 DTO 在 PSRAM 临时分配，Mbed TLS 使用外部内存配置。HTTP 与 DNS 任务栈预算分别为 12 KiB 和 4 KiB，仍占内部内存。JSON 树使用 cJSON 默认分配器，并受响应、深度及节点上限共同限制。

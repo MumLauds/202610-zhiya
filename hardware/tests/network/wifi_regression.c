@@ -9,7 +9,7 @@ static esp_event_handler_t wifi_handler, ip_handler, drain_handler;
 static esp_netif_t default_station;
 static int64_t clock_ms;
 static uint32_t posted_drain, live_ip;
-static unsigned post_failures, connects, stops, deinits;
+static unsigned post_failures, connects, stops, deinits, sntp_inits;
 static bool sdk_initialized, sdk_started, start_fails;
 static esp_err_t stop_error, deinit_error;
 
@@ -28,7 +28,12 @@ esp_err_t esp_netif_get_ip_info(esp_netif_t *netif, esp_netif_ip_info_t *current
     current->ip.addr = live_ip;
     return ESP_OK;
 }
-esp_err_t esp_netif_sntp_init(const esp_sntp_config_t *config) { assert(config->server); return ESP_OK; }
+esp_err_t esp_netif_sntp_init(const esp_sntp_config_t *config)
+{
+    assert(config->server);
+    ++sntp_inits;
+    return ESP_OK;
+}
 void esp_netif_sntp_deinit(void) {}
 esp_err_t esp_netif_sntp_sync_wait(TickType_t ticks) { assert(!ticks); return ESP_OK; }
 void mbedtls_platform_zeroize(void *buffer, size_t size) { memset(buffer, 0, size); }
@@ -115,8 +120,11 @@ static void got_ip(void)
     live_ip = UINT32_C(0x0101a8c0);
     wifi_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, NULL);
     ip_event_got_ip_t ip = {.esp_netif = &default_station, .ip_info.ip.addr = live_ip};
+    const unsigned before = sntp_inits;
     ip_handler(NULL, IP_EVENT, IP_EVENT_STA_GOT_IP, &ip);
+    assert(sntp_inits == before && !device_wifi_online());
     device_wifi_poll();
+    assert(sntp_inits == before + 1);
     assert(device_wifi_online() && device_wifi_info().state == DEVICE_WIFI_IP);
 }
 
@@ -251,6 +259,7 @@ int main(void)
     failed_cleanup();
     late_marker_and_start_failure();
     reconnect();
+    puts("PASS GOT_IP callback defers online transition and SNTP initialization to owner polling");
     assert(deinits > 0 && device_wifi_stop() == ESP_OK);
     ack(posted_drain);
     vQueueDelete(events);

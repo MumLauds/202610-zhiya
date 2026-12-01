@@ -45,6 +45,8 @@ git diff --check
 
 ## 实板顺序及回退
 
+H06、H07 独立镜像和 H08 HTTP 阶段的已有实板 PASS 记录在 [阶段性实板验收报告](hardware-board-acceptance.md)。以下表格记录本集成分支实际镜像的单独验收状态。H08_DIAG 和 DEMO_COMBINED 的 `sys_evt` 配置均为 4096 B。入网后用串口 `status` 记录事件任务历史最小余栈和内部堆。
+
 第一步只核对 SKU、PCB 修订和串口。插拔数据线前后各运行一次 `[System.IO.Ports.SerialPort]::GetPortNames()`，记录新增端口及当前固件版本。保留现有 H02 回退目录中同次构建的应用、引导程序、分区表、`flash_args` 和 ELF。
 
 确认端口后，以下命令在激活的 IDF v5.5.5 PowerShell 使用。将 `$mode`、`$out` 和 `$port` 设为该轮的确认值。
