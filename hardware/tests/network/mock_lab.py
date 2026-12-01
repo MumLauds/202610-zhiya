@@ -71,6 +71,9 @@ class LabHandler(MockRequestHandler):
     def _dispatch(self, method):
         scenario = self.headers.get("X-Mock-Error")
         path = urlsplit(self.path).path
+        if self.path.startswith("/__h12_mock/") or path.startswith("/__h12_mock/"):
+            self._media(method, scenario)
+            return
         self.committed_504 = (scenario == "H08_COMMITTED_504" and method == "POST" and
                               path == "/api/v1/reading-sessions")
         if (scenario == "H08_REQUEST_IN_PROGRESS" and method == "POST" and
@@ -89,6 +92,30 @@ class LabHandler(MockRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
             pass  # The diagnostic is allowed to cancel or time out while the lab waits.
 
+    def _media(self, method, scenario):
+        # Exact raw path lookup only; no URL decoding or filesystem access.
+        data = self.server.media_routes.get(self.path) if method == "GET" else None
+        if data is None or not isinstance(self.connection, ssl.SSLSocket):
+            self.send_error(404)
+            return
+        if scenario == "H12_MISSING":
+            self.send_error(404)
+            return
+        if scenario == "H12_SLOW":
+            sleep(2)
+        mime = "image/png" if scenario == "H12_BAD_MIME" else "image/jpeg"
+        declared = 65537 if scenario == "H12_OVERSIZE" else len(data)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(declared))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if scenario != "H12_OVERSIZE":
+                self.wfile.write(data[:-1] if scenario == "H12_TRUNCATED" else data)
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
+            pass
+
     def _send_json(self, status, payload, extra_headers=None):
         if self.committed_504 and status == 201:
             status = 504
@@ -100,12 +127,19 @@ class LabHandler(MockRequestHandler):
 class LabServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, host, port, certificate=None, key=None):
+    def __init__(self, host, port, certificate=None, key=None, *, h12_media=False):
         private_ip(host)
         self.state = MockState(DEFAULT_FIXTURES_DIR)
         self.quiet = True
         if bool(certificate) != bool(key):
             raise ValueError("Both TLS certificate and key are required")
+        self.media_routes = {}
+        if h12_media:
+            if not certificate:
+                raise ValueError("H12 Mock media requires HTTPS")
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+            from pack_media_https import ROOT, catalog
+            _, self.media_routes, _ = catalog(ROOT)
         tls = None
         if certificate:
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -137,12 +171,13 @@ def main():
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--cert", type=Path)
     serve.add_argument("--key", type=Path)
+    serve.add_argument("--h12-media", action="store_true", help="Enable fixed DEMO JPEG routes (TLS only)")
     args = parser.parse_args()
     if args.command == "cert":
         for path in issue_credentials(args.out, args.name, args.ip):
             print(path)
     else:
-        with LabServer(args.host, args.port, args.cert, args.key) as server:
+        with LabServer(args.host, args.port, args.cert, args.key, h12_media=args.h12_media) as server:
             protocol = "https" if args.cert else "http"
             print(f"H08 DEMO {protocol}://{args.host}:{server.server_port}", flush=True)
             try:
