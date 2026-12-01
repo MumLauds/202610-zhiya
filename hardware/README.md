@@ -20,6 +20,10 @@
 
 ## 目录与构建
 
+默认构建启动 H02。H06 单本、H06 三本及 H07 使用 `-D ZHIYA_MODE=...` 选择。旧 H06 与 H07 参数可继续使用。
+
+[H06 构建与实板验收](docs/h06-bringup.md) · [H07 音频设计](docs/audio-design.md) · [构建与实板验收](docs/audio-bringup.md) · [H08 构建与实板验收](docs/h08-bringup.md)
+
 | 路径 | 用途 |
 | --- | --- |
 | `firmware/CMakeLists.txt` | ESP-IDF 工程入口，校验目标及版本 |
@@ -27,7 +31,7 @@
 | `firmware/sdkconfig.defaults` | N16R8、USB Serial/JTAG 和自定义分区的构建基线 |
 | `firmware/partitions.csv` | NVS、PHY 数据和 4 MiB 工厂应用分区 |
 | `firmware/components/board_4_3c/` | 4.3C RGB LCD、IO 扩展器、GT911 和 LVGL 板级接口 |
-| `firmware/dependencies.lock` | ESP-IDF Component Manager 解析的 LVGL 9.2.0 及校验摘要 |
+| `firmware/dependencies.lock`、`firmware/dependencies.lock.audio` | LVGL 9.2.0 与音频模式使用的 esp_codec_dev 1.6.2 |
 | `docs/bringup.md` | Windows 11 安装、构建、烧录、串口验收与排查 |
 | `docs/board-pin-map.md` | 引脚、时序、驱动来源、内存预算及实板状态 |
 | `assets/generated/` | H03 封面：20 本 × THUMBNAIL/DETAIL，共 40 张 JPEG 与封面 manifest |
@@ -50,6 +54,8 @@ idf.py build
 ESP-IDF 分区表位于 `0x8000`。NVS 从 `0x9000` 开始，占 24 KiB，供后续小型配置。PHY 数据预留 `0xF000–0xFFFF`（4 KiB）。工厂应用从 `0x10000` 开始，占 4 MiB。其余从 `0x410000` 到 16 MiB Flash 末尾的空间保留，待 OTA 和离线资源方案确定后再分配。
 
 ## 任务状态与项目边界
+
+H06/H07 核心实板验收与 H08 入网、HTTP、栈修复及 HTTPS 结果见 [阶段性实板验收报告](docs/hardware-board-acceptance.md)。H07 合并候选 `52e18b4` 的 H02、H06_SINGLE 和 H07 三种模式已于 2026-12-01 定向实板验收 **PASS**；H06_THREE 与专项统计未复测。H08 候选 `2e4bb9f` 的可信 HTTPS 书架/详情、不同 CA 拒绝、恢复可信证书及热点关闭重开自动恢复均于 2026-12-01 **PASS**；可选 POST 504 实板测试 **NOT_TESTED**，长期压力 **SKIP**。
 
 - H00 已提交[硬件设计变更申请](docs/h00-hardware-change-request.md)和[接口决策登记](docs/h00-interface-decisions.md)供团队评审，涵盖选型风险、验收条件和后端依赖。
 

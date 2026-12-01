@@ -45,7 +45,6 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
       aria-live="polite" :tabindex="messages.length ? 0 : undefined">
     <li v-for="message in messages" :key="message.key"
         :class="{ 'reader-conversation-child': message.child, 'reader-conversation-opening': openingId != null && message.key === openingId }">
-      <img v-if="!message.child && (openingId == null || message.key !== openingId)" src="/assets/mascot/yaya-reader.webp" alt="" width="36" height="36" />
       <span class="reader-speaker">{{ message.child ? '孩子：' : '芽芽：' }}</span>
       <p>{{ message.text }}</p>
     </li>
@@ -59,20 +58,19 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
   max-height: clamp(130px, 26vh, 265px);
   margin: 0;
   padding: 2px 4px 2px 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   list-style: none;
   scrollbar-width: thin;
+  scrollbar-color: #b9c4af transparent;
   overflow-anchor: none;
 }
 .reader-conversation:empty { display: none; }
-.reader-conversation li { display: flex; align-items: flex-start; gap: 8px; }
+.reader-conversation:focus { outline: none; }
+.reader-conversation:focus-visible { outline: 2px solid #65846b; outline-offset: 2px; }
+.reader-conversation li { display: flex; align-items: flex-start; }
 .reader-conversation .reader-conversation-child { justify-content: flex-end; }
-.reader-conversation img {
-  flex: 0 0 auto;
-  object-fit: contain;
-  border-radius: 50%;
-  background: #f4deba;
-}
+.reader-conversation li:not(.reader-conversation-child) + li:not(.reader-conversation-child) { margin-top: -5px; }
 .reader-conversation p {
   width: fit-content;
   max-width: 88%;
@@ -80,15 +78,15 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
   margin: 0;
   padding: 8px 12px;
   border-radius: 16px;
-  background: #f2e7d5;
-  color: #382e23;
+  background: #e6edde;
+  color: #294b36;
   font-size: clamp(.91rem, 1.14vw, 1.08rem);
   font-weight: 400;
   line-height: 1.6;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.reader-conversation-child p { background: #e3e9cd; color: #2e4632; }
-.reader-conversation-opening p { background: #e9eedb; color: #284831; }
+.reader-conversation-child p { background: #f5e8d5; color: #604731; }
+.reader-conversation-opening p { background: #e0ead8; }
 .reader-speaker { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

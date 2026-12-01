@@ -94,7 +94,7 @@ onMounted(async () => {
     actor = scene
     meter = props.media ? measureVoice(props.media) : null
     ready.value = true
-  } catch { /* Keep the illustrated portrait when 3D is unavailable. */ }
+  } catch { /* Keep the preview rendered from the same model when WebGL is unavailable. */ }
 })
 onBeforeUnmount(() => {
   alive = false
@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
     @pointercancel="endDrag" @lostpointercapture="endDrag"
     @click="wave" @keydown="moveWithKeys"
   >
-    <img v-if="!ready" src="/assets/mascot/yaya-reader.webp" alt="芽芽" draggable="false" />
+    <img v-if="!ready" src="/assets/mascot/yaya-reading-preview.webp" alt="芽芽" draggable="false" />
   </button>
 </template>
 

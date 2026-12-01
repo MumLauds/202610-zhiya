@@ -5,6 +5,7 @@ import { approvedBranchesAt } from '../data/readingBranches'
 import FlipBook from '../components/FlipBook.vue'
 import YayaAvatar from '../components/YayaAvatar.vue'
 import ReaderConversation from '../components/ReaderConversation.vue'
+import '../styles/readerComposer.css'
 import { synthesize, transcribe } from '../api/voice'
 import { describeApiError } from '../api/client'
 import { readingProfileKey, recordPlanActivity } from '../data/readingPlan'
@@ -905,7 +906,8 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           <button v-if="retryableAnswer && !retryableAnswer.question" class="text-button question-retry" type="button" :disabled="!mediaAllowed || recordingBusy" @click="retryReadingTurn">再试一次</button>
           <button v-if="(session.preview && previewAnswer) || (authenticated && canPlayYayaReply(savedAnswer, session.revision, events.at(-1)?.interactionEventId))" class="text-button" type="button" :disabled="!canNarratePage" @click="playNarration(savedAnswer?.interactionEventId, true)">播放芽芽的回应</button>
           <form class="reader-answer" @submit.prevent="submitInlineAnswer">
-            <label v-if="showParentFollowup" class="reader-answer-state">发送方式
+            <label v-if="showParentFollowup" class="reader-answer-intent">
+              <span>发送方式</span>
               <select v-model="composerIntent" :disabled="!canCompose || recordingBusy || questionSkipped">
                 <option value="answer" :disabled="questionSkipped">分享想法</option>
                 <option value="ask">向芽芽提问</option>
@@ -921,7 +923,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
                   </template>
                 </svg>
               </button>
-              <textarea :aria-label="questionSkipped && showParentFollowup ? '输入孩子的问题' : '输入孩子的回答'" :value="inlineAnswer" :placeholder="questionSkipped ? '想问芽芽什么？' : '说说你的想法，或者问问芽芽……'" maxlength="200" rows="1" :disabled="!canCompose || recordingBusy" @input="setInlineAnswer"></textarea>
+              <textarea class="reader-composer-text" :aria-label="questionSkipped && showParentFollowup ? '输入孩子的问题' : '输入孩子的回答'" :value="inlineAnswer" :placeholder="questionSkipped ? '想问芽芽什么？' : '说说你的想法， 或者问问芽芽……'" maxlength="200" rows="2" :disabled="!canCompose || recordingBusy" @input="setInlineAnswer"></textarea>
               <button class="primary reader-submit-answer" type="submit" :disabled="!canCompose || recordingBusy || !inlineAnswer.trim()">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
                 {{ interactionBusy ? '正在保存…' : '告诉芽芽' }}
