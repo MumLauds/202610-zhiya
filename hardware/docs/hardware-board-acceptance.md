@@ -2,7 +2,7 @@
 
 记录日期为 2026-12-01。任务采用课程项目的轻量化验收，覆盖核心阅读、录放及网络功能。板卡为 Waveshare ESP32-S3-Touch-LCD-4.3C N16R8（SKU 33799），主机为 Windows、ESP-IDF v5.5.5，显示使用 LVGL 9.2.0。证据来自硬件负责人交接的实板日志摘录及现场操作反馈。独立固件的大小和哈希此前已从原构建目录核对；H07 合并候选只做定向实板复测，未重新构建或核对镜像哈希；H08 HTTPS 候选使用独立构建目录，BIN/ELF 哈希已由负责人核对，Flash 写入校验通过。未收集到完整原始串口文件和照片。主机测试另行报告。
 
-同一天还完成 DEMO_COMBINED、DEMO_PRODUCT_UI 和 H12-PRE 串口诊断三套镜像的实板验收，均由硬件负责人现场操作或反馈。三套镜像的构建报告均记录 BIN/ELF 的 SHA-256；本轮在本机对构建目录中的 BIN/ELF 重新计算 SHA-256，结果与构建报告一致，属于事后文件复核，不等同于烧录前哈希核对。三套镜像的烧录前完整 BIN/ELF 哈希核对输出均未提供。DEMO_COMBINED 的验收记录显示 Flash 写入校验通过；DEMO_PRODUCT_UI 仅记录启动 ELF 前缀，未单独提供 Flash 写入校验记录；H12-PRE 记录 Flash 写入校验通过。完整原始串口文件和照片仍未提供。
+同一天还完成 DEMO_COMBINED、DEMO_PRODUCT_UI 和 H12-PRE 串口诊断三套镜像的实板验收，均由硬件负责人现场操作或反馈。DEMO_COMBINED 与 DEMO_PRODUCT_UI 的构建目录 `artifacts` 记录了 BIN/ELF 的 SHA-256；H12-PRE 的构建记录给出 BIN SHA-256 和启动 ELF 前缀。本轮在本机对三套镜像的 BIN 和 ELF 逐一套重新计算 SHA-256：BIN 全部与构建记录一致，两套产品镜像的 ELF 与构建记录一致，H12-PRE 的 ELF 完整哈希由本机计算、前缀 `0aa2b9592` 与记录一致。上述属于事后文件复核，不等同于烧录前哈希核对；三套镜像的烧录前完整 BIN/ELF 哈希核对输出均未提供。DEMO_COMBINED 的验收记录显示 Flash 写入校验通过；DEMO_PRODUCT_UI 仅记录启动 ELF 前缀，未单独提供 Flash 写入校验记录；H12-PRE 记录 Flash 写入校验通过。完整原始串口文件和照片仍未提供。
 
 ## 固件标识
 
@@ -151,7 +151,7 @@ HTTPS 实板：Wi-Fi `ESP_OK`、SNTP `SYNCED`、书架请求 OK/HTTP 200、响�
 
 ### H12-PRE 独立串口诊断
 
-2026-12-01 对提交 `6569649` 的 H12-PRE 独立诊断镜像完成 Flash Mock 串口验收，应用为 `zhiya_h12_media_pre.bin`（275,712 B），ESP-IDF v5.5.5，4 MiB factory 分区。镜像校验和与内部校验哈希均有效，启动 ELF 前缀与构建记录一致；构建报告的 BIN/ELF SHA-256 与本机事后重算一致，烧录前完整哈希核对输出未提供，Flash 写入校验依据验收记录为通过。
+2026-12-01 对提交 `6569649` 的 H12-PRE 独立诊断镜像完成 Flash Mock 串口验收，应用为 `zhiya_h12_media_pre.bin`（275,712 B），ESP-IDF v5.5.5，4 MiB factory 分区。镜像校验和与内部校验哈希均有效，启动 ELF 前缀与构建记录一致；构建记录给出 BIN SHA-256，ELF 完整哈希由本机事后计算且前缀一致，烧录前完整哈希核对输出未提供，Flash 写入校验依据验收记录为通过。
 
 ```text
 page=1 RGB565=400x300 checksum=5ec2b259
