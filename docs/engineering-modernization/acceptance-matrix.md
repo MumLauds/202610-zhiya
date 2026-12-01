@@ -23,7 +23,7 @@
 
 [桌面概览](evidence/admin-123/desktop.png) · [移动概览](evidence/admin-123/mobile.png) · [移动抽屉](evidence/admin-123/drawer.png) · [浏览器断言](evidence/admin-123/chrome.json) · [PR CI](https://github.com/MumLauds/202610-zhiya/actions/runs/46630225261)
 
-2026-12-01，cac17e3 的后端、前端、集成与 Validate release 通过，香港 ECS 回执及公网 HTTPS 核验失败，当时公网回执仍为 267e200。交付前重新读取正式站回执，revision 已为 dfc273544b72623f7c1f251ec80162d34c212296，previous 为 267e200，运行号为 46648489332-1。该 revision 与 GitHub main 一致且包含 #123。其余功能仍在各自草稿 PR。[首次主分支 CI](https://github.com/MumLauds/202610-zhiya/actions/runs/46630815193) · [后续主分支运行](https://github.com/MumLauds/202610-zhiya/actions/runs/46648489332) · [网站部署回执](https://zhiyahuiben.xyz/_deployment/current.json)
+2026-12-01，cac17e3 的后端、前端、集成与 Validate release 通过，香港 ECS 回执及公网 HTTPS 核验失败，当时公网回执仍为 267e200。在本批次合并前重新读取正式站回执，revision 已为 dfc273544b72623f7c1f251ec80162d34c212296，previous 为 267e200，运行号为 46648489332-1。当时该 revision 与 GitHub main 一致且包含 #123。后续功能的实际合入记录见下表。[首次主分支 CI](https://github.com/MumLauds/202610-zhiya/actions/runs/46630815193) · [后续主分支运行](https://github.com/MumLauds/202610-zhiya/actions/runs/46648489332) · [网站部署回执](https://zhiyahuiben.xyz/_deployment/current.json)
 
 ## 功能分支组合验收
 
@@ -32,3 +32,28 @@
 按各分支相对基线的改动取 14 份后端测试文件，以 `python -m pytest -q -c backend/pytest.ini` 运行，392 项及 12 个子测试通过，1 条依赖弃用提示。组合前端运行 37 份 Vitest 文件、565 项测试及 16 项移动端 Node 测试，public 双入口构建通过，Vite 保留超过 500 kB 的包体积提示。本机高负载下有一次移动工坊测试达到 5 秒超时，单 worker 复跑完整 565 项通过。此次代码组合使用 #127 的 8de9e4c 和 #137 的 87dcd9d，后续供应商测量或文字评分单独标注版本。
 
 机器双评查出 NC03 将顺叙的“又”误作计数争议。#127 后续提交 33dfa75 使用同一份真实供应商草稿经应用离线重放，展示“小球从斜坡滚下来，钻进草丛。”；明确询问次数、想象和书页已有次数证据均保留各自处理。103 个场景在禁用网络的情况下再次通过。上表中的调用量、延迟和质量分仍对应修订前的 20 次真实取样。星星售票窗口一案的角色和上下文承接仍列入人工复核。[修订及离线回放 #127](https://github.com/MumLauds/202610-zhiya/pull/127)
+
+## 主分支合入记录
+
+复核基线为 [main@e46db05](https://github.com/MumLauds/202610-zhiya/commit/e46db05ebd72ee5c4bab4ac3230da36c55d55118)。十项实现均已按仓库保护规则合并。下表链接分别定位审查版本及主分支快照。
+
+| 交付 | 审查版本 | 主分支合并提交 |
+| --- | --- | --- |
+| [共读上下文及回复 #127](https://github.com/MumLauds/202610-zhiya/pull/127) | [`33dfa75`](https://github.com/MumLauds/202610-zhiya/commit/33dfa75268fee79f06c39fe0d658b3134dfd6704) | [`5ed5d6c`](https://github.com/MumLauds/202610-zhiya/commit/5ed5d6c75bbbbca92f17670130bcd37c63f76416) |
+| [芽芽评测与真实样本 #128](https://github.com/MumLauds/202610-zhiya/pull/128) | [`69e8a7d`](https://github.com/MumLauds/202610-zhiya/commit/69e8a7dbd3d40bf525aab6487e753ae915b783eb) | [`00758d5`](https://github.com/MumLauds/202610-zhiya/commit/00758d559b2597920440871e952d40907b0fdc81) |
+| [双端设计系统 #129](https://github.com/MumLauds/202610-zhiya/pull/129) | [`cd9003d`](https://github.com/MumLauds/202610-zhiya/commit/cd9003d9d2be5b382bd9a568f4362164488d1c2d) | [`cb17e2b`](https://github.com/MumLauds/202610-zhiya/commit/cb17e2b6674c54f3ed7bfd28c8b1b7099366c8a8) |
+| [阅读历史与成长 #130](https://github.com/MumLauds/202610-zhiya/pull/130) | [`1427e0f`](https://github.com/MumLauds/202610-zhiya/commit/1427e0f311f9cef35d2d84770c701a286ee0c109) | [`446268a`](https://github.com/MumLauds/202610-zhiya/commit/446268a2576f29526bea70bf71b278dc230d8900) |
+| [持久化工坊队列 #131](https://github.com/MumLauds/202610-zhiya/pull/131) | [`7a7a4e1`](https://github.com/MumLauds/202610-zhiya/commit/7a7a4e15e60b4f0a20fb32464c89dbdc253c96b9) | [`9707838`](https://github.com/MumLauds/202610-zhiya/commit/9707838734718ebc3c37921ca035c2a12afe63fa) |
+| [管理中心运营诊断 #132](https://github.com/MumLauds/202610-zhiya/pull/132) | [`0121a7d`](https://github.com/MumLauds/202610-zhiya/commit/0121a7d309beef81beca73358a658a82f991ef86) | [`e46db05`](https://github.com/MumLauds/202610-zhiya/commit/e46db05ebd72ee5c4bab4ac3230da36c55d55118) |
+| [SQLite 性能基线 #133](https://github.com/MumLauds/202610-zhiya/pull/133) | [`88451d4`](https://github.com/MumLauds/202610-zhiya/commit/88451d4c1888f25873e8c1ecc9e4810c4121b3f5) | [`e9ef239`](https://github.com/MumLauds/202610-zhiya/commit/e9ef239befc305dccceecdc588a54176964e107c) |
+| [数据库与私有媒体备份 #134](https://github.com/MumLauds/202610-zhiya/pull/134) | [`9dba91c`](https://github.com/MumLauds/202610-zhiya/commit/9dba91c878d5b3f06c819627d5215c7daa76bbe3) | [`63dfee3`](https://github.com/MumLauds/202610-zhiya/commit/63dfee3388451f117dbd85ec52a8e06d1c26553d) |
+| [发布失败回滚演练 #135](https://github.com/MumLauds/202610-zhiya/pull/135) | [`8bcd714`](https://github.com/MumLauds/202610-zhiya/commit/8bcd7142ba6915a82c69509e4059c47578003eca) | [`d7fb3e8`](https://github.com/MumLauds/202610-zhiya/commit/d7fb3e81f2d6fae55cb63db1ddb038fc3828fbf0) |
+| [家庭注销与恢复重放 #137](https://github.com/MumLauds/202610-zhiya/pull/137) | [`15fc9cc`](https://github.com/MumLauds/202610-zhiya/commit/15fc9ccfb57a1e4faf203e258eb314e77f7444bc) | [`fb8076e`](https://github.com/MumLauds/202610-zhiya/commit/fb8076ef179dd4905aa7d88000a9e990b0296447) |
+
+工坊在存量库的正常启动事务中安装队列和索引，升级、重启和回退旧代码均已用同一合成库验证。运营诊断覆盖提交后的后台文字、插画及取消事件，可按原请求号查看。备份工具已用仓库历史 schema 完成捕获及恢复，到期清理会复核目录归属和清单。家庭注销遇到五类跨家庭会话引用时整笔回滚，只有独立日志绑定且重放成功才向家长开放在线表单。
+
+最后复核将 `fb8076e` 与运营诊断的 `0121a7d` 组合为 Git 树 `9311f258`，从该树重新导出应用并执行注销、运营诊断、工坊、健康、账号档案及备份六份测试文件，共 58 项通过，另有一条测试依赖弃用提示。注销期间后台调用迟到、数字任务 ID 被复用时，旧诊断不会再次入库。独立 Chrome 审查从桌面与实际移动入口登录及刷新，在已启用、未启用日志两套环境的八组验收均通过。
+
+2026-12-01 已从公网核对工坊升级合并提交 `9707838` 与运行号 `46662210854-1` 同时匹配香港站回执。健康接口返回 `ok`，匿名访问管理接口返回 HTTP 401。[主分支运行](https://github.com/MumLauds/202610-zhiya/actions/runs/46662210854)
+
+真实异地取回仍缺少私有存储目标。供应商实际账单、人工双评及正式目标机负载基线仍待核验。正式环境启用注销还需要独立日志与密钥。后续生产版本以对应发布运行和正式站回执为准。
