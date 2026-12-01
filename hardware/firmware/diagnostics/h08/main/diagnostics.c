@@ -7,6 +7,7 @@
 #include "h08_diagnostics.h"
 #ifdef ZHIYA_H12_MOCK_MEDIA
 #include "product_media.h"
+#include "demo_resource_gate.h"
 #endif
 #ifdef ZHIYA_COMBINED_MODE
 #include "demo_audio.h"
@@ -134,6 +135,16 @@ static void network(void *ignored)
             request.demo_ca_size = (uintptr_t)ca_end - (uintptr_t)ca_begin;
         }
 #endif
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        if (!demo_resource_try(DEMO_RESOURCE_NETWORK)) {
+            reply_t busy = {.id = job.id, .kind = job.kind,
+                            .result = {.status = DEVICE_RESOURCE, .cause = DEVICE_RESOURCE},
+                            .stack = uxTaskGetStackHighWaterMark(NULL)};
+            puts("[H08] audio owns resources; release audio and retry");
+            xQueueOverwrite(replies, &busy);
+            continue;
+        }
+#endif
         char *body = heap_caps_malloc(DEVICE_BODY_MAX + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         reply_t reply = {.id = job.id, .kind = job.kind, .result.status = DEVICE_RESOURCE};
         if (body) {
@@ -146,6 +157,9 @@ static void network(void *ignored)
             mbedtls_platform_zeroize(body, DEVICE_BODY_MAX + 1);
             free(body);
         }
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        demo_resource_release(DEMO_RESOURCE_NETWORK);
+#endif
         reply.stack = uxTaskGetStackHighWaterMark(NULL);
         xQueueOverwrite(replies, &reply);
     }
@@ -344,6 +358,10 @@ static void command(char *line)
     const char *cmd = argv[0];
 #ifdef ZHIYA_H12_MOCK_MEDIA
     if (argc == 2 && strcmp(cmd, "media") == 0) {
+        if (!board_4_3c_lock(pdMS_TO_TICKS(100) + 1)) {
+            puts("[H12 Mock] UI busy; retry command");
+            return;
+        }
         if (strcmp(argv[1], "off") == 0) {
             product_media_disable();
             puts("[H12 Mock] off; local pictures resume on next navigation");
@@ -355,12 +373,25 @@ static void command(char *line)
             puts(ok ? "[H12 Mock] enabled; enter or turn a reading page" :
                       "[H12 Mock] rejected (private HTTPS origin, pinned CA, or allocation)");
         }
+        board_4_3c_unlock();
         return;
     }
 #endif
     if (argc == 1 && strcmp(cmd, "join") == 0) { join(); return; }
     if (argc == 1 && (strcmp(cmd, "leave") == 0 || strcmp(cmd, "cancel") == 0)) {
         atomic_store(&canceled, active);
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        if (board_4_3c_lock(pdMS_TO_TICKS(100) + 1)) {
+            if (strcmp(cmd, "leave") == 0) {
+                product_media_disable();
+            } else {
+                product_media_clear();
+            }
+            board_4_3c_unlock();
+        } else {
+            puts("[H12 Mock] UI busy; retry media off to cancel");
+        }
+#endif
         if (strcmp(cmd, "leave") == 0) { printf("[H08] leave=%s\n", esp_err_to_name(device_wifi_stop())); }
         else { printf("[H08] cancel=%" PRIu32 "\n", active); }
         return;

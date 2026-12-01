@@ -23,6 +23,13 @@ python hardware/tools/pack_media_https.py --out <独立输出目录>
 
 ## PRE2-03 可选产品 UI 构建
 
-在原 DEMO_COMBINED + ZHIYA_PRODUCT_UI=ON 的独立 build / sdkconfig 上增加 `-D ZHIYA_H12_MOCK_MEDIA=ON`，要求显式提供 H08 测试 CA。默认 OFF，主机产品预览不启用此宏。Lab 启动后串口 join，等 clock=SYNCED，再执行 `media https://私网IP:8766`，进入阅读页或翻页。仅内页走 HTTPS；书架和封面仍为 Flash，正文仍为本地 Mock 绘本，不表示在线会话。首次启用的 origin 固定至重启。media off 停止接受新媒体请求，下一次页面导航恢复本地图片；已经显示的公开 Mock 图片不会被当作私有数据。失败保留正文和占位，下一次导航可重新请求。单槽、不预加载。
+在原 DEMO_COMBINED + ZHIYA_PRODUCT_UI=ON 的独立 build / sdkconfig 上增加 `-D ZHIYA_H12_MOCK_MEDIA=ON`，要求显式提供 H08 测试 CA。默认 OFF，主机产品预览不启用此宏。Lab 启动后串口 join，等 clock=SYNCED，再执行 `media https://私网IP:8766`，进入阅读页或翻页。仅内页走 HTTPS；书架和封面仍为 Flash，正文仍为本地 Mock 绘本，不表示在线会话。首次启用的 origin 固定至重启。media off 在 LVGL 锁下禁用并清空代次，下一次页面导航恢复本地图片；已经显示的公开 Mock 图片租约保留至导航，不会被当作私有数据。cancel 清空媒体代次，leave 禁用媒体。失败保留正文和占位，下一次导航可重新请求。单槽、不预加载。
 
-H08 owner 每约20ms空闲轮询 H12，旧 JSON 任务可能占满 1500ms 排队预算，超时则占位，不重试。H06 和 H12 不并行使用 ROM 解码器。尚未完成网络/音频互斥、内存余量检查、实际构建和实板冒烟。保持 Draft。
+H08 owner 每约20ms空闲轮询 H12，旧 JSON 任务可能占满 1500ms 排队预算，超时则占位，不重试。H06 和 H12 不并行使用 ROM 解码器。PRE2-04/05 增加取消与资源互斥代码；仍待实际构建、内存采样和实板冒烟。保持 Draft。
+
+## PRE2-04/05 取消和资源占用
+
+- media off 在 LVGL 锁下使 H12 当前代次失效，重新启用不会恢复旧任务；锁忙时命令报告重试。翻页仍先取消、删除 LVGL 对象、drop cache、释放租约，再提交新页。cancel 清空当前媒体，leave 禁用。已显示的公开 Mock 图片留到下次导航才移除，不作为正式私有数据撤销机制。
+- 新模式启用时，原子 resource gate 在 H08 JSON、H12 worker 与 H07 音频生命周期之间排他。音频从 init 前持有至 release/join 后，包含录音、回放及缓存。若网络占用，串口 audio init 返回 INVALID_STATE，触摸录音进入可重试错误；不排队延迟录制。音频占用时 JSON 返回 RESOURCE（attempts=0），H12 等待剩余总期限，超时占位；翻页自动释放旧音频。
+- 资源门限覆盖 TLS/下载/解码与音频驱动生命周期，不保证 Wi-Fi 后台任务与音频完全无并发；H06 Flash 解码仍独立，与 H12 ROM 解码互斥。暂无实板数据支持新增固定堆阈值；需记录内部堆、DMA、PSRAM 与网络 owner 栈余量。
+- 新增 gate 和 owner bridge 主机测试，未运行。正式授权和私有媒体撤销仍不在范围内。

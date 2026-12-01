@@ -2,7 +2,7 @@
 
 #include "media_pre.h"
 
-/* Serial owner only: initialize once, immutable origin/CA until reboot. */
+/* Serial owner only, with LVGL lock held for enable/disable: immutable origin/CA until reboot. */
 bool product_media_enable(const char *origin, const unsigned char *ca, size_t ca_size);
 void product_media_disable(void);
 bool product_media_enabled(void);

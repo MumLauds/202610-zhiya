@@ -2,6 +2,7 @@
  * real parser/decoder/transport are exercised by their own regression suites. */
 #include "product_media.h"
 #include "demo_media_https.h"
+#include "demo_resource_gate.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -83,6 +84,7 @@ media_pre_error_t demo_media_https_fetch(const demo_media_https_t *config,
                                        const media_pre_asset_t *asset, const media_pre_sink_t *sink)
 {
     ++fetched;
+    assert(!demo_resource_try(DEMO_RESOURCE_AUDIO));
     assert(asset == config->allowlist && config->asset_count == 2);
     assert(strcmp(config->origin, "https://192.168.2.5:8766") == 0 && config->ca && config->ca_size);
     uint32_t remaining = 0;
@@ -126,6 +128,12 @@ int main(void)
     product_media_owner_step();
     assert(!stepped);
     product_media_decode_release();
+    assert(demo_resource_try(DEMO_RESOURCE_AUDIO));
+    product_media_owner_step();
+    assert(!stepped);
+    assert(product_media_decode_try()); /* failed network claim released decoder */
+    product_media_decode_release();
+    demo_resource_release(DEMO_RESOURCE_AUDIO);
     product_media_owner_step();
     assert(stepped == 1 && fetched == 1 && transport_error == MEDIA_PRE_OK);
     sink_error = MEDIA_PRE_TIMEOUT;
@@ -137,10 +145,14 @@ int main(void)
     product_media_release(&image);
     assert(released == 1 && !image.lease);
     product_media_disable();
+    assert(cleared == 2);
     assert(!product_media_enabled() && !product_media_acquire(&image));
     product_media_owner_step();
     assert(transport_error == MEDIA_PRE_CANCELED);
     assert(product_media_enable("https://192.168.2.5:8766", ca, sizeof(ca)) && created == 1);
+    assert(cleared == 2); /* disabling invalidated the previous media generation */
+    assert(demo_resource_try(DEMO_RESOURCE_AUDIO));
+    demo_resource_release(DEMO_RESOURCE_AUDIO);
     puts("PASS Mock owner bridge opt-in, immutable origin, page allowlist, decode exclusion and lease/cancel routing");
     return 0;
 }

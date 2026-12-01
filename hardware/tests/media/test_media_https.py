@@ -99,6 +99,7 @@ static const media_pre_asset_t demo_media_assets[] = {
                     "-I", str(temp), "-I", str(FW / "main"),
                     "-I", str(FW / "media_player/include"),
                     str(FW / "main/product_media.c"), str(FW / "main/demo_mock.c"),
+                    str(FW / "main/demo_resource_gate.c"),
                     str(HERE / "product_media_owner_test.c"), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 
@@ -116,6 +117,11 @@ def main():
                         str(HERE / "media_https_adapter_test.c"), "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
         check_owner_bridge(args.cc, temp)
+        gate_exe = Path(temp) / "resource_gate.exe"
+        subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(FW / "main"), str(FW / "main/demo_resource_gate.c"),
+                        str(HERE / "resource_gate_test.c"), "-o", str(gate_exe)], check=True)
+        subprocess.run([str(gate_exe)], check=True)
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(MediaLabTest))
     return 0 if result.wasSuccessful() else 1
 

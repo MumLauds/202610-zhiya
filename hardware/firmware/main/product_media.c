@@ -1,6 +1,7 @@
 #include "product_media.h"
 #include "demo_media_https.h"
 #include "demo_mock.h"
+#include "demo_resource_gate.h"
 #include "h12_https_assets.h"
 
 #include <stdatomic.h>
@@ -126,7 +127,11 @@ bool product_media_enable(const char *origin, const unsigned char *ca, size_t ca
 
 void product_media_disable(void)
 {
+    /* Serial caller holds the LVGL lock, excluding a new show/acquire.
+     * Clearing the media generation also invalidates a decode in progress,
+     * even if a subsequent enable occurs before that decode finishes. */
     atomic_store(&enabled, false);
+    product_media_clear();
 }
 
 bool product_media_enabled(void)
@@ -184,8 +189,14 @@ void product_media_owner_step(void)
     if (!media || !product_media_decode_try()) {
         return;
     }
-    /* One step per H08 queue check: no second transport task, no prefetch. */
+    if (!demo_resource_try(DEMO_RESOURCE_NETWORK)) {
+        product_media_decode_release();
+        return; /* LVGL's monotonic status poll expires a queued request. */
+    }
+    /* One step per H08 queue check: no second transport task, no prefetch.
+     * Reserve through TLS destruction, decode and retired buffer reclamation. */
     const bool worked = media_pre_worker_step(media);
+    demo_resource_release(DEMO_RESOURCE_NETWORK);
     product_media_decode_release();
     if (worked) {
         ESP_LOGI("h12_mock", "owner stack_free=%u B", (unsigned)uxTaskGetStackHighWaterMark(NULL));

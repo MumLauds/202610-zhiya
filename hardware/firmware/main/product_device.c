@@ -2,6 +2,9 @@
 
 #include "board_audio.h"
 #include "demo_audio.h"
+#ifdef ZHIYA_H12_MOCK_MEDIA
+#include "demo_resource_gate.h"
+#endif
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 
@@ -73,8 +76,21 @@ void product_audio_owner_command(product_command_t command, unsigned value, bool
             return;
         }
         if (!*started) {
+#ifdef ZHIYA_H12_MOCK_MEDIA
+            if (!demo_resource_try(DEMO_RESOURCE_AUDIO)) {
+                audio_result(ESP_ERR_INVALID_STATE);
+                /* Error is published by the owner's immediately following poll.
+                 * No queued latent record after the network request finishes. */
+                break;
+            }
+#endif
             audio_result(board_audio_init());
             *started = !command_failed;
+#ifdef ZHIYA_H12_MOCK_MEDIA
+            if (!*started) {
+                demo_resource_release(DEMO_RESOURCE_AUDIO);
+            }
+#endif
         } else if (status.state == BOARD_AUDIO_ERROR) {
             audio_result(board_audio_retry());
         } else {

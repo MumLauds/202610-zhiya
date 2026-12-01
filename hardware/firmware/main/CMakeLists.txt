@@ -21,7 +21,7 @@ if(product_ui)
 endif()
 
 if(h12_mock_media)
-    list(APPEND sources demo_media_https.c product_media.c)
+    list(APPEND sources demo_media_https.c product_media.c demo_resource_gate.c)
     list(APPEND deps media_player)
 endif()
 
