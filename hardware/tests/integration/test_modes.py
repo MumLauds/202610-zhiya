@@ -29,6 +29,18 @@ class ModeTest(unittest.TestCase):
         self.rejects("Product UI option changed", "-DZHIYA_MODE=DEMO_COMBINED",
                      "-DZHIYA_PRODUCT_UI=ON", "-DZHIYA_CONFIGURED_PRODUCT_UI=OFF")
 
+    def test_h12_mock_requires_product_and_ca(self):
+        for defines in (("-DZHIYA_H12_MOCK_MEDIA=ON",),
+                        ("-DZHIYA_H12_MOCK_MEDIA=ON", "-DZHIYA_PRODUCT_UI=ON",
+                         "-DZHIYA_MODE=DEMO_COMBINED")):
+            with self.subTest(defines=defines):
+                self.rejects("ZHIYA_H12_MOCK_MEDIA requires product UI and a public test CA", *defines)
+
+    def test_h12_mock_requires_fresh_build(self):
+        self.rejects("H12 Mock media option changed", "-DZHIYA_MODE=DEMO_COMBINED",
+                     "-DZHIYA_PRODUCT_UI=ON", "-DZHIYA_H12_MOCK_MEDIA=ON",
+                     "-DZHIYA_H08_DEMO_CA=test.pem", "-DZHIYA_CONFIGURED_H12_MOCK_MEDIA=OFF")
+
     def test_unknown_mode(self):
         self.rejects("Unknown ZHIYA_MODE", "-DZHIYA_MODE=H99")
 

@@ -58,6 +58,51 @@ class MediaLabTest(unittest.TestCase):
                 LabServer("127.0.0.1", 0, h12_media=True)
 
 
+def check_owner_bridge(cc, temp):
+    """Compile the actual product_media.c with small SDK/core test doubles."""
+    temp = Path(temp)
+    headers = {
+        "esp_heap_caps.h": """
+#pragma once
+#include <stdlib.h>
+#define MALLOC_CAP_SPIRAM 1U
+#define MALLOC_CAP_INTERNAL 2U
+#define MALLOC_CAP_8BIT 4U
+static inline void *heap_caps_malloc(size_t n, unsigned caps) { (void)caps; return malloc(n); }
+static inline void heap_caps_free(void *p) { free(p); }
+""",
+        "esp_log.h": "#pragma once\n#define ESP_LOGI(...) ((void)0)\n",
+        "esp_timer.h": "#pragma once\n#include <stdint.h>\nstatic inline int64_t esp_timer_get_time(void) { return 0; }\n",
+        "freertos/FreeRTOS.h": """
+#pragma once
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(p) ((void)(p))
+#define portEXIT_CRITICAL(p) ((void)(p))
+""",
+        "freertos/task.h": "#pragma once\n",
+        "h12_https_assets.h": """
+#pragma once
+#include "media_pre.h"
+static const media_pre_asset_t demo_media_assets[] = {
+    {{2, 1, 1, MEDIA_PRE_PAGE}, 400, 300},
+    {{2, 0, 2, MEDIA_PRE_COVER_DETAIL}, 400, 300},
+};
+""",
+    }
+    for name, content in headers.items():
+        path = temp / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    exe = temp / "product_media_owner.exe"
+    subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-I", str(temp), "-I", str(FW / "main"),
+                    "-I", str(FW / "media_player/include"),
+                    str(FW / "main/product_media.c"), str(FW / "main/demo_mock.c"),
+                    str(HERE / "product_media_owner_test.c"), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="gcc")
@@ -70,6 +115,7 @@ def main():
                         str(FW / "main/demo_media_https.c"), str(FW / "main/demo_mock.c"),
                         str(HERE / "media_https_adapter_test.c"), "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
+        check_owner_bridge(args.cc, temp)
     result = unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(MediaLabTest))
     return 0 if result.wasSuccessful() else 1
 
