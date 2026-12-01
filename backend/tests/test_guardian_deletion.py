@@ -273,6 +273,10 @@ def test_lifespan_replays_before_any_background_reader(stores, monkeypatch, jour
     order = []
     scheduled = []
     schedule = asyncio.create_task
+    expected_startup = ["privacy", "reports"]
+    if hasattr(main, "operations"):
+        expected_startup.append("operations")
+        monkeypatch.setattr(main.operations, "maintain", lambda **kwargs: order.append("operations"))
     def gate():
         order.append("privacy")
         if not journal_available:
@@ -281,9 +285,9 @@ def test_lifespan_replays_before_any_background_reader(stores, monkeypatch, jour
         frame = getattr(coro, "cr_frame", None)
         if frame and frame.f_globals.get("__name__") in ("app.main", "app.services.workshop_jobs"):
             scheduled.append(coro.cr_code.co_name)
-            assert order == ["privacy", "reports"]
+            assert order == expected_startup
         return schedule(coro, *args, **kwargs)
-    monkeypatch.setattr(main, "before_serving", gate)
+    monkeypatch.setattr(gd, "before_serving", gate)
     monkeypatch.setattr(main, "recover_pending_reports", lambda: order.append("reports"))
     monkeypatch.setattr(asyncio, "create_task", observe)
     if not journal_available:

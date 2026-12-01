@@ -25,7 +25,6 @@ from app.api.v1.guidance import router as guidance_router
 from app.adapters.model import ModelAdapter
 from app.config import Settings
 from app.db import yaya_agent as yaya_db
-from app.services.guardian_deletion import before_serving
 from app.errors import ServiceError
 from app.model_gateway import ModelGateway
 from app.speech_config import SpeechSettings
@@ -52,7 +51,8 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        before_serving()
+        from app.services import guardian_deletion
+        guardian_deletion.before_serving()
         # Single-worker first release: settle leftover PENDING reports before serving requests.
         recover_pending_reports()
         async with ModelGateway(config) as gateway, VoiceGateway(speech_config) as voice_gateway, AsyncExitStack() as stack:
