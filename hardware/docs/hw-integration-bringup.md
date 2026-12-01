@@ -82,10 +82,11 @@ try {
 | I04 H08 独立诊断 | 2.4 GHz、TLS 信任与错证书、取消、断线恢复、Mock 504 | NOT_TESTED |
 | I05 组合离线 | 断网完整读完六页，页面及失败降级 | PASS（`204d288`） |
 | I06 组合音频 | 主动开始录放，切页或离开停止旧音频 | PASS（`204d288`，近距人声；正常距离音量偏低登记 P1） |
-| I07 组合网络 | 同时翻页与可信 Mock GET，恢复后新请求 | PASS（`204d288`，负责人反馈，未单独保留串口日志） |
-| I08 资源及故障 | 20 轮混合、10 次断网恢复、30 分钟趋势 | SKIP；异常断网降级 NOT_TESTED |
+| I07 组合网络（可信 HTTPS） | 同时翻页与可信 Mock GET、阅读协同 | PASS（`204d288`，负责人反馈，未单独保留串口日志） |
+| I07 组合网络（异常断网） | 断网降级、恢复后新请求 | NOT_TESTED；本轮未专项验证 |
+| I08 资源及故障 | 20 轮混合、10 次断网恢复、30 分钟趋势 | SKIP；长期压力未执行 |
 
-上表 I05–I07 的 PASS 对应 DEMO_COMBINED 的 `204d288` 镜像，不是当前集成分支；I08 未执行。产品化 UI 的 `DEMO_PRODUCT_UI` 另行做了一轮离线与 HTTPS 验收，结论和证据限制见 [产品 UI 文档](product-ui.md) 与 [阶段性实板验收报告](hardware-board-acceptance.md)。
+上表 I05–I07 的 PASS 对应 DEMO_COMBINED 的 `204d288` 镜像，不是当前集成分支；其中 I07 的 PASS 仅指可信 HTTPS 请求与同时翻页的阅读协同，异常断网降级和恢复为 NOT_TESTED。I08 长期压力未执行。产品化 UI 的 `DEMO_PRODUCT_UI` 另行做了一轮离线与可信 HTTPS 验收，结论和证据限制见 [产品 UI 文档](product-ui.md) 与 [阶段性实板验收报告](hardware-board-acceptance.md)。
 
 ## 产品化 UI 模式
 

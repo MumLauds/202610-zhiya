@@ -105,17 +105,18 @@ try {
 | 6 | 回放中取消并翻页 | 旧音频停止，页面录音状态清空 | PASS（负责人反馈） |
 | 7 | 中途回书架后从首页继续 | 继续阅读回到离开前的页 | NOT_TESTED |
 | 8 | 串口 `status` 资源采样 | PSRAM、internal、DMA 最低余量、最大空闲块及任务栈 | PASS |
-| 9 | 可信 HTTPS 书架 | 200、20 本 DTO，网络变化期间本地阅读可用 | PASS |
-| 10 | 错证书与异常断网 | 证书拒绝、断线恢复、阅读不受影响 | NOT_TESTED |
-| 11 | 阅读小结专项 | 完成页数、再读入口 | NOT_TESTED |
-| 12 | 长时运行 | 本轮省略 | SKIP |
-| 13 | 真实设备绑定 | 绑定流程与权限 | BLOCKED_BY_BACKEND |
+| 9 | 可信 HTTPS 书架请求 | 200 OK、20 本 DTO | PASS |
+| 10 | 网络变化期间本地阅读协同 | 断网/恢复时阅读不受影响 | NOT_TESTED |
+| 11 | 错证书与异常断网 | 证书拒绝、断线恢复 | NOT_TESTED |
+| 12 | 阅读小结专项 | 完成页数、再读入口 | NOT_TESTED |
+| 13 | 长时运行 | 本轮省略 | SKIP |
+| 14 | 真实设备绑定 | 绑定流程与权限 | BLOCKED_BY_BACKEND |
 
 串口任务发布网络状态，LVGL 只读快照。触摸音频命令进入原组合固件的有界队列，由同一个音频任务调用 H07。翻页、离开、取消会递增上下文，音频任务丢弃旧命令，停止并释放旧录放。网络认证与证书沿用 H08 私网 Mock 的约束。正式绑定和正式在线会话待 H09/H10 关口。
 
 ## 实板验收结果
 
-2026-12-01，板卡 ESP32-S3-Touch-LCD-4.3C N16R8，ESP-IDF v5.5.5。源码 `86c2d27bcf5a1a15a6065774b0ab17dc70900a20`，构建目录 `D:\zhiya-hardware-workspace\temp\product-86c2d27\DEMO_PRODUCT_UI\build`，应用 1,758,496 B，BIN SHA-256 `0d31383233dbe4ff88980d5e6f95f297bc8d34e6fe15947c372768211a0d2fbc`，ELF SHA-256 `e0e3f12cbe1c1627a5ef75a30650b66ed6a7980997546214bd0de24bd8277357`，启动 ELF 前缀 `e0e3f12cb` 与核对值一致。配置含 `sys_evt` 4096 B、栈溢出 canary、mbedTLS 外部内存分配与时间校验、产品 UI 开关、H08 测试 CA 和 4 MiB factory 分区。
+2026-12-01，板卡 ESP32-S3-Touch-LCD-4.3C N16R8，ESP-IDF v5.5.5。源码 `86c2d27bcf5a1a15a6065774b0ab17dc70900a20`，构建目录 `D:\zhiya-hardware-workspace\temp\product-86c2d27\DEMO_PRODUCT_UI\build`，应用 1,758,496 B，BIN SHA-256 `0d31383233dbe4ff88980d5e6f95f297bc8d34e6fe15947c372768211a0d2fbc`，ELF SHA-256 `e0e3f12cbe1c1627a5ef75a30650b66ed6a7980997546214bd0de24bd8277357`，启动 ELF 前缀 `e0e3f12cb` 与核对值一致。上述 BIN/ELF 哈希为构建报告值与本机事后重算一致；烧录前完整哈希核对输出未提供。配置含 `sys_evt` 4096 B、栈溢出 canary、mbedTLS 外部内存分配与时间校验、产品 UI 开关、H08 测试 CA 和 4 MiB factory 分区。
 
 | 项目 | 结果 | 数据 |
 | --- | --- | --- |
@@ -127,6 +128,6 @@ try {
 
 - 阅读性能：JPEG 解码约 162–187 ms，页面图片就绪 241 ms，JPEG 工作任务剩余栈 1,064 B。
 - 两轮阅读结束：PSRAM 7,616,636 B，内部堆 151,723 B，DMA 堆 143,935 B。
-- HTTPS：Wi‑Fi `ESP_OK`、SNTP `SYNCED`、书架 200 OK、16,398 B、1,415 ms、attempts=1、tls=0、`cert_flags=0x0`，DTO 20 本；`sys_evt` 最小剩余栈 1,608 B，网络任务剩余栈 2,288 B。请求结束后 PSRAM 7,616,520 B、内部堆 82,947 B、DMA 堆 75,195 B；历史最低 PSRAM 7,374,968 B、内部堆 29,388 B、DMA 堆 21,600 B。未观察到异常重启或内存分配失败。
+- HTTPS：Wi‑Fi `ESP_OK`、SNTP `SYNCED`、书架 200 OK、16,398 B、1,415 ms、attempts=1、tls=0、`cert_flags=0x0`，DTO 20 本；`sys_evt` 最小剩余栈 1,608 B，网络任务剩余栈 2,288 B。请求结束后 PSRAM 7,616,520 B、内部堆 82,947 B、DMA 堆 75,195 B；历史最低 PSRAM 7,374,968 B、内部堆 29,388 B、DMA 堆 21,600 B。未观察到异常重启或内存分配失败。以上仅证明可信 HTTPS 请求与 DTO 解析成功，未证明网络变化期间阅读协同。
 
-证据限制：触摸录放及部分界面依据负责人现场反馈，未保留完整串口日志；联网状态实时显示和请求期间翻页未单独确认；阅读小结未单独确认；未提供烧录前完整 BIN/ELF 哈希核对输出；长期压力未做。P1/P2 问题登记见[阶段性实板验收报告](hardware-board-acceptance.md)。
+证据限制：触摸录放及部分界面依据负责人现场反馈，未保留完整串口日志；联网状态实时显示、请求期间翻页和网络变化期间阅读协同未单独确认；阅读小结未单独确认；未提供烧录前完整 BIN/ELF 哈希核对输出；长期压力未做。P1/P2 问题登记见[阶段性实板验收报告](hardware-board-acceptance.md)。
