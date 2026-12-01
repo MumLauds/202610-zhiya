@@ -199,7 +199,7 @@ async def run_one(app):
     if prepared is None:
         return True
     request, spec, row, source, carried, settings = prepared
-    async with capture_job_step(request.state.request_id):
+    async with capture_job_step(row["id"], request.state.request_id):
         issue = draft = images = None
         try:
             if row["phase"] == "TEXT":

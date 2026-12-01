@@ -1,5 +1,6 @@
 """Integration tests use an isolated database and synthetic family accounts."""
 import asyncio
+import json
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
@@ -248,6 +249,46 @@ def test_cancelled_text_worker_emits_original_trace_without_resending(manual_wor
     rows = admin.get("/api/v1/admin/diagnostics", params={"requestId": request_id}).json()["data"]["items"]
     model, = [row for row in rows if row["service"] == "TEXT_MODEL"]
     assert model["outcome"] == "CANCELLED" and model["promptTokens"] is None
+
+
+def test_late_provider_result_does_not_recreate_erased_job_trace(manual_worker, cont_env, monkeypatch):
+    from app.adapters.model import ModelAdapter
+    from app.config import Settings
+    from app.model_gateway import ModelGateway
+    from app.services import workshop_jobs as jobs
+
+    parent, admin, path, _ = cont_env
+    job = submit(parent, "erased-job")
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE accounts SET role='ADMIN' WHERE account='guardian-two'")
+        request_id, = db.execute("SELECT request_id FROM workshop_generation_jobs WHERE id=?", (job,)).fetchone()
+    attempts = []
+
+    def late_provider(request):
+        attempts.append(1)
+        # The provider has received the request. Erasure commits while it is still processing.
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM operational_events WHERE request_id=?", (request_id,))
+            db.execute("DELETE FROM request_executions WHERE id=?", (job,))
+            assert not db.execute("SELECT 1 FROM workshop_generation_jobs WHERE id=?", (job,)).fetchone()
+        assert submit(parent, "replacement-job") == job  # SQLite may reuse the numeric ID.
+        story = {"title": "风筝", "pages": ["晨光来了。", "柳枝动了。", "风筝飞了。", "夜深了。"]}
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant", "content": json.dumps(story, ensure_ascii=False)}}]})
+
+    async def finish():
+        settings = Settings(model_api_key="synthetic-key", model_name="qwen-test")
+        async with ModelGateway(settings, transport=httpx.MockTransport(late_provider)) as gateway:
+            monkeypatch.setattr(app.state, "model_adapter", ModelAdapter(gateway))
+            await jobs.run_one(app)
+
+    asyncio.run(finish())
+    assert attempts == [1]
+    assert admin.get("/api/v1/admin/diagnostics", params={"requestId": request_id}).json()["data"]["items"] == []
+    replacement = parent.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
+    assert replacement["status"] == "RUNNING" and replacement["usage"]["textAttempts"] == 0
 
 
 def test_restart_keeps_each_finished_illustration_and_pinned_media(manual_worker, cont_env, monkeypatch):

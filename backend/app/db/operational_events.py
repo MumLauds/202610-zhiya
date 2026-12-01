@@ -73,12 +73,18 @@ def record(service, outcome, *, reason=None, duration=None, prompt=None, complet
                    integer(completion, 1_000_000), integer(status, 599), route, safe_model))
 
 
-def persist(request_id, events):
+def persist(request_id, events, *, job_id=None):
     if not events or not re.fullmatch(r"[a-f0-9]{32}", request_id):
         return
     try:
         # Background writes may briefly coincide with the workshop's SQLite checkpoint.
         with closing(connect(timeout=1.0)) as db, db:
+            if job_id is not None:
+                # Serialize with account erasure. A late reply may see a reused numeric job ID.
+                db.execute("BEGIN IMMEDIATE")
+                if not db.execute("SELECT 1 FROM workshop_generation_jobs WHERE id=? AND request_id=?",
+                                  (job_id, request_id)).fetchone():
+                    return
             db.executemany("""INSERT INTO operational_events (request_id, occurred_at, service, outcome, reason,
                 duration_ms, prompt_tokens, completion_tokens, http_status, route, model) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 [(request_id, *event) for event in events])
@@ -88,7 +94,7 @@ def persist(request_id, events):
 
 
 @asynccontextmanager
-async def capture_job_step(request_id):
+async def capture_job_step(job_id, request_id):
     """A worker has no HTTP context; link actual provider attempts to the original submission."""
     events = []
     token = capture.set(events)
@@ -97,7 +103,7 @@ async def capture_job_step(request_id):
     finally:
         capture.reset(token)
         if events:
-            await asyncio.to_thread(persist, request_id, events)
+            await asyncio.to_thread(persist, request_id, events, job_id=job_id)
 
 
 def observe_image(service):
