@@ -26,6 +26,8 @@
 | API-010 | POST /api/v1/recommendations | 已认证家长 |
 | API-011 | POST /api/v1/reading-sessions | 已认证家长且档案归本人 |
 | API-012 | GET /api/v1/reading-sessions | 已认证家长且归本人 |
+| API-012a | GET /api/v1/reading-history/books | 家长可见会话，先按绘本聚合再分页 |
+| API-012b | GET /api/v1/reading-history/books/{storybook_id}/sessions | 同一归属和可见范围内的独立会话 |
 | API-013 | GET /api/v1/reading-sessions/{session_id} | 本人家长或绑定会话儿童 |
 | API-014 | DELETE /api/v1/reading-sessions/{session_id} | 已认证家长且归本人 |
 | API-015 | POST /api/v1/reading-sessions/{session_id}/events | 本人家长或绑定会话儿童 |
@@ -48,6 +50,15 @@
 | API-030 | POST /api/v1/admin/knowledge-items | 内容管理员 |
 | API-031 | PATCH /api/v1/admin/knowledge-items/{knowledge_id} | 内容管理员 |
 | API-032 | GET /api/v1/health | 匿名 |
+
+### 分组阅读历史（API-012a、API-012b）
+
+两个查询均支持 `page`（从 1 开始）、`pageSize`（默认 12，范围 1–50）、`childProfileId` 和 `status`（CREATED、IN_PROGRESS、FINISHED、INTERRUPTED）。默认查询整个家庭。服务端在同一授权快照中先筛选会话；档案不可访问返回 404。书内没有可见会话时返回空页。儿童身份返回 403。响应带 `Cache-Control: private, no-store`。
+
+- 分组项按 `storybookId` 合并版本。每项含书名、代表版本号和 ID、可选封面引用、最近活动时间、会话次数和浏览页数。代表版本取最近一次可见会话的版本。最近活动取创建、开始、结束及已保存交互事件时间的最大值，同毫秒以书 ID 降序排列。
+- 书内明细按最近活动时间、会话 ID 降序排列，保留版本、会话 ID、起止时间、访问页数、模式、状态及持久化小结。承接的历史页不重复计数，仅计入达到会话开始页的实际访问项。旧接口 API-012 仍按会话分页。
+- 两个查询均返回 `data.items/page/pageSize/hasMore`。分组首页另返回 `data.summary`，包括过滤后所有会话、绘本、完成会话、浏览页数、READY 小结和各主题的会话次数。多主题会话可分别计入多个主题。
+- `measuredGoalDays` 按儿童档案和 UTC+8 的会话开始日期计算有完整起止时间的档案日。`goalDaysMet` 统计这些档案日中，会话起止时长之和达到档案当前 `preferredMinutes` 的天数。界面显示的是会话起止时长，不能据此判断实际专注时间。设备本地阅读计划沿用原先的单独存储。
 
 ## G04 最小业务接口评审稿
 

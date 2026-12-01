@@ -1,4 +1,5 @@
 <script setup>
+import ReadingHistoryGroups from '../components/ReadingHistoryGroups.vue'
 import { vModalFocus } from '../components/modalFocus'
 import AccountIcon from '../components/AccountIcon.vue'
 import AccountReadingCard from '../components/AccountReadingCard.vue'
@@ -56,6 +57,7 @@ const saving = ref(false)
 const saveError = ref('')
 const deleteTarget = ref(null)
 const deleteBusy = ref(false)
+const historyRefresh = ref(0)
 const deleteError = ref('')
 const emptyProfile = { childProfileId: null, nickname: '', ageBand: 'AGE_4_5', interests: '', preferredMinutes: 15 }
 const form = reactive({ ...emptyProfile })
@@ -428,7 +430,10 @@ async function confirmDelete() {
       const remove = target.type === 'profile' ? props.deleteProfileAction : props.deleteSessionAction
       const result = target.confirmedUnlisted ? await remove(target.id, true) : await remove(target.id)
       if (result !== 'unconfirmed') {
-        if (result) deleteTarget.value = null
+        if (result) {
+          deleteTarget.value = null
+          historyRefresh.value++
+        }
         return
       }
       target.needsCheck = true
@@ -437,6 +442,7 @@ async function confirmDelete() {
     const result = await props.checkDeletionAction(target.type, target.id)
     if (result === 'absent') {
       deleteTarget.value = null
+      historyRefresh.value++
     } else if (result === 'present') {
       target.needsCheck = false
       deleteError.value = '已核对，目标仍在列表中。如需删除，请再次确认。'
@@ -531,7 +537,7 @@ async function confirmDelete() {
           <button class="secondary" type="button" :disabled="loading" @click="emit('reload-sessions')">重新读取阅读记录</button>
         </div>
 
-        <div v-if="['overview', 'growth', 'plan'].includes(section)" class="stats-grid" :class="{ 'stats-grid--three': section === 'plan' }">
+        <div v-if="['overview', 'plan'].includes(section)" class="stats-grid" :class="{ 'stats-grid--three': section === 'plan' }">
           <article v-for="[label, value, icon, unit] in stats" :key="label" class="stat-card">
             <span class="family-icon-badge"><AccountIcon :name="icon" /></span>
             <div><span>{{ label }}</span><div class="family-stat-value"><strong>{{ value }}</strong><small v-if="unit && !['读取中', '待更新'].includes(value)">{{ unit }}</small></div></div>
@@ -602,6 +608,15 @@ async function confirmDelete() {
         </template>
 
         <template v-else-if="section === 'growth'">
+          <ReadingHistoryGroups v-if="auth.authenticated" :key="auth.accountId" :profiles="profiles"
+            :active-profile-id="activeProfileId" :refresh-key="historyRefresh" @open="openSession" />
+          <details class="account-card">
+            <summary>逐条管理家庭阅读记录与查看已加载记录的统计</summary>
+            <div class="stats-grid">
+              <article v-for="[label, value, icon, unit] in stats" :key="label" class="stat-card">
+                <AccountIcon :name="icon" /><div>{{ label }} <strong>{{ value }}</strong> {{ unit }}</div>
+              </article>
+            </div>
           <div v-if="totalsLoaded && !sessionsError && sessions.length" class="family-growth-panels">
             <section class="account-card family-growth-highlight">
               <div class="account-card-head"><h2><AccountIcon name="star" />阅读亮点</h2></div>
@@ -674,6 +689,7 @@ async function confirmDelete() {
               <button class="secondary" type="button" :disabled="deleteBusy" @click="askDeleteSession({ readingSessionId: id })">核对删除结果</button>
             </div>
           </section>
+          </details>
         </template>
 
         <template v-else-if="section === 'shelf'">
