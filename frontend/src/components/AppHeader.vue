@@ -19,7 +19,7 @@ const readerItems = [
 const items = computed(() => props.auth.role === 'ADMIN'
   ? [
       { label: '首页', path: 'home', icon: '/assets/figma-prototype/icon-house.svg' },
-      { label: '内容管理', path: 'admin/storybooks', icon: '/assets/figma-prototype/icon-bookmark.svg' },
+      { label: '管理中心', path: 'admin/overview', icon: '/assets/figma-prototype/icon-bookmark.svg' },
     ]
   : readerItems)
 
@@ -54,7 +54,7 @@ function current(path) {
         </button>
       </nav>
       <div class="header-spacer" />
-      <button class="avatar-button" type="button" aria-label="打开账号" @click="emit('navigate', auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/storybooks' : 'account/overview') : 'auth')">
+      <button class="avatar-button" type="button" aria-label="打开账号" @click="emit('navigate', auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/overview' : 'account/overview') : 'auth')">
         <ProfileAvatar :avatar="guardianAvatar" :nickname="auth.nickname" />
       </button>
     </div>
