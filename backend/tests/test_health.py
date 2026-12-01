@@ -68,6 +68,7 @@ def test_voice_routes_fail_closed_without_business_authentication():
         "/api/v1/admin/agents", "/api/v1/admin/agents/usage", "/api/v1/admin/system/health", "/api/v1/admin/audit-events",
         "/api/v1/story-versions/{version_id}/approvals", "/api/v1/recommendations",
         "/api/v1/story-generations", "/api/v1/story-generations/{version_id}",
+        "/api/v1/story-generation-jobs", "/api/v1/story-generation-jobs/{job_id}",
         "/api/v1/reading-sessions", "/api/v1/reading-sessions/{session_id}",
         "/api/v1/reading-sessions/{session_id}/mode-settings",
         "/api/v1/reading-sessions/{session_id}/events",
