@@ -219,7 +219,7 @@ def record_page(db, row, asset=None, reason=None, *, unknown=False, diagnostics=
     index = len(images)
     results[index].update(status="FALLBACK" if reason else "SUCCEEDED", reason=reason,
                           retryable=reason == "IMAGE_RATE_LIMITED",
-                          diagnostic={**(diagnostics or {}), "stored": asset is not None})
+                          diagnostic=image_storage_receipt(diagnostics, asset, reason))
     images.append(asset)
     db.execute("""UPDATE workshop_generation_jobs SET phase=?,images_json=?,page_results_json=?,
                completed_images=completed_images+?,unconfirmed_calls=unconfirmed_calls+?,
@@ -243,6 +243,13 @@ def metadata_reason(issue):
     if issue.startswith("MISSING_"):
         return "ILLUSTRATION_ROLE_MISSING"
     return "ILLUSTRATION_CAST_MISMATCH"
+
+
+def image_storage_receipt(diagnostics, asset, reason):
+    result = dict(diagnostics or {})
+    if asset is not None or reason == "IMAGE_STORAGE_FAILED":
+        result["stored"] = asset is not None
+    return result
 
 
 def enqueue_retry(db, request, owner, job_id, page_no):
@@ -302,7 +309,8 @@ def finish_retry(db, row, asset, reason, *, unknown=False, diagnostics=None):
             asset, reason = None, "IMAGE_STORAGE_FAILED"
     results = page_results(row)
     result = next(item for item in results if item["pageNumber"] == page_no)
-    result["retry"] = {"reason": reason, "diagnostic": {**(diagnostics or {}), "stored": asset is not None}}
+    result["initialReason"] = result.get("reason")
+    result["retry"] = {"reason": reason, "diagnostic": image_storage_receipt(diagnostics, asset, reason)}
     result.update(status="SUCCEEDED" if asset else "FALLBACK", reason=reason, retryable=False)
     saved = json.loads(row["response_body"])
     data = saved["data"]

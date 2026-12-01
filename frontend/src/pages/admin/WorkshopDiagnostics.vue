@@ -72,6 +72,7 @@ function format(value) {
         <p v-if="!job.pages.length">暂未接入</p>
         <details v-for="item in job.pages" :key="item.pageNumber">
           <summary>第 {{ item.pageNumber }} 页 · {{ item.status }}<template v-if="item.reason"> · {{ item.reason }}</template></summary>
+          <h4 v-if="item.retry">首次请求 · {{ item.initialReason }}</h4>
           <dl class="management-facts">
             <template v-for="[key, label] in imageFields" :key="key">
               <dt>{{ label }}</dt><dd>{{ format(item.diagnostic?.[key]) }}</dd>
