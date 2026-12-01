@@ -248,6 +248,17 @@ CREATE TABLE IF NOT EXISTS admin_write_receipts (
     PRIMARY KEY (admin_id, request_key)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS admin_audit_events (
+    id INTEGER PRIMARY KEY,
+    admin_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    resource_id INTEGER NOT NULL,
+    request_id TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome = 'SUCCESS')
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS event_evidence (
     event_id INTEGER NOT NULL REFERENCES interaction_events(id),
     knowledge_item_id INTEGER NOT NULL REFERENCES knowledge_items(id),
@@ -257,6 +268,7 @@ CREATE TABLE IF NOT EXISTS event_evidence (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_child_profiles_guardian ON child_profiles(guardian_id);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_request ON admin_audit_events(request_id);
 CREATE INDEX IF NOT EXISTS idx_reading_sessions_profile_created ON reading_sessions(profile_id, created_at, id);
 CREATE INDEX IF NOT EXISTS idx_interaction_events_session_created ON interaction_events(session_id, created_at, id);
 CREATE INDEX IF NOT EXISTS idx_story_versions_status_age ON story_versions(status, age_min, age_max);

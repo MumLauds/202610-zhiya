@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, StringConstraint
 from app.api.v1.auth import authorized_db, error
 from app.api.v1.reading_sessions import MAX_ID, fail_execution, replay_execution, request_digest
 from app.api.v1.storybooks import AGES, AgeBand, _verify_version_for_approval, owned_generation_version, version_object
+from app.config import WORKSHOP_TEXT_TIMEOUT_SECONDS
 from app.model_gateway import model_response_diagnostics
 from app.schemas.agent import ModelGenerateRequest
 from app.services.image_generation import (
@@ -362,12 +363,12 @@ async def generate_text(request, payload, source, carried_pages, total, decision
     with model_response_diagnostics(request.state.request_id, inspect_content,
                                     content_safety_passed=None, image_scene_copies_page=None,
                                     requested_character_count=len(payload.characters or []), **expected) as diagnostics:
-        async with asyncio.timeout(60):
+        async with asyncio.timeout(WORKSHOP_TEXT_TIMEOUT_SECONDS):
             result = await adapter.generate(ModelGenerateRequest(
                 system_prompt=prompt,
                 context_text=json.dumps(context, ensure_ascii=False),
                 user_input="生成绘本文字草稿",
-                timeout_seconds=60.0,
+                timeout_seconds=WORKSHOP_TEXT_TIMEOUT_SECONDS,
                 use_workshop_illustration_budget=include_illustrations,
                 max_output_token_budget=(request.app.state.model_settings.model_workshop_illustration_max_tokens
                                          if include_illustrations else None),

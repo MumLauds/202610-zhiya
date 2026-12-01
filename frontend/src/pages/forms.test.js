@@ -375,6 +375,8 @@ describe('recommendations and content workspace', () => {
     })
     expect(createStoryAction.mock.calls[0][0].pages.map(page => page.imageRef)).toEqual(['asset-first', 'none', 'asset-third'])
     await wrapper.findAll('button').find((button) => button.text() === '审核并发布').trigger('click')
+    expect(setStoryStatusAction).not.toHaveBeenCalled()
+    await wrapper.get('[role="dialog"] .primary').trigger('click')
     expect(setStoryStatusAction).toHaveBeenCalledWith(201, 'PUBLISHED')
   })
 
@@ -384,14 +386,17 @@ describe('recommendations and content workspace', () => {
     const updateKnowledgeAction = vi.fn()
     const wrapper = render(AdminPage, { section: 'knowledge', admin: { knowledgeItems: [item] },
       createStoryAction: vi.fn(), setStoryStatusAction: vi.fn(), createKnowledgeAction: vi.fn(), updateKnowledgeAction })
-    const card = wrapper.get('.admin-card')
-    expect(card.text()).toContain(item.sourceReference)
-    if (locator) expect(card.text()).toContain(locator)
-    await card.findAll('button').find(button => button.text() === '审核通过').trigger('click')
+    const row = wrapper.get('tbody tr')
+    await row.findAll('button').find(button => button.text() === '审核通过').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain(item.sourceReference)
+    if (locator) expect(dialog.text()).toContain(locator)
+    expect(updateKnowledgeAction).not.toHaveBeenCalled()
+    await dialog.get('.primary').trigger('click')
     expect(updateKnowledgeAction).toHaveBeenCalledWith(806, { status: 'APPROVED' })
   })
 
-  it('creates a knowledge revision instead of editing the historical row', async () => {
+  it.each(['DRAFT', 'APPROVED'])('saves a knowledge revision as %s after opening it as a draft', async (status) => {
     const updateKnowledgeAction = vi.fn().mockResolvedValue(true)
     const item = {
       knowledgeItemId: 301,
@@ -413,12 +418,16 @@ describe('recommendations and content workspace', () => {
       updateKnowledgeAction,
     })
     await wrapper.findAll('button').find((button) => button.text() === '创建修订').trigger('click')
-    await wrapper.get('[role="dialog"] textarea').setValue('先请孩子观察，再让他说。')
+    const dialog = wrapper.get('[role="dialog"]')
+    const statusSelect = dialog.get('select')
+    expect(statusSelect.element.value).toBe('DRAFT')
+    await dialog.get('textarea').setValue('先请孩子观察，再让他说。')
+    if (status === 'APPROVED') await statusSelect.setValue('APPROVED')
     await wrapper.findAll('button').find((button) => button.text() === '保存新版本').trigger('click')
     await flushPromises()
     expect(updateKnowledgeAction).toHaveBeenCalledWith(301, {
       content: '先请孩子观察，再让他说。',
-      status: 'APPROVED',
+      status,
     })
   })
 })

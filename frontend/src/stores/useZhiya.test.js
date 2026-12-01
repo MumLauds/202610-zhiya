@@ -774,7 +774,7 @@ describe('recommendations and content operations', () => {
     })
     await actions.signIn('content-admin', 'password123')
     expect(state.auth.role).toBe('ADMIN')
-    expect(location.hash).toBe('#admin/storybooks')
+    expect(location.hash).toBe('#admin/overview')
     expect(profiles.listProfiles).not.toHaveBeenCalled()
     expect(adminApi.listAdminKnowledge).not.toHaveBeenCalled()
     adminApi.listAdminStoryVersions.mockRejectedValueOnce(new ApiError('未上线', { status: 404 }))
@@ -819,6 +819,7 @@ describe('admin workspace recovery after failed logout', () => {
   })
 
   it('reads the committed publication after the in-flight write settles without repeating it', async () => {
+    window.history.replaceState({}, '', '/#admin/storybooks')
     await actions.syncRoute()
     adminApi.listAdminStoryVersions.mockClear()
     const pending = deferred()
@@ -839,6 +840,7 @@ describe('admin workspace recovery after failed logout', () => {
   })
 
   it('keeps old lists and writes inaccessible while identity is unavailable, then recovers on retry', async () => {
+    window.history.replaceState({}, '', '/#admin/storybooks')
     adminApi.listAdminStoryVersions.mockResolvedValueOnce({ items: [{ title: '退出前的数据' }] })
     await actions.syncRoute()
     auth.currentIdentity.mockRejectedValueOnce(new ApiError('无法确认会话', { status: 503 }))

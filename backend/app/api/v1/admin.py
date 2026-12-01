@@ -8,10 +8,9 @@ from collections import deque
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, Request
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.api.v1.auth import authorized_db, error
+from app.api.v1.auth import authorized_db, error, no_store_response
 from app.api.v1.storybooks import AGES, MAX_ID, AgeBand, admin_story_object
 from app.errors import ServiceError
 from app.services.reading_agent import SENSITIVE
@@ -94,10 +93,17 @@ class KnowledgePatch(EditorialInput):
         return self
 
 
-def admin_request(request, action, *, payload=None, created=False):
+def record_admin_event(db, request, admin_id, action, resource_type, resource_id):
+    db.execute("""INSERT INTO admin_audit_events(admin_id,action,resource_type,resource_id,request_id,occurred_at,outcome)
+                  VALUES(?,?,?,?,?,?,'SUCCESS')""",
+               (admin_id, action, resource_type, resource_id, request.state.request_id, int(time.time() * 1000)))
+
+
+def admin_request(request, action, *, payload=None, created=False, audit=None, audit_read=False):
     """Keep authorization, optional idempotency receipt and business changes in one transaction."""
     try:
-        with authorized_db(request, write=payload is not None, allow_admin=True) as (db, principal, failure):
+        with authorized_db(request, write=payload is not None, cache_write=audit_read,
+                           allow_admin=True) as (db, principal, failure):
             if failure:
                 return failure
             if principal.role != "ADMIN":
@@ -115,12 +121,15 @@ def admin_request(request, action, *, payload=None, created=False):
                 if saved:
                     if saved["digest"] != digest:
                         return error(request, 409, "IDEMPOTENCY_CONFLICT", "该幂等键已经用于其他请求")
-                    return JSONResponse({"data": json.loads(saved["response_json"]), "requestId": request.state.request_id})
+                    return no_store_response(request, json.loads(saved["response_json"]))
             result = action(db, admin_id)
+            if audit is not None:
+                operation, resource_type, id_field = audit
+                record_admin_event(db, request, admin_id, operation, resource_type, result[id_field])
             if key is not None:
                 db.execute("INSERT INTO admin_write_receipts(admin_id,request_key,digest,response_json) VALUES(?,?,?,?)",
                            (admin_id, key, digest, json.dumps(result, ensure_ascii=False)))
-            return JSONResponse({"data": result, "requestId": request.state.request_id}, status_code=201 if created else 200)
+            return no_store_response(request, result, status_code=201 if created else 200)
     except (sqlite3.Error, MediaDependencyError):
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法访问内容或素材库", retryable=True)
 
@@ -199,7 +208,8 @@ def create_story(payload: LibraryDraft, request: Request):
         db.executemany("""INSERT INTO story_branches(version_id,from_page_no,next_page_no,choice_label,review_status)
                        VALUES(?,?,?,?,'PENDING')""", [(version, b.fromPageNumber, b.nextPageNumber, b.choiceLabel) for b in payload.branches])
         return admin_story_object(db, library_version(db, version), page_details=True)
-    return admin_request(request, create, payload=payload, created=True)
+    return admin_request(request, create, payload=payload, created=True,
+                         audit=("CREATE_DRAFT", "STORY_VERSION", "storyVersionId"))
 
 
 @router.patch("/story-versions/{version_id}")
@@ -233,14 +243,29 @@ def set_story_status(payload: StoryStatus, request: Request, version_id: int = P
                        (admin_id, int(time.time() * 1000), version_id))
             db.execute("UPDATE story_branches SET review_status='APPROVED' WHERE version_id=? AND review_status='PENDING'", (version_id,))
         return admin_story_object(db, library_version(db, version_id), page_details=True)
-    return admin_request(request, update, payload=payload)
+    return admin_request(request, update, payload=payload,
+                         audit=(payload.status, "STORY_VERSION", "storyVersionId"))
+
+
+@router.get("/story-versions/{version_id}")
+def inspect_story(request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
+    def read(db, _admin_id):
+        row = library_version(db, version_id)
+        data = admin_story_object(db, row, page_details=True)
+        data["versions"] = [dict(version) for version in db.execute(
+            """SELECT id AS storyVersionId, version_no AS versionNumber, status, created_at AS createdAt
+               FROM story_versions WHERE storybook_id=? ORDER BY version_no DESC LIMIT 50""", (row["storybook_id"],)
+        )]
+        return data
+    return admin_request(request, read)
 
 
 def knowledge_data(row):
     return {"knowledgeItemId": row["id"], "itemKey": row["item_key"], "versionNumber": row["version_no"],
             "title": row["title"], "sourceTitle": row["source_title"], "sourceReference": row["source_ref"],
             "locator": row["locator"], "ageBand": row["age_band"], "topicTags": json.loads(row["topics_json"]),
-            "taskTypes": json.loads(row["task_types_json"]), "content": row["content"], "status": row["status"]}
+            "taskTypes": json.loads(row["task_types_json"]), "content": row["content"], "status": row["status"],
+            "reviewedAt": row["reviewed_at"], "createdAt": row["created_at"], "current": row["status"] == "APPROVED"}
 
 
 def insert_knowledge(db, item, number):
@@ -261,12 +286,19 @@ def insert_knowledge(db, item, number):
 @router.get("/knowledge-items")
 def list_knowledge(request: Request, page: int = Query(1, ge=1, le=MAX_ID),
                    page_size: int = Query(20, ge=1, le=50, alias="pageSize"), status: Status | None = None,
-                   query: str = Query("", max_length=200)):
+                   query: str = Query("", max_length=200), age_band: AgeBand | None = Query(None, alias="ageBand"),
+                   topic: str = Query("", max_length=120),
+                   item_key: str | None = Query(None, max_length=120, alias="itemKey"),
+                   task: Literal["GUIDANCE", "RETRIEVAL", "SAFETY"] | None = None):
     def read(db, admin_id):
         rows = db.execute("""SELECT * FROM knowledge_items WHERE (? IS NULL OR status=?)
             AND (instr(title,?) OR instr(item_key,?) OR instr(content,?))
+            AND (? IS NULL OR age_band=?) AND (?='' OR EXISTS (SELECT 1 FROM json_each(topics_json) WHERE value=?))
+            AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(task_types_json) WHERE value=?))
+            AND (? IS NULL OR item_key=?)
             ORDER BY item_key,version_no DESC LIMIT ? OFFSET ?""",
-            (status, status, query, query, query, page_size, min((page-1)*page_size, 2**63-1)))
+            (status, status, query, query, query, age_band, age_band, topic, topic, task, task, item_key, item_key,
+             page_size, min((page-1)*page_size, 2**63-1)))
         return {"items": [knowledge_data(row) for row in rows], "page": page, "pageSize": page_size}
     return admin_request(request, read)
 
@@ -277,7 +309,8 @@ def create_knowledge(payload: KnowledgeCreate, request: Request):
         if db.execute("SELECT 1 FROM knowledge_items WHERE item_key=?", (payload.itemKey,)).fetchone():
             conflict("知识标识已存在，请修订原条目")
         return insert_knowledge(db, payload.model_dump(), 1)
-    return admin_request(request, create, payload=payload, created=True)
+    return admin_request(request, create, payload=payload, created=True,
+                         audit=("CREATE", "KNOWLEDGE_VERSION", "knowledgeItemId"))
 
 
 @router.patch("/knowledge-items/{knowledge_id}")
@@ -286,14 +319,14 @@ def update_knowledge(payload: KnowledgePatch, request: Request, knowledge_id: in
         source = db.execute("SELECT * FROM knowledge_items WHERE id=?", (knowledge_id,)).fetchone()
         if source is None:
             raise ServiceError("RESOURCE_NOT_FOUND", "知识版本不存在", 404)
-        item = knowledge_data(source)
         if source["status"] == "RETIRED" and payload.status not in ("DRAFT", "APPROVED"):
             conflict("已退休版本须明确建立草稿或重新审核")
         if payload.status == "RETIRED":
             retired = db.execute("UPDATE knowledge_items SET status='RETIRED' WHERE id=? AND status='APPROVED'", (knowledge_id,))
             if retired.rowcount != 1:
                 conflict("仅可停用当前批准版本")
-        item.update(payload.model_dump(exclude_unset=True))
+        item = {**knowledge_data(source), "status": "DRAFT", **payload.model_dump(exclude_unset=True)}
         number, = db.execute("SELECT max(version_no)+1 FROM knowledge_items WHERE item_key=?", (item["itemKey"],)).fetchone()
         return insert_knowledge(db, item, number)
-    return admin_request(request, update, payload=payload)
+    return admin_request(request, update, payload=payload,
+                         audit=(payload.status or "REVISE", "KNOWLEDGE_VERSION", "knowledgeItemId"))
