@@ -263,3 +263,36 @@ def test_restore_receipt_age_and_database_digest(stores, tmp_path, monkeypatch):
     assert prepare_restore(candidate, manifest_path, receipt_path)["removedFamilies"] == 1
     with closing(connect()) as db:
         assert db.execute("SELECT count(*) FROM accounts").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("journal_available", [True, False])
+def test_lifespan_replays_before_any_background_reader(stores, monkeypatch, journal_available):
+    import asyncio
+    from app import main
+
+    order = []
+    scheduled = []
+    schedule = asyncio.create_task
+    def gate():
+        order.append("privacy")
+        if not journal_available:
+            raise sqlite3.OperationalError("journal unavailable")
+    def observe(coro, *args, **kwargs):
+        frame = getattr(coro, "cr_frame", None)
+        if frame and frame.f_globals.get("__name__") in ("app.main", "app.services.workshop_jobs"):
+            scheduled.append(coro.cr_code.co_name)
+            assert order == ["privacy", "reports"]
+        return schedule(coro, *args, **kwargs)
+    monkeypatch.setattr(main, "before_serving", gate)
+    monkeypatch.setattr(main, "recover_pending_reports", lambda: order.append("reports"))
+    monkeypatch.setattr(asyncio, "create_task", observe)
+    if not journal_available:
+        with pytest.raises(sqlite3.OperationalError, match="journal unavailable"):
+            with TestClient(main.create_app()):
+                pytest.fail("service opened with unavailable deletion journal")
+        assert order == ["privacy"] and not scheduled
+        return
+    with TestClient(main.create_app()):
+        assert {"expire_usage", "expire_audio"} <= set(scheduled)
+        if hasattr(main, "workshop_jobs"):
+            assert "worker" in scheduled

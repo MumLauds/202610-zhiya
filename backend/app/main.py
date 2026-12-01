@@ -25,6 +25,7 @@ from app.api.v1.guidance import router as guidance_router
 from app.adapters.model import ModelAdapter
 from app.config import Settings
 from app.db import yaya_agent as yaya_db
+from app.services.guardian_deletion import before_serving
 from app.errors import ServiceError
 from app.model_gateway import ModelGateway
 from app.speech_config import SpeechSettings
@@ -33,7 +34,6 @@ from app.services.voice_access import VoiceAuthenticator
 from app.services.voice_auth import GuardianVoiceAuthenticator
 from app.services.voice_media import VoiceMediaStore
 from app.services.reading_reports import recover_pending_reports
-from app.services.guardian_deletion import before_serving
 from app.services.yaya_agent import YayaAgent
 from app.services.yaya_agent_config import YayaSettings
 
