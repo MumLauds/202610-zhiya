@@ -11,6 +11,7 @@ import httpx
 DASHSCOPE_CHAT_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 DASHSCOPE_TEXT_MODEL = "qwen3.6-plus"
 DEEPSEEK_TEXT_MODEL = "deepseek-flash"
+WORKSHOP_TEXT_TIMEOUT_SECONDS = 60.0
 
 
 def is_deepseek_endpoint(url: str) -> bool:
@@ -61,6 +62,9 @@ class Settings:
     model_max_tokens: int = 512
     model_send_thinking: bool = True
     model_workshop_illustration_max_tokens: int = 1536
+
+    def output_token_ceiling(self, *, use_workshop_illustration_budget: bool) -> int:
+        return self.model_workshop_illustration_max_tokens if use_workshop_illustration_budget else self.model_max_tokens
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.model_timeout_seconds) or not 0 < self.model_timeout_seconds <= 20:
