@@ -30,11 +30,15 @@ def model_response_diagnostics(request_id: str, inspect_content: Callable[[str],
     fields = {"request_id": request_id, **request_metadata}
     token = _response_diagnostics.set((fields, inspect_content))
     try:
-        yield
+        yield fields
     finally:
         _response_diagnostics.reset(token)
         if "call_id" in fields:
-            logger.info("model_response_diagnostic %s", json.dumps(fields, sort_keys=True))
+            try:
+                logger.info("model_response_diagnostic %s", json.dumps(fields, sort_keys=True))
+            except Exception:
+                # A failed diagnostic log must preserve the request result or exception.
+                pass
 
 
 @dataclass(frozen=True)
@@ -311,7 +315,10 @@ class ModelGateway:
                 response_valid=valid,
             )
             if has_content:
-                fields.update(inspect_content(content))
+                try:
+                    fields.update(inspect_content(content))
+                except Exception:
+                    fields.update(diagnostic_inspection_failed=True, diagnostic_failure_stage="inspect_content")
         if not provider_id and require_model_match and isinstance(provider_payload, dict):
             provider_id = self._provider_id(provider_payload.get("request_id") or provider_payload.get("id"))
             if provider_id and on_provider_id:

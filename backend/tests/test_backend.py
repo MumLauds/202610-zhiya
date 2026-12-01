@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -29,6 +30,8 @@ MODEL_SETTINGS = Settings(
     model_api_key=API_KEY,
     model_name="test-model",
 )
+INSPECT_DRAFT = partial(_inspect_draft_content, expected_page_count=1, expected_choice_count=0,
+                        include_illustrations=False)
 
 
 def model_response(content="  示例回答  ", *, finish_reason="stop", **message_fields):
@@ -286,7 +289,7 @@ class ModelGatewayTests(unittest.IsolatedAsyncioTestCase):
                 response = httpx.Response(200, json=reply, headers={"x-request-id": "req-provider-test-id"})
                 async with ModelGateway(MODEL_SETTINGS, transport=httpx.MockTransport(lambda _: response)) as gateway:
                     with self.assertLogs("zhiya.model", "INFO") as logs:
-                        with model_response_diagnostics("application-test-id", _inspect_draft_content):
+                        with model_response_diagnostics("application-test-id", INSPECT_DRAFT):
                             result = await ModelAdapter(gateway).generate(request)
                         await ModelAdapter(gateway).generate(request)
                     records = [line.partition("model_response_diagnostic ")[2]
@@ -309,6 +312,48 @@ class ModelGatewayTests(unittest.IsolatedAsyncioTestCase):
                 for secret in (API_KEY, INPUT_TEXT, SYSTEM_PROMPT, UPSTREAM_BODY, "model.example.test", "河狸望着风车"):
                     self.assertNotIn(secret, records[0])
 
+    async def test_workshop_diagnostic_error_preserves_gateway_verdict(self):
+        def failing_inspector(_):
+            raise RuntimeError(UPSTREAM_BODY)
+
+        for finish in ("stop", "length"):
+            with self.subTest(finish=finish):
+                response = httpx.Response(200, json=model_response(finish_reason=finish))
+                async with ModelGateway(MODEL_SETTINGS, transport=httpx.MockTransport(lambda _: response)) as gateway:
+                    with self.assertLogs("zhiya.model", "INFO") as logs:
+                        with model_response_diagnostics("inspection-error", failing_inspector):
+                            if finish == "stop":
+                                reply = await gateway.generate(input_text=INPUT_TEXT, system_prompt=SYSTEM_PROMPT)
+                                self.assertEqual(reply, "示例回答")
+                            else:
+                                await self.assert_service_error(gateway, "MODEL_INVALID_RESPONSE", 503)
+                record = logs.output[-1].partition("model_response_diagnostic ")[2]
+                info = json.loads(record)
+                self.assertTrue(info["diagnostic_inspection_failed"])
+                self.assertEqual(info["diagnostic_failure_stage"], "inspect_content")
+                self.assertNotIn(UPSTREAM_BODY, record)
+
+    async def test_workshop_diagnostic_keeps_cancellation_visible(self):
+        def cancelled_inspector(_):
+            raise asyncio.CancelledError
+
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, json=model_response()))
+        async with ModelGateway(MODEL_SETTINGS, transport=transport) as gateway:
+            with self.assertLogs("zhiya.model", "INFO") as logs:
+                with self.assertRaises(asyncio.CancelledError):
+                    with model_response_diagnostics("inspection-cancelled", cancelled_inspector):
+                        await gateway.generate(input_text=INPUT_TEXT, system_prompt=SYSTEM_PROMPT)
+        info = json.loads(logs.output[-1].partition("model_response_diagnostic ")[2])
+        self.assertEqual(info["outcome"], "CANCELLED")
+        self.assertNotIn("diagnostic_inspection_failed", info)
+
+    async def test_workshop_diagnostic_cannot_break_reply_during_log_serialization(self):
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, json=model_response()))
+        async with ModelGateway(MODEL_SETTINGS, transport=transport) as gateway:
+            with model_response_diagnostics("serialization-error", lambda _: {"invalid_metadata": object()}):
+                reply = await gateway.generate(input_text=INPUT_TEXT, system_prompt=SYSTEM_PROMPT)
+        self.assertEqual(reply, "示例回答")
+
     async def test_workshop_transport_diagnostics_preserve_adapter_error_contract(self):
         for http_status, expected, adapter_error in (
             (401, "MODEL_AUTH_FAILED", "API_ERROR"), (403, "MODEL_AUTH_FAILED", "API_ERROR"),
@@ -327,7 +372,7 @@ class ModelGatewayTests(unittest.IsolatedAsyncioTestCase):
                 request = ModelGenerateRequest(system_prompt=SYSTEM_PROMPT, user_input=INPUT_TEXT, context_text="")
                 async with ModelGateway(MODEL_SETTINGS, transport=httpx.MockTransport(provider)) as gateway:
                     with self.assertLogs("zhiya.model", "INFO") as logs:
-                        with model_response_diagnostics("http-error", _inspect_draft_content):
+                        with model_response_diagnostics("http-error", INSPECT_DRAFT):
                             result = await ModelAdapter(gateway).generate(request)
                 info = json.loads(logs.output[-1].partition("model_response_diagnostic ")[2])
                 self.assertEqual(len(calls), 1)

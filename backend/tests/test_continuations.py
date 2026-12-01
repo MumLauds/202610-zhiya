@@ -61,9 +61,10 @@ def _deny_image_read(monkeypatch, path):
     monkeypatch.setattr(Path, "read_bytes", read)
 
 
-@pytest.mark.parametrize("mode", ["QUICK", "FREE", "CONTINUATION"])
-@pytest.mark.parametrize("illustrated", [False, True])
-def test_workshop_modes_send_effective_model_budget(mode, illustrated, caplog):
+@pytest.mark.parametrize(("mode", "illustrated", "issue"), [
+    (mode, illustrated, None) for mode in ("QUICK", "FREE", "CONTINUATION") for illustrated in (False, True)
+] + [("QUICK", True, issue) for issue in ("page_count", "choice_count", "missing_art", "cast_reference", "safety")])
+def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, caplog):
     from app.adapters.model import ModelAdapter
     from app.api.v1.story_generations import StoryCreationSpec, generate_text
     from app.config import Settings
@@ -94,6 +95,16 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, caplog):
         if illustrated:
             story.update(imageScenes=["夕阳下飞翔的海鸟", "沙滩上的粉花", "海獭俯身观察花朵",
                                       "远处的弯月"][:len(pages)], imageCast=[[] for _ in pages])
+        if issue == "page_count":
+            story["pages"] = pages[:-1]
+        elif issue == "choice_count":
+            story["choices"] = ["走近花丛"]
+        elif issue == "missing_art":
+            del story["imageScenes"], story["imageCast"]
+        elif issue == "cast_reference":
+            story["imageCast"][0] = ["未登记角色"]
+        elif issue == "safety":
+            story["pages"] = ["请说出你的家庭住址。", *pages[1:]]
         return httpx.Response(200, json={"choices": [{
             "finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(story)},
         }]})
@@ -106,14 +117,25 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, caplog):
                                        include_illustrations=illustrated)
 
     with caplog.at_level("INFO", logger="zhiya.model"):
-        draft = asyncio.run(run())
-    assert draft.pages == pages
+        if issue:
+            with pytest.raises(ValueError):
+                asyncio.run(run())
+        else:
+            assert asyncio.run(run()).pages == pages
     assert len(outbound) == 1 and outbound[0]["max_tokens"] == 512
     assert ("imageScenes" in outbound[0]["messages"][0]["content"]) is illustrated
     info = json.loads(next(record.args[0] for record in caplog.records
                            if record.msg == "model_response_diagnostic %s"))
     assert info["request_id"] == "qa-workshop"
     assert info["requested_task_token_budget"] == (1536 if illustrated else None)
+    assert info["json_parse_valid"] and info["generated_text_valid"]
+    assert info["page_count_match"] is (issue != "page_count")
+    assert info["choice_count_match"] is (issue != "choice_count")
+    assert info["image_scene_count_match"] is ((issue != "missing_art") if illustrated else None)
+    assert info["image_cast_count_match"] is ((issue != "missing_art") if illustrated else None)
+    assert info["image_cast_reference_valid"] is ((issue != "cast_reference") if illustrated else None)
+    assert info["content_safety_passed"] is (issue != "safety")
+    assert "请说出你的家庭住址" not in caplog.text
 
 
 def test_workshop_contract_includes_live_operations_and_free_creation_example():

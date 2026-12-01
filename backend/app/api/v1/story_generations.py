@@ -7,6 +7,7 @@ import re
 import sqlite3
 import time
 import unicodedata
+from functools import partial
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -129,7 +130,24 @@ def _extract_json_text(raw: str) -> str:
     return text
 
 
-def _inspect_draft_content(raw: str) -> dict:
+def _draft_structure_matches(
+    draft: GeneratedText, expected_page_count: int, expected_choice_count: int, *, include_illustrations: bool,
+) -> dict[str, bool | None]:
+    return {
+        "page_count_match": len(draft.pages) == expected_page_count,
+        "choice_count_match": len(set(draft.choices)) == expected_choice_count,
+        "image_scene_count_match": len(draft.imageScenes) == expected_page_count if include_illustrations else None,
+        "image_cast_count_match": len(draft.imageCast) == expected_page_count if include_illustrations else None,
+        "image_cast_reference_valid": all(
+            len(set(cast)) == len(cast) and all(name in draft.imageCharacters for name in cast)
+            for cast in draft.imageCast
+        ) if include_illustrations else None,
+    }
+
+
+def _inspect_draft_content(
+    raw: str, *, expected_page_count: int, expected_choice_count: int, include_illustrations: bool,
+) -> dict:
     metadata = {"json_parse_valid": True, "generated_text_valid": True,
                 "json_fence_present": raw.lstrip().startswith("```")}
     try:
@@ -146,6 +164,8 @@ def _inspect_draft_content(raw: str) -> dict:
         metadata.update(page_count=len(draft.pages), choice_count=len(draft.choices),
                         image_scene_count=len(draft.imageScenes), image_cast_count=len(draft.imageCast),
                         image_character_count=len(draft.imageCharacters))
+        metadata.update(_draft_structure_matches(draft, expected_page_count, expected_choice_count,
+                                                 include_illustrations=include_illustrations))
     return metadata
 
 
@@ -282,9 +302,11 @@ async def generate_text(request, payload, source, carried_pages, total, decision
     adapter = getattr(request.app.state, "model_adapter", None)
     if adapter is None:
         raise RuntimeError("model adapter unavailable")
-    with model_response_diagnostics(request.state.request_id, _inspect_draft_content,
-                                    expected_page_count=count, expected_choice_count=2 if decision else 0,
-                                    include_illustrations=include_illustrations):
+    expected = {"expected_page_count": count, "expected_choice_count": 2 if decision else 0,
+                "include_illustrations": include_illustrations}
+    inspect_content = partial(_inspect_draft_content, **expected)
+    with model_response_diagnostics(request.state.request_id, inspect_content,
+                                    content_safety_passed=None, **expected) as diagnostics:
         async with asyncio.timeout(60):
             result = await adapter.generate(ModelGenerateRequest(
                 system_prompt=prompt,
@@ -294,30 +316,31 @@ async def generate_text(request, payload, source, carried_pages, total, decision
                 max_output_token_budget=(request.app.state.model_settings.model_workshop_illustration_max_tokens
                                          if include_illustrations else None),
             ))
-    if not result.success:
-        if result.error_code == "TIMEOUT":
-            raise TimeoutError
-        raise RuntimeError("model response unavailable")
-    draft = GeneratedText.model_validate_json(_extract_json_text(result.text))
-    generated_text = (
-        draft.title, *draft.pages, *draft.choices, *draft.imageScenes,
-        *draft.imageCharacters, *draft.imageCharacters.values(),
-        *(name for cast in draft.imageCast for name in cast),
-    )
-    if any(contains_sensitive_story_content(value) for value in generated_text):
-        raise ValueError("generated draft did not pass content checks")
-    if len(draft.pages) != count or len(set(draft.choices)) != (2 if decision else 0):
-        raise ValueError("generated draft does not match page plan")
-    if decision is None and draft.choices:
-        raise ValueError("unexpected choices")
-    if include_illustrations and (
-        len(draft.imageScenes) != count
-        or len(draft.imageCast) != count
-        or any(len(set(cast)) != len(cast) or any(name not in draft.imageCharacters for name in cast)
-               for cast in draft.imageCast)
-        or _contains_copied_page(draft.imageScenes, [*draft.pages, *context["previousPages"]])
-    ):
-        raise ValueError("illustration scenes do not match the new pages")
+        if not result.success:
+            if result.error_code == "TIMEOUT":
+                raise TimeoutError
+            raise RuntimeError("model response unavailable")
+        draft = GeneratedText.model_validate_json(_extract_json_text(result.text))
+        generated_text = (
+            draft.title, *draft.pages, *draft.choices, *draft.imageScenes,
+            *draft.imageCharacters, *draft.imageCharacters.values(),
+            *(name for cast in draft.imageCast for name in cast),
+        )
+        diagnostics["content_safety_passed"] = not any(contains_sensitive_story_content(value) for value in generated_text)
+        if not diagnostics["content_safety_passed"]:
+            raise ValueError("generated draft did not pass content checks")
+        matches = _draft_structure_matches(draft, **expected)
+        if not matches["page_count_match"] or not matches["choice_count_match"]:
+            raise ValueError("generated draft does not match page plan")
+        if decision is None and draft.choices:
+            raise ValueError("unexpected choices")
+        if include_illustrations and (
+            not matches["image_scene_count_match"]
+            or not matches["image_cast_count_match"]
+            or not matches["image_cast_reference_valid"]
+            or _contains_copied_page(draft.imageScenes, [*draft.pages, *context["previousPages"]])
+        ):
+            raise ValueError("illustration scenes do not match the new pages")
     return draft
 
 
