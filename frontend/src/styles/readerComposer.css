@@ -1,0 +1,23 @@
+.reader-composer-text {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 54px;
+  max-height: calc(3 * 1.25rem + 14px);
+  field-sizing: content;
+  overflow-y: auto;
+  resize: none;
+  padding: 6px 11px;
+  border: 1px solid #bdc8b2;
+  border-radius: 22px;
+  background: #fffdf8;
+  color: #2d392c;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.25rem;
+  cursor: text;
+}
+.reader-composer-text:placeholder-shown { word-break: keep-all; }
+.reader-composer-text::placeholder { color: #696e62; }
+.reader-composer-text:focus { border-color: #65846b; }
+.reader-composer-text:focus-visible { outline: 2px solid #65846b; outline-offset: 1px; }
