@@ -1,0 +1,11 @@
+{
+  "browser": "158.0.8127.38",
+  "desktop_cancel": "PASS",
+  "mobile_confirm": 204,
+  "stale_guardian_session": 401,
+  "erased_login": 401,
+  "scope": "local_https_browser_synthetic_model_and_voice_transport",
+  "real_provider_calls": 0,
+  "synthetic_model_calls": 0,
+  "source_revision": "43721b27996e7fae0f84de1e1a81602ff9618460"
+}
