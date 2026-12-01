@@ -1,13 +1,13 @@
 # H12-PRE2 Mock HTTPS 媒体接入（Draft）
 
-基线 `976cba1`。PRE2-01 增加 H08 可选响应头 gate；PRE2-02 新增独立适配器、白名单生成器和 opt-in HTTPS Lab。PRE2-03 增加独立构建开关、H08 单 owner 调度和阅读页接入。默认产品 UI、H05/H08 服务不变。所有新增测试待运行。
+基线 `976cba1`。PRE2-01 增加 H08 可选响应头 gate；PRE2-02 新增独立适配器、白名单生成器和 opt-in HTTPS Lab。PRE2-03 增加独立构建开关、H08 单 owner 调度和阅读页接入。默认产品 UI、H05/H08 服务不变。资源门独立 C 单元测试已运行；其余新增测试待运行。
 
 - 仅接受现有 `demo_mock_origin_allowed` 判定的私网 IPv4 HTTPS origin，必须提供测试 CA。禁止正式授权、任意 URL、重定向、HTTP fallback。
 - 固件与 Lab 使用同一 `pack_media_https.py` 生成 featured 绘本页图及两种封面白名单，路径为 `/__h12_mock/v1/assets/{version}/{page}/{id}/{role}`。Lab 只查内存中的精确路径字典，不按请求路径读文件。
 - H08 先检查头，再调用 H12 sink；仅 200、标准化后精确 image/jpeg、已知 1～65536 B；不接受 Transfer-Encoding 或非 identity Content-Encoding。原 JSON 32 KiB 上限不变。
 - 期限为 H12 排队起 1500 ms，适配器用剩余预算；H08 stream 不自动重试。H12 校验 JPEG、解码、代次发布和租约仍由原组件负责。
 - 适配器和 media_pre_worker_step 在 H08 唯一网络 owner 上运行，原 JSON 队列优先。LVGL 只提交当前页、轮询状态、持有像素租约，切换场景先取消，再清理对象、drop cache、释放租约。H06/H12 共用非阻塞解码 gate，H06 工作任务等待（不阻塞 LVGL），H12 owner 仅在 gate 空闲时推进；尚待验证组合资源与时序。
-- 先只使用一像素槽，不做预加载；网络/音频排他协调与内存复测留 PRE2-03～06。
+- 先只使用一像素槽，不做预加载；网络/音频排他已接线，内存复测留 PRE2-06。
 
 ## 本地验证（待执行）
 
@@ -32,6 +32,27 @@ H08 owner 每约20ms空闲轮询 H12，旧 JSON 任务可能占满 1500ms 排队
 - media off 在 LVGL 锁下使 H12 当前代次失效，重新启用不会恢复旧任务；锁忙时命令报告重试。翻页仍先取消、删除 LVGL 对象、drop cache、释放租约，再提交新页。cancel 清空当前媒体，leave 禁用。已显示的公开 Mock 图片留到下次导航才移除，不作为正式私有数据撤销机制。
 - 新模式启用时，原子 resource gate 在 H08 JSON、H12 worker 与 H07 音频生命周期之间排他。音频从 init 前持有至 release/join 后，包含录音、回放及缓存。若网络占用，串口 audio init 返回 INVALID_STATE，触摸录音进入可重试错误；不排队延迟录制。音频占用时 JSON 返回 RESOURCE（attempts=0），H12 等待剩余总期限，超时占位；翻页自动释放旧音频。
 - 资源门限覆盖 TLS/下载/解码与音频驱动生命周期，不保证 Wi-Fi 后台任务与音频完全无并发；H06 Flash 解码仍独立，与 H12 ROM 解码互斥。暂无实板数据支持新增固定堆阈值；需记录内部堆、DMA、PSRAM 与网络 owner 栈余量。
-- 新增 gate 和 owner bridge 主机测试，未运行。正式授权和私有媒体撤销仍不在范围内。
+- 新增 gate 和 owner bridge 主机测试；gate 独立测试已通过，owner bridge 待运行。正式授权和私有媒体撤销仍不在范围内。
 
 H08 的空闲轮询仅在 H12 show/clear/release 的 wake 标志置位时尝试资源门，争用失败保留标志供后续轮询；不在无任务时抢占音频资源。
+
+## PRE2-06 构建与轻量验收准备
+
+新增构建脚本模式 `DEMO_H12_MEDIA`，默认构建矩阵不变。使用独立输出路径，确保已检出 PR #136 的明确最新提交且 hardware 工作区干净：
+
+```powershell
+python hardware/tests/integration/test_modes.py
+python hardware/tests/media/test_media_https.py
+python hardware/tests/network/test_network.py --idf $env:IDF_PATH
+# 用实际 LVGL 9.2.0 目录执行原 H12 回归
+python hardware/tests/media/test_media.py --lvgl <LVGL目录>
+.\hardware\tools\build-integration.ps1 -Mode DEMO_H12_MEDIA -Out <新目录> -DemoCa <公开CA路径> -Jobs 4
+```
+
+新增模式核对组件 media_player、产品开关和 H12 开关，并记录白名单头及输入哈希。仍需实际 Windows/ESP-IDF 构建。只在构建和测试通过后进行烧录，保留此前镜像。
+
+轻量实板检查：默认离线读一页；启动可信 HTTPS Lab（--h12-media）、join/status 等待时钟同步、media HTTPS_ORIGIN 后进入阅读，检查页图及正文；快速切页一次；回书架；media off 后再进入本地阅读。使用 --h12-media --h12-fault H12_MISSING 或 H12_SLOW 重启同地址 Lab，检查占位及取消；恢复正常 Lab 后翻页恢复。录音已初始化时发 shelf 请求，检查 RESOURCE 且不建立 TLS，释放音频后重试。检查录音/回放仍正常。记录内部堆、DMA、PSRAM、H08 owner 栈以及失败/成功日志，不做长期压力。
+
+### 已执行的有限主机证据
+
+2026-12-01：在 ChatGPT Linux 容器按 GitHub 文件内容恢复 `demo_resource_gate.h`、`demo_resource_gate.c`、`resource_gate_test.c`，git hash-object 分别与 PR HEAD a8cbc49 的 blob 2f3e5572909f4761fde50f307643f417b0f21d5b、cc73484b301d3bc4536eb78f98cb323c49210ea9、f327eec005f32bca06cb19f856acc2ea8ffbc9f1 完全一致。gcc -std=c11 -Wall -Wextra -Werror 编译并运行，输出 PASS resource gate single owner, fail-fast contention, wrong-owner release and recovery。此为单线程门状态机测试，不代表多任务时序、TLS、完整主机回归或实板验证。容器 git ls-remote 因 GitHub DNS 无法解析失败，完整工程需本地执行。

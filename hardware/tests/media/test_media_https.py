@@ -56,6 +56,8 @@ class MediaLabTest(unittest.TestCase):
                     thread.join()
             with self.assertRaises(ValueError):
                 LabServer("127.0.0.1", 0, h12_media=True)
+            with self.assertRaises(ValueError):
+                LabServer("127.0.0.1", 0, h12_fault="H12_MISSING")
 
 
 def check_owner_bridge(cc, temp):

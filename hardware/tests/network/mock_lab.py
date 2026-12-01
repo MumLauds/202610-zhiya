@@ -18,6 +18,9 @@ PRIVATE_V4 = tuple(ipaddress.ip_network(net) for net in ("127.0.0.0/8", "10.0.0.
                                                          "172.16.0.0/12", "192.168.0.0/16"))
 
 
+H12_FAULTS = ('H12_MISSING', 'H12_SLOW', 'H12_BAD_MIME', 'H12_OVERSIZE', 'H12_TRUNCATED')
+
+
 def private_ip(value):
     address = ipaddress.ip_address(value)
     if not any(address in network for network in PRIVATE_V4):
@@ -93,6 +96,7 @@ class LabHandler(MockRequestHandler):
             pass  # The diagnostic is allowed to cancel or time out while the lab waits.
 
     def _media(self, method, scenario):
+        scenario = self.server.media_fault or scenario
         # Exact raw path lookup only; no URL decoding or filesystem access.
         data = self.server.media_routes.get(self.path) if method == "GET" else None
         if data is None or not isinstance(self.connection, ssl.SSLSocket):
@@ -127,13 +131,16 @@ class LabHandler(MockRequestHandler):
 class LabServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, host, port, certificate=None, key=None, *, h12_media=False):
+    def __init__(self, host, port, certificate=None, key=None, *, h12_media=False, h12_fault=None):
         private_ip(host)
         self.state = MockState(DEFAULT_FIXTURES_DIR)
         self.quiet = True
         if bool(certificate) != bool(key):
             raise ValueError("Both TLS certificate and key are required")
         self.media_routes = {}
+        self.media_fault = h12_fault
+        if h12_fault and (not h12_media or h12_fault not in H12_FAULTS):
+            raise ValueError('H12 fault requires an enabled media lab and a known scenario')
         if h12_media:
             if not certificate:
                 raise ValueError("H12 Mock media requires HTTPS")
@@ -172,12 +179,14 @@ def main():
     serve.add_argument("--cert", type=Path)
     serve.add_argument("--key", type=Path)
     serve.add_argument("--h12-media", action="store_true", help="Enable fixed DEMO JPEG routes (TLS only)")
+    serve.add_argument("--h12-fault", choices=H12_FAULTS, help="Inject a fixed fault on media routes only")
     args = parser.parse_args()
     if args.command == "cert":
         for path in issue_credentials(args.out, args.name, args.ip):
             print(path)
     else:
-        with LabServer(args.host, args.port, args.cert, args.key, h12_media=args.h12_media) as server:
+        with LabServer(args.host, args.port, args.cert, args.key, h12_media=args.h12_media,
+                       h12_fault=args.h12_fault) as server:
             protocol = "https" if args.cert else "http"
             print(f"H08 DEMO {protocol}://{args.host}:{server.server_port}", flush=True)
             try:
