@@ -226,6 +226,16 @@ def ensure_startup_recovered() -> bool:
                     response_json TEXT NOT NULL CHECK (json_valid(response_json)),
                     PRIMARY KEY (admin_id, request_key)
                 ) STRICT""")
+                db.execute("""CREATE TABLE IF NOT EXISTS admin_audit_events (
+                    id INTEGER PRIMARY KEY,
+                    admin_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    resource_type TEXT NOT NULL,
+                    resource_id INTEGER NOT NULL,
+                    request_id TEXT NOT NULL,
+                    occurred_at INTEGER NOT NULL,
+                    outcome TEXT NOT NULL CHECK (outcome = 'SUCCESS')
+                ) STRICT""")
                 now = int(time.time() * 1000)
                 db.execute(
                     """UPDATE reading_reports SET status = 'READY', updated_at = ? WHERE status = 'PENDING'

@@ -248,6 +248,17 @@ CREATE TABLE IF NOT EXISTS admin_write_receipts (
     PRIMARY KEY (admin_id, request_key)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS admin_audit_events (
+    id INTEGER PRIMARY KEY,
+    admin_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    resource_type TEXT NOT NULL,
+    resource_id INTEGER NOT NULL,
+    request_id TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome = 'SUCCESS')
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS event_evidence (
     event_id INTEGER NOT NULL REFERENCES interaction_events(id),
     knowledge_item_id INTEGER NOT NULL REFERENCES knowledge_items(id),

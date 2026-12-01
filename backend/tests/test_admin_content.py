@@ -1,6 +1,7 @@
 """Administrator authoring, publication and knowledge versioning on an isolated database."""
 import json
 import sqlite3
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.api.v1.auth import _login_attempts
+from app.db import yaya_agent as ledger
 from app.main import app
 from app.services.story_media import SEED_COVER_SOURCE_REF
 
@@ -63,6 +65,71 @@ def test_editor_permissions(editorial, method, path, body):
     assert parent.request(method, ADMIN + path, json=body, headers=auth(parent)).status_code == 403
     if body:
         assert admin.request(method, ADMIN + path, json=body).status_code == 403
+
+
+def test_console_reads_only_allowed_metadata_and_audits_committed_operations(editorial):
+    admin, parent, path, _ = editorial
+    profile_id = parent.post("/api/v1/child-profiles", headers=auth(parent), json={
+        "ageBand": "AGE_4_5", "preferredMinutes": 15, "nickname": "synthetic-private-nickname",
+        "interests": ["synthetic-private-interest"],
+    }).json()["data"]["childProfileId"]
+    with closing(sqlite3.connect(path)) as db, db:
+        guardian_id, = db.execute("SELECT id FROM accounts WHERE role='GUARDIAN'").fetchone()
+        book = db.execute("INSERT INTO storybooks(source_type,owner_guardian_id,created_at) VALUES('ORIGINAL',?,1)",
+                          (guardian_id,)).lastrowid
+        private = db.execute("""INSERT INTO story_versions
+            (storybook_id,version_no,title,topics_json,age_min,age_max,license_note,status,created_at,branching)
+            VALUES(?,1,'synthetic-private-story','[]',4,5,'家庭私有','PENDING_REVIEW',1,0)""", (book,)).lastrowid
+        ledger.install_input_consents(db)
+        db.execute("INSERT INTO yaya_agent_input_consents VALUES(?,?,?,?,'synthetic-secret-generation')",
+                   (profile_id, int(time.time()*1000)+60000, 1, ledger.YAYA_CONSENT_NOTICE_VERSION))
+    assert admin.get(f"{ADMIN}/story-versions/{private}").status_code == 404
+    overview = admin.get(ADMIN + "/overview", params={"days": 30}).json()["data"]
+    assert overview["counts"] == {"guardians": 1, "profiles": 1, "libraryBooks": 0, "originalBooks": 1,
+                                  "pendingReview": 0, "readingSessions": 0}
+    assert len(overview["readingTrend"]) == 30
+    users = admin.get(ADMIN + "/users", params={"query": guardian_id}).json()["data"]["items"]
+    assert users[0]["accountLabel"] == "t***" and users[0]["profiles"] == 1
+    profiles = admin.get(ADMIN + "/child-profiles", params={"guardianId": guardian_id}).json()["data"]["items"]
+    assert profiles[0]["interestCount"] == 1
+    assert "nickname" not in profiles[0] and "interests" not in profiles[0]
+    consent = admin.get(f"{ADMIN}/consents/{profile_id}")
+    assert consent.json()["data"]["status"] == "ACTIVE"
+    assert "synthetic-secret-generation" not in consent.text
+    created = admin.post(ADMIN + "/storybooks", headers=auth(admin, "audited"), json=BOOK)
+    assert created.status_code == 201
+    vid = created.json()["data"]["storyVersionId"]
+    assert admin.post(ADMIN + "/storybooks", headers=auth(admin, "audited"), json=BOOK).status_code == 200
+    assert admin.patch(f"{ADMIN}/story-versions/{vid}", headers=auth(admin), json={"status": "WITHDRAWN"}).status_code == 409
+    filtered = admin.get(ADMIN + "/story-versions", params={"query": "纸船", "topic": "观察", "versionNumber": 1})
+    assert [item["storyVersionId"] for item in filtered.json()["data"]["items"]] == [vid]
+    events = admin.get(ADMIN + "/audit-events").json()["data"]["items"]
+    assert [event["action"] for event in events] == ["CREATE_DRAFT", "VERIFY"]
+    assert {event["requestId"] for event in events} == {created.json()["requestId"], consent.json()["requestId"]}
+    assert all(event["outcome"] == "SUCCESS" for event in events)
+
+
+def test_console_roles_include_real_child_mode(editorial):
+    admin, parent, _, _ = editorial
+    paths = ["/overview", "/users", "/child-profiles", "/consents", "/consents/1",
+             "/agents", "/agents/usage", "/system/health", "/audit-events", "/story-versions/1"]
+    with TestClient(app, base_url="https://testserver") as anonymous:
+        for path in paths:
+            assert anonymous.get(ADMIN + path).status_code == 401
+            assert parent.get(ADMIN + path).status_code == 403
+    vid = admin.post(ADMIN + "/storybooks", headers=auth(admin), json=BOOK).json()["data"]["storyVersionId"]
+    assert admin.patch(f"{ADMIN}/story-versions/{vid}", headers=auth(admin), json={"status": "PUBLISHED"}).status_code == 200
+    pid = parent.post("/api/v1/child-profiles", headers=auth(parent), json={
+        "ageBand": "AGE_4_5", "preferredMinutes": 10,
+    }).json()["data"]["childProfileId"]
+    sid = parent.post("/api/v1/reading-sessions", headers=auth(parent), json={
+        "childProfileId": pid, "storyVersionId": vid, "mode": "PARENT_CHILD",
+    }).json()["data"]["readingSessionId"]
+    assert parent.put(f"/api/v1/reading-sessions/{sid}/mode-settings", headers=auth(parent), json={
+        "mode": "CHILD_SOLO", "allowedStoryVersionIds": [vid], "timeLimitSeconds": 600,
+    }).status_code == 200
+    for path in paths:
+        assert parent.get(ADMIN + path).status_code == 403
 
 
 def test_library_publish_replace_withdraw_and_replay(editorial):
@@ -204,12 +271,15 @@ def test_rejects_unusable_paths_and_excludes_family_owned_versions(editorial):
     assert admin.get(private_image).status_code == 404
 
 
-def test_old_database_gains_receipts_without_losing_existing_knowledge(editorial):
+def test_old_database_gains_receipts_and_audit_without_losing_existing_knowledge(editorial):
     admin, _, path, _ = editorial
     existing = admin.post(ADMIN + "/knowledge-items", json=KNOWLEDGE, headers=auth(admin)).json()["data"]
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("DROP TABLE admin_write_receipts")
+        db.execute("DROP TABLE admin_audit_events")
     with TestClient(app, base_url="https://testserver"):
         reply = admin.patch(f"{ADMIN}/knowledge-items/{existing['knowledgeItemId']}",
                             json={"status": "DRAFT"}, headers=auth(admin, "after-upgrade"))
         assert reply.status_code == 200 and reply.json()["data"]["versionNumber"] == 2
+        events = admin.get(ADMIN + "/audit-events").json()["data"]["items"]
+        assert len(events) == 1 and events[0]["requestId"] == reply.json()["requestId"]
