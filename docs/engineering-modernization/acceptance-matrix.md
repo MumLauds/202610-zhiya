@@ -23,7 +23,7 @@
 
 [桌面概览](evidence/admin-123/desktop.png) · [移动概览](evidence/admin-123/mobile.png) · [移动抽屉](evidence/admin-123/drawer.png) · [浏览器断言](evidence/admin-123/chrome.json) · [PR CI](https://github.com/MumLauds/202610-zhiya/actions/runs/46630225261)
 
-2026-12-01 核对主分支提交 cac17e3。主分支验证的后端、前端、集成与 Validate release 通过，香港 ECS 回执及公网 HTTPS 核验失败。随后只读检查公网回执，返回 revision 267e2006f2c6aaedc0af9e5ee42275557a11c67b。线上是否已有本次管理中心需查与候选 SHA 相符的回执。[主分支 CI](https://github.com/MumLauds/202610-zhiya/actions/runs/46630815193) · [网站部署回执](https://zhiyahuiben.xyz/_deployment/current.json)
+2026-12-01，cac17e3 的后端、前端、集成与 Validate release 通过，香港 ECS 回执及公网 HTTPS 核验失败，当时公网回执仍为 267e200。交付前重新读取正式站回执，revision 已为 dfc273544b72623f7c1f251ec80162d34c212296，previous 为 267e200，运行号为 46648489332-1。该 revision 与 GitHub main 一致且包含 #123。其余功能仍在各自草稿 PR。[首次主分支 CI](https://github.com/MumLauds/202610-zhiya/actions/runs/46630815193) · [后续主分支运行](https://github.com/MumLauds/202610-zhiya/actions/runs/46648489332) · [网站部署回执](https://zhiyahuiben.xyz/_deployment/current.json)
 
 ## 功能分支组合验收
 
