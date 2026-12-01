@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.api.v1.auth import _login_attempts
+from app.config import Settings
 from app.db import yaya_agent as ledger
 from app.main import app
 from app.services.story_media import SEED_COVER_SOURCE_REF
@@ -107,6 +108,44 @@ def test_console_reads_only_allowed_metadata_and_audits_committed_operations(edi
     assert [event["action"] for event in events] == ["CREATE_DRAFT", "VERIFY"]
     assert {event["requestId"] for event in events} == {created.json()["requestId"], consent.json()["requestId"]}
     assert all(event["outcome"] == "SUCCESS" for event in events)
+
+
+def test_library_index_survives_missing_media_but_detail_remains_strict(editorial, monkeypatch):
+    admin, _, _, media = editorial
+    version = admin.post(ADMIN + "/storybooks", json=BOOK, headers=auth(admin)).json()["data"]["storyVersionId"]
+    detail = f"{ADMIN}/story-versions/{version}"
+    assert admin.patch(detail, json={"status": "PUBLISHED"}, headers=auth(admin)).status_code == 200
+    draft = admin.post(ADMIN + "/storybooks", json=BOOK, headers=auth(admin)).json()["data"]["storyVersionId"]
+    monkeypatch.setenv("ZHIYA_MEDIA_ROOT", str(media.parent / "missing"))
+    response = admin.get(ADMIN + "/story-versions")
+    assert response.status_code == 200
+    items = {item["storyVersionId"]: item for item in response.json()["data"]["items"]}
+    assert items[version]["coverRef"] is None and items[version]["title"] == BOOK["title"]
+    assert items[version]["coverUnavailable"] is True
+    assert items[draft]["status"] == "DRAFT"
+    assert admin.get(detail).status_code == 503
+
+
+def test_usage_counts_reservations_without_provider_usage(editorial):
+    admin, _, path, _ = editorial
+    ledger.install()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executemany("""INSERT INTO yaya_agent_calls
+            (call_id,day,guardian_tag,session_tag,ceiling_micros,lease_until,settled_micros,priced)
+            VALUES(?,'2026-01-01','g','s',100,0,?,?)""",
+                       [("settled", 20, 1), ("missing-usage", None, 1), ("free", 0, 1), ("unpriced", None, 0)])
+    row, = admin.get(ADMIN + "/agents/usage").json()["data"]["items"]
+    assert (row["reservations"], row["priced"], row["estimatedCostMicros"]) == (4, 3, 120)
+
+
+def test_workshop_panel_reports_both_text_generation_modes(editorial, monkeypatch):
+    admin, _, _, _ = editorial
+    settings = Settings(model_max_tokens=384, model_workshop_illustration_max_tokens=1280, model_timeout_seconds=7)
+    monkeypatch.setattr(app.state, "model_settings", settings)
+    rows = admin.get(ADMIN + "/agents").json()["data"]["services"]
+    limits = {row["name"]: (row["maxTokens"], row["timeoutSeconds"])
+              for row in rows if row["name"].startswith("原创绘本文本")}
+    assert limits == {"原创绘本文本（纯文本）": (384, 60), "原创绘本文本（含插画）": (1280, 60)}
 
 
 def test_console_roles_include_real_child_mode(editorial):

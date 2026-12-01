@@ -8,6 +8,7 @@ from fastapi import APIRouter, Path, Query, Request
 
 from app.api.v1.admin import admin_request
 from app.api.v1.storybooks import MAX_ID, AgeBand
+from app.config import WORKSHOP_TEXT_TIMEOUT_SECONDS
 from app.db import yaya_agent as ledger
 from app.errors import ServiceError
 from app.services.image_generation import image_generation_settings
@@ -52,10 +53,11 @@ def service_configuration(request):
          "maxTokens": yaya.model.model_max_tokens if yaya.model else None,
          "timeoutSeconds": yaya.model.model_timeout_seconds if yaya.model else None,
          "concurrency": yaya.concurrency, "availability": "NOT_CHECKED"},
-        {"name": "原创绘本文本 / Qwen", "type": "TEXT", "configured": bool(model and model.model_configured),
-         "model": model_label(model.model_name) if model else None,
-         "maxTokens": model.model_workshop_illustration_max_tokens if model else None,
-         "timeoutSeconds": model.model_timeout_seconds if model else None, "availability": "NOT_CHECKED"},
+        *[{"name": name, "type": "TEXT", "configured": bool(model and model.model_configured),
+           "model": model_label(model.model_name) if model else None,
+           "maxTokens": model.output_token_ceiling(use_workshop_illustration_budget=illustrated) if model else None,
+           "timeoutSeconds": WORKSHOP_TEXT_TIMEOUT_SECONDS, "availability": "NOT_CHECKED"}
+          for name, illustrated in (("原创绘本文本（纯文本）", False), ("原创绘本文本（含插画）", True))],
         {"name": "AI 插画 / Qwen Image", "type": "IMAGE", "configured": image is not None,
          "model": model_label(image.model) if image else None, "availability": "NOT_CHECKED"},
         {"name": "语音识别 / ASR", "type": "ASR", "configured": speech.asr_configured,
@@ -195,7 +197,7 @@ def agent_usage(request: Request):
         if not table_exists(db, "yaya_agent_calls"):
             return {"status": "NOT_CONNECTED", "items": []}
         rows = db.execute("""SELECT day,count(*) AS reservations,sum(priced) AS priced,
-            sum(CASE WHEN priced=1 THEN settled_micros END) AS estimatedCostMicros
+            sum(CASE WHEN priced=1 THEN coalesce(settled_micros, ceiling_micros) END) AS estimatedCostMicros
             FROM yaya_agent_calls GROUP BY day ORDER BY day DESC LIMIT 30""")
         return {"status": "AVAILABLE", "items": [dict(row) for row in rows]}
     return admin_request(request, read)

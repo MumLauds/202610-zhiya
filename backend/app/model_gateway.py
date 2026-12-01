@@ -183,8 +183,8 @@ class ModelGateway:
                 {"type": "image_url", "image_url": {"url": page_image_url}},
                 {"type": "text", "text": user_content},
             ]
-        output_ceiling = (self._settings.model_workshop_illustration_max_tokens
-                          if use_workshop_illustration_budget else self._settings.model_max_tokens)
+        output_ceiling = self._settings.output_token_ceiling(
+            use_workshop_illustration_budget=use_workshop_illustration_budget)
         max_tokens = output_ceiling
         if max_output_token_budget is not None:
             max_tokens = min(max_tokens, max_output_token_budget)

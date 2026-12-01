@@ -26,15 +26,15 @@
 | 方法与路径 | 参数和返回 |
 | --- | --- |
 | GET `/overview` | `days=7\|30`。返回 `counts,readingTrend,timezone,services,recentActivity`。 |
-| GET `/story-versions` | 兼容已有分页。可选 `query,topic,ageBand,status,versionNumber`。结果补充页数、封面引用、创建和审核时间。 |
+| GET `/story-versions` | 兼容已有分页。可选 `query,topic,ageBand,status,versionNumber`。结果补充页数、封面引用、创建和审核时间。已发布版本的封面依赖故障时仍返回版本信息，并标记 `coverUnavailable: true`。 |
 | GET `/story-versions/{id}` | 仅限馆藏版本。返回内页、分支、许可及最多 50 个最近的版本摘要。家庭原创 ID 返回 404。 |
 | GET `/knowledge-items` | 兼容已有分页、`query,status`。新增 `itemKey,ageBand,topic,task` 筛选，以及 `createdAt,reviewedAt,current`。 |
 | GET `/users` | `query` 匹配家长 ID 或完整脱敏标识。注册时间支持毫秒时间戳 `since`（含）和 `until`（不含）。 |
 | GET `/child-profiles` | 可选 `guardianId,ageBand`。兴趣字段只显示数量。 |
 | GET `/consents` | 可选 `guardianId`。返回档案的现存芽芽授权摘要和部署资格。 |
 | GET `/consents/{profile_id}` | 核验授权和最新儿童阅读授权。返回签发、到期、撤回和授权绘本数量。成功的核验记一条访问审计，不改动授权状态。 |
-| GET `/agents` | 仅返回可公开的模型标识、配置状态、适用的预算与限制、部署模式和可用性标记。 |
-| GET `/agents/usage` | 按现存预算账本日期返回 `reservations,priced,estimatedCostMicros`。缺失账本返回明确的未接入状态。 |
+| GET `/agents` | 仅返回可公开的模型标识、配置状态、适用的预算与限制、部署模式和可用性标记。工坊分别列出纯文本与含插画请求的文本生成上限和超时。 |
+| GET `/agents/usage` | 按现存预算账本日期返回 `reservations,priced,estimatedCostMicros`。估算费用按已计价调用汇总，优先使用结算额，无结算额时采用预留额。缺失账本返回明确的未接入状态。 |
 | GET `/system/health` | 返回 API、数据库与媒体依赖检查及 AI 配置摘要。 |
 | GET `/audit-events` | 可选精确 `requestId`，返回成功提交的管理事件。 |
 

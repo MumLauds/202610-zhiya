@@ -52,7 +52,7 @@ onMounted(async () => {
       const value = await response.json()
       if (!/^[a-f0-9]{40}$/.test(value?.revision)) return
       receipt.value = { revision: value.revision, previous: /^[a-f0-9]{40}$/.test(value.previous) ? value.previous : null,
-        run: /^\d+$/.test(value.run) ? value.run : null }
+        run: typeof value.run === 'string' && /^\d+-\d+$/.test(value.run) ? value.run : null }
     }).catch(() => {}).finally(() => { receiptLoading.value = false }),
   ])
 })
@@ -149,7 +149,7 @@ function format(field, value) {
           </div>
         </section>
         <template v-else>
-          <p v-if="tab === 'agents/usage'" class="management-muted">仅统计芽芽 Agent 预算账本现存记录。费用按配置费率估算，供应商 Token 用量与成功率暂未接入。</p>
+          <p v-if="tab === 'agents/usage'" class="management-muted">估算费用按芽芽预算账本汇总：已结算的调用计入结算额，未取得结算金额的调用计入预留额。供应商 Token 用量与成功率暂未接入。</p>
           <section v-if="!data.items.length" class="management-panel" role="status">{{ data.status === 'NOT_CONNECTED' ? '暂未接入' : '暂无记录' }}</section>
           <div v-else class="management-scroll" role="region" aria-label="查询结果" tabindex="0">
             <table class="management-table">

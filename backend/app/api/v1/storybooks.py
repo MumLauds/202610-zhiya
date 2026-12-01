@@ -135,7 +135,15 @@ VISIBLE = """(v.status = 'PUBLISHED' OR
 
 def admin_story_object(db, version, *, page_details=False):
     pages = []
-    manifest = pin_version_media(db, version, source_type="LIBRARY") if version["status"] == "PUBLISHED" else None
+    manifest = None
+    cover_unavailable = False
+    if version["status"] == "PUBLISHED":
+        try:
+            manifest = pin_version_media(db, version, source_type="LIBRARY")
+        except MediaDependencyError:
+            if page_details:
+                raise
+            cover_unavailable = True
     for row in db.execute("""SELECT page_no,body_text,image_ref,default_next_page_number FROM story_pages
                              WHERE version_id=? ORDER BY page_no""", (version["id"],)):
         page = {"pageNumber": row["page_no"], "text": row["body_text"]}
@@ -154,6 +162,7 @@ def admin_story_object(db, version, *, page_details=False):
             "ageBand": AGE_BANDS_BY_RANGE.get(age),
             "topics": json.loads(version["topics_json"]), "pages": pages, "branches": [dict(row) for row in branches],
             "pageCount": len(pages), "createdAt": version["created_at"], "reviewedAt": version["reviewed_at"],
+            **({"coverUnavailable": True} if cover_unavailable else {}),
             "coverRef": (cover_ref_from_manifest(version["id"], manifest) if manifest else None)
                         or (pages[0].get("imageRef") if pages else None)}
 

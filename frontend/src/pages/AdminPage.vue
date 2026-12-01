@@ -22,6 +22,7 @@ const storyForm = reactive({
   topics: '',
   licenseNote: '',
   pagesText: '',
+  pageRoutes: '',
   imageRefs: '',
   branches: '',
 })
@@ -89,6 +90,7 @@ function newEdition() {
     storybookId: book.storybookId, title: book.title, ageBand: book.ageBand || 'AGE_4_5',
     topics: book.topics.join('、'), licenseNote: book.licenseNote,
     pagesText: book.pages.map(page => page.text.replace(/\s*\n\s*/g, ' ')).join('\n'), imageRefs: '',
+    pageRoutes: book.pages.map(page => [page.pageNumber, page.defaultNextPageNumber].filter(n => n != null).join(',')).join('\n'),
     branches: book.branches.map(branch => [branch.fromPageNumber, branch.nextPageNumber, branch.choiceLabel].join(',')).join('\n'),
   })
   closeBook()
@@ -132,6 +134,18 @@ async function createStory() {
     localError.value = '请填写标题、许可依据和至少一页正文。'
     return
   }
+  const routeText = storyForm.pageRoutes.trim()
+  const routes = routeText ? routeText.split(/\r?\n/).map(line => line.split(/[,，]/).map(Number)) : []
+  if (routes.length > pages.length || routes.some(route => route.length > 2
+      || route.some(n => !Number.isSafeInteger(n) || n < 1))) {
+    localError.value = '请按正文顺序填写页码及默认下一页。终点只填页码，路径行数不能超过正文页数。'
+    return
+  }
+  let lastPage = routes.reduce((max, [pageNumber]) => Math.max(max, pageNumber), 0)
+  for (let i = routes.length; i < pages.length; i++) {
+    lastPage += 1
+    routes.push(i + 1 < pages.length ? [lastPage, lastPage + 1] : [lastPage])
+  }
   const payload = {
     ...(storyForm.storybookId ? { storybookId: storyForm.storybookId } : {}),
     title: storyForm.title.trim(),
@@ -139,10 +153,10 @@ async function createStory() {
     topics: splitList(storyForm.topics),
     licenseNote: storyForm.licenseNote.trim(),
     pages: pages.map((text, index) => ({
-      pageNumber: index + 1,
+      pageNumber: routes[index][0],
       text,
       imageRef: imageRefs[index] || 'none',
-      defaultNextPageNumber: index + 1 < pages.length ? index + 2 : null,
+      defaultNextPageNumber: routes[index][1] ?? null,
     })),
     branches: splitPages(storyForm.branches).map(line => {
       const [from, next, ...label] = line.split(/[,，]/)
@@ -159,7 +173,7 @@ async function createStory() {
     return
   }
   if (await props.createStoryAction(payload)) {
-    Object.assign(storyForm, { storybookId: null, title: '', topics: '', licenseNote: '', pagesText: '', imageRefs: '', branches: '' })
+    Object.assign(storyForm, { storybookId: null, title: '', topics: '', licenseNote: '', pagesText: '', pageRoutes: '', imageRefs: '', branches: '' })
     if (Object.values(filters).some(Boolean)) applyFilters()
   }
 }
@@ -250,9 +264,10 @@ async function saveRevision() {
             </label>
             <label class="form-field"><span>主题标签</span><input v-model="storyForm.topics" placeholder="互助，自然观察"></label>
             <label class="form-field"><span>许可依据</span><input v-model="storyForm.licenseNote" maxlength="500" placeholder="自制或明确授权依据"></label>
-            <label class="form-field admin-wide"><span>页面正文</span><textarea v-model="storyForm.pagesText" rows="7" placeholder="每行一页正文。默认下一页按顺序连接。"></textarea></label>
+            <label class="form-field admin-wide"><span>页面正文</span><textarea v-model="storyForm.pagesText" rows="7" placeholder="每行一页正文。"></textarea></label>
             <label class="form-field admin-wide"><span>已授权的内页图</span><textarea v-model="storyForm.imageRefs" rows="3" placeholder="每行填写素材库内的相对图片路径。草稿可留空，发布前每页都须有图。"></textarea></label>
             <label class="form-field admin-wide"><span>分支选项（可选）</span><textarea v-model="storyForm.branches" rows="3" placeholder="每行输入起始页、目标页和选项文字，用逗号分隔，例如 1,3,去湖边。"></textarea></label>
+            <label class="form-field admin-wide"><span>默认翻页路径（可选）</span><textarea v-model="storyForm.pageRoutes" rows="3" placeholder="对应每行正文填写页码和默认下一页，如 1,3。终点只填页码。末尾未填写的页按顺序编号并连接。"></textarea></label>
             <button class="primary" type="submit" :disabled="sectionLoading || admin.busy">{{ admin.busy ? '正在创建…' : '创建草稿' }}</button>
           </form>
         </details>
@@ -262,7 +277,7 @@ async function saveRevision() {
         <table class="management-table">
           <thead><tr><th>封面</th><th>绘本标题</th><th>主题</th><th>适龄</th><th>页数</th><th>状态</th><th>许可依据</th><th>创建 / 审核</th><th>操作</th></tr></thead>
           <tbody><tr v-for="story in currentItems" :key="story.storyVersionId">
-            <td><img v-if="story.coverRef || story.pages?.[0]?.imageRef" :src="mediaUrl(story.coverRef || story.pages[0].imageRef)" alt="" loading="lazy"><span v-else>—</span></td>
+            <td><span v-if="story.coverUnavailable">封面暂不可用</span><img v-else-if="story.coverRef || story.pages?.[0]?.imageRef" :src="mediaUrl(story.coverRef || story.pages[0].imageRef)" alt="" loading="lazy"><span v-else>—</span></td>
             <td><strong>{{ story.title }}</strong><br><small>v{{ story.versionNumber }} · #{{ story.storyVersionId }}</small></td>
             <td>{{ story.topics?.join(' / ') || '—' }}</td><td>{{ adminAges[story.ageBand] || '—' }}</td>
             <td>{{ story.pageCount ?? story.pages?.length ?? 0 }}</td>
