@@ -209,7 +209,7 @@ async function createKnowledge() {
 function openRevision(item) {
   revising.value = item
   revisionForm.content = item.content
-  revisionForm.status = item.status === 'APPROVED' ? 'APPROVED' : 'DRAFT'
+  revisionForm.status = 'DRAFT'
   localError.value = ''
 }
 

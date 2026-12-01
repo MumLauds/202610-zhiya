@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.api.v1.auth import Principal, authorized_db, error
+from app.api.v1.auth import Principal, authorized_db, error, no_store_response
 from app.core.config import ROOT
 from app.services.reading_agent import contains_sensitive_story_content
 from app.services.story_media import (
@@ -193,7 +193,7 @@ def list_admin_story_versions(request: Request, page: int = Query(default=1, ge=
                  page_size, (page - 1) * page_size),
             )
             items = [admin_story_object(db, version) for version in versions]
-            return {"data": {"items": items, "page": page, "pageSize": page_size}, "requestId": request.state.request_id}
+            return no_store_response(request, {"items": items, "page": page, "pageSize": page_size})
     except (sqlite3.Error, MediaDependencyError):
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法读取绘本版本", retryable=True)
 

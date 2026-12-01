@@ -396,7 +396,7 @@ describe('recommendations and content workspace', () => {
     expect(updateKnowledgeAction).toHaveBeenCalledWith(806, { status: 'APPROVED' })
   })
 
-  it('creates a knowledge revision instead of editing the historical row', async () => {
+  it.each(['DRAFT', 'APPROVED'])('saves a knowledge revision as %s after opening it as a draft', async (status) => {
     const updateKnowledgeAction = vi.fn().mockResolvedValue(true)
     const item = {
       knowledgeItemId: 301,
@@ -418,12 +418,16 @@ describe('recommendations and content workspace', () => {
       updateKnowledgeAction,
     })
     await wrapper.findAll('button').find((button) => button.text() === '创建修订').trigger('click')
-    await wrapper.get('[role="dialog"] textarea').setValue('先请孩子观察，再让他说。')
+    const dialog = wrapper.get('[role="dialog"]')
+    const statusSelect = dialog.get('select')
+    expect(statusSelect.element.value).toBe('DRAFT')
+    await dialog.get('textarea').setValue('先请孩子观察，再让他说。')
+    if (status === 'APPROVED') await statusSelect.setValue('APPROVED')
     await wrapper.findAll('button').find((button) => button.text() === '保存新版本').trigger('click')
     await flushPromises()
     expect(updateKnowledgeAction).toHaveBeenCalledWith(301, {
       content: '先请孩子观察，再让他说。',
-      status: 'APPROVED',
+      status,
     })
   })
 })

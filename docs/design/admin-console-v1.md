@@ -21,6 +21,8 @@
 
 ## 补充 API 契约
 
+管理 API 的成功响应统一设置 `Cache-Control: no-store`，响应正文保留 `data` 和 `requestId`。
+
 以下路径以 `/api/v1/admin` 为前缀。成功响应为项目现有的 `{data,requestId}`，列表默认按页返回 `items,page,pageSize`，每页上限 50。未登录返回 401。有效的 GUARDIAN、CHILD 身份返回 403。非法参数返回 422。依赖故障返回统一 503。写接口继续验证 CSRF。
 
 | 方法与路径 | 参数和返回 |

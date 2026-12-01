@@ -8,10 +8,9 @@ from collections import deque
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, Request
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from app.api.v1.auth import authorized_db, error
+from app.api.v1.auth import authorized_db, error, no_store_response
 from app.api.v1.storybooks import AGES, MAX_ID, AgeBand, admin_story_object
 from app.errors import ServiceError
 from app.services.reading_agent import SENSITIVE
@@ -122,8 +121,7 @@ def admin_request(request, action, *, payload=None, created=False, audit=None, a
                 if saved:
                     if saved["digest"] != digest:
                         return error(request, 409, "IDEMPOTENCY_CONFLICT", "该幂等键已经用于其他请求")
-                    return JSONResponse({"data": json.loads(saved["response_json"]), "requestId": request.state.request_id},
-                                        headers={"Cache-Control": "no-store"})
+                    return no_store_response(request, json.loads(saved["response_json"]))
             result = action(db, admin_id)
             if audit is not None:
                 operation, resource_type, id_field = audit
@@ -131,8 +129,7 @@ def admin_request(request, action, *, payload=None, created=False, audit=None, a
             if key is not None:
                 db.execute("INSERT INTO admin_write_receipts(admin_id,request_key,digest,response_json) VALUES(?,?,?,?)",
                            (admin_id, key, digest, json.dumps(result, ensure_ascii=False)))
-            return JSONResponse({"data": result, "requestId": request.state.request_id},
-                                status_code=201 if created else 200, headers={"Cache-Control": "no-store"})
+            return no_store_response(request, result, status_code=201 if created else 200)
     except (sqlite3.Error, MediaDependencyError):
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法访问内容或素材库", retryable=True)
 
@@ -322,14 +319,13 @@ def update_knowledge(payload: KnowledgePatch, request: Request, knowledge_id: in
         source = db.execute("SELECT * FROM knowledge_items WHERE id=?", (knowledge_id,)).fetchone()
         if source is None:
             raise ServiceError("RESOURCE_NOT_FOUND", "知识版本不存在", 404)
-        item = knowledge_data(source)
         if source["status"] == "RETIRED" and payload.status not in ("DRAFT", "APPROVED"):
             conflict("已退休版本须明确建立草稿或重新审核")
         if payload.status == "RETIRED":
             retired = db.execute("UPDATE knowledge_items SET status='RETIRED' WHERE id=? AND status='APPROVED'", (knowledge_id,))
             if retired.rowcount != 1:
                 conflict("仅可停用当前批准版本")
-        item.update(payload.model_dump(exclude_unset=True))
+        item = {**knowledge_data(source), "status": "DRAFT", **payload.model_dump(exclude_unset=True)}
         number, = db.execute("SELECT max(version_no)+1 FROM knowledge_items WHERE item_key=?", (item["itemKey"],)).fetchone()
         return insert_knowledge(db, item, number)
     return admin_request(request, update, payload=payload,
