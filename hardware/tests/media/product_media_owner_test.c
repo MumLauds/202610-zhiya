@@ -31,6 +31,7 @@ media_pre_status_t media_pre_show(media_pre_t *media, const media_pre_key_t *key
     assert(media == &singleton && width == 456 && height == 324);
     ++shown;
     shown_key = key;
+    saved.wake(saved.context);
     return (media_pre_status_t){MEDIA_PRE_LOADING, MEDIA_PRE_OK};
 }
 
@@ -38,6 +39,7 @@ void media_pre_clear(media_pre_t *media)
 {
     assert(media == &singleton);
     ++cleared;
+    saved.wake(saved.context);
 }
 
 media_pre_status_t media_pre_status(media_pre_t *media)
@@ -59,6 +61,7 @@ void media_pre_release(media_pre_t *media, media_pre_image_t *image)
     assert(media == &singleton && image->lease == 1);
     ++released;
     *image = (media_pre_image_t){0};
+    saved.wake(saved.context);
 }
 
 static media_pre_error_t check(void *ctx, uint32_t *remaining)
@@ -136,7 +139,10 @@ int main(void)
     demo_resource_release(DEMO_RESOURCE_AUDIO);
     product_media_owner_step();
     assert(stepped == 1 && fetched == 1 && transport_error == MEDIA_PRE_OK);
+    product_media_owner_step();
+    assert(stepped == 1); /* No work and no contention at idle polls. */
     sink_error = MEDIA_PRE_TIMEOUT;
+    product_media_show(2, 1, 456, 324);
     product_media_owner_step();
     assert(transport_error == MEDIA_PRE_TIMEOUT);
     assert(product_media_acquire(&image) && acquired == 1);

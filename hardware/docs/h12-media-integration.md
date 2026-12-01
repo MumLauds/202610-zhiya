@@ -33,3 +33,5 @@ H08 owner 每约20ms空闲轮询 H12，旧 JSON 任务可能占满 1500ms 排队
 - 新模式启用时，原子 resource gate 在 H08 JSON、H12 worker 与 H07 音频生命周期之间排他。音频从 init 前持有至 release/join 后，包含录音、回放及缓存。若网络占用，串口 audio init 返回 INVALID_STATE，触摸录音进入可重试错误；不排队延迟录制。音频占用时 JSON 返回 RESOURCE（attempts=0），H12 等待剩余总期限，超时占位；翻页自动释放旧音频。
 - 资源门限覆盖 TLS/下载/解码与音频驱动生命周期，不保证 Wi-Fi 后台任务与音频完全无并发；H06 Flash 解码仍独立，与 H12 ROM 解码互斥。暂无实板数据支持新增固定堆阈值；需记录内部堆、DMA、PSRAM 与网络 owner 栈余量。
 - 新增 gate 和 owner bridge 主机测试，未运行。正式授权和私有媒体撤销仍不在范围内。
+
+H08 的空闲轮询仅在 H12 show/clear/release 的 wake 标志置位时尝试资源门，争用失败保留标志供后续轮询；不在无任务时抢占音频资源。

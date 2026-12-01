@@ -15,7 +15,7 @@
 
 static portMUX_TYPE state_lock = portMUX_INITIALIZER_UNLOCKED;
 static _Atomic(media_pre_t *) instance;
-static atomic_bool enabled;
+static atomic_bool enabled, work_due;
 static atomic_flag decoder = ATOMIC_FLAG_INIT;
 /* Published once by the serial owner before the instance is made visible. */
 static char origin_copy[40];
@@ -47,6 +47,12 @@ static void unlock(void *context)
 {
     (void)context;
     portEXIT_CRITICAL(&state_lock);
+}
+
+static void wake(void *context)
+{
+    (void)context;
+    atomic_store(&work_due, true);
 }
 
 static void *allocate(void *context, size_t bytes, media_pre_heap_t heap)
@@ -113,7 +119,7 @@ bool product_media_enable(const char *origin, const unsigned char *ca, size_t ca
     };
     const media_pre_config_t config = {
         .allowlist = transport.allowlist, .asset_count = transport.asset_count, .slots = 1,
-        .now_ms = now_ms, .lock = lock, .unlock = unlock, .allocate = allocate,
+        .now_ms = now_ms, .lock = lock, .unlock = unlock, .wake = wake, .allocate = allocate,
         .release = release, .fetch = fetch,
     };
     media_pre_t *media = media_pre_create(&config);
@@ -186,11 +192,16 @@ void product_media_release(media_pre_image_t *image)
 void product_media_owner_step(void)
 {
     media_pre_t *media = atomic_load(&instance);
-    if (!media || !product_media_decode_try()) {
+    if (!media || !atomic_exchange(&work_due, false)) {
+        return; /* Idle polls must not contend with audio or H06. */
+    }
+    if (!product_media_decode_try()) {
+        atomic_store(&work_due, true);
         return;
     }
     if (!demo_resource_try(DEMO_RESOURCE_NETWORK)) {
         product_media_decode_release();
+        atomic_store(&work_due, true);
         return; /* LVGL's monotonic status poll expires a queued request. */
     }
     /* One step per H08 queue check: no second transport task, no prefetch.
