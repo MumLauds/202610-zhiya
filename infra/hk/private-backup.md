@@ -42,3 +42,5 @@ python -m pytest -q -c backend/pytest.ini backend/tests/test_private_backups.py
 ```
 
 覆盖 WAL 数据、既有阅读会话、真实家长登录和逐字节的受控媒体还原、拒绝覆盖现存目标、损坏图片或缺少旧清单时拒绝发布验证成功回执。本机测试的异地传输状态为待验。
+
+2026-12-01 的隔离恢复演练使用 10 万条合成阅读记录。捕获、校验和再次恢复共耗时 3541 ms。Chrome 通过本地 HTTPS 登录后取回第 200 页的 50 条会话，逐字节校验受控原图，并在桌面和手机布局打开馆藏。外键违规和页面异常均为 0。[桌面](../../qa/evidence/private-backup/desktop.png) · [手机](../../qa/evidence/private-backup/mobile.png) · [回执与浏览器断言](../../qa/evidence/private-backup/chrome.json)
