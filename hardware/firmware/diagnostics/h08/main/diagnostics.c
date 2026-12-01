@@ -167,9 +167,20 @@ static bool safe_token(const char *s, size_t max)
     return true;
 }
 
+#ifdef ZHIYA_PRODUCT_UI
+#include "product_device.h"
+#endif
+
 static void poll_diagnostics(void)
 {
     device_wifi_poll();
+#ifdef ZHIYA_PRODUCT_UI
+    const device_wifi_state_t wifi = device_wifi_info().state;
+    const bool connecting = wifi == DEVICE_WIFI_CONNECTING || wifi == DEVICE_WIFI_DHCP ||
+                            wifi == DEVICE_WIFI_BACKOFF;
+    product_device_set_network(wifi == DEVICE_WIFI_IP ? PRODUCT_NET_ONLINE :
+                               connecting ? PRODUCT_NET_CONNECTING : PRODUCT_NET_OFFLINE);
+#endif
     reply_t reply;
     if (!replies || xQueueReceive(replies, &reply, 0) != pdPASS || reply.id != active) { return; }
     active = 0;

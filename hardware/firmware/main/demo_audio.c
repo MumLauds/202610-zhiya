@@ -12,14 +12,25 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
+#ifdef ZHIYA_PRODUCT_UI
+#include "product_device.h"
+#endif
+
 typedef enum {
     AUDIO_INIT, AUDIO_STATUS, AUDIO_RECORD, AUDIO_STOP, AUDIO_CANCEL,
     AUDIO_REPLAY, AUDIO_CLEAR, AUDIO_TONE, AUDIO_RELEASE,
+#ifdef ZHIYA_PRODUCT_UI
+    AUDIO_TOUCH,
+#endif
 } operation_t;
 
 typedef struct {
     operation_t operation;
     uint32_t page;
+#ifdef ZHIYA_PRODUCT_UI
+    product_command_t touch;
+    unsigned value;
+#endif
 } command_t;
 
 static const char *const names[] = {
@@ -30,6 +41,21 @@ static const char *const names[] = {
 
 static QueueHandle_t commands;
 static atomic_uint reading_page;
+#ifdef ZHIYA_PRODUCT_UI
+static _Atomic(QueueHandle_t) touch_queue;
+
+bool demo_audio_page_current(uint32_t page)
+{
+    return page == atomic_load(&reading_page);
+}
+
+bool product_device_send(product_command_t command, uint32_t context, unsigned value)
+{
+    const QueueHandle_t queue = atomic_load(&touch_queue);
+    const command_t item = {.operation = AUDIO_TOUCH, .page = context, .touch = command, .value = value};
+    return queue && demo_audio_page_current(context) && xQueueSend(queue, &item, 0) == pdPASS;
+}
+#endif
 
 void demo_audio_page_changed(uint32_t generation)
 {
@@ -119,17 +145,59 @@ static void audio_owner(void *arg)
                 const esp_err_t err = release_audio(&started);
                 printf("[DEMO audio] page changed, release=%s\n", esp_err_to_name(err));
             }
+#ifdef ZHIYA_PRODUCT_UI
+            product_audio_owner_reset(page);
+#endif
         }
         if (!received) {
+#ifdef ZHIYA_PRODUCT_UI
+            product_audio_owner_poll(started, page);
+#endif
             continue;
         }
         if (command.page != atomic_load(&reading_page)) {
             puts("[DEMO audio] discarded command from an earlier page");
             continue;
         }
+#ifdef ZHIYA_PRODUCT_UI
+        if (command.operation == AUDIO_TOUCH) {
+            product_audio_owner_command(command.touch, command.value, &started);
+            product_audio_owner_poll(started, page);
+            continue;
+        }
+#endif
         const esp_err_t err = apply(command.operation, &started);
         printf("[DEMO audio] %s=%s\n", names[command.operation], esp_err_to_name(err));
+#ifdef ZHIYA_PRODUCT_UI
+        if (command.operation == AUDIO_RELEASE || command.operation == AUDIO_CANCEL) {
+            product_audio_owner_reset(page);
+        }
+        product_audio_owner_poll(started, page);
+#endif
     }
+}
+
+#ifndef ZHIYA_PRODUCT_UI
+static
+#endif
+bool demo_audio_start(void)
+{
+    if (commands) {
+        return true;
+    }
+    const QueueHandle_t queue = xQueueCreate(2, sizeof(command_t));
+    if (!queue) {
+        return false;
+    }
+    if (xTaskCreate(audio_owner, "demo_audio", 4096, queue, 4, NULL) != pdPASS) {
+        vQueueDelete(queue);
+        return false;
+    }
+    commands = queue;
+#ifdef ZHIYA_PRODUCT_UI
+    atomic_store(&touch_queue, queue);
+#endif
+    return true;
 }
 
 void demo_audio_command(const char *name)
@@ -148,12 +216,7 @@ void demo_audio_command(const char *name)
             puts("[DEMO audio] offline; use audio init");
             return;
         }
-        commands = xQueueCreate(2, sizeof(command_t));
-        if (!commands || xTaskCreate(audio_owner, "demo_audio", 4096, commands, 4, NULL) != pdPASS) {
-            if (commands) {
-                vQueueDelete(commands);
-            }
-            commands = NULL;
+        if (!demo_audio_start()) {
             puts("[DEMO audio] owner allocation failed");
             return;
         }

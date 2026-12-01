@@ -459,7 +459,7 @@ static bool reserves_state(command_kind_t kind)
 static board_audio_status_t default_status(board_audio_state_t state, esp_err_t error)
 {
     return (board_audio_status_t){
-        .state = state, .error = error, .volume = 20,
+        .state = state, .error = error, .volume = BOARD_AUDIO_DEFAULT_VOLUME,
         .adc_gain_db = BOARD_AUDIO_DEFAULT_ADC_DB, .dac_gain_db = BOARD_AUDIO_DEFAULT_DAC_DB,
     };
 }

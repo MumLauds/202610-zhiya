@@ -6,6 +6,9 @@
 #include "reader_ui.h"
 #ifdef ZHIYA_COMBINED_MODE
 #include "h08_diagnostics.h"
+#ifdef ZHIYA_PRODUCT_UI
+#include "demo_audio.h"
+#endif
 #endif
 #elif defined(ZHIYA_AUDIO_DIAG_MODE)
 #include "board_audio.h"
@@ -29,6 +32,11 @@ void app_main(void)
         }
     }
 #ifdef ZHIYA_COMBINED_MODE
+#ifdef ZHIYA_PRODUCT_UI
+    if (!demo_audio_start()) {
+        ESP_LOGW("zhiya_boot", "Product audio owner unavailable");
+    }
+#endif
     h08_diagnostics_run();
 #endif
 #elif defined(ZHIYA_AUDIO_DIAG_MODE)
