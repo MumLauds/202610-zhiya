@@ -1,0 +1,101 @@
+{
+  "environment": {
+    "python": "3.12.14",
+    "sqlite": "3.53.1",
+    "os": "Windows",
+    "journal": "delete"
+  },
+  "fixture": {
+    "families": 10,
+    "profiles": 50,
+    "books": 20,
+    "sessions": 100000,
+    "iterations": 15,
+    "pageSize": 50,
+    "deepPage": 200
+  },
+  "history": {
+    "first": {
+      "n": 15,
+      "p50Ms": 79.138,
+      "p95Ms": 111.295,
+      "p99Ms": 111.295
+    },
+    "deep": {
+      "n": 15,
+      "p50Ms": 118.431,
+      "p95Ms": 157.075,
+      "p99Ms": 157.075
+    },
+    "plans": [
+      [
+        "SEARCH p USING COVERING INDEX idx_child_profiles_guardian (guardian_id=?)",
+        "SEARCH s USING INDEX idx_reading_sessions_profile_created (profile_id=?)",
+        "SEARCH g USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN",
+        "SEARCH v USING INTEGER PRIMARY KEY (rowid=?)",
+        "SEARCH b USING INTEGER PRIMARY KEY (rowid=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ],
+      [
+        "SEARCH p USING COVERING INDEX idx_child_profiles_guardian (guardian_id=?)",
+        "SEARCH s USING INDEX idx_reading_sessions_profile_created (profile_id=?)",
+        "SEARCH g USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN",
+        "SEARCH v USING INTEGER PRIMARY KEY (rowid=?)",
+        "SEARCH b USING INTEGER PRIMARY KEY (rowid=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    ]
+  },
+  "media": {
+    "bytes": 1881,
+    "firstMs": 27.73,
+    "warm": {
+      "n": 15,
+      "p50Ms": 18.746,
+      "p95Ms": 21.743,
+      "p99Ms": 21.743
+    }
+  },
+  "mixed": {
+    "readerSamples": [
+      {
+        "n": 15,
+        "p50Ms": 179.697,
+        "p95Ms": 393.418,
+        "p99Ms": 393.418
+      },
+      {
+        "n": 15,
+        "p50Ms": 188.078,
+        "p95Ms": 366.487,
+        "p99Ms": 366.487
+      },
+      {
+        "n": 15,
+        "p50Ms": 181.582,
+        "p95Ms": 333.621,
+        "p99Ms": 333.621
+      }
+    ],
+    "writer": {
+      "lockWait": {
+        "n": 15,
+        "p50Ms": 0.194,
+        "p95Ms": 3.17,
+        "p99Ms": 3.17
+      },
+      "lockThroughCommit": {
+        "n": 15,
+        "p50Ms": 6.563,
+        "p95Ms": 35.307,
+        "p99Ms": 35.307
+      }
+    },
+    "operationsPerSecond": 20.01
+  },
+  "databaseRestore": {
+    "backupMs": 969.781,
+    "totalVerifiedMs": 1252.611,
+    "restoredSessions": 100000
+  }
+}

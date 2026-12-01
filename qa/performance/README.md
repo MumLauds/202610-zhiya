@@ -33,3 +33,7 @@ python qa/performance/reading_sqlite.py --sessions 100000 --readers 3 --iteratio
 在上述基线上，对 backend/app、database 及 infra/hk 的非测试 Python 文件进行 AST 枚举，共 21 个文件包含 291 个 SQLite 调用位置。其中 execute 284 个、executemany 6 个、executescript 1 个。33 个位置通过常量、模板或标识符组合查询。reading_sessions.py 占 66 个，db/yaya_agent.py 占 29 个，admin.py 占 23 个。调用位置数不能替代线上执行频率。
 
 进一步复查的路径包括家庭内历史排序、报告按会话查询、模型预算预留的写事务、工坊媒体固定期间的写锁以及发布备份完整性校验。当前基准实测了第一项和 SQLite 基础读写、媒体读取与备份，另有应用路径需各自采样。生产流量和跨机灾备需要独立环境证据。
+
+运行 `python qa/performance/sql_inventory.py --out inventory.csv` 可重建[逐调用位置清单](evidence/sql-callsites.csv)。工具在空 schema 上加载芽芽扩展表，并附加独立的合成旧库供备份比对查询使用。214 条静态业务语句取得 SQLite 编译结果或计划，42 处属于表结构或事务控制，33 处列出组合 SQL 的来源表达式。另有两条迁移语句依赖迁移过程中创建的 migrated_events 临时表。清单中的执行计划对应空库，磁盘十万条样本的计划见[实测数据](evidence/SQLite-cac17e3-10万会话.json)。
+
+在相同应用基线上还联测了私有备份分支。用全新目录恢复十万条合成会话和绘本文件后，通过本机 HTTPS 登录，核对第 200 页的 50 条会话及图片 SHA-256。Chrome 在两个视口均显示恢复后的馆藏，页面异常数为 0。[桌面截图](evidence/desktop.png) · [手机截图](evidence/mobile.png) · [恢复及浏览器记录](evidence/chrome.json)
