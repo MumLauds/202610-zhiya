@@ -1,6 +1,8 @@
 """Private SQLite/media recovery on synthetic disks and the normal authorized media route."""
 import json
+import os
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path
@@ -14,7 +16,9 @@ from app.services.story_media import pin_database_versions
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "infra" / "hk"))
-from media_backup import DATABASE, PINS, capture, expired_bundles, restore, verified_backup
+from media_backup import (
+    DATABASE, FORMAT, PINS, capture, expired_bundles, now, remove_expired_bundle, restore, verified_backup,
+)
 
 
 @pytest.fixture
@@ -90,14 +94,90 @@ def test_changed_blob_blocks_restore_and_preserves_existing_destinations(source,
     assert not target.exists()
 
 
-def test_missing_legacy_manifest_prevents_verified_receipt(source, tmp_path):
+@pytest.mark.parametrize("pre_continuation", [False, True])
+def test_missing_legacy_manifest_prevents_verified_receipt(source, tmp_path, pre_continuation):
     live = source[0]
+    if pre_continuation:
+        with closing(sqlite3.connect(live)) as db, db:
+            db.execute("ALTER TABLE story_versions DROP COLUMN approved_page_media_json")
     for file in (live.parent / f".{live.name}.media_pins" / "versions").glob("*.json"):
         file.unlink()
     receipts = tmp_path / "receipts"
     with pytest.raises(ValueError, match="original media manifest"):
         verified_backup(*source, tmp_path / "snapshots", receipts)
     assert not receipts.exists()
+
+
+def test_pre_continuation_backup_preserves_schema_history_and_image(source, tmp_path):
+    with closing(sqlite3.connect(source[0])) as db, db:
+        db.execute("ALTER TABLE story_versions DROP COLUMN approved_page_media_json")
+    snapshots = tmp_path / "snapshots"
+    receipt = verified_backup(*source, snapshots, tmp_path / "receipts")
+    restored = tmp_path / "restored"
+    restore(snapshots / receipt["snapshotId"], restored)
+    payload = restored / "payload"
+    with closing(sqlite3.connect(payload / DATABASE)) as db:
+        assert "approved_page_media_json" not in {col[1] for col in db.execute("PRAGMA table_info(story_versions)")}
+        assert db.execute("SELECT id, version_id FROM reading_sessions").fetchall() == [(1, 1)]
+    assert next((payload / PINS / "blobs").iterdir()).read_bytes() == (source[1] / "page.png").read_bytes()
+
+
+def directory_link(link, target):
+    if os.name == "nt":
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                       capture_output=True, check=True)
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("linked_parent", [False, True])
+def test_expiration_refuses_linked_root_and_ancestors(tmp_path, linked_parent):
+    separate = tmp_path / "separate"
+    separate.mkdir()
+    link = tmp_path / "link"
+    directory_link(link, separate)
+    directory = link
+    if linked_parent:
+        (separate / "archives").mkdir()
+        directory = link / "archives"
+    with pytest.raises(ValueError, match="linked"):
+        list(expired_bundles(directory))
+
+
+def test_capture_and_restore_refuse_linked_destinations(source, tmp_path):
+    separate = tmp_path / "separate"
+    separate.mkdir()
+    link = tmp_path / "link"
+    directory_link(link, separate)
+    with pytest.raises(ValueError, match="linked"):
+        capture(*source, link / "snapshots")
+    bundle = capture(*source, tmp_path / "snapshots")
+    with pytest.raises(ValueError, match="linked"):
+        restore(bundle, link / "restored")
+    with pytest.raises(ValueError, match="linked"):
+        verified_backup(*source, tmp_path / "backups", link / "receipts")
+    assert not any(separate.iterdir())
+
+
+@pytest.mark.parametrize("changed", ["root", "target", "timestamp"])
+def test_expiration_rechecks_selected_directory_and_manifest(tmp_path, changed):
+    directory = tmp_path / "snapshots"
+    bundle = directory / ("a" * 32)
+    bundle.mkdir(parents=True)
+    manifest = {"format": FORMAT, "snapshotId": bundle.name, "capturedAt": "2001-01-01T00:00:00+00:00"}
+    marker = bundle / "manifest.json"
+    marker.write_text(json.dumps(manifest))
+    selected, = expired_bundles(directory)
+    if changed == "timestamp":
+        marker.write_text(json.dumps(dict(manifest, capturedAt=now())))
+    else:
+        original = directory if changed == "root" else bundle
+        moved = tmp_path / "moved"
+        original.rename(moved)
+        directory_link(original, moved)
+    with pytest.raises(ValueError):
+        remove_expired_bundle(directory, selected)
+    assert marker.is_file()
 
 
 def test_expired_backup_stays_out_of_restore_and_cleanup_is_scoped(source, tmp_path):
@@ -114,3 +194,9 @@ def test_expired_backup_stays_out_of_restore_and_cleanup_is_scoped(source, tmp_p
     assert bundle.is_dir() and unrelated.is_dir()
     with pytest.raises(ValueError, match="30-day recovery window"):
         restore(bundle, tmp_path / "outside-window")
+    cli = [sys.executable, str(ROOT / "infra/hk/media_backup.py"), "expire", "--directory", str(destination)]
+    for flags, action in (([], "ELIGIBLE"), (["--apply"], "EXPIRED")):
+        result = subprocess.run([*cli, *flags], capture_output=True, check=True)
+        assert json.loads(result.stdout) == {"snapshotId": bundle.name, "action": action}
+        assert bundle.exists() == (action == "ELIGIBLE")
+        assert unrelated.is_dir()

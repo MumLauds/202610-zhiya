@@ -40,6 +40,13 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def require_unlinked(path):
+    # Check the supplied components, before resolving would hide a linked ancestor.
+    path = Path.cwd() / path
+    if any(part.is_symlink() or part.is_junction() for part in (*path.parents, path)):
+        raise ValueError("A configured backup path contains a linked component")
+
+
 def entries(root):
     if root.is_symlink() or root.is_junction() or not root.is_dir():
         raise ValueError("Expected an ordinary private directory")
@@ -71,13 +78,20 @@ def verify_payload(payload):
             raise ValueError("SQLite integrity verification failed")
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("SQLite foreign key verification failed")
-        approved = db.execute("SELECT approved_page_media_json FROM story_versions WHERE approved_page_media_json IS NOT NULL")
-        references = [entry for row in approved for entry in json.loads(row[0]).values() if entry is not None]
-        legacy_versions = db.execute("""SELECT DISTINCT v.id FROM reading_sessions s
+        references = []
+        approved_versions = set()
+        if "approved_page_media_json" in {col[1] for col in db.execute("PRAGMA table_info(story_versions)")}:
+            approved = db.execute("""SELECT id, approved_page_media_json FROM story_versions
+                                     WHERE approved_page_media_json IS NOT NULL""")
+            for version_id, pages in approved:
+                approved_versions.add(version_id)
+                references.extend(entry for entry in json.loads(pages).values() if entry is not None)
+        read_versions = db.execute("""SELECT DISTINCT v.id FROM reading_sessions s
             JOIN story_versions v ON v.id=s.version_id
-            JOIN story_pages p ON p.version_id=v.id
-            WHERE v.approved_page_media_json IS NULL AND p.image_ref NOT IN ('','none')""")
-        for (version_id,) in legacy_versions:
+            JOIN story_pages p ON p.version_id=v.id WHERE p.image_ref NOT IN ('','none')""")
+        for (version_id,) in read_versions:
+            if version_id in approved_versions:
+                continue
             if not any(f"{PINS}/versions/{version_id}{suffix}.json" in hashes for suffix in ("", ".released")):
                 raise ValueError("A previously read version lacks its original media manifest")
     for binding in (payload / (PINS + ".bindings")).glob("*.sha256"):
@@ -97,8 +111,10 @@ def verify_payload(payload):
 
 
 def capture(database, media, mapping, destination):
+    for path in (database, media, mapping, destination):
+        require_unlinked(path)
     for source in (database, mapping):
-        if source.is_symlink() or source.is_junction() or not source.is_file():
+        if not source.is_file():
             raise ValueError("Expected a regular source file")
     pin_root = database.with_name(f".{database.name}.media_pins")
     trees = [(media, "media"), (pin_root, PINS), (pin_root.with_name(pin_root.name + ".bindings"), PINS + ".bindings")]
@@ -131,7 +147,9 @@ def capture(database, media, mapping, destination):
 
 
 def restore(bundle, destination):
-    if destination.exists() or destination.is_symlink():
+    require_unlinked(bundle / "manifest.json")
+    require_unlinked(destination)
+    if destination.exists():
         raise FileExistsError("Restore requires a new destination")
     if destination.resolve().is_relative_to(bundle.resolve()):
         raise ValueError("Restore destination is inside the backup")
@@ -160,6 +178,7 @@ def restore(bundle, destination):
 
 
 def verified_backup(database, media, mapping, destination, receipts):
+    require_unlinked(receipts)
     bundle = capture(database, media, mapping, destination)
     with tempfile.TemporaryDirectory(prefix=".verify-", dir=destination) as tmp:
         receipt = restore(bundle, Path(tmp) / "restored")
@@ -171,19 +190,40 @@ def verified_backup(database, media, mapping, destination, receipts):
     return receipt
 
 
+def is_expired_bundle(directory, entry):
+    if entry.parent != directory or not re.fullmatch(r"[a-f0-9]{32}", entry.name):
+        return False
+    marker = entry / "manifest.json"
+    require_unlinked(marker)
+    if not entry.is_dir() or not marker.is_file():
+        return False
+    manifest = json.loads(marker.read_text(encoding="utf-8"))
+    return (manifest.get("format") == FORMAT and manifest.get("snapshotId") == entry.name
+            and snapshot_age(manifest) >= RETENTION)
+
+
 def expired_bundles(directory):
+    require_unlinked(directory)
     for entry in directory.iterdir():
-        if not re.fullmatch(r"[a-f0-9]{32}", entry.name) or not entry.is_dir():
-            continue
-        if entry.is_symlink() or entry.is_junction() or entry.resolve().parent != directory.resolve():
-            raise ValueError("Unexpected linked backup directory")
-        marker = entry / "manifest.json"
-        if not marker.is_file() or marker.is_symlink():
-            continue
-        manifest = json.loads(marker.read_text(encoding="utf-8"))
-        if manifest.get("format") == FORMAT and manifest.get("snapshotId") == entry.name:
-            if snapshot_age(manifest) >= RETENTION:
-                yield entry
+        if is_expired_bundle(directory, entry):
+            yield entry
+
+
+def remove_expired_bundle(directory, entry):
+    require_unlinked(directory)
+    if shutil.rmtree.avoids_symlink_attacks:
+        # Anchor removal to the checked private directory on platforms supporting dir_fd.
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if not is_expired_bundle(directory, entry) or not os.path.samestat(os.fstat(fd), directory.lstat()):
+                raise ValueError("Expired snapshot or backup directory changed")
+            shutil.rmtree(entry.name, dir_fd=fd)
+        finally:
+            os.close(fd)
+    else:
+        if not is_expired_bundle(directory, entry):
+            raise ValueError("Expired snapshot changed")
+        shutil.rmtree(entry)
 
 
 if __name__ == "__main__":
@@ -204,7 +244,7 @@ if __name__ == "__main__":
     expire.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     if args.command == "capture":
-        print(capture(args.database.absolute(), args.media, args.mapping, args.destination))
+        print(capture(args.database, args.media, args.mapping, args.destination))
     elif args.command == "verified-backup":
         print(json.dumps(verified_backup(args.database, args.media, args.mapping,
                                          args.destination, args.receipts), sort_keys=True))
@@ -213,5 +253,5 @@ if __name__ == "__main__":
     else:
         for bundle in expired_bundles(args.directory):
             if args.apply:
-                shutil.rmtree(bundle)
+                remove_expired_bundle(args.directory, bundle)
             print(json.dumps({"snapshotId": bundle.name, "action": "EXPIRED" if args.apply else "ELIGIBLE"}))
