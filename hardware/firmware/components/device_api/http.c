@@ -132,6 +132,15 @@ static int save_header(device_http_t *http)
         memcpy(http->result->content_type, value, size);
         http->result->content_type[size] = 0;
         http->seen_type = true;
+    } else if (http->stream_headers && strcmp(http->field, "transfer-encoding") == 0) {
+        /* The opt-in media gate requires unambiguous fixed-length framing. */
+        http->seen_transfer_encoding = true;
+    } else if (http->stream_headers && strcmp(http->field, "content-encoding") == 0) {
+        if (http->seen_content_encoding || size != sizeof("identity") - 1 ||
+            !same_ascii(value, "identity", size)) {
+            return fail(http, DEVICE_HTTP_PROTOCOL);
+        }
+        http->seen_content_encoding = true;
     } else if (strcmp(http->field, "x-request-id") == 0) {
         if (http->seen_id || size >= sizeof(http->result->request_id)) {
             return fail(http, DEVICE_HTTP_PROTOCOL);
@@ -218,6 +227,23 @@ static int headers_cb(http_parser *parser)
         json_type(http->result->content_type) || !http->result->content_type[0])) {
         return fail(http, parser->status_code >= 300 ? DEVICE_HTTP_STATUS : DEVICE_CONTENT_TYPE);
     }
+    if (http->stream_headers) {
+        if (http->seen_transfer_encoding) {
+            return fail(http, DEVICE_HTTP_PROTOCOL);
+        }
+        char normalized[sizeof(http->result->content_type)];
+        size_t i = 0;
+        for (; http->result->content_type[i]; ++i) {
+            normalized[i] = (char)lower_ascii((unsigned char)http->result->content_type[i]);
+        }
+        normalized[i] = 0;
+        const uint64_t length = parser->content_length == UINT64_MAX ? 0 : parser->content_length;
+        const device_status_t accepted = http->stream_headers(parser->status_code, normalized,
+                                                               length, http->stream_context);
+        if (accepted != DEVICE_OK) {
+            return fail(http, accepted);
+        }
+    }
     http->headers_done = true;
     return 0;
 }
@@ -252,7 +278,8 @@ void device_http_init(device_http_t *http, device_result_t *result, char *body, 
 {
     *http = (device_http_t){.result = result, .body = body, .limit = capacity,
                             .stream_mode = request->kind == DEVICE_STREAM_RESPONSE,
-                            .stream = request->stream, .stream_context = request->stream_context};
+                            .stream = request->stream, .stream_context = request->stream_context,
+                            .stream_headers = request->kind == DEVICE_STREAM_RESPONSE ? request->stream_headers : NULL};
     if (http->stream_mode) {
         http->limit = request->stream_limit;
     }

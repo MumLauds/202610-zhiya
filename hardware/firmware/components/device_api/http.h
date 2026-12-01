@@ -19,6 +19,8 @@ typedef struct {
     bool seen_type, seen_id, seen_retry_after, writing_value, headers_done, complete, stream_mode;
     device_status_t failure;
     device_stream_cb stream;
+    device_stream_headers_cb stream_headers;
+    bool seen_transfer_encoding, seen_content_encoding;
     void *stream_context;
 } device_http_t;
 

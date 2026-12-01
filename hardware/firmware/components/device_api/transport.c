@@ -268,6 +268,7 @@ device_result_t device_request(const device_request_t *request, char *buffer, si
         request->timeout_ms == 0 || request->timeout_ms > REQUEST_MAX_MS ||
         (request->kind == DEVICE_JSON_RESPONSE && (!buffer || !capacity || capacity > DEVICE_BODY_MAX)) ||
         (request->kind == DEVICE_STREAM_RESPONSE && (!request->stream || !request->stream_limit)) ||
+        (request->stream_headers && request->kind != DEVICE_STREAM_RESPONSE) ||
         (request->method == DEVICE_POST && (!request->body || !request->body_size ||
                                            request->body_size > DEVICE_WRITE_MAX)) ||
         (request->mock_scenario && !device_header_token(request->mock_scenario, 48)) ||
