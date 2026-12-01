@@ -1,6 +1,7 @@
 <script setup>
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { ageLabels } from '../src/data/bookMetadata'
+import EmptyState from '../src/components/EmptyState.vue'
 import { countReadPages } from '../src/data/readingProgress'
 import { accountSections } from '../src/data/accountSections'
 import { mobileSignInUrl, parseMobileRoute } from '../src/data/mobileRoute'
@@ -582,7 +583,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <label v-if="activeTab === 'library'" class="search-box"><span>⌕</span><input ref="searchInput" v-model="searchQuery" type="search" placeholder="搜索已加载的书名"></label>
         <p v-if="booksError" class="inline-error" role="alert">{{ booksError }}</p>
         <p v-if="booksPending" role="status">加载绘本中…</p>
-        <p v-else-if="!displayedBooks.length && !booksError">暂无可展示的绘本。</p>
+        <EmptyState v-else-if="!displayedBooks.length && !booksError" title="暂无可展示的绘本。" />
         <div class="library-phone-grid">
           <article v-for="book in displayedBooks" :key="book.storyVersionId">
             <button class="library-phone-card" type="button" :disabled="readerPending || !activeProfile" @click="startLive({ versionId: book.storyVersionId })">
@@ -669,7 +670,9 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             <img :src="book.cover" :alt="book.title"><strong>{{ book.title }}</strong><small>{{ book.age }} · {{ book.themes[0] }}</small>
           </button>
         </div>
-        <div v-else class="empty-state"><span>书</span><strong>书架还是空的</strong><p>在绘本详情页点击“加入书架”。</p><button class="button button-primary button-small" type="button" @click="selectTab('library')">去绘本馆</button></div>
+        <EmptyState v-else title="书架还是空的" description="在绘本详情页点击“加入书架”。" symbol="书">
+          <button class="button button-primary button-small" type="button" @click="selectTab('library')">去绘本馆</button>
+        </EmptyState>
       </template>
 
       <template v-else-if="activeTab === 'profile'">

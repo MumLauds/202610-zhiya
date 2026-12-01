@@ -1,0 +1,23 @@
+:root {
+  --paper: #fffdf8;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --control-height: 44px;
+  --font-ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-story: "Noto Serif SC", "Songti SC", STSong, SimSun, serif;
+  --focus-ring: #365846;
+  --focus-offset: 3px;
+}
+
+button, input, textarea, select { font: inherit; }
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+@media (forced-colors: active) {
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline-color: Highlight;
+  }
+}
