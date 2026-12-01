@@ -61,7 +61,7 @@ async def _generate_page(client: httpx.AsyncClient, settings: ImageSettings, art
     prompt = f"{art_direction}{illustration_scene.rstrip('。')}。"
     if page_cast:
         appearances = "；".join(f"{name}沿用{appearance}" for name, appearance in page_cast.items())
-        prompt += f"本页角色：{appearances}。服饰和道具按当页剧情变化。"
+        prompt += f"本页角色：{appearances}。物种、毛色和体态沿用角色档案，仅按画面明确的剧情变更服饰或道具。"
     else:
         prompt += "本页没有出场角色。"
     prompt += (

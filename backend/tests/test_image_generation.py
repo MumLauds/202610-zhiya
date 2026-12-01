@@ -76,6 +76,8 @@ def test_dashscope_sends_consistent_illustration_brief_for_each_page(monkeypatch
         assert "小熊沿用" not in prompt and "家人" not in prompt
         assert ("奶白色绒毛" in prompt) == ("小兔" in cast)
         assert "只画本页明确出场的角色" in prompt and "自然动物体态" in prompt
+        assert "物种、毛色和体态沿用角色档案" in prompt
+        assert "仅按画面明确的剧情变更服饰或道具" in prompt
         assert "无字" in prompt and "无标识" in prompt
         assert "适合3至6岁" in prompt
         assert "不含暴力或成人内容" in prompt

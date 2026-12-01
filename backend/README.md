@@ -67,7 +67,7 @@ X-Request-ID 响应头与响应体一致。/docs 可查看健康、账号、档�
 | MODEL_TIMEOUT_SECONDS | 20 | 请求及响应读取的总预算，必须大于 0 且不超过 20 秒。 |
 | MODEL_SEND_THINKING | true | 默认发送 `enable_thinking=false`。DeepSeek 官方地址使用 `thinking.type=disabled`。兼容端点明确拒绝该字段时设为 `false` 以省略。 |
 | MODEL_MAX_TOKENS | 512 | 最大输出令牌数，整数 1～4096；供应商需支持 max_tokens。 |
-| MODEL_WORKSHOP_ILLUSTRATION_MAX_TOKENS | 1536 | 工坊开启 AI 配图时的绘本文本输出上限，整数 1～4096。最终取此值与 `MODEL_MAX_TOKENS` 的较小值。 |
+| MODEL_WORKSHOP_ILLUSTRATION_MAX_TOKENS | 1536 | 工坊生成正文和逐页 AI 插画描述时的独立文本输出上限，整数 1～4096。由工坊后端选择，默认全局上限仍适用于纯文字创作、阅读提示和小结。 |
 
 .env 由 Uvicorn 的 --env-file 或本地连通性脚本加载，已有进程环境变量优先；Settings.from_env 本身只读取进程环境。仓库已有规则忽略 .env，保留 .env.example。配置值不出现在健康检查或 OpenAPI 中。此适配器关闭环境代理读取，避免无意将凭证交给本机代理；如运行环境必须经代理，应另行明确配置与信任边界。
 
