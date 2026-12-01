@@ -11,6 +11,7 @@ typedef struct {
 } media_job_t;
 
 typedef enum { SLOT_EMPTY, SLOT_BUSY, SLOT_CACHED, SLOT_RETIRED } slot_state_t;
+typedef enum { PREFETCH_IDLE, PREFETCH_QUEUED, PREFETCH_RUNNING, PREFETCH_FAILED } prefetch_state_t;
 
 typedef struct {
     media_job_t job;
@@ -25,7 +26,8 @@ struct media_pre {
     media_job_t current, next;
     media_pre_status_t status;
     uint64_t generation, last_lease;
-    bool current_pending, next_pending, worker_active;
+    prefetch_state_t prefetch;
+    bool current_pending, worker_active;
 };
 
 static void lock(media_pre_t *media)
@@ -151,7 +153,7 @@ media_pre_status_t media_pre_show(media_pre_t *media, const media_pre_key_t *key
     ++media->generation;
     media->current = job;
     media->next = (media_job_t){0};
-    media->next_pending = false;
+    media->prefetch = PREFETCH_IDLE;
     retire_other_images(media);
 
     media_pre_status_t status = {MEDIA_PRE_PLACEHOLDER, MEDIA_PRE_OK};
@@ -178,27 +180,33 @@ bool media_pre_prefetch_next(media_pre_t *media, const media_pre_key_t *key, uin
     const bool eligible = current && current->key.role == MEDIA_PRE_PAGE &&
         current->key.story_version_id == key->story_version_id && current->key.page_number != key->page_number &&
         (media->status.state == MEDIA_PRE_LOADING || media->status.state == MEDIA_PRE_READY);
-    if (eligible && !same_image(media->next, job)) {
+    const bool already_pending = same_image(media->next, job) &&
+        (media->prefetch == PREFETCH_QUEUED || media->prefetch == PREFETCH_RUNNING);
+    const bool queued = eligible && !already_pending && !cached(media, job);
+    if (queued) {
         media->next = job;
-        media->next_pending = !cached(media, job);
+        media->prefetch = PREFETCH_QUEUED;
         retire_other_images(media);
     }
     unlock(media);
-    if (eligible) {
+    if (queued) {
         wake(media);
     }
-    return eligible;
+    return queued;
+}
+
+static uint64_t elapsed_ms(media_pre_t *media, media_job_t job)
+{
+    return media->config.now_ms(media->config.context) - job.queued_ms;
 }
 
 media_pre_status_t media_pre_status(media_pre_t *media)
 {
-    const uint64_t now = media->config.now_ms(media->config.context);
     lock(media);
-    if (media->status.state == MEDIA_PRE_LOADING && now >= media->current.queued_ms &&
-        now - media->current.queued_ms >= MEDIA_PRE_TIMEOUT_MS) {
+    if (media->status.state == MEDIA_PRE_LOADING && elapsed_ms(media, media->current) >= MEDIA_PRE_TIMEOUT_MS) {
         media->status = (media_pre_status_t){MEDIA_PRE_FAILED, MEDIA_PRE_TIMEOUT};
         media->current_pending = false;
-        media->next_pending = false;
+        media->prefetch = PREFETCH_IDLE;
     }
     media_pre_status_t status = media->status;
     unlock(media);
@@ -264,8 +272,7 @@ static bool still_wanted(const media_work_t *work)
     const media_pre_t *media = work->media;
     return work->generation == media->generation &&
         (work->foreground ? media->status.state == MEDIA_PRE_LOADING :
-                           same_image(media->next, work->job) &&
-                           media->next.queued_ms == work->job.queued_ms &&
+                           media->prefetch == PREFETCH_RUNNING && same_image(media->next, work->job) &&
                            media->status.state == MEDIA_PRE_READY);
 }
 
@@ -279,7 +286,7 @@ static media_pre_error_t check_work(void *context, uint32_t *remaining_ms)
     if (!wanted) {
         return MEDIA_PRE_CANCELED;
     }
-    const uint64_t elapsed = media->config.now_ms(media->config.context) - work->job.queued_ms;
+    const uint64_t elapsed = elapsed_ms(media, work->job);
     if (elapsed >= MEDIA_PRE_TIMEOUT_MS) {
         return MEDIA_PRE_TIMEOUT;
     }
@@ -404,7 +411,7 @@ bool media_pre_worker_step(media_pre_t *media)
     }
 
     const bool foreground = media->current_pending;
-    const bool pending = foreground || (media->next_pending && media->status.state == MEDIA_PRE_READY);
+    const bool pending = foreground || (media->prefetch == PREFETCH_QUEUED && media->status.state == MEDIA_PRE_READY);
     media_work_t work = {
         .media = media, .job = foreground ? media->current : media->next,
         .generation = media->generation, .foreground = foreground,
@@ -413,10 +420,10 @@ bool media_pre_worker_step(media_pre_t *media)
         media->current_pending = false;
         if (!empty) {
             media->status = (media_pre_status_t){MEDIA_PRE_FAILED, MEDIA_PRE_NO_MEMORY};
-            media->next_pending = false;
+            media->prefetch = PREFETCH_IDLE;
         }
     } else if (pending) {
-        media->next_pending = false;
+        media->prefetch = empty ? PREFETCH_RUNNING : PREFETCH_FAILED;
     }
     if (empty && pending) {
         empty->state = SLOT_BUSY;
@@ -432,13 +439,12 @@ bool media_pre_worker_step(media_pre_t *media)
     if (empty && pending) {
         media_pre_error_t error = load_image(&work, &pixels);
         free_buffer(media, work.compressed);
-        const media_pre_error_t gate = check_work(&work, NULL);
-        if (gate != MEDIA_PRE_OK) {
-            error = gate;
-        }
-
         lock(media);
         const bool wanted = still_wanted(&work);
+        /* Sample the clock at the commit point, after acquiring the state lock. */
+        if (wanted && elapsed_ms(media, work.job) >= MEDIA_PRE_TIMEOUT_MS) {
+            error = MEDIA_PRE_TIMEOUT;
+        }
         if (wanted && error == MEDIA_PRE_OK) {
             *empty = (media_slot_t){.job = work.job, .pixels = pixels, .state = SLOT_CACHED};
             pixels = NULL;
@@ -448,8 +454,10 @@ bool media_pre_worker_step(media_pre_t *media)
         if (wanted && foreground) {
             media->status = (media_pre_status_t){error == MEDIA_PRE_OK ? MEDIA_PRE_READY : MEDIA_PRE_FAILED, error};
             if (error != MEDIA_PRE_OK) {
-                media->next_pending = false;
+                media->prefetch = PREFETCH_IDLE;
             }
+        } else if (wanted) {
+            media->prefetch = error == MEDIA_PRE_OK ? PREFETCH_IDLE : PREFETCH_FAILED;
         }
         unlock(media);
     }

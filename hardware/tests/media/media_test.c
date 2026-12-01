@@ -17,7 +17,8 @@ typedef enum {
 typedef struct {
     media_pre_t *media;
     fault_t fault;
-    uint64_t now;
+    uint64_t now, publish_at_ms;
+    bool sample_on_publish, advance_on_lock, probe_running_prefetch;
     unsigned locked, wakes, queries, fail_at, allocations;
     size_t psram, workspace, psram_peak, workspace_peak;
     uint8_t *bundle;
@@ -32,7 +33,15 @@ typedef union {
 static uint64_t now_ms(void *context)
 {
     test_t *test = context;
-    assert(!test->locked);
+    if (test->sample_on_publish) {
+        test->sample_on_publish = false;
+        if (test->locked) {
+            test->now = test->publish_at_ms;
+        } else {
+            /* An unlocked clock sample goes stale before publication acquires the lock. */
+            test->advance_on_lock = true;
+        }
+    }
     return test->now;
 }
 
@@ -40,6 +49,10 @@ static void lock(void *context)
 {
     test_t *test = context;
     assert(!test->locked++);
+    if (test->advance_on_lock) {
+        test->advance_on_lock = false;
+        test->now = test->publish_at_ms;
+    }
 }
 
 static void unlock(void *context)
@@ -91,6 +104,10 @@ static void release(void *context, void *ptr)
     assert(*current >= size);
     *current -= size;
     free(block);
+    if (test->publish_at_ms && size == fixture_slices[test->seen[test->queries - 1]].length) {
+        test->now = MEDIA_PRE_TIMEOUT_MS - 1;
+        test->sample_on_publish = true;
+    }
     if (test->fault == SWITCH_AFTER_DECODE && size == fixture_slices[PAGE1].length) {
         /* Turn from the UI after decode has produced pixels but before publication. */
         test->fault = NORMAL;
@@ -118,6 +135,12 @@ static media_pre_error_t fetch(void *context, const media_pre_asset_t *asset, co
     const size_t index = asset - fixture_assets;
     assert(index <= OTHER_VERSION);
     test->seen[test->queries++] = (unsigned)index;
+    if (test->probe_running_prefetch) {
+        assert(index == PAGE2);
+        const unsigned wakes = test->wakes;
+        assert(!media_pre_prefetch_next(test->media, &asset->key, 400, 300));
+        assert(test->wakes == wakes);
+    }
     uint32_t remaining = 0;
     assert(sink->check(sink->context, &remaining) == MEDIA_PRE_OK);
     assert(remaining && remaining <= MEDIA_PRE_TIMEOUT_MS);
@@ -313,13 +336,42 @@ static void cache_and_leases(uint8_t *bundle)
     show(&test, PAGE1, 400, 300);
     drain(&test);
     test.fault = HTTP_ERROR;
-    assert(media_pre_prefetch_next(test.media, &fixture_assets[PAGE2].key, 400, 300));
+    test.probe_running_prefetch = true;
+    const media_pre_key_t *page2 = &fixture_assets[PAGE2].key;
+    assert(media_pre_prefetch_next(test.media, page2, 400, 300));
+    const unsigned wakes = test.wakes;
+    assert(!media_pre_prefetch_next(test.media, page2, 400, 300) && test.wakes == wakes);
     drain(&test);
+    assert(!media_pre_worker_step(test.media));  /* Failure does not queue a retry. */
     assert(test.queries == 2 && test.psram == FRAME_BYTES);
     current = acquire(&test, 400, 300);
     media_pre_release(test.media, &current);
+    test.fault = NORMAL;
+    assert(media_pre_prefetch_next(test.media, page2, 400, 300));
+    drain(&test);
+    assert(test.queries == 3 && test.seen[2] == PAGE2);
+    assert(!media_pre_prefetch_next(test.media, page2, 400, 300));
+    assert(show(&test, PAGE2, 400, 300).state == MEDIA_PRE_READY);
     finish(&test);
-    puts("PASS current-first queue, prefetch hit/failure, eviction, cross-version, pinned budget, and clear");
+
+    start(&test, bundle, 2);
+    show(&test, PAGE1, 400, 300);
+    drain(&test);
+    old = acquire(&test, 400, 300);
+    show(&test, PAGE2, 400, 300);
+    drain(&test);
+    const media_pre_key_t *page1 = &fixture_assets[PAGE1].key;
+    assert(media_pre_prefetch_next(test.media, page1, 400, 300));
+    drain(&test);
+    assert(test.queries == 2 && test.psram == 2 * FRAME_BYTES);
+    media_pre_release(test.media, &old);
+    drain(&test);
+    assert(test.queries == 2);
+    assert(media_pre_prefetch_next(test.media, page1, 400, 300));
+    drain(&test);
+    assert(test.queries == 3 && show(&test, PAGE1, 400, 300).state == MEDIA_PRE_READY);
+    finish(&test);
+    puts("PASS prefetch dedup, explicit retry after failure or pinned slots, cache, and leases");
 }
 
 static void failed_images(uint8_t *bundle)
@@ -402,6 +454,43 @@ static void canceled_images(uint8_t *bundle)
     puts("PASS queued cancellation, stream cancellation, late decoded result, and queued deadline");
 }
 
+static void publication_deadline(uint8_t *bundle)
+{
+    for (unsigned at = MEDIA_PRE_TIMEOUT_MS - 1; at <= MEDIA_PRE_TIMEOUT_MS + 1; ++at) {
+        test_t test;
+        start(&test, bundle, 2);
+        test.publish_at_ms = at;
+        show(&test, PAGE1, 400, 300);
+        drain(&test);
+        media_pre_image_t image = {0};
+        assert(media_pre_acquire(test.media, &image) == (at < MEDIA_PRE_TIMEOUT_MS));
+        const media_pre_status_t status = media_pre_status(test.media);
+        if (at < MEDIA_PRE_TIMEOUT_MS) {
+            assert(status.state == MEDIA_PRE_READY);
+            media_pre_release(test.media, &image);
+        } else {
+            assert(status.state == MEDIA_PRE_FAILED && status.error == MEDIA_PRE_TIMEOUT);
+            assert(!test.psram);
+        }
+        finish(&test);
+    }
+
+    test_t test;
+    start(&test, bundle, 2);
+    show(&test, PAGE1, 400, 300);
+    drain(&test);
+    test.publish_at_ms = MEDIA_PRE_TIMEOUT_MS;
+    assert(media_pre_prefetch_next(test.media, &fixture_assets[PAGE2].key, 400, 300));
+    drain(&test);
+    assert(media_pre_status(test.media).state == MEDIA_PRE_READY && test.psram == FRAME_BYTES);
+    test.publish_at_ms = 0;
+    assert(show(&test, PAGE2, 400, 300).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    assert(test.queries == 3 && media_pre_status(test.media).state == MEDIA_PRE_READY);
+    finish(&test);
+    puts("PASS current deadline at 1499/1500/1501 ms and no late prefetch cache hit");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -414,6 +503,7 @@ int main(int argc, char **argv)
     cache_and_leases(bundle);
     failed_images(bundle);
     canceled_images(bundle);
+    publication_deadline(bundle);
     free(bundle);
     return 0;
 }

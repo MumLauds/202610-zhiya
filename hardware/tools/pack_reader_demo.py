@@ -41,7 +41,7 @@ def book_key(item):
     return integer(item["storybookId"]), integer(item["storyVersionId"])
 
 
-def checked_jpeg(root, ref, manifest, directory):
+def checked_jpeg(root, ref, manifest, directory, *, max_bytes=None):
     path = PurePosixPath(ref["assetPath"])
     if path.parent.as_posix() != directory or path.suffix != ".jpg" or "\\" in str(path):
         raise ValueError(f"Invalid local JPEG path: {path}")
@@ -52,7 +52,13 @@ def checked_jpeg(root, ref, manifest, directory):
         if ref[field] != manifest[field]:
             raise ValueError(f"Manifest mismatch for {field}: {path}")
     width, height = integer(ref["width"], 400), integer(ref["height"], 300)
-    data = file.read_bytes()
+    if max_bytes is None:
+        data = file.read_bytes()
+    else:
+        with file.open("rb") as source:
+            data = source.read(max_bytes + 1)
+        if not 0 < len(data) <= max_bytes:
+            raise ValueError(f"JPEG must contain 1 to {max_bytes} bytes: {path}")
     if ref["format"] != "JPEG" or len(data) != ref["fileSize"] or hashlib.sha256(data).hexdigest() != ref["sha256"]:
         raise ValueError(f"JPEG integrity failed: {path}")
     try:

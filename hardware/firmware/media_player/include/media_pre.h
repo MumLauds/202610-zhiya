@@ -63,6 +63,7 @@ typedef struct {
     size_t asset_count;
     unsigned slots;                   /* 1 for current only, 2 to allow prefetch. */
     void *context;
+    /* Monotonic, nonblocking clock safe to read while holding the state lock. */
     uint64_t (*now_ms)(void *context);
     /* Lock only protects scalar state. Use a short task-safe lock across UI/worker. */
     void (*lock)(void *context);
@@ -85,7 +86,9 @@ bool media_pre_destroy(media_pre_t *media);
 /* Use from one UI owner. NULL selects the local placeholder. A new request
  * supersedes queued/in-flight work. Fits inside the box without upscaling. */
 media_pre_status_t media_pre_show(media_pre_t *media, const media_pre_key_t *key, uint16_t box_width, uint16_t box_height);
-/* Optional caller-supplied successor of the current page in the same version. */
+/* Optional caller-supplied successor of the current page in the same version.
+ * True means one attempt was queued. Cached, queued, running, or ineligible
+ * requests return false. After failure, a new call can queue the same request. */
 bool media_pre_prefetch_next(media_pre_t *media, const media_pre_key_t *key, uint16_t box_width, uint16_t box_height);
 media_pre_status_t media_pre_status(media_pre_t *media);
 /* Pass a zero-initialized view. At most one display lease per cached image.
@@ -97,5 +100,6 @@ void media_pre_release(media_pre_t *media, media_pre_image_t *image);
 void media_pre_clear(media_pre_t *media);
 
 /* Call only on one dedicated worker. Drain until false, then wait for a wakeup.
- * No platform, network, decoder, or memory allocation callback runs under the lock. */
+ * Only the monotonic clock may be read under the lock. Transport, decoding,
+ * and memory allocation/release run outside it. */
 bool media_pre_worker_step(media_pre_t *media);
