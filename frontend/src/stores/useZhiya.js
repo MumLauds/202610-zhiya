@@ -1957,7 +1957,9 @@ async function writeReading(operation) {
   const epoch = authEpoch
   const generation = readingEpoch
   const routeHash = location.hash
-  const supersededInitial = ['page', 'finish'].includes(operation.kind) ? activeInitialGuidance : null
+  const skip = operation.kind === 'guidance' && operation.payload.feedback === 'SKIPPED'
+  const chat = ['answer', 'ask'].includes(operation.kind)
+  const supersededInitial = (skip || chat || ['page', 'branch', 'finish'].includes(operation.kind)) ? activeInitialGuidance : null
   // User writes supersede an automatic prompt. The server arbitrates via expectedRevision.
   activeInitialGuidance = initial ? operation : null
   if (!initial) state.sessionBusy = true
@@ -2029,6 +2031,9 @@ async function writeReading(operation) {
             && onlyInitialAdvancedSession(supersededInitial, operation.payload.expectedRevision, detail)) {
           // Only the automatic question won. Reapply the user's action to its confirmed revision.
           state.sessionBusy = false
+          if (skip) return await requestGuidance('SKIPPED')
+          if (chat) return await submitReadingText(operation.payload.inputText, operation.kind)
+          if (operation.kind === 'branch') return await chooseBranch(operation.payload.branchId)
           if (operation.kind === 'finish') return await completeReading()
           return await recordPageChange(operation.payload.pageNumber)
         }

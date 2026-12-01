@@ -388,12 +388,14 @@ describe('authoritative reading progress', () => {
     })
   })
 
-  it.each(['page', 'skip'])('allows %s to supersede a pending automatic question', async (kind) => {
+  it.each(['page', 'branch', 'skip'])('allows %s to supersede a pending automatic question', async (kind) => {
     const initial = deferred()
     reading.requestReadingGuidance.mockReturnValueOnce(initial.promise)
     const generating = actions.requestGuidance('INITIAL')
     if (kind === 'page') {
       expect(await actions.recordPageChange(3)).toBe(true)
+    } else if (kind === 'branch') {
+      expect(await actions.chooseBranch(501)).toBe(true)
     } else {
       reading.requestReadingGuidance.mockResolvedValueOnce({ interactionEventId: 5, revision: 2, strategyType: 'SKIP', outputText: '' })
       expect(await actions.requestGuidance('SKIPPED')).toBe(true)
@@ -401,7 +403,7 @@ describe('authoritative reading progress', () => {
     initial.resolve({ interactionEventId: 99, revision: 2, outputText: '迟到的问题' })
     expect(await generating).toBe(false)
     expect(state.currentEvents.some(event => event.interactionEventId === 99)).toBe(false)
-    expect(state.currentSession.currentPage).toBe(kind === 'page' ? 3 : 1)
+    expect(state.currentSession.currentPage).toBe(kind === 'skip' ? 1 : 3)
     expect(state.currentSession.revision).toBe(2)
     expect(state.readingSyncRequired).toBe(false)
   })
@@ -435,6 +437,59 @@ describe('authoritative reading progress', () => {
     expect(state.currentSession.visitedPageNumbers).toEqual([1, 3])
     expect(state.currentEvents).toEqual([question])
     expect(state.readingSyncRequired).toBe(false)
+  })
+
+  it('retries the same branch once when the automatic opener wins the revision', async () => {
+    const delayed = deferred()
+    const question = { interactionEventId: 4, eventType: 'QUESTION', pageNumber: 1, revision: 2 }
+    reading.requestReadingGuidance.mockReturnValueOnce(delayed.promise)
+    reading.getReadingSession.mockResolvedValueOnce({ ...detail({ revision: 2 }), events: [question] })
+    reading.chooseReadingBranch.mockRejectedValueOnce(new ApiError('changed', { status: 409, code: 'SESSION_CONFLICT' }))
+      .mockResolvedValueOnce({ branchId: 501, currentPage: 3, revision: 3, interactionEventId: 5, visitedPageNumbers: [1, 3] })
+    const opening = actions.requestGuidance('INITIAL')
+    expect(await actions.chooseBranch(501)).toBe(true)
+    const attempts = reading.chooseReadingBranch.mock.calls.map(([, payload]) => payload)
+    expect(attempts.map(p => [p.branchId, p.expectedRevision])).toEqual([[501, 1], [501, 2]])
+    expect(attempts[1].clientEventId).not.toBe(attempts[0].clientEventId)
+    delayed.resolve(question)
+    expect(await opening).toBe(false)
+    expect(state.currentEvents.map(event => event.eventType)).toEqual(['QUESTION', 'BRANCH_CHOSEN'])
+    expect(state.currentSession).toMatchObject({ visitedPageNumbers: [1, 3], currentPage: 3, revision: 3 })
+  })
+
+  it('skips after a concurrent initial question commits without restoring its late response', async () => {
+    const delayed = deferred()
+    const question = { interactionEventId: 4, eventType: 'QUESTION', pageNumber: 1, revision: 2 }
+    reading.requestReadingGuidance
+      .mockReturnValueOnce(delayed.promise)
+      .mockRejectedValueOnce(new ApiError('changed', { status: 409, code: 'SESSION_CONFLICT' }))
+      .mockResolvedValueOnce({ interactionEventId: 5, revision: 3, outputText: '', strategyType: 'SKIP' })
+    reading.getReadingSession.mockResolvedValueOnce({ ...detail({ revision: 2 }), events: [question] })
+
+    const opening = actions.requestGuidance('INITIAL')
+    expect(await actions.requestGuidance('SKIPPED')).toBe(true)
+    const attempts = reading.requestReadingGuidance.mock.calls.map(([, payload]) => [payload.feedback, payload.expectedRevision])
+    expect(attempts).toEqual([['INITIAL', 1], ['SKIPPED', 1], ['SKIPPED', 2]])
+    delayed.resolve(question)
+    expect(await opening).toBe(false)
+    expect(state.currentEvents.at(-1)).toMatchObject({ feedback: 'SKIPPED', strategyType: 'SKIP' })
+  })
+
+  it('resends a child question when the only competing write was the automatic opener', async () => {
+    const delayed = deferred()
+    const question = { eventType: 'QUESTION', pageNumber: 1, revision: 2, interactionEventId: 4 }
+    reading.requestReadingGuidance.mockReturnValueOnce(delayed.promise)
+    reading.getReadingSession.mockResolvedValueOnce({ ...detail({ revision: 2 }), events: [question] })
+    reading.askReadingQuestion
+      .mockRejectedValueOnce(new ApiError('changed', { status: 409, code: 'SESSION_CONFLICT' }))
+      .mockResolvedValueOnce({ revision: 3, interactionEventId: 5, outputText: '小兔打开了伞。' })
+    const opening = actions.requestGuidance('INITIAL')
+    expect(await actions.askQuestion('谁打开了伞？')).toBe(true)
+    expect(reading.askReadingQuestion.mock.calls.map(([, payload]) => [payload.expectedRevision, payload.inputText]))
+      .toEqual([[1, '谁打开了伞？'], [2, '谁打开了伞？']])
+    delayed.resolve(question)
+    expect(await opening).toBe(false)
+    expect(state.currentEvents.at(-1)).toMatchObject({ eventType: 'ASK', interactionEventId: 5 })
   })
 
   it('finishes once on the revision saved by a concurrent initial question', async () => {

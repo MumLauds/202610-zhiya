@@ -5,6 +5,7 @@ import { isYayaTimeout } from '../data/readingQuestions'
 const props = defineProps({
   events: { type: Array, required: true },
   visitKey: { type: [String, Number], default: '' },
+  openingId: { type: Number, default: undefined },
 })
 const log = ref(null)
 const messages = computed(() => props.events.flatMap((event) => {
@@ -42,8 +43,9 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
 <template>
   <ol ref="log" class="reader-conversation" aria-label="本次读到这一页时的对话" role="log"
       aria-live="polite" :tabindex="messages.length ? 0 : undefined">
-    <li v-for="message in messages" :key="message.key" :class="{ 'reader-conversation-child': message.child }">
-      <img v-if="!message.child" src="/assets/mascot/yaya-reader.webp" alt="" width="36" height="36" />
+    <li v-for="message in messages" :key="message.key"
+        :class="{ 'reader-conversation-child': message.child, 'reader-conversation-opening': openingId != null && message.key === openingId }">
+      <img v-if="!message.child && (openingId == null || message.key !== openingId)" src="/assets/mascot/yaya-reader.webp" alt="" width="36" height="36" />
       <span class="reader-speaker">{{ message.child ? '孩子：' : '芽芽：' }}</span>
       <p>{{ message.text }}</p>
     </li>
@@ -87,5 +89,6 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
   white-space: pre-wrap;
 }
 .reader-conversation-child p { background: #e3e9cd; color: #2e4632; }
+.reader-conversation-opening p { background: #e9eedb; color: #284831; }
 .reader-speaker { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
