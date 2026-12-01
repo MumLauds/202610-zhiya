@@ -1,6 +1,6 @@
 # H08 Windows 构建与验收
 
-事件栈修复版的 Wi-Fi、DHCP、SNTP、主动重连及 HTTP 核心验证为 **PASS**。HTTPS 与非主动断网恢复为 **NOT_TESTED**。正式设备服务为 **BLOCKED_BY_BACKEND**。测试限自有或获准的私有 2.4 GHz 局域网和本地 DEMO 数据。
+事件栈修复版的 Wi-Fi、DHCP、SNTP、主动重连及 HTTP 核心验证为 **PASS**。可信 HTTPS 书架/详情、不同 CA 拒绝、恢复可信证书及热点关闭重开后的自动恢复为 **PASS**。正式设备服务为 **BLOCKED_BY_BACKEND**。可选 POST 504 实板测试为 **NOT_TESTED**，长期压力为 **SKIP**。测试限自有或获准的私有 2.4 GHz 局域网和本地 DEMO 数据。
 
 ## 构建
 
@@ -29,9 +29,25 @@ if ($LASTEXITCODE -ne 0) { throw 'H08 构建失败' }
 
 两个镜像通过 esptool 校验，分区表二进制相同。H08 应用分区剩余约 70%。实际堆余量受 Wi-Fi、TLS、LCD 与任务分配影响，待实板记录。Windows 工具链的构建并发可用 `$env:IDF_PY_BUILD_JOBS='4'` 设置。
 
+2026-12-01 HTTPS 定向验收使用另一独立构建 `D:\zhiya-hardware-workspace\temp\h08-https-47fdef2a\build`。BIN 为 1,265,616 B，SHA-256 为 `064ec96b194371db304dff02d52220ed4f130b85eb074954c63dc96352997e65`；ELF SHA-256 为 `e750440bebcdb7e52eb0edac7180a618902e682f533388cef0f70a88a0020cd7`。BIN/ELF 哈希已由负责人实际核对，Flash 写入校验全部通过，启动 ELF 前缀 `e750440be` 与核对值一致。
+
 ## 已完成的实板验收
 
-修复提交 `2e4bb9f` 两次入网、SNTP 和主动重连正常，两次 `sys_evt_stack_low_water` 均为 1600 B。第一次连接、离开和第二次连接的内部堆为 102,887 B、142,791 B 和 102,871 B，无再次溢出或异常重启。HTTP 书架和详情均返回 200，认证异常返回 401 `AUTH_REQUIRED`，三次请求均只尝试一次。各请求后 PSRAM 回到 7,616,520 B。以上为负责人提供的实板串口摘录，详见 [阶段性实板验收报告](https://github.com/MumLauds/202610-zhiya/blob/f1a8d60ad36d57df429640a9f2f6aa622260a2a4/hardware/docs/hardware-board-acceptance.md)。
+修复提交 `2e4bb9f` 两次入网、SNTP 和主动重连正常，两次 `sys_evt_stack_low_water` 均为 1600 B。第一次连接、离开和第二次连接的内部堆为 102,887 B、142,791 B 和 102,871 B，无再次溢出或异常重启。HTTP 书架和详情均返回 200，认证异常返回 401 `AUTH_REQUIRED`，三次请求均只尝试一次。各请求后 PSRAM 回到 7,616,520 B。以上为负责人提供的实板串口摘录，详见 [阶段性实板验收报告](hardware-board-acceptance.md)。
+
+2026-12-01 在同一提交 `2e4bb9f` 的独立构建上完成 HTTPS 与断网恢复定向验收。五项请求按顺序执行，均只尝试一次：
+
+| 请求 | 结果 | 响应与耗时 |
+| --- | --- | --- |
+| 可信 HTTPS 书架 | 200 OK，`tls=0` | 16,398 B，1708 ms，20 本绘本 |
+| 可信 HTTPS 详情 | 200 OK，`tls=0` | 5,600 B，1204 ms，版本 2、6 页 |
+| 相同 IP/SAN、不同 CA 签发的证书 | `status=TLS`，HTTP 0，`tls=9984` | 0 B，446 ms，mbedTLS `-0x2700`，SDK `32794` |
+| 恢复可信证书后书架 | 200 OK，`tls=0` | 16,398 B，1455 ms |
+| 热点关闭再打开后自动恢复 | 200 OK，`tls=0` | 16,398 B，1674 ms，自动恢复 IP 与 SNTP |
+
+不可信证书请求的 `cert_flags=0x0`，但握手错误明确为证书验证失败；现有诊断字段不足以说明具体证书标志，不据此宣称具体证书标志校验通过。热点关闭再打开期间未手动输入 `join`，开发板自动恢复 IP 和 SNTP 后请求成功；非主动断网的完整事件轨迹未留档，不推断断线原因或重试过程。
+
+内存与稳定性：`sys_evt` 配置 4096 B，实际分配 4608 B，最小剩余栈 1472 B；网络任务最小已观测剩余栈 2240 B。PSRAM 请求前和结束时均为 7,616,520 B；内部堆初始 102,887 B、最终 102,479 B、历史最低 39,828 B；DMA 堆历史最低 32,040 B。未观察到异常重启、栈溢出或明显持续性资源泄漏；长期压力为 SKIP。详细数据见[阶段性实板验收报告](hardware-board-acceptance.md)。
 
 ## sys_evt 栈溢出复测
 
@@ -116,10 +132,10 @@ start https://PC_IP:8766 SESSION_ID 0 h08-start-check H08_REQUEST_IN_PROGRESS
 | --- | --- | --- |
 | 2.4 GHz、密码错误、AP 消失、DHCP 超时 | `status` 的状态、IP、RSSI、原因和重试次数 | 入网、DHCP、SNTP PASS。其余专项 NOT_TESTED |
 | HTTP Mock 书架与详情 | HTTP 200、request ID、条目和首版本，保留触摸响应 | PASS |
-| 可信 HTTPS 与负例 | 同步时钟、成功 HTTP 200；错误 CA、主机名、过期证书和不同步时间均拒绝 | NOT_TESTED |
-| 错误码、超时、取消 | 观察状态、原始起因、耗时、尝试次数及结果未知 | HTTP 401 PASS。超时及取消 NOT_TESTED |
-| 断网恢复、停止与重入 | 关闭并恢复测试 AP，确认退避与重新取得 IP。连续失败最多 4 次重连。活动请求时执行 `leave`，确认停止后可再次 `join`。 | leave 后重新 join PASS。AP 消失 NOT_TESTED |
-| 内存和触摸 | 记录请求前后 PSRAM/internal/DMA free/min/largest、栈余量及触摸响应。轻量化验收记录本轮实际次数。 | 短程 HTTP 堆及栈采样 PASS。触摸并发 NOT_TESTED，长时 SKIP |
+| 可信 HTTPS 与负例 | 同步时钟、成功 HTTP 200；错误 CA、主机名、过期证书和不同步时间均拒绝 | 可信书架/详情 200 PASS；不同 CA 拒绝 TLS PASS；恢复可信 200 PASS。主机名、过期证书、不同步时间 NOT_TESTED |
+| 错误码、超时、取消 | 观察状态、原始起因、耗时、尝试次数及结果未知 | HTTP 401 PASS。可选 POST 504 实板 NOT_TESTED；超时及取消 NOT_TESTED |
+| 断网恢复、停止与重入 | 关闭并恢复测试 AP，确认退避与重新取得 IP。连续失败最多 4 次重连。活动请求时执行 `leave`，确认停止后可再次 `join`。 | 热点关闭重开自动恢复 IP/SNTP 并成功请求 PASS，完整事件轨迹未留档；主动 leave 后重新 join PASS。AP 消失与连续失败专项 NOT_TESTED |
+| 内存和触摸 | 记录请求前后 PSRAM/internal/DMA free/min/largest、栈余量及触摸响应。轻量化验收记录本轮实际次数。 | 短程 HTTP/HTTPS 堆及栈采样 PASS。触摸并发 NOT_TESTED，长时 SKIP |
 
 回退到独立 H02 基线时，退出监视器，在 `D:\zhiya-hardware-workspace\temp\h08-pr99-r2-mwyyfhth\h02\build` 运行相同的 esptool `write_flash '@flash_args'`，该目录的应用为 `zhiya_hardware.bin`。测试后用 Ctrl+C 停止测试端口并撤销本次临时网络放行。
 

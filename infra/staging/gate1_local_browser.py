@@ -198,6 +198,9 @@ def browser_checks(origin, client, profile, voice, wires):
             page.get_by_role("button", name="结束本次阅读").click()
         assert completed.value.status == 200
         expect(page.get_by_role("heading", name="本次共读小结")).to_be_visible()
+        summary_title = page.get_by_role("dialog").get_by_text(TITLE, exact=True)
+        expect(summary_title).to_be_visible()
+        expect(summary_title).not_to_have_css("user-select", "none")
         result["desktop"].append("finish_and_summary")
 
         mobile_sid = post(client, "/reading-sessions",
@@ -211,6 +214,18 @@ def browser_checks(origin, client, profile, voice, wires):
         with handset.expect_response(is_write(mobile_route + "/events", "STARTED")) as mobile_start:
             handset.goto(f"{origin}/mobile.html#reader/{mobile_sid}")
         assert mobile_start.value.status == 201
+        send = handset.get_by_role("button", name="告诉芽芽", exact=True)
+        expect(send).to_be_visible()
+        handset.set_viewport_size({"width": 360, "height": 800})
+        font_settings = phone.new_cdp_session(handset)
+        font_settings.send("Page.setFontSizes", {"fontSizes": {"standard": 24}})
+        assert send.evaluate("""button => {
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const text = range.getBoundingClientRect(), box = button.getBoundingClientRect();
+            return text.left >= box.left && text.right <= box.right && box.right <= innerWidth;
+        }""")
+        font_settings.send("Page.setFontSizes", {"fontSizes": {"standard": 16}})
 
         def answer_mobile(text, action, reason=None):
             handset.get_by_label("输入孩子的回答").fill(text)

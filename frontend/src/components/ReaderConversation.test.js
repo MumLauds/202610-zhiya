@@ -23,6 +23,7 @@ it('keeps the history position while reading up and follows new turns at the bot
   positions.height = 600
   await flushPromises()
   expect(log.scrollTop).toBeGreaterThan(360)
+  expect(wrapper.findAll('li img')).toHaveLength(0)
   expect(wrapper.findAll('li > p').map((bubble) => bubble.text())).toEqual([
     question.outputText, answer.inputText, answer.replyText, ask.inputText, ask.outputText,
   ])

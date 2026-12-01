@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import InteractionCard from './InteractionCard.vue'
 import ReaderConversation from '../../src/components/ReaderConversation.vue'
+import '../../src/styles/readerComposer.css'
 import YayaAvatar from '../../src/components/YayaAvatar.vue'
 import PageAudioPlayer from './PageAudioPlayer.vue'
 import ReadingText from './ReadingText.vue'
@@ -716,8 +717,13 @@ function exitReading() {
             <p v-if="storyAnswer && describeYayaReceipt(storyAnswer.agentReceipt)" class="answer-confirmation">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
             <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="button button-ghost" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">播放芽芽的回答</button>
             <form class="mobile-reader-composer" @submit.prevent="canShare && answerDraft.trim() && submitAnswerText(answerDraft.trim(), false)">
-              <button type="button" class="button button-soft" :disabled="!canShare" aria-label="录音或编辑回答" @click="openAnswerDialog()">🎙</button>
-              <textarea v-model="answerDraft" rows="1" maxlength="200" aria-label="输入孩子的回答" placeholder="说说你的想法……" :disabled="!canShare"></textarea>
+              <button type="button" class="button button-soft" :disabled="!canShare" aria-label="录音或编辑回答" @click="openAnswerDialog()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor" stroke="none"/>
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/>
+                </svg>
+              </button>
+              <textarea v-model="answerDraft" class="reader-composer-text" rows="2" maxlength="200" aria-label="输入孩子的回答" placeholder="说说你的想法……" :disabled="!canShare"></textarea>
               <button type="submit" class="button button-primary" :disabled="!canShare || !answerDraft.trim()">告诉芽芽</button>
             </form>
           </div>
@@ -814,9 +820,11 @@ function exitReading() {
 <style scoped>
 .mobile-yaya { float: right; width: 82px; height: 96px; }
 .reader-view :deep(.mobile-chat-yaya) { width: 44px; height: 52px; }
-.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 6px; margin-top: 14px; }
+.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(78px, max-content); align-items: center; gap: 6px; margin-top: 14px; }
 .mobile-reader-composer .button { min-width: 44px; min-height: 44px; padding: 4px 9px; white-space: nowrap; }
-.mobile-reader-composer textarea { width: 100%; min-width: 0; min-height: 44px; padding: 11px 8px; resize: vertical; border: 1px solid #ccc5b7; border-radius: 14px; font: inherit; background: #fffdf8; }
+.mobile-reader-composer .button-soft { padding: 0; border-radius: 50%; color: #315940; background: #e9eddc; }
+.mobile-reader-composer .button-soft svg { width: 20px; height: 20px; }
+.mobile-reader-composer .button-primary { color: #fffaf3; background: #3f6345; }
 .mobile-reader-feedback summary { cursor: pointer; color: #45634a; }
 .mobile-reader-feedback p { margin: 10px 0 0; }
 </style>
