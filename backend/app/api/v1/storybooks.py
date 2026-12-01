@@ -111,6 +111,17 @@ class VersionApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
     versionNumber: int = Field(ge=1, le=MAX_ID, strict=True)
     reviewedAllBranches: bool = Field(strict=True)
+    illustrationReviewToken: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+def workshop_illustration_review(db, owner, version_id):
+    return db.execute("""SELECT j.id,j.retry_page,
+                         json_extract(e.response_body,'$.data.illustrationReviewToken') AS review_token,
+                         json_extract(e.response_body,'$.data.illustration') AS illustration
+                         FROM workshop_generation_jobs j JOIN request_executions e ON e.id=j.id
+                         WHERE e.owner_account_id=? AND e.status='SUCCEEDED'
+                         AND json_extract(e.response_body,'$.data.storyVersionId')=?""",
+                      (owner, version_id)).fetchone()
 
 
 class RecommendationRequest(BaseModel):
@@ -514,6 +525,11 @@ def approve_story_version(payload: VersionApproval, request: Request,
                 return error(request, 422, "VALIDATION_ERROR", "请先完成全部页面与分支审核")
             if row["status"] != "PENDING_REVIEW" or row["version_no"] != payload.versionNumber:
                 return error(request, 409, "SESSION_CONFLICT", "版本状态或版本号已变化")
+            workshop = workshop_illustration_review(db, owner, version_id)
+            if workshop and workshop["retry_page"]:
+                return error(request, 409, "SESSION_CONFLICT", "插画正在更新，请等完成后重新核对")
+            if workshop and workshop["review_token"] != payload.illustrationReviewToken:
+                return error(request, 409, "SESSION_CONFLICT", "插画已更新，请重新打开草稿核对")
             reason = _verify_version_for_approval(db, row, owner)
             if reason is not None:
                 return error(request, 422, "VALIDATION_ERROR", reason)
@@ -533,6 +549,8 @@ def approve_story_version(payload: VersionApproval, request: Request,
                    WHERE id = ? AND status = 'PENDING_REVIEW'""",
                 (owner, now, version_id),
             )
+            if workshop:
+                db.execute("UPDATE workshop_generation_jobs SET retry_specs_json=NULL WHERE id=?", (workshop["id"],))
             updated = db.execute(
                 """SELECT v.*, b.source_type AS storybook_source_type FROM story_versions v
                    JOIN storybooks b ON b.id = v.storybook_id WHERE v.id = ?""",

@@ -1,7 +1,9 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
-import { generationProgress, getGenerationJob, listGenerationJobs } from '../api/storyWorkshop'
+import {
+  generationProgress, getGenerationJob, illustrationPageLabel, listGenerationJobs, retryGenerationPage,
+} from '../api/storyWorkshop'
 
 const props = defineProps({ accountId: Number })
 const emit = defineEmits(['open-draft'])
@@ -30,7 +32,7 @@ watch([() => props.accountId, page, retry], async ([owner, number], _, onCleanup
       if (controller.signal.aborted) return
       jobs.value = data.items
       hasMore.value = data.hasMore
-      if (jobs.value.some(job => job.status === 'RUNNING')) timer = setTimeout(load, 2000)
+      if (jobs.value.some(job => job.status === 'RUNNING' || job.phase === 'IMAGE')) timer = setTimeout(load, 2000)
     } catch (cause) {
       if (!controller.signal.aborted) error.value = describeApiError(cause)
     }
@@ -53,6 +55,21 @@ async function open(jobId) {
     if (!controller.signal.aborted) opening.value = null
   }
 }
+
+async function retryPage(jobId, pageNumber) {
+  const controller = activeRequest
+  if (opening.value) return
+  opening.value = jobId
+  error.value = ''
+  try {
+    await retryGenerationPage(jobId, pageNumber, controller.signal)
+    if (!controller.signal.aborted) retry.value++
+  } catch (cause) {
+    if (!controller.signal.aborted) error.value = describeApiError(cause)
+  } finally {
+    if (!controller.signal.aborted) opening.value = null
+  }
+}
 </script>
 
 <template>
@@ -61,8 +78,15 @@ async function open(jobId) {
     <p v-if="error" role="alert">{{ error }} <button type="button" class="secondary" @click="retry++">重新查询</button></p>
     <ul>
       <li v-for="job in jobs" :key="job.jobId"><span>任务 #{{ job.jobId }} · {{ generationProgress(job) }}</span>
-        <button v-if="job.reviewable" type="button" class="secondary" :disabled="Boolean(opening)"
+        <button v-if="job.reviewable" type="button" class="secondary" :disabled="Boolean(opening) || job.phase === 'IMAGE'"
           @click="open(job.jobId)">查看草稿</button>
+        <ul v-if="job.pages?.some(item => item.status !== 'TEMPLATE')" class="generation-pages">
+          <li v-for="item in job.pages" :key="item.pageNumber">
+            <span>第 {{ item.pageNumber }} 页 · {{ illustrationPageLabel[item.status] }}</span>
+            <button v-if="item.retryable" type="button" class="secondary" :disabled="Boolean(opening)"
+              @click="retryPage(job.jobId, item.pageNumber)">重画第 {{ item.pageNumber }} 页</button>
+          </li>
+        </ul>
       </li>
     </ul>
     <div v-if="page > 1 || hasMore">
@@ -80,4 +104,5 @@ async function open(jobId) {
 .generation-jobs li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; padding: .35rem 0; }
 .generation-jobs li + li { border-top: 1px solid var(--line, #dedac9); }
 .generation-jobs button { min-height: 44px; padding: .35rem .85rem; border: 1px solid var(--line, #dedac9); border-radius: 9px; background: var(--paper, #fffdf8); color: var(--leaf, #466b51); }
+.generation-jobs .generation-pages { flex-basis: 100%; padding-left: .8rem; color: var(--ink, #24372d); }
 </style>

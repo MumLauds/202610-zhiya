@@ -3,12 +3,14 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { vModalFocus } from '../../components/modalFocus'
 import { adminAges, adminDate, adminStatuses } from '../../data/adminSections'
 import { useAdminResource } from './useAdminResource'
+import WorkshopDiagnostics from './WorkshopDiagnostics.vue'
 
 const props = defineProps({ section: { type: String, required: true } })
 const tab = ref({ users: 'users', agent: 'agents', system: 'system/health' }[props.section] || 'consents')
 const tabs = {
   users: [['users', '家长账号'], ['child-profiles', '儿童档案']],
-  agent: [['agents', '运行与配置'], ['diagnostics', '调用诊断'], ['operations/metrics', '调用表现'], ['agents/usage', '用量与费用']],
+  agent: [['agents', '运行与配置'], ['diagnostics', '调用诊断'], ['operations/metrics', '调用表现'],
+    ['agents/usage', '用量与费用'], ['workshop-diagnostics', '工坊任务']],
   system: [['system/health', '服务健康'], ['deployments', '部署与备份回执'], ['events', '异常事件'], ['audit-events', '操作审计']],
 }
 const columns = {
@@ -34,7 +36,8 @@ const applied = ref({})
 const params = computed(() => columns[tab.value] && tab.value !== 'agents/usage'
   ? { ...applied.value, ...(tab.value === 'events' ? { failures: true } : {}), page: page.value, pageSize } : {})
 const { data, loading, error, reload } = useAdminResource(
-  () => ({ deployments: 'system/receipts', events: 'diagnostics' }[tab.value] || tab.value), params,
+  () => tab.value === 'workshop-diagnostics' ? null : ({ deployments: 'system/receipts', events: 'diagnostics' }[tab.value] || tab.value),
+  params,
 )
 const daily = ref(null)
 const detail = useAdminResource(() => daily.value ? 'consents/' + daily.value : null, ref({}))
@@ -104,7 +107,8 @@ function format(field, value) {
               :class="{ active: tab === key }" :aria-pressed="tab === key" @click="changeTab(key)">{{ label }}</button>
     </nav>
 
-    <section v-if="tab === 'deployments'" class="management-panel">
+    <WorkshopDiagnostics v-if="tab === 'workshop-diagnostics'" />
+    <section v-else-if="tab === 'deployments'" class="management-panel">
       <h2>当前发布回执</h2>
       <p v-if="receiptLoading" role="status">正在读取…</p>
       <dl v-else-if="receipt" class="management-facts">

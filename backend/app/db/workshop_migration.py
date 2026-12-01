@@ -22,11 +22,26 @@ TABLE = """CREATE TABLE IF NOT EXISTS workshop_generation_jobs (
     lease TEXT,
     lease_until INTEGER NOT NULL DEFAULT 0,
     dispatched INTEGER NOT NULL DEFAULT 0 CHECK (dispatched IN (0,1)),
-    finalize_retries INTEGER NOT NULL DEFAULT 0 CHECK (finalize_retries IN (0,1))
+    finalize_retries INTEGER NOT NULL DEFAULT 0 CHECK (finalize_retries IN (0,1)),
+    text_diagnostics_json TEXT,
+    page_results_json TEXT NOT NULL DEFAULT '[]',
+    retry_specs_json TEXT,
+    retry_page INTEGER
 ) STRICT"""
 INDEX = """CREATE INDEX IF NOT EXISTS idx_workshop_jobs_ready ON workshop_generation_jobs(lease_until, id) WHERE phase <> 'DONE'"""
+RETRY_INDEX = """CREATE INDEX IF NOT EXISTS idx_workshop_jobs_retry ON workshop_generation_jobs(lease_until, id) WHERE retry_page IS NOT NULL"""
 
 
 def migrate_workshop_jobs(db):
     db.execute(TABLE)
+    columns = {row[1] for row in db.execute("PRAGMA table_info(workshop_generation_jobs)")}
+    for name, definition in (
+        ("text_diagnostics_json", "TEXT"),
+        ("page_results_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("retry_specs_json", "TEXT"),
+        ("retry_page", "INTEGER"),
+    ):
+        if name not in columns:
+            db.execute(f"ALTER TABLE workshop_generation_jobs ADD COLUMN {name} {definition}")
     db.execute(INDEX)
+    db.execute(RETRY_INDEX)

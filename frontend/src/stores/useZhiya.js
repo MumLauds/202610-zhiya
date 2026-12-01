@@ -709,9 +709,10 @@ async function runWorkshopGeneration(payload, checking = false) {
       }
       return false
     }
-    if (error.status === 504 && error.code === 'REQUEST_OUTCOME_UNKNOWN') {
+    if (error.workshopStatus === 'UNKNOWN' || (error.status === 504 && error.code === 'REQUEST_OUTCOME_UNKNOWN')) {
       state.workshop.generationStatus = 'endedUnknown'
-      state.workshop.generationError = '服务端已结束这次请求，无法确认生成结果。你可以结束本次创作，再决定是否重新生成。'
+      state.workshop.generationError = error.workshopStatus === 'UNKNOWN' ? error.message :
+        '服务端已结束这次请求，无法确认生成结果。你可以结束本次创作，再决定是否重新生成。'
       state.workshop.pendingGeneration = null
       return false
     }
@@ -719,7 +720,7 @@ async function runWorkshopGeneration(payload, checking = false) {
       || error.code === 'REQUEST_OUTCOME_UNKNOWN'
       || error.status === 504
     state.workshop.generationStatus = unresolved ? 'unknown' : 'failed'
-    const message = payload.generateIllustrations && error.code === 'DEPENDENCY_UNAVAILABLE'
+    const message = error.workshopStatus === 'FAILED' || (payload.generateIllustrations && error.code === 'DEPENDENCY_UNAVAILABLE')
       ? error.message : describeApiError(error)
     state.workshop.generationError = `${message}${
       unresolved ? ' 可稍后使用同一请求确认生成结果。' : ''
@@ -860,7 +861,7 @@ async function approveWorkshopDraft() {
   workshop.approvalBusy = true
   state.workshop.generationError = ''
   try {
-    const approved = await approveStoryVersion(draft.storyVersionId, draft.versionNumber)
+    const approved = await approveStoryVersion(draft.storyVersionId, draft.versionNumber, draft.illustrationReviewToken)
     if (!isCurrent()) return false
     installApprovedWorkshopVersion(approved)
     setToast('审核完成，绘本已进入你的私人书架')

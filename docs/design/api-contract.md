@@ -57,6 +57,7 @@
 | API-025c | POST /api/v1/story-generation-jobs | 家长与 CSRF 校验，持久化快速创作、自由创作或续写任务 |
 | API-025d | GET /api/v1/story-generation-jobs?page=1 | 家长，按新到旧分页读取本人生成任务 |
 | API-025e | GET /api/v1/story-generation-jobs/{job_id} | 家长，读取本人任务进度与结果 |
+| API-025f | POST /api/v1/story-generation-jobs/{job_id}/pages/{page_no}/retry | 原家长会话与 CSRF 校验，为待审核草稿安排一次单页插画重试 |
 | API-026 | POST /api/v1/story-versions/{version_id}/approvals | 已认证家长且草稿归本人 |
 | API-027 | POST /api/v1/admin/storybooks | 内容管理员 |
 | API-028 | PATCH /api/v1/admin/story-versions/{version_id} | 内容管理员 |
@@ -226,6 +227,10 @@ API-025 在文本模型调用前检查故事素材，在保存草稿和调用生
 启用 AI 插画时，文本模型在同一请求中为每个新增页提供一条独立的画面描述。服务端校验描述数量和内容后，将对应描述与所选主题、场景、故事模型明确声明的当页出场角色及共享外观合成单场景提示。角色标签供文本模型确定故事设定，“家人”按具体亲属处理。生图只使用当页明确出场的角色。书名、正文和完整角色标签均不传给生图模型。服务端验证并固定生成图片，使用 API-024 的受控资源键返回。AI 插画页另有 `imageSource: "AI_GENERATED"`。图片必须和正文一起经本人家长审核，批准时沿用草稿图片。生图预算为 45 秒，整次请求占位 115 秒，未配置或生成失败返回可重试的 503。失败时不创建草稿，已开始执行的原请求键只重放结果。服务端不会自动重发生图请求。
 
 API-026 只批准同一绘本的续写。源快照中相邻的两页必须由源版本的默认后继或已审核分支连接。快照修订号不得超前，与源会话修订号相同时，当前页和已读路径也须一致。源会话已推进时，按该修订号之前及当次的阅读事件还原路径。与当时实际进度一致的旧快照仍可批准并从头阅读。按源路径逐页继承正文与已冻结的配图，每个决策节点至少有两个不同的目标页。配图对应的内容摘要随版本审批提交。
+
+异步工坊任务回执的 `pages` 提供新增页的最终页码、状态、必要的降级原因和是否可重试。混合配图返回 `illustration.status=PARTIAL_FALLBACK`、`fallbackPageNumbers`，新增页的 `imageSource` 指明 AI 或模板。API-025f 成功受理返回 202，已受理的同页仍返回 202。跨家长访问或草稿已离开审核态时返回 404，无可用重试时返回 409。补画成功后 API-025b 和 API-025e 返回新的 `illustrationReviewToken`，API-026 要求提交该值以核对家长查看的插画版本。未改图的草稿仍可使用原审批请求。
+
+管理员 `GET /api/v1/admin/workshop-diagnostics` 支持按 `requestId`、`jobId`、`storybookId`、`storyVersionId` 查询，使用现有管理员会话并记录读取审计。诊断只回传脱敏元数据和数值字段。
 
 API-011 普通创建须省略 `sourceReadingSessionId` 和 `expectedRevision`。可提交非空 `clientRequestId`，在结果未确认时用原参数和原键核对。同一家长同键同请求返回原会话，参数不一致返回 409 `IDEMPOTENCY_CONFLICT`，原会话已不可访问时返回 404 `RESOURCE_NOT_FOUND`。切换须同时提交这三个非空字段，缺项或显式传 `null` 返回 422 `VALIDATION_ERROR`。遇到已过期的源进度返回 409 `CONTINUATION_STALE`，源会话已经切换则返回 409 `CONTINUATION_ALREADY_SWITCHED`。同键同请求仍重放原结果。切换自动写入的 STARTED 事件不占用客户端的会话事件键。
 

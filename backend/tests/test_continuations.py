@@ -67,7 +67,7 @@ def _deny_image_read(monkeypatch, path):
                                          "copied_page")] + [("CONTINUATION", True, "copied_prefix")])
 def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, caplog):
     from app.adapters.model import ModelAdapter
-    from app.api.v1.story_generations import StoryCreationSpec, generate_text
+    from app.api.v1.story_generations import StoryCreationSpec, WorkshopTextError, generate_text
     from app.config import Settings
     from app.model_gateway import ModelGateway
 
@@ -121,15 +121,21 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, ca
                                        include_illustrations=illustrated)
 
     with caplog.at_level("INFO", logger="zhiya.model"):
-        if issue and issue != "cast_reference":
-            with pytest.raises(ValueError):
+        if issue in ("page_count", "choice_count", "safety"):
+            code = "CONTENT_SAFETY_REJECTED" if issue == "safety" else "STORY_STRUCTURE_INVALID"
+            with pytest.raises(WorkshopTextError, match=code):
                 asyncio.run(run())
         else:
             draft = asyncio.run(run())
             assert draft.pages == pages
-            assert draft._illustration_role_issue == (
-                "UNDEFINED_OR_DUPLICATE_CAST" if issue == "cast_reference" else None
-            )
+            if issue == "missing_art":
+                assert draft._illustration_role_issue == "ILLUSTRATION_SCENE_MISSING"
+            elif issue == "cast_reference":
+                assert draft._illustration_role_issue == "STORY_CAST_MISMATCH"
+            elif issue in ("copied_page", "copied_prefix"):
+                assert draft._illustration_page_issues == {0: "ILLUSTRATION_METADATA_INVALID"}
+            else:
+                assert draft._illustration_role_issue is None
     assert len(outbound) == 1 and outbound[0]["max_tokens"] == (1536 if illustrated else 512)
     assert ("imageScenes" in outbound[0]["messages"][0]["content"]) is illustrated
     info = json.loads(next(record.args[0] for record in caplog.records
@@ -1046,9 +1052,14 @@ def test_invalid_illustration_scenes_never_reach_image_provider(cont_env, monkey
         "branching": False, "generateIllustrations": True, "clientRequestId": "ai-invalid-scenes",
     })
     image_provider.assert_not_awaited()
-    assert response.status_code == 422, response.text
+    expected_status = 422 if scenes and "画面里写下电话号码" in scenes else 201
+    assert response.status_code == expected_status, response.text
+    if expected_status == 201:
+        result = response.json()["data"]
+        assert result["illustration"]["status"] == "FALLBACK"
+        assert [page["text"] for page in result["pages"]] == draft["pages"]
     with closing(sqlite3.connect(db_path)) as db:
-        assert db.execute("SELECT COUNT(*) FROM story_versions WHERE status = 'PENDING_REVIEW'").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM story_versions WHERE status = 'PENDING_REVIEW'").fetchone() == (int(expected_status == 201),)
 
 
 def test_ai_illustration_checks_media_before_calling_providers(cont_env, monkeypatch, tmp_path):

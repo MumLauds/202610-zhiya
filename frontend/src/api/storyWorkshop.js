@@ -22,10 +22,24 @@ export async function listGenerationJobs(page, signal) {
 }
 
 export function generationProgress(job) {
-  if (job.phase === 'IMAGE') return `正在绘制插画，已完成 ${job.completedImages} / ${job.newPageCount} 页`
-  if (job.phase === 'FINALIZE') return '正在保存待审核草稿'
-  if (job.phase === 'TEXT') return job.usage?.textAttempts ? '正在生成文字草稿' : '已进入生成队列'
-  return { SUCCEEDED: '草稿已生成', FAILED: '任务已结束', UNKNOWN: '文字生成结果未知' }[job.status]
+  if (job.phase === 'IMAGE') {
+    const page = job.pages?.find(item => item.status === 'GENERATING' || item.status === 'PENDING')
+    return page ? `正在绘制第 ${page.pageNumber} 页插画` : '正在绘制插画'
+  }
+  if (job.phase === 'FINALIZE') return '正在整理绘本'
+  if (job.phase === 'TEXT') return job.usage?.textAttempts ? '正在构思故事' : '已进入生成队列'
+  return { SUCCEEDED: job.reviewable ? '等待家长审核' : '草稿已生成', FAILED: '任务已结束', UNKNOWN: '文字生成结果未知' }[job.status]
+}
+
+export const illustrationPageLabel = {
+  PENDING: '等待绘制', GENERATING: '正在绘制', SUCCEEDED: 'AI 插画已完成',
+  FALLBACK: '使用模板插画', TEMPLATE: '模板插画',
+}
+
+export async function retryGenerationPage(jobId, pageNumber, signal) {
+  return (await apiRequest(`/story-generation-jobs/${jobId}/pages/${pageNumber}/retry`, {
+    method: 'POST', signal,
+  })).data
 }
 
 export async function getGenerationJob(id, signal) {
@@ -48,8 +62,13 @@ export async function generateStory(payload, observe) {
         throw new ApiError('任务进度暂时不可用，可稍后查询', { code: 'REQUEST_IN_PROGRESS', retryable: true })
       }
     }
-    if (job.result) return job.result
-    throw new ApiError(job.error?.message || '生成任务已结束', { code: job.error?.code, status: job.httpStatus })
+    if (job.result) {
+      if (!observe(job)) throw new DOMException('Workshop changed', 'AbortError')
+      return job.result
+    }
+    const error = new ApiError(job.error?.message || '生成任务已结束', { code: job.error?.code, status: job.httpStatus })
+    error.workshopStatus = job.status
+    throw error
   }
   const result = await apiRequest('/story-generations', {
     method: 'POST',
@@ -60,12 +79,13 @@ export async function generateStory(payload, observe) {
   return result.data
 }
 
-export async function approveStoryVersion(versionId, versionNumber) {
+export async function approveStoryVersion(versionId, versionNumber, illustrationReviewToken) {
   const result = await apiRequest(`/story-versions/${versionId}/approvals`, {
     method: 'POST',
     body: {
       versionNumber,
       reviewedAllBranches: true,
+      ...(illustrationReviewToken ? { illustrationReviewToken } : {}),
     },
   })
   return result.data

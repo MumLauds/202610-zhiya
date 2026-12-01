@@ -46,7 +46,7 @@ def test_dashscope_sends_consistent_illustration_brief_for_each_page(monkeypatch
             requests.append(request)
             return provider_response([{"image": f"{RESULT_BASE}/{len(requests)}.png?signature=test"}])
         downloads.append(request)
-        return httpx.Response(200, content=request.url.path.encode())
+        return httpx.Response(200, headers={"content-type": "image/png"}, content=request.url.path.encode())
 
     mock_provider(monkeypatch, handler)
     pinned = []
@@ -113,7 +113,7 @@ def test_image_request_keeps_the_family_story_scene_cast(monkeypatch, descriptio
             body = json.loads(request.content)
             prompts.append(body["input"]["messages"][0]["content"][0]["text"])
             return provider_response([{"image": f"{RESULT_BASE}/family.png"}])
-        return httpx.Response(200, content=b"illustration")
+        return httpx.Response(200, headers={"content-type": "image/png"}, content=b"illustration")
 
     mock_provider(monkeypatch, handler)
     monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda images: images)
@@ -168,7 +168,7 @@ def test_turbo_rejects_download_over_eight_mib_before_media_pinning(monkeypatch)
         if request.method == "POST":
             return provider_response([{"image": f"{RESULT_BASE}/oversized.png"}])
         assert "Authorization" not in request.headers
-        return httpx.Response(200, content=b"x" * (8 * 1024 * 1024 + 1))
+        return httpx.Response(200, headers={"content-type": "image/png"}, content=b"x" * (8 * 1024 * 1024 + 1))
 
     mock_provider(monkeypatch, handle)
     monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda _: pytest.fail("Media was pinned"))
@@ -179,7 +179,7 @@ def test_turbo_rejects_download_over_eight_mib_before_media_pinning(monkeypatch)
     assert calls == ["POST", "GET"]
 
 
-@pytest.mark.parametrize("failure", [401, 429, 500, "download", "decode", "timeout", "partial"])
+@pytest.mark.parametrize("failure", [401, 403, 429, 500, 502, 503, "download", "decode", "timeout", "partial"])
 def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, failure):
     from io import BytesIO
 
@@ -204,25 +204,59 @@ def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, fail
         downloads.append(request.url.path)
         if failure == "download":
             return httpx.Response(502)
-        return httpx.Response(200, content=b"not an image" if failure == "decode" else png.getvalue())
+        return httpx.Response(200, headers={"content-type": "image/png"},
+                              content=b"not an image" if failure == "decode" else png.getvalue())
 
     mock_provider(monkeypatch, handle)
     scenes = ["小海獭看海"] if failure != "partial" else ["小海獭看海", "小海獭打开篮子"]
     if failure != "decode":
         monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda _: pytest.fail("Media was pinned"))
+    expected = {
+        401: "IMAGE_AUTH_FAILED", 403: "IMAGE_AUTH_FAILED", 429: "IMAGE_RATE_LIMITED",
+        "download": "IMAGE_DOWNLOAD_FAILED", "decode": "IMAGE_DECODE_FAILED", "timeout": "IMAGE_PROVIDER_TIMEOUT",
+    }.get(failure, "IMAGE_PROVIDER_ERROR")
     events = []
     token = operational_events.capture.set(events)
     try:
-        with pytest.raises(image_generation.ImageGenerationError, match="^Illustration generation failed$"):
+        with pytest.raises(image_generation.ImageGenerationError, match="^Illustration generation failed$") as result:
             asyncio.run(image_generation.generate_story_illustrations(
                 SETTINGS, scenes, page_casts=[{} for _ in scenes], **BRIEF,
             ))
     finally:
         operational_events.capture.reset(token)
+    assert result.value.code == expected
     outcomes = [(service, outcome) for _, service, outcome, *_ in events]
     assert outcomes.count(("IMAGE_BATCH", "FAILED")) == 1
-    # A malformed image is detected during pinning, after the provider's download completed.
     assert outcomes.count(("IMAGE_PAGE", "FAILED")) == (0 if failure == "decode" else 1)
     assert sum(service == "IMAGE_PAGE" for service, _ in outcomes) == len(scenes)
     assert len(requests) == len(scenes)
     assert len(downloads) == int(failure in ("download", "decode", "partial"))
+
+
+@pytest.mark.parametrize("fail_again", [False, True])
+def test_local_storage_retry_uses_same_bytes_without_repeating_provider(monkeypatch, fail_again):
+    calls = []
+    saves = []
+    def handler(request):
+        calls.append(request.method)
+        if request.method == "POST":
+            return provider_response([{"image": f"{RESULT_BASE}/one.png"}])
+        return httpx.Response(200, headers={"Content-Type": "image/png"}, content=b"fixture-image")
+
+    def pin(images):
+        saves.append(images)
+        if fail_again or len(saves) == 1:
+            raise image_generation.MediaDependencyError("fixture storage unavailable")
+        return [{"id": "stored"}]
+
+    mock_provider(monkeypatch, handler)
+    monkeypatch.setattr(image_generation, "pin_generated_illustrations", pin)
+    generation = image_generation.generate_story_illustrations(SETTINGS, ["山边的树"], page_casts=[{}], **BRIEF)
+    if fail_again:
+        with pytest.raises(image_generation.ImageGenerationError) as issue:
+            asyncio.run(generation)
+        assert issue.value.code == "IMAGE_STORAGE_FAILED" and not issue.value.unknown
+    else:
+        assert asyncio.run(generation) == [{"id": "stored"}]
+    assert calls == ["POST", "GET"]
+    assert saves == [[b"fixture-image"], [b"fixture-image"]]

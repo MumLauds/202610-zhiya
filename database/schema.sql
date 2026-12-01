@@ -243,9 +243,14 @@ CREATE TABLE IF NOT EXISTS workshop_generation_jobs (
     lease TEXT,
     lease_until INTEGER NOT NULL DEFAULT 0,
     dispatched INTEGER NOT NULL DEFAULT 0 CHECK (dispatched IN (0,1)),
-    finalize_retries INTEGER NOT NULL DEFAULT 0 CHECK (finalize_retries IN (0,1))
+    finalize_retries INTEGER NOT NULL DEFAULT 0 CHECK (finalize_retries IN (0,1)),
+    text_diagnostics_json TEXT,
+    page_results_json TEXT NOT NULL DEFAULT '[]',
+    retry_specs_json TEXT,
+    retry_page INTEGER
 ) STRICT;
 CREATE INDEX IF NOT EXISTS idx_workshop_jobs_ready ON workshop_generation_jobs(lease_until, id) WHERE phase <> 'DONE';
+CREATE INDEX IF NOT EXISTS idx_workshop_jobs_retry ON workshop_generation_jobs(lease_until, id) WHERE retry_page IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS knowledge_items (
     id INTEGER PRIMARY KEY CHECK (id BETWEEN 1 AND 9007199254740991),

@@ -6,7 +6,7 @@ import AccountIcon from '../components/AccountIcon.vue'
 import FreeCreationForm from '../components/FreeCreationForm.vue'
 import WorkshopCreations from '../components/WorkshopCreations.vue'
 import WorkshopGenerationJobs from '../components/WorkshopGenerationJobs.vue'
-import { generationProgress } from '../api/storyWorkshop'
+import { generationProgress, illustrationPageLabel } from '../api/storyWorkshop'
 
 const props = defineProps({
   workshop: { type: Object, required: true },
@@ -99,6 +99,8 @@ const illustrationResult = computed(() => {
   if (illustration?.reason === 'NOT_CONFIGURED') return '故事已经写好啦！AI 插画暂不可用，这次先用绘本模板插图完成。'
   if (illustration?.reason === 'PROVIDER_UNAVAILABLE') return '故事已经写好啦！专属插画暂时没有生成成功，这次用了绘本模板插图。'
   if (illustration?.reason === 'CAST_MISMATCH') return '故事已经写好啦！这次的插画角色没有对齐，先用绘本模板插图。'
+  if (illustration?.status === 'PARTIAL_FALLBACK') return '故事已经写好啦！有几页插画暂时没有生成成功，芽芽先为你准备了绘本插图。'
+  if (illustration?.status === 'FALLBACK') return '故事已经写好啦！这次先用绘本模板插图。'
   return ''
 })
 const currentPage = computed(() => draft.value?.pages?.[pageIndex.value])
@@ -560,6 +562,11 @@ function branchTarget(branch) {
           <p class="eyebrow">正在组织故事</p>
           <h2>{{ props.workshop.generationJob ? generationProgress(props.workshop.generationJob) : '正在确认生成请求' }}</h2>
           <p>{{ selectedAge }} · {{ previewTopic }}<template v-if="!isFree"> · {{ form.characters.join('、') }} · {{ form.scene }}</template></p>
+          <ul v-if="props.workshop.generationJob?.pages?.length && props.workshop.generationJob?.phase === 'IMAGE'">
+            <li v-for="item in props.workshop.generationJob.pages" :key="item.pageNumber">
+              第 {{ item.pageNumber }} 页 · {{ illustrationPageLabel[item.status] }}
+            </li>
+          </ul>
           <div class="draft-skeleton" aria-hidden="true">
             <span /><span /><span />
           </div>
@@ -627,7 +634,8 @@ function branchTarget(branch) {
                   <span v-else-if="draft.continuation || isContinuation" class="page-origin new">续写内容</span>
                 </figure>
                 <div class="review-page-copy">
-                  <span>第 {{ page.pageNumber }} 页<span v-if="page.imageSource === 'AI_GENERATED'"> · AI 插画</span></span>
+                  <span>第 {{ page.pageNumber }} 页<span v-if="page.imageSource === 'AI_GENERATED'"> · AI 插画</span>
+                    <span v-else-if="page.imageSource === 'TEMPLATE'"> · 模板插画</span></span>
                   <p>{{ page.text }}</p>
                 </div>
               </article>

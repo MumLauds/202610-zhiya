@@ -59,6 +59,10 @@ class MediaDependencyError(RuntimeError):
     """The media source or the version snapshot store is temporarily unavailable."""
 
 
+class GeneratedImageDecodeError(MediaDependencyError):
+    """Bytes returned by the image provider are unsuitable for storage."""
+
+
 def verify_and_detect_image(data: bytes) -> str | None:
     """Return the actual MIME type only after verifying the container and decoding every frame."""
     try:
@@ -693,12 +697,12 @@ def pin_generated_illustrations(images: list[bytes]) -> list[dict]:
         try:
             with Image.open(BytesIO(data), formats=IMAGE_FORMATS) as image:
                 if max(image.size) > 2048 or getattr(image, "is_animated", False):
-                    raise MediaDependencyError("Unexpected generated image dimensions or frames")
+                    raise GeneratedImageDecodeError("Unexpected generated image dimensions or frames")
         except (OSError, ValueError, Image.DecompressionBombError):
-            raise MediaDependencyError("Generated image could not be decoded") from None
+            raise GeneratedImageDecodeError("Generated image could not be decoded") from None
         media_type = verify_and_detect_image(data)
         if media_type is None:
-            raise MediaDependencyError("Generated image could not be decoded")
+            raise GeneratedImageDecodeError("Generated image could not be decoded")
         verified.append((data, media_type))
     store = _pin_store_root()
     result = []

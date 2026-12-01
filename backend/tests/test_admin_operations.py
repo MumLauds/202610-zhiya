@@ -89,13 +89,14 @@ def test_enqueued_workshop_worker_records_provider_events_under_original_request
                     break
                 await asyncio.sleep(0.1)
             assert receipt["status"] == "SUCCEEDED"
-            assert receipt["result"]["illustration"] == {"status": "FALLBACK", "reason": "PROVIDER_UNAVAILABLE"}
-            assert (receipt["usage"]["textAttempts"], receipt["usage"]["imageAttempts"]) == (1, 1)
+            assert receipt["result"]["illustration"] == {"status": "FALLBACK", "reason": "IMAGE_PROVIDER_ERROR",
+                                                         "fallbackPageNumbers": [1, 2, 3, 4]}
+            assert (receipt["usage"]["textAttempts"], receipt["usage"]["imageAttempts"]) == (1, 4)
             replay = parent.post("/api/v1/story-generation-jobs", headers=auth(parent), json=payload)
-            assert replay.json()["data"]["jobId"] == job_id and attempts == ["text", "image"]
-            return request_id, replay.headers["X-Request-ID"]
+            assert replay.json()["data"]["jobId"] == job_id and attempts == ["text", "image", "image", "image", "image"]
+            return request_id, replay.headers["X-Request-ID"], receipt
 
-    original, replay_id = asyncio.run(run())
+    original, replay_id, receipt = asyncio.run(run())
 
     def trace(request_id):
         return admin.get(ADMIN + "/diagnostics", params={"requestId": request_id}).json()["data"]["items"]
@@ -109,10 +110,22 @@ def test_enqueued_workshop_worker_records_provider_events_under_original_request
     assert "想画海边的小花" not in json.dumps(rows, ensure_ascii=False)
     assert [row["service"] for row in trace(replay_id)] == ["HTTP"]
     assert parent.get(ADMIN + "/diagnostics", params={"requestId": original}).status_code == 403
+    for params in ({"requestId": original}, {"jobId": receipt["jobId"]},
+                   {"storybookId": receipt["result"]["storybookId"]},
+                   {"storyVersionId": receipt["result"]["storyVersionId"]}):
+        response = admin.get(ADMIN + "/workshop-diagnostics", params=params)
+        assert response.status_code == 200, response.text
+        job, = response.json()["data"]["items"]
+        assert job["jobId"] == receipt["jobId"] and job["fallbackPages"] == 4
+        assert job["text"]["prompt_tokens"] == 37 and job["actualCost"] is None
+        assert all(row["diagnostic"]["httpStatus"] == 503 for row in job["pages"])
+        assert "想画海边的小花" not in response.text
+        audit = admin.get(ADMIN + "/audit-events", params={"requestId": response.headers["X-Request-ID"]})
+        assert [entry["action"] for entry in audit.json()["data"]["items"]] == ["READ_WORKSHOP_DIAGNOSTICS"]
     metrics = admin.get(ADMIN + "/operations/metrics").json()["data"]
     by_service = {item["service"]: item for item in metrics["items"]}
     assert by_service["TEXT_MODEL"]["succeeded"] == by_service["TEXT_MODEL"]["metered"] == 1
-    assert by_service["IMAGE_PAGE"]["failed"] == by_service["IMAGE_BATCH"]["failed"] == 1
+    assert by_service["IMAGE_PAGE"]["failed"] == by_service["IMAGE_BATCH"]["failed"] == 4
 
 
 def test_traces_are_admin_only_and_contain_no_query_or_raw_identity(editorial):

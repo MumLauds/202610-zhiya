@@ -8,6 +8,7 @@ import sqlite3
 import time
 import unicodedata
 from functools import partial
+from time import perf_counter
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -17,7 +18,9 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, StringConstraint
 
 from app.api.v1.auth import authorized_db, error
 from app.api.v1.reading_sessions import MAX_ID, fail_execution, replay_execution, request_digest
-from app.api.v1.storybooks import AGES, AgeBand, _verify_version_for_approval, owned_generation_version, version_object
+from app.api.v1.storybooks import (
+    AGES, AgeBand, _verify_version_for_approval, owned_generation_version, version_object, workshop_illustration_review,
+)
 from app.config import WORKSHOP_TEXT_TIMEOUT_SECONDS
 from app.model_gateway import model_response_diagnostics
 from app.schemas.agent import ModelGenerateRequest
@@ -92,16 +95,39 @@ class StoryCreationSpec(BaseModel):
         return self.topic or "自由创作"
 
 
-class GeneratedText(BaseModel):
+class StoryCore(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: ShortText
     pages: list[PageText] = Field(min_length=1, max_length=6)
     choices: list[ShortText] = Field(default_factory=list, max_length=2)
+
+
+class GeneratedText(StoryCore):
     imageScenes: list[IllustrationScene] = Field(default_factory=list, max_length=6)
     imageCharacters: dict[ShortText, ShortText] = Field(default_factory=dict, max_length=16)
     imageCast: list[Annotated[list[ShortText], Field(max_length=8)]] = Field(default_factory=list, max_length=6)
     _illustration_role_issue: str | None = PrivateAttr(default=None)
+    _illustration_page_issues: dict[int, str] = PrivateAttr(default_factory=dict)
+
+
+class WorkshopTextError(RuntimeError):
+    def __init__(self, code, status=422, *, unknown=False):
+        super().__init__(code)
+        self.code = code
+        self.status = status
+        self.unknown = unknown
+
+
+TEXT_ERROR_MESSAGES = {
+    "TEXT_MODEL_NOT_CONFIGURED": "文字生成服务尚未配置",
+    "TEXT_MODEL_TIMEOUT": "文字生成超时，暂时无法确认结果",
+    "TEXT_MODEL_PROVIDER_ERROR": "文字生成服务暂时不可用",
+    "TEXT_OUTPUT_TRUNCATED": "文字草稿没有生成完整，请重新发起创作",
+    "TEXT_JSON_INVALID": "文字草稿格式不完整，请重新发起创作",
+    "STORY_STRUCTURE_INVALID": "故事页数或分支不符合创作要求",
+    "CONTENT_SAFETY_REJECTED": "故事草稿未通过内容检查",
+}
 
 
 def source_session(db, owner, session_id):
@@ -212,6 +238,9 @@ def _illustration_role_issue(
             return "SPECIES_MISMATCH"
     required_roles = set(selected_roles) - {"家人"}
     roles = set(draft.imageCharacters) | required_roles
+    for index, cast in enumerate(draft.imageCast):
+        if len(set(cast)) != len(cast) or not set(cast) <= draft.imageCharacters.keys():
+            draft._illustration_page_issues.setdefault(index, "UNDEFINED_OR_DUPLICATE_CAST")
     if not roles:
         return None
     role_names = re.compile("|".join(map(re.escape, sorted(roles, key=lambda name: (-len(name), name)))))
@@ -222,12 +251,11 @@ def _illustration_role_issue(
     cast_roles = {name for cast in draft.imageCast for name in cast}
     if not cast_roles <= story_roles:
         return "STORY_CAST_MISMATCH"
-    if any(set(role_names.findall(scene)) != set(cast)
-           for scene, cast in zip(draft.imageScenes, draft.imageCast, strict=True)):
-        return "SCENE_CAST_MISMATCH"
-    for named_roles, cast in zip(page_roles, draft.imageCast, strict=True):
-        if named_roles and not named_roles.issuperset(cast):
-            return "PAGE_CAST_MISMATCH"
+    for index, (scene, cast, named_roles) in enumerate(zip(draft.imageScenes, draft.imageCast, page_roles, strict=True)):
+        if set(role_names.findall(scene)) != set(cast):
+            draft._illustration_page_issues.setdefault(index, "SCENE_CAST_MISMATCH")
+        elif named_roles and not named_roles.issuperset(cast):
+            draft._illustration_page_issues.setdefault(index, "PAGE_CAST_MISMATCH")
     if not required_roles <= story_roles:
         return "MISSING_STORY_ROLE"
     # The carried pages already have artwork. Only new appearances need new profiles and casts.
@@ -372,7 +400,7 @@ async def generate_text(request, payload, source, carried_pages, total, decision
         )
     adapter = getattr(request.app.state, "model_adapter", None)
     if adapter is None:
-        raise RuntimeError("model adapter unavailable")
+        raise WorkshopTextError("TEXT_MODEL_NOT_CONFIGURED", 503)
     expected = {"expected_page_count": count, "expected_choice_count": 2 if decision else 0,
                 "include_illustrations": include_illustrations}
     inspect_content = partial(_inspect_draft_content, **expected)
@@ -380,58 +408,105 @@ async def generate_text(request, payload, source, carried_pages, total, decision
                                     content_safety_passed=None, image_scene_copies_page=None,
                                     requested_character_count=len(payload.characters or []), **expected) as diagnostics:
         request.state.workshop_usage = diagnostics
-        async with asyncio.timeout(WORKSHOP_TEXT_TIMEOUT_SECONDS):
-            result = await adapter.generate(ModelGenerateRequest(
-                system_prompt=prompt,
-                context_text=json.dumps(context, ensure_ascii=False),
-                user_input="生成绘本文字草稿",
-                timeout_seconds=WORKSHOP_TEXT_TIMEOUT_SECONDS,
-                use_workshop_illustration_budget=include_illustrations,
-                max_output_token_budget=(request.app.state.model_settings.model_workshop_illustration_max_tokens
-                                         if include_illustrations else None),
-            ))
+        started = perf_counter()
+        try:
+            async with asyncio.timeout(WORKSHOP_TEXT_TIMEOUT_SECONDS):
+                result = await adapter.generate(ModelGenerateRequest(
+                    system_prompt=prompt,
+                    context_text=json.dumps(context, ensure_ascii=False),
+                    user_input="生成绘本文字草稿",
+                    timeout_seconds=WORKSHOP_TEXT_TIMEOUT_SECONDS,
+                    use_workshop_illustration_budget=include_illustrations,
+                    max_output_token_budget=(request.app.state.model_settings.model_workshop_illustration_max_tokens
+                                             if include_illustrations else None),
+                ))
+        except TimeoutError:
+            raise WorkshopTextError("TEXT_MODEL_TIMEOUT", 504, unknown=True) from None
+        finally:
+            diagnostics["duration_ms"] = int((perf_counter() - started) * 1000)
         if not result.success:
             if result.error_code == "TIMEOUT":
-                raise TimeoutError
-            raise RuntimeError("model response unavailable")
+                raise WorkshopTextError("TEXT_MODEL_TIMEOUT", 504, unknown=True)
+            if diagnostics.get("finish_reason") == "length":
+                raise WorkshopTextError("TEXT_OUTPUT_TRUNCATED")
+            if diagnostics.get("finish_reason") == "content_filter":
+                raise WorkshopTextError("CONTENT_SAFETY_REJECTED")
+            settings = getattr(request.app.state, "model_settings", None)
+            if settings is not None and not settings.model_configured:
+                raise WorkshopTextError("TEXT_MODEL_NOT_CONFIGURED", 503)
+            raise WorkshopTextError("TEXT_MODEL_PROVIDER_ERROR", 503,
+                                    unknown=diagnostics.get("outcome") == "MODEL_UNAVAILABLE")
         raw_json = _extract_json_text(result.text)
-        draft = GeneratedText.model_validate_json(raw_json)
-        generated_text = (
-            draft.title, *draft.pages, *draft.choices, *draft.imageScenes,
-            *draft.imageCharacters, *draft.imageCharacters.values(),
-            *(name for cast in draft.imageCast for name in cast),
-        )
+        try:
+            model_data = json.loads(raw_json)
+        except (ValueError, RecursionError):
+            diagnostics["json_parse_valid"] = False
+            raise WorkshopTextError("TEXT_JSON_INVALID") from None
+        diagnostics["json_parse_valid"] = True
+        illustration_keys = {"imageScenes", "imageCharacters", "imageCast"}
+        try:
+            core = StoryCore.model_validate({key: value for key, value in model_data.items()
+                                            if key not in illustration_keys} if isinstance(model_data, dict) else model_data)
+        except ValidationError:
+            diagnostics["story_structure_valid"] = False
+            raise WorkshopTextError("STORY_STRUCTURE_INVALID") from None
+        generated_text = (core.title, *core.pages, *core.choices)
         diagnostics["content_safety_passed"] = not any(contains_sensitive_story_content(value) for value in generated_text)
         if not diagnostics["content_safety_passed"]:
-            raise ValueError("generated draft did not pass content checks")
+            raise WorkshopTextError("CONTENT_SAFETY_REJECTED")
+        if len(core.pages) != count or len(core.choices) != expected["expected_choice_count"] or len(set(core.choices)) != len(core.choices):
+            diagnostics["story_structure_valid"] = False
+            raise WorkshopTextError("STORY_STRUCTURE_INVALID")
+        diagnostics["story_structure_valid"] = True
+        draft = GeneratedText(**core.model_dump())
+        # Check safety even if illustration metadata cannot be parsed into the typed draft.
+        values = [model_data[key] for key in illustration_keys if key in model_data]
+        while values:
+            value = values.pop()
+            if isinstance(value, str) and contains_sensitive_story_content(value):
+                diagnostics["content_safety_passed"] = False
+                raise WorkshopTextError("CONTENT_SAFETY_REJECTED")
+            if isinstance(value, dict):
+                values.extend(value.keys())
+                values.extend(value.values())
+            elif isinstance(value, list):
+                values.extend(value)
+        try:
+            candidate = GeneratedText.model_validate(model_data)
+        except ValidationError:
+            if include_illustrations:
+                draft._illustration_role_issue = "ILLUSTRATION_METADATA_INVALID"
+        else:
+            if include_illustrations:
+                draft = candidate
         matches = _draft_structure_matches(draft, **expected)
-        if not matches["page_count_match"] or not matches["choice_count_match"]:
-            raise ValueError("generated draft does not match page plan")
-        if decision is None and draft.choices:
-            raise ValueError("unexpected choices")
-        if include_illustrations and (
-            not matches["image_scene_count_match"]
-            or not matches["image_cast_count_match"]
-        ):
-            diagnostics["illustration_issue"] = "INVALID_STRUCTURE"
-            raise ValueError("illustration scenes do not match the new pages")
-        if include_illustrations:
-            diagnostics["image_scene_copies_page"] = _contains_copied_page(
-                draft.imageScenes, [*draft.pages, *context["previousPages"]])
-            if diagnostics["image_scene_copies_page"]:
-                raise ValueError("illustration scenes do not match the new pages")
-            if matches["image_cast_reference_valid"]:
-                draft._illustration_role_issue = _illustration_role_issue(
-                    draft, raw_json, payload.characters or [], context["previousPages"],
-                )
+        if include_illustrations and not draft._illustration_role_issue:
+            if not matches["image_scene_count_match"]:
+                draft._illustration_role_issue = "ILLUSTRATION_SCENE_MISSING"
+            elif not matches["image_cast_count_match"]:
+                draft._illustration_role_issue = "ILLUSTRATION_METADATA_INVALID"
             else:
-                draft._illustration_role_issue = "UNDEFINED_OR_DUPLICATE_CAST"
-            diagnostics["illustration_issue"] = draft._illustration_role_issue
+                pages = [*draft.pages, *context["previousPages"]]
+                for index, scene in enumerate(draft.imageScenes):
+                    if _contains_copied_page([scene], pages):
+                        draft._illustration_page_issues[index] = "ILLUSTRATION_METADATA_INVALID"
+                diagnostics["image_scene_copies_page"] = bool(draft._illustration_page_issues)
+                draft._illustration_role_issue = _illustration_role_issue(draft, raw_json, payload.characters or [],
+                                                                          context["previousPages"])
+        diagnostics["illustration_issue"] = (
+            "UNDEFINED_OR_DUPLICATE_CAST" if matches["image_cast_reference_valid"] is False
+            else draft._illustration_role_issue or next(iter(draft._illustration_page_issues.values()), None)
+        )
+        if draft._illustration_role_issue:
+            safe_draft = GeneratedText(**core.model_dump())
+            safe_draft._illustration_role_issue = draft._illustration_role_issue
+            draft = safe_draft
     return draft
 
 
 def save_draft(db, request, payload, owner, source, carried_pages, total, decision, draft, new_images, now, illustration):
-    generated_images = illustration["status"] == "AI_GENERATED"
+    generated_images = any(asset and asset["rawRef"].startswith("generated:") for asset in new_images)
+    template_images = any(asset and not asset["rawRef"].startswith("generated:") for asset in new_images)
     if source is None:
         book_id = db.execute(
             "INSERT INTO storybooks (id, owner_guardian_id, source_type, created_at) VALUES (?, ?, 'ORIGINAL', ?)",
@@ -444,6 +519,8 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
         source_manifest = None
         carried_images = []
         license_note = GENERATED_PAGE_LICENSE if generated_images else TEMPLATE_VERSION_LICENSE_NOTE
+        if generated_images and template_images:
+            license_note += f"；{TEMPLATE_VERSION_LICENSE_NOTE}"
     else:
         book_id = source["storybook_id"]
         number = db.execute(
@@ -465,6 +542,8 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
         license_note = source["license_note"]
         if generated_images and GENERATED_PAGE_LICENSE not in license_note:
             license_note = f"{license_note}；续写新增页：{GENERATED_PAGE_LICENSE}"
+        if template_images and TEMPLATE_VERSION_LICENSE_NOTE not in license_note:
+            license_note = f"{license_note}；续写新增页：{TEMPLATE_VERSION_LICENSE_NOTE}"
     ensure_generation_illustrations_readable(new_images)
     page_media = dict(enumerate(carried_images + new_images, start=1))
     version_id = db.execute(
@@ -487,7 +566,8 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
             image = page_image_ref_from_manifest(source["version_id"], carried["page_no"], source_manifest)
         else:
             asset = page_media[page_no]
-            note = GENERATED_PAGE_LICENSE if generated_images else TEMPLATE_PAGE_LICENSE
+            note = (GENERATED_PAGE_LICENSE if asset and asset["rawRef"].startswith("generated:")
+                    else TEMPLATE_PAGE_LICENSE)
             image_ref, image_license_note = (asset["rawRef"], note) if asset else ("none", None)
             image = f"asset-{version_id}-page-{page_no}" if asset else None
         db.execute(
@@ -499,6 +579,8 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
                       "defaultNextPageNumber": next_page})
         if image and image_license_note == GENERATED_PAGE_LICENSE:
             pages[-1]["imageSource"] = "AI_GENERATED"
+        elif image and illustration.get("fallbackPageNumbers") and page_no in illustration["fallbackPageNumbers"]:
+            pages[-1]["imageSource"] = "TEMPLATE"
     branches = []
     if decision is not None:
         for target, label in zip((decision + 1, decision + 2), draft.choices):
@@ -640,6 +722,17 @@ def get_review_draft(request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
             # Older drafts may first bind their illustrations when the guardian previews them.
             frozen = freeze_approval_page_media(db, row)
             draft = version_object(db, dict(row, approved_page_media_json=frozen), principal, for_review=True)
+            workshop = workshop_illustration_review(db, principal.guardian_id, version_id)
+            if workshop:
+                if workshop["review_token"]:
+                    draft["illustrationReviewToken"] = workshop["review_token"]
+                if workshop["illustration"]:
+                    illustration = json.loads(workshop["illustration"])
+                    draft["illustration"] = illustration
+                    fallback = set(illustration.get("fallbackPageNumbers", []))
+                    for page in draft["pages"]:
+                        if page["imageRef"] and page["pageNumber"] in fallback:
+                            page["imageSource"] = "TEMPLATE"
             draft["checkResults"] = {"structurePassed": True, "safetyPassed": True, "licensePassed": True}
             return {"data": draft, "requestId": request.state.request_id}
     except (sqlite3.Error, MediaDependencyError):
@@ -682,6 +775,18 @@ def get_generation_job(request: Request, job_id: int = Path(ge=1, le=MAX_ID)):
         return jobs.job_receipt(db, request, row)
 
 
+@router.post("/story-generation-jobs/{job_id}/pages/{page_no}/retry", status_code=202)
+def retry_illustration(request: Request, job_id: int = Path(ge=1, le=MAX_ID), page_no: int = Path(ge=1, le=6)):
+    from app.services import workshop_jobs as jobs
+    try:
+        with authorized_db(request, write=True, guardian_only=True) as (db, principal, failure):
+            if failure:
+                return failure
+            return jobs.enqueue_retry(db, request, principal.guardian_id, job_id, page_no)
+    except sqlite3.Error:
+        return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法安排插画重试", retryable=True)
+
+
 async def _generate_story(payload, request, *, queued=False):
     image_settings = image_generation_settings() if payload.generateIllustrations else None
     # Preserve previously recorded keys for requests that use template illustrations.
@@ -708,7 +813,7 @@ async def _generate_story(payload, request, *, queued=False):
         illustration = {"status": "FALLBACK", "reason": "NOT_CONFIGURED"}
     try:
         result = await generate_text(request, payload, *reserved[3:], include_illustrations=image_settings is not None)
-        if image_settings is not None and result._illustration_role_issue:
+        if image_settings is not None and (result._illustration_role_issue or result._illustration_page_issues):
             illustration = {"status": "FALLBACK", "reason": "CAST_MISMATCH"}
         elif image_settings is not None:
             try:
@@ -724,6 +829,14 @@ async def _generate_story(payload, request, *, queued=False):
             else:
                 reserved = (*reserved[:2], images, *reserved[3:])
                 illustration = {"status": "AI_GENERATED"}
+    except WorkshopTextError as exc:
+        if exc.unknown and exc.code == "TEXT_MODEL_TIMEOUT":
+            status = "UNKNOWN"
+            result = error(request, 504, "REQUEST_OUTCOME_UNKNOWN", TEXT_ERROR_MESSAGES[exc.code])
+        else:
+            status = "UNKNOWN" if exc.unknown else "FAILED"
+            code = "VALIDATION_ERROR" if exc.status == 422 else "DEPENDENCY_UNAVAILABLE"
+            result = error(request, exc.status, code, TEXT_ERROR_MESSAGES[exc.code])
     except TimeoutError:
         status = "UNKNOWN"
         result = error(request, 504, "REQUEST_OUTCOME_UNKNOWN", "生成结果未知")

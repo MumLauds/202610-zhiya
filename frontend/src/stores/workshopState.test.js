@@ -221,7 +221,7 @@ describe('workshop state and API sequencing', () => {
     await actions.generateWorkshopDraft(form)
 
     expect(await actions.approveWorkshopDraft()).toBe(true)
-    expect(storyWorkshop.approveStoryVersion).toHaveBeenCalledWith(31, 1)
+    expect(storyWorkshop.approveStoryVersion).toHaveBeenCalledWith(31, 1, undefined)
     expect(state.workshop.generationStatus).toBe('approved')
     expect(state.workshop.approvedVersion.status).toBe('APPROVED_PRIVATE')
   })

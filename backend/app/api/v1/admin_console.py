@@ -1,12 +1,13 @@
 """Read-only administrator views over operational, identity and authorization metadata."""
 from datetime import datetime, timedelta, timezone
+import json
 import re
 import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, Request
 
-from app.api.v1.admin import admin_request
+from app.api.v1.admin import admin_request, record_admin_event
 from app.api.v1.storybooks import MAX_ID, AgeBand
 from app.config import WORKSHOP_TEXT_TIMEOUT_SECONDS
 from app.db import yaya_agent as ledger
@@ -72,6 +73,47 @@ def service_configuration(request):
 
 AUDIT_FIELDS = """id,admin_id AS adminId,action,resource_type AS resourceType,resource_id AS resourceId,
                   request_id AS requestId,occurred_at AS occurredAt,outcome"""
+
+
+@router.get("/workshop-diagnostics")
+def workshop_diagnostics(
+    request: Request,
+    request_id: Annotated[str | None, Query(alias="requestId", pattern=r"^[A-Za-z0-9_-]{1,80}$")] = None,
+    job_id: Annotated[int | None, Query(alias="jobId", ge=1, le=MAX_ID)] = None,
+    storybook_id: Annotated[int | None, Query(alias="storybookId", ge=1, le=MAX_ID)] = None,
+    version_id: Annotated[int | None, Query(alias="storyVersionId", ge=1, le=MAX_ID)] = None,
+    page: Page = 1, page_size: PageSize = 20,
+):
+    def read(db, admin_id):
+        record_admin_event(db, request, admin_id, "READ_WORKSHOP_DIAGNOSTICS", "WORKSHOP_JOB", job_id or 0)
+        rows = db.execute("""SELECT j.id,j.request_id,j.phase,e.status,j.total_pages,j.completed_images,
+                             j.image_attempts,j.text_attempts,j.unconfirmed_calls,j.text_diagnostics_json,j.page_results_json,
+                             json_extract(e.response_body,'$.data.storybookId') AS book_id,
+                             json_extract(e.response_body,'$.data.storyVersionId') AS version_id
+                             FROM workshop_generation_jobs j JOIN request_executions e ON e.id=j.id
+                             WHERE (? IS NULL OR j.request_id=?) AND (? IS NULL OR j.id=?)
+                             AND (? IS NULL OR json_extract(e.response_body,'$.data.storybookId')=?)
+                             AND (? IS NULL OR json_extract(e.response_body,'$.data.storyVersionId')=?)
+                             ORDER BY j.id DESC LIMIT ? OFFSET ?""",
+                          (request_id, request_id, job_id, job_id, storybook_id, storybook_id, version_id, version_id,
+                           page_size + 1, offset(page, page_size))).fetchall()
+        items = []
+        for row in rows[:page_size]:
+            pages = json.loads(row["page_results_json"])
+            usage = [attempt.get("providerImageCount") for item in pages
+                     for attempt in (item.get("diagnostic", {}), item.get("retry", {}).get("diagnostic", {}))]
+            items.append({"jobId": row["id"], "requestId": row["request_id"], "phase": row["phase"],
+                          "status": row["status"], "storybookId": row["book_id"], "storyVersionId": row["version_id"],
+                          "totalPages": row["total_pages"], "aiPages": row["completed_images"],
+                          "fallbackPages": sum(item["status"] == "FALLBACK" for item in pages) if pages else None,
+                          "failedPages": sum(bool(item.get("reason")) for item in pages) if pages else None,
+                          "textAttempts": row["text_attempts"], "imageAttempts": row["image_attempts"],
+                          "unconfirmedCalls": row["unconfirmed_calls"], "actualCost": None,
+                          "confirmedProviderImages": sum(count for count in usage if count is not None)
+                          if any(count is not None for count in usage) else None,
+                          "text": json.loads(row["text_diagnostics_json"] or "null"), "pages": pages})
+        return {"items": items, "page": page, "hasMore": len(rows) > page_size}
+    return admin_request(request, read, audit_read=True)
 
 
 @router.get("/overview")
@@ -278,8 +320,13 @@ def operational_metrics(request: Request, days: int = Query(7, ge=1, le=30)):
                 SELECT json_extract(response_body,'$.data.illustration.status') status,
                        json_extract(response_body,'$.data.illustration.reason') reason
                 FROM request_executions WHERE scope_type='STORY_GENERATION' AND status='SUCCEEDED' AND completed_at>=?
-            ) SELECT CASE WHEN status IN ('TEMPLATE','FALLBACK','AI_GENERATED') THEN status ELSE 'UNKNOWN' END outcome,
-                     CASE WHEN reason IN ('PROVIDER_UNAVAILABLE','CAST_MISMATCH','NOT_CONFIGURED') THEN reason END category,
+            ) SELECT CASE WHEN status IN ('TEMPLATE','FALLBACK','PARTIAL_FALLBACK','AI_GENERATED') THEN status ELSE 'UNKNOWN' END outcome,
+                     CASE WHEN reason IN ('PROVIDER_UNAVAILABLE','CAST_MISMATCH','NOT_CONFIGURED',
+                       'ILLUSTRATION_METADATA_INVALID','ILLUSTRATION_SCENE_MISSING','ILLUSTRATION_CAST_MISMATCH',
+                       'ILLUSTRATION_ROLE_MISSING','IMAGE_NOT_CONFIGURED','IMAGE_AUTH_FAILED','IMAGE_RATE_LIMITED',
+                       'IMAGE_PROVIDER_TIMEOUT','IMAGE_PROVIDER_ERROR','IMAGE_RESULT_INVALID','IMAGE_DOWNLOAD_FAILED',
+                       'IMAGE_DECODE_FAILED','IMAGE_STORAGE_FAILED','IMAGE_OUTCOME_UNKNOWN',
+                       'ILLUSTRATION_RETRY_UNAVAILABLE') THEN reason END category,
                      COUNT(*) drafts FROM finished GROUP BY 1,2 ORDER BY drafts DESC,outcome,category
         """, (since,))
         return {"status": "AVAILABLE", "days": days, "items": [dict(row) for row in rows],
