@@ -96,6 +96,7 @@ const illustrationResult = computed(() => {
   if (illustration?.status === 'AI_GENERATED') return '故事已经写好，专属插画也准备好了。来逐页看看吧。'
   if (illustration?.reason === 'NOT_CONFIGURED') return '故事已经写好啦！AI 插画暂不可用，这次先用绘本模板插图完成。'
   if (illustration?.reason === 'PROVIDER_UNAVAILABLE') return '故事已经写好啦！专属插画暂时没有生成成功，这次用了绘本模板插图。'
+  if (illustration?.reason === 'CAST_MISMATCH') return '故事已经写好啦！这次的插画角色没有对齐，先用绘本模板插图。'
   return ''
 })
 const currentPage = computed(() => draft.value?.pages?.[pageIndex.value])

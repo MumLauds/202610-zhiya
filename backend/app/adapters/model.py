@@ -21,6 +21,8 @@ class ModelAdapter:
                 kwargs["timeout_seconds"] = request.timeout_seconds
             if request.max_output_token_budget is not None:
                 kwargs["max_output_token_budget"] = request.max_output_token_budget
+            if request.use_workshop_illustration_budget:
+                kwargs["use_workshop_illustration_budget"] = True
             if request.json_object:
                 kwargs["json_object"] = True
             if request.page_image_url is not None:

@@ -389,7 +389,7 @@ class ModelGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_workshop_transport_diagnostics_preserve_adapter_error_contract(self):
         for http_status, expected, adapter_error in (
             (401, "MODEL_AUTH_FAILED", "API_ERROR"), (403, "MODEL_AUTH_FAILED", "API_ERROR"),
-            (429, "MODEL_RATE_LIMITED", "API_ERROR"), (502, "MODEL_UNAVAILABLE", "API_ERROR"),
+            (429, "MODEL_RATE_LIMITED", "API_ERROR"), (500, "MODEL_UNAVAILABLE", "API_ERROR"),
             (None, "MODEL_TIMEOUT", "TIMEOUT"),
         ):
             with self.subTest(http_status=http_status):

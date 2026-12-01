@@ -93,16 +93,19 @@ class ModelGateway:
 
     async def generate(self, *, input_text: str, system_prompt: str, context_text: str = "",
                        timeout_seconds: float | None = None, json_object: bool = False,
-                       page_image_url: str | None = None, max_output_token_budget: int | None = None) -> str:
+                       page_image_url: str | None = None, max_output_token_budget: int | None = None,
+                       use_workshop_illustration_budget: bool = False) -> str:
         reply = await self.generate_detailed(input_text=input_text, system_prompt=system_prompt,
                                              context_text=context_text, timeout_seconds=timeout_seconds,
                                              json_object=json_object, page_image_url=page_image_url,
-                                             max_output_token_budget=max_output_token_budget)
+                                             max_output_token_budget=max_output_token_budget,
+                                             use_workshop_illustration_budget=use_workshop_illustration_budget)
         return reply.text.strip()
 
     async def generate_detailed(self, *, input_text: str, system_prompt: str, context_text: str = "",
                                 timeout_seconds: float | None = None, json_object: bool = False,
                                 page_image_url: str | None = None, max_output_token_budget: int | None = None,
+                                use_workshop_illustration_budget: bool = False,
                                 require_model_match: bool = False,
                                 json_schema: dict | None = None,
                                 on_provider_id: Callable[[str], None] | None = None) -> ModelReply:
@@ -146,6 +149,7 @@ class ModelGateway:
                 output = await self._request(input_text, system_prompt, context_text, effective_timeout,
                                              json_object=json_object, page_image_url=page_image_url,
                                              max_output_token_budget=max_output_token_budget,
+                                             use_workshop_illustration_budget=use_workshop_illustration_budget,
                                              require_model_match=require_model_match, json_schema=json_schema,
                                              on_provider_id=on_provider_id)
             outcome = "OK"
@@ -169,6 +173,7 @@ class ModelGateway:
     async def _request(self, input_text: str, system_prompt: str, context_text: str = "",
                        timeout_seconds: float | None = None, *, json_object: bool = False,
                        page_image_url: str | None = None, max_output_token_budget: int | None = None,
+                       use_workshop_illustration_budget: bool = False,
                        require_model_match: bool = False,
                        json_schema: dict | None = None,
                        on_provider_id: Callable[[str], None] | None = None) -> ModelReply:
@@ -178,7 +183,9 @@ class ModelGateway:
                 {"type": "image_url", "image_url": {"url": page_image_url}},
                 {"type": "text", "text": user_content},
             ]
-        max_tokens = self._settings.model_max_tokens
+        output_ceiling = (self._settings.model_workshop_illustration_max_tokens
+                          if use_workshop_illustration_budget else self._settings.model_max_tokens)
+        max_tokens = output_ceiling
         if max_output_token_budget is not None:
             max_tokens = min(max_tokens, max_output_token_budget)
         payload = {
@@ -210,6 +217,7 @@ class ModelGateway:
                 model_name=model if re.fullmatch(r"(?:qwen|deepseek)[a-z0-9.\-]{1,60}", model)
                 and self._settings.model_api_key not in model else "OTHER",
                 configured_global_max_tokens=self._settings.model_max_tokens,
+                configured_output_ceiling=output_ceiling,
                 requested_task_token_budget=max_output_token_budget,
                 effective_max_tokens=max_tokens,
                 provider_http_status=None,

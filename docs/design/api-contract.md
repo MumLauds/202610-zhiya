@@ -183,7 +183,7 @@ API-025 默认选择覆盖整个请求年龄段的授权模板，按新增页数
 
 创作工坊可通过 `GET /api/v1/health?includeIllustration=true` 读取 `data.illustration.status`。`AVAILABLE` 表示配置校验通过，已知的 Qwen 生图型号通过 `model` 返回。配置缺失或无效时返回 `NOT_CONFIGURED`。能力查询只读取配置，不调用供应商，响应禁用缓存。
 
-API-025 成功时在 `data.illustration` 记录新增页配图结果。`TEMPLATE` 表示使用默认模板，`AI_GENERATED` 表示 AI 插画成功，`FALLBACK` 的 `reason` 为 `NOT_CONFIGURED` 或 `PROVIDER_UNAVAILABLE`。降级保留通过检查的正文和已冻结的续写前文，新增页使用授权模板，草稿继续进入家长审核。同键重放返回原结果，不再次调用供应商。历史请求的回执可能没有这一字段。
+API-025 成功时在 `data.illustration` 记录新增页配图结果。`TEMPLATE` 表示使用默认模板，`AI_GENERATED` 表示 AI 插画成功。`FALLBACK` 的 `reason` 为 `NOT_CONFIGURED`、`PROVIDER_UNAVAILABLE` 或 `CAST_MISMATCH`。`CAST_MISMATCH` 表示角色档案重复、明确的物种冲突，或多角色场景与当页名单不一致。降级保留通过检查的正文和已冻结的续写前文，新增页使用授权模板，草稿继续进入家长审核。同键重放返回原结果，不再次调用供应商。历史请求的回执可能没有这一字段。
 
 创作工坊的新绘本共用 API-025。省略 `creationMode` 或传 `QUICK` 时仍须提供 `topic`、`characters` 和 `scene`。传 `FREE` 时须提供去除首尾空白后 1～200 字符的 `creativeBrief`，可省略这三项。两种模式均可提交 `tone`（温暖、幽默、奇幻、冒险、宁静）和 `length`（`SHORT`、`STANDARD`）。短篇为单线 4 页或有分支 5 页，标准篇为 6 页。省略 `length` 沿用原页数规则。新增素材进入模型的用户上下文，与系统指令分开，参与输入检查和请求摘要。原续写请求沿用原规格和前文快照。
 

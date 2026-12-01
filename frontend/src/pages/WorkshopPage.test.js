@@ -213,6 +213,7 @@ describe('original story workshop', () => {
     [{ status: 'AI_GENERATED' }, '专属插画也准备好了'],
     [{ status: 'FALLBACK', reason: 'NOT_CONFIGURED' }, 'AI 插画暂不可用'],
     [{ status: 'FALLBACK', reason: 'PROVIDER_UNAVAILABLE' }, '专属插画暂时没有生成成功'],
+    [{ status: 'FALLBACK', reason: 'CAST_MISMATCH' }, '插画角色没有对齐'],
   ])('shows illustration result %j with the regular review', (illustration, message) => {
     const wrapper = render({ draft: { ...draft, illustration }, generationStatus: 'review' })
     expect(wrapper.get('.draft-review .workshop-form-note').text()).toContain(message)
