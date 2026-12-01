@@ -4,3 +4,6 @@ infra/hk/* text eol=lf
 docs/testing/g15/evidence_stage.sh text eol=lf
 docs/testing/g15/local-https/stack.sh text eol=lf
 docs/testing/g15/local-restore/restore.sh text eol=lf
+# The regression suite checks SHA-256 of these archived fixture bytes.
+qa/p6/co_reading_eval/semantic-cases-v1.json text eol=lf
+qa/p6/co_reading_eval/semantic-cases-v2.json text eol=lf
