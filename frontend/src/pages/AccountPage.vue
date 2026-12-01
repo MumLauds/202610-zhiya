@@ -787,8 +787,9 @@ async function confirmDelete() {
               <button class="danger" type="button" :disabled="auth.status === 'signing-out'" @click="emit('sign-out')">
                 <AccountIcon name="logout" />{{ auth.status === 'signing-out' ? '正在退出…' : '退出登录' }}
               </button>
-              <GuardianDeletionPanel v-if="auth.role === 'GUARDIAN' && auth.accountId" :key="auth.accountId"
+              <GuardianDeletionPanel v-if="auth.authenticated && auth.role === 'GUARDIAN' && auth.accountId && auth.accountDeletionAvailable" :key="auth.accountId"
                                     :account-id="auth.accountId" @deleted="emit('account-deleted')" />
+              <p v-else-if="auth.authenticated && auth.role === 'GUARDIAN' && auth.accountId">当前暂未开放在线注销。</p>
             </section>
           </div>
         </template>

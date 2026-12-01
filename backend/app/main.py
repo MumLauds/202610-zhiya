@@ -52,7 +52,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         from app.services import guardian_deletion
-        guardian_deletion.before_serving()
+        app.state.guardian_deletion_available = guardian_deletion.before_serving()
         # Single-worker first release: settle leftover PENDING reports before serving requests.
         recover_pending_reports()
         async with ModelGateway(config) as gateway, VoiceGateway(speech_config) as voice_gateway, AsyncExitStack() as stack:

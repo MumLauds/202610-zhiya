@@ -185,6 +185,23 @@ it('refreshes the saved plan progress when visible again after midnight', async 
   }
 })
 
+it('offers permanent deletion only for an enrolled guardian', async () => {
+  const auth = { role: 'GUARDIAN', authenticated: true, accountId: 7 }
+  const wrapper = render('profile', { auth })
+  try {
+    const opener = () => wrapper.findAll('button').find(button => button.text() === '注销家庭账号')
+    expect(opener()).toBeUndefined()
+    expect(wrapper.find('input[type=password]').exists()).toBe(false)
+    await wrapper.setProps({ auth: { ...auth, accountDeletionAvailable: true } })
+    await opener().trigger('click')
+    expect(wrapper.get('input[type=password]').exists()).toBe(true)
+    await wrapper.setProps({ auth: { ...auth, accountDeletionAvailable: false } })
+    expect(wrapper.find('[role=dialog]').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 it('displays account identity without a nickname form and still emits sign-out', async () => {
   const wrapper = render('profile')
   try {

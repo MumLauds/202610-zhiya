@@ -54,7 +54,7 @@ async function submit() {
       <form class="profile-form" @submit.prevent="submit">
         <h2 id="guardian-deletion-title" tabindex="-1" data-modal-initial-focus>注销家庭账号</h2>
         <p>确认后，家长和儿童都会退出。儿童档案、阅读记录、报告和私有原创绘本将被删除，无法恢复。</p>
-        <p>本地备份最多保留 30 天。恢复备份时会重新执行已确认的删除。</p>
+        <p>受管备份的恢复期限为 30 天。恢复备份时会重新执行已确认的注销。</p>
         <label class="form-field"><span>当前家长密码</span><input v-model="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required :disabled="busy"></label>
         <label><input v-model="confirmed" type="checkbox" :disabled="busy"> 我已了解影响，确认注销这个家庭账号</label>
         <p v-if="message" class="form-error" role="alert">{{ message }}</p>

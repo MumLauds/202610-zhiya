@@ -141,7 +141,25 @@ def _purge(db, guardian):
                           AND v.storybook_id NOT IN ({owned}) LIMIT 1""", (guardian, guardian)).fetchone()
     other_approval = db.execute(f"""SELECT 1 FROM story_versions WHERE reviewed_by_id=?
                       AND storybook_id NOT IN ({owned}) LIMIT 1""", (guardian, guardian)).fetchone()
-    if foreign_read or foreign_grant or foreign_source or other_approval:
+    # Older databases can contain cross-family continuations, even for a shared library book.
+    # Cover both explicit foreign keys and the session ID stored in a creation receipt.
+    foreign_session_reference = db.execute("""
+        WITH family_sessions AS (
+            SELECT s.id FROM reading_sessions s JOIN child_profiles p ON p.id=s.profile_id
+            WHERE p.guardian_id=:guardian
+        )
+        SELECT 1 FROM reading_sessions s JOIN child_profiles p ON p.id=s.profile_id
+        WHERE p.guardian_id<>:guardian AND s.source_reading_session_id IN family_sessions
+        UNION ALL
+        SELECT 1 FROM story_versions v JOIN storybooks b ON b.id=v.storybook_id
+        WHERE b.owner_guardian_id IS NOT :guardian AND v.source_session_id IN family_sessions
+        UNION ALL
+        SELECT 1 FROM request_executions WHERE owner_account_id<>:guardian AND (
+            session_id IN family_sessions OR source_reading_session_id IN family_sessions OR
+            (scope_type='SESSION_CREATE' AND json_extract(response_body,'$.data.readingSessionId') IN family_sessions)
+        ) LIMIT 1
+    """, {"guardian": guardian}).fetchone()
+    if foreign_read or foreign_grant or foreign_source or other_approval or foreign_session_reference:
         raise SharedHistoryError()
     db.execute("UPDATE erasure_replay_state SET media_pending=1")
     remember_version_media(db, db.execute(f"""SELECT id,approved_page_media_json FROM story_versions
@@ -241,15 +259,16 @@ def expire_journal(db, now):
     return markers, audits
 
 
-def before_serving():
+def before_serving() -> bool:
     configured = any(os.environ.get(name) for name in (
         "ZHIYA_DELETION_LEDGER", "ZHIYA_DELETION_KEY", "ZHIYA_DELETION_LEDGER_ID"))
     if not configured and not database_path().is_file():
-        return
+        return False
     with closing(connect()) as db, db:
         if not configured and not has_table(db, "guardian_births"):
-            return
+            return False
         db.execute("BEGIN IMMEDIATE")
         replay(db)
         db.commit()
         sweep(db, database_path())
+    return True

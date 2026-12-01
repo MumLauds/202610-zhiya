@@ -225,12 +225,13 @@ def allowed_login(client: str) -> bool:
 
 @router.post("/registrations", status_code=201)
 def register(payload: Credentials, request: Request):
+    hashed_password = password_hash(payload.password)
     try:
         with closing(connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             cursor = db.execute(
                 "INSERT INTO accounts (id, account, password_hash, role, created_at) VALUES (?, ?, ?, 'GUARDIAN', ?)",
-                (guardian_deletion.next_id(db, "accounts"), payload.account, password_hash(payload.password), int(time.time() * 1000)),
+                (guardian_deletion.next_id(db, "accounts"), payload.account, hashed_password, int(time.time() * 1000)),
             )
             account_id = cursor.lastrowid
     except sqlite3.IntegrityError:
@@ -287,6 +288,8 @@ def current_session(request: Request):
             data = {"role": principal.role}
             if principal.role != "CHILD":
                 data["accountId"] = principal.guardian_id
+            if principal.role == "GUARDIAN":
+                data["accountDeletionAvailable"] = getattr(request.app.state, "guardian_deletion_available", False)
             return JSONResponse(content={"data": data, "requestId": request.state.request_id},
                                 headers={"Cache-Control": "no-store"})
     except sqlite3.Error:

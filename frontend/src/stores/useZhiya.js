@@ -1084,6 +1084,7 @@ async function refreshIdentity() {
     }
     const profiles = await loadProfiles()
     if (!profiles || epoch !== authEpoch) return
+    state.auth.accountDeletionAvailable = identity.role === 'GUARDIAN' && identity.accountDeletionAvailable === true
     if (previous === 'authenticated') return
     rememberChildSession(null)
     state.childMode = null
@@ -1171,6 +1172,7 @@ async function signIn(account, password) {
   state.auth.authenticated = true
   state.auth.status = 'authenticated'
   state.auth.role = identity.role
+  state.auth.accountDeletionAvailable = identity.role === 'GUARDIAN' && identity.accountDeletionAvailable === true
   localStorage.setItem('zhiya.account', account)
   localStorage.setItem('zhiya.role', state.auth.role)
   if (state.auth.role === 'ADMIN') {

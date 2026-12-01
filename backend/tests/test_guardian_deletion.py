@@ -257,6 +257,63 @@ def test_bad_journal_and_foreign_review_preserve_data(stores, monkeypatch):
         assert client.get("/api/v1/auth/sessions/current").status_code == 200
 
 
+@pytest.mark.parametrize("configured", [False, True])
+def test_guardian_identity_advertises_ready_erasure_only(stores, monkeypatch, configured):
+    if not configured:
+        for name in ("ZHIYA_DELETION_LEDGER", "ZHIYA_DELETION_KEY", "ZHIYA_DELETION_LEDGER_ID"):
+            monkeypatch.delenv(name)
+    with TestClient(app, base_url="https://testserver") as client:
+        owner, headers = login(client, CREDS)
+        identity = client.get("/api/v1/auth/sessions/current").json()["data"]
+        assert identity.get("accountDeletionAvailable", False) is configured
+        if not configured:
+            assert client.post(URL, json=CONFIRM, headers=headers).status_code == 503
+            assert client.get("/api/v1/auth/sessions/current").json()["data"]["accountId"] == owner
+
+
+@pytest.mark.parametrize("reference", ["session", "version", "event", "generation", "create_receipt"])
+def test_foreign_dependencies_on_family_session_preserve_both_families(stores, reference):
+    _, journal = stores
+    with TestClient(app, base_url="https://testserver") as first, TestClient(app, base_url="https://testserver") as second:
+        owner, headers = login(first, CREDS)
+        survivor, _ = login(second, dict(CREDS, account="synthetic-other"))
+        with closing(connect()) as db, db:
+            # Both read a book owned by the surviving family. Only the source session belongs to the first.
+            version = add_private(db, survivor, "shared synthetic reference")
+            for guardian in (owner, survivor):
+                db.execute("""INSERT INTO child_profiles(id,guardian_id,age_band,preferred_minutes,created_at,updated_at)
+                              VALUES(?,?,'AGE_4_5',12,1,1)""", (guardian, guardian))
+            source = db.execute("""INSERT INTO reading_sessions(profile_id,version_id,mode,status,created_at)
+                                VALUES(?,?,'PARENT_CHILD','CREATED',1)""", (owner, version)).lastrowid
+            if reference == "session":
+                db.execute("""INSERT INTO reading_sessions(profile_id,version_id,mode,status,created_at,source_reading_session_id)
+                              VALUES(?,?,'PARENT_CHILD','CREATED',1,?)""", (survivor, version, source))
+            elif reference == "version":
+                derived = add_private(db, survivor, "derived synthetic reference")
+                db.execute("""UPDATE story_versions SET status='PENDING_REVIEW',source_session_id=?,source_version_id=?,
+                              source_revision=0,source_page_no=1,resume_page_no=1,source_visited_pages_json='[1]' WHERE id=?""",
+                           (source, version, derived))
+            else:
+                import json
+                scope = {"event": "SESSION_EVENT", "generation": "STORY_GENERATION", "create_receipt": "SESSION_CREATE"}[reference]
+                db.execute("""INSERT INTO request_executions(owner_account_id,scope_type,scope_id,session_id,
+                            source_reading_session_id,client_request_id,request_digest,status,execution_token,started_at,
+                            deadline_at,response_body) VALUES(?,?,?,?,?,'legacy','test','RUNNING','lease',1,2,?)""",
+                           (survivor, scope, source if reference == "event" else survivor,
+                            source if reference == "event" else None, source if reference == "generation" else None,
+                            json.dumps({"data": {"readingSessionId": source}}) if reference == "create_receipt" else None))
+            def family_rows():
+                return [db.execute("SELECT * FROM " + table + " ORDER BY id").fetchall()
+                        for table in ("accounts", "child_profiles", "reading_sessions", "story_versions", "request_executions")]
+            db.commit()
+            before = family_rows()
+            assert first.post(URL, json=CONFIRM, headers=headers).status_code == 409
+            assert family_rows() == before
+            assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        with closing(sqlite3.connect(journal)) as db:
+            assert db.execute("SELECT count(*) FROM markers").fetchone() == (0,)
+
+
 def test_child_admin_and_failed_audit_cannot_erase_family(stores):
     import time
     from app.api.v1.auth import csrf_for, token_digest
