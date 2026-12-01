@@ -20,9 +20,9 @@
 
 ## 目录与构建
 
-默认构建启动 H02。H06 单本、H06 三本和 H07 通过 `-D ZHIYA_MODE=...` 选择。H08 保留独立诊断工程。`DEMO_COMBINED` 运行单本离线阅读与串口音频、网络诊断。各模式的命令、兼容入口和实板验收见 [集成验收手册](docs/hw-integration-bringup.md)。
+默认构建启动 H02。H06 单本、H06 三本和 H07 通过 `-D ZHIYA_MODE=...` 选择。H08 保留独立诊断工程。`DEMO_COMBINED` 运行单本离线阅读与串口音频、网络诊断。旧 H06 与 H07 参数可继续使用。各模式的命令、兼容入口和实板验收见 [集成验收手册](docs/hw-integration-bringup.md)。
 
-[H06 设计](docs/h06-reader-design.md) · [H07 音频设计](docs/audio-design.md) · [H08 网络设计](docs/h08-network-design.md) · [集成设计](docs/hw-integration-design.md)
+[H06 构建与实板验收](docs/h06-bringup.md) · [H06 设计](docs/h06-reader-design.md) · [H07 音频设计](docs/audio-design.md) · [H07 构建与实板验收](docs/audio-bringup.md) · [H08 网络设计](docs/h08-network-design.md) · [集成设计](docs/hw-integration-design.md)
 
 | 路径 | 用途 |
 | --- | --- |
@@ -55,7 +55,7 @@ ESP-IDF 分区表位于 `0x8000`。NVS 从 `0x9000` 开始，占 24 KiB，供后
 
 ## 任务状态与项目边界
 
-H06/H07 核心实板验收与 H08 已完成的 HTTP、入网及栈修复结果见 [阶段性实板验收报告](docs/hardware-board-acceptance.md)。
+H06/H07 核心实板验收与 H08 已完成的 HTTP、入网及栈修复结果见 [阶段性实板验收报告](docs/hardware-board-acceptance.md)。H07 合并候选 `52e18b4` 的 H02、H06_SINGLE 和 H07 三种模式已于 2026-12-01 定向实板验收 **PASS**；H06_THREE 与专项统计未复测。
 
 - H00 已提交[硬件设计变更申请](docs/h00-hardware-change-request.md)和[接口决策登记](docs/h00-interface-decisions.md)供团队评审，涵盖选型风险、验收条件和后端依赖。
 
