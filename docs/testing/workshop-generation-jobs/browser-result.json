@@ -1,0 +1,21 @@
+{
+  "browser": "158.0.8127.38",
+  "fixture": "isolated SQLite, actual HTTP and Vue, deterministic text adapter with 7 s simulated latency, template art",
+  "viewports": [
+    "1366x768",
+    "390x844"
+  ],
+  "acceptedMs": 587,
+  "endToReviewMs": 10246,
+  "jobId": 1,
+  "storyVersionId": 1,
+  "textAttempts": 1,
+  "checks": [
+    "HTTP 202",
+    "desktop refresh recovery",
+    "mobile same family recovery",
+    "one task and version",
+    "parent review required",
+    "no horizontal overflow on mobile"
+  ]
+}

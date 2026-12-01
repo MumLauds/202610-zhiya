@@ -17,6 +17,9 @@ const story = {
   branches: [],
 }
 const json = (data, status = 200) => new Response(JSON.stringify({ data }), { status, headers: { 'Content-Type': 'application/json' } })
+const jobsPath = '/api/v1/story-generation-jobs'
+const queued = () => json({ jobId: 7, phase: 'TEXT', status: 'RUNNING' }, 202)
+const completed = result => json({ jobId: 7, phase: 'DONE', status: 'SUCCEEDED', result })
 const child = { childProfileId: 13, nickname: '安安', ageBand: 'AGE_4_5', interests: ['动物', '自然'] }
 let wrapper
 
@@ -50,8 +53,9 @@ describe('mobile live mode', () => {
       if (path === '/api/v1/auth/sessions/current') return json({ accountId: 8, role: 'GUARDIAN' })
       if (path === '/api/v1/reading-sessions/55') return json({ session: snapshot, events: [], report: null })
       if (path === '/api/v1/story-versions/700') return json({ ...story, status: 'APPROVED_PRIVATE' })
-      if (path === '/api/v1/story-generations') return json({ ...story, status: 'PENDING_REVIEW',
-        checkResults: { structurePassed: true, safetyPassed: true, licensePassed: true } }, 201)
+      if (path === jobsPath) return queued()
+      if (path === jobsPath + '/7') return completed({ ...story, status: 'PENDING_REVIEW',
+        checkResults: { structurePassed: true, safetyPassed: true, licensePassed: true } })
       return json({ items: [] })
     }, { publicSite: true })
     await flushPromises()
@@ -72,8 +76,9 @@ describe('mobile live mode', () => {
     expect(wrapper.get('.continuation-card').text()).toContain('第 3 页')
     await wrapper.get('.workshop-form').trigger('submit')
     await flushPromises()
-    const generation = fetch.mock.calls.find(([path, options]) => path === '/api/v1/story-generations' && options.method === 'POST')
+    const generation = fetch.mock.calls.find(([path, options]) => path === jobsPath && options.method === 'POST')
     expect(JSON.parse(generation[1].body)).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: 4 })
+    await vi.waitFor(() => expect(wrapper.find('.draft-reset').exists()).toBe(true), { timeout: 3000 })
 
     window.history.back()
     await vi.waitFor(() => expect(wrapper.findComponent(ReaderView).exists()).toBe(true))
@@ -85,8 +90,9 @@ describe('mobile live mode', () => {
     expect(wrapper.get('.continuation-card').text()).toContain('第 4 页')
     await wrapper.get('.workshop-form').trigger('submit')
     await flushPromises()
-    const latest = fetch.mock.calls.filter(([path, options]) => path === '/api/v1/story-generations' && options.method === 'POST').at(-1)
+    const latest = fetch.mock.calls.filter(([path, options]) => path === jobsPath && options.method === 'POST').at(-1)
     expect(JSON.parse(latest[1].body)).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: 5 })
+    await vi.waitFor(() => expect(wrapper.find('.draft-reset').exists()).toBe(true), { timeout: 3000 })
   })
 
   it('keeps the continuation address when the mobile workshop asks for sign-in', async () => {
@@ -120,9 +126,10 @@ describe('mobile live mode', () => {
     const fetch = mountApp(async (path, options) => {
       if (path === '/api/v1/child-profiles') return json({ items: multiple ? [child, { ...child, childProfileId: 25, nickname: '乐乐' }] : [child] })
       if (path === '/api/v1/auth/sessions/current') return json({ accountId: 8, role: 'GUARDIAN' })
-      if (path === '/api/v1/story-generations' && options.method === 'POST') {
+      if (path === jobsPath && options.method === 'POST') return queued()
+      if (path === jobsPath + '/7') {
         saved = draft
-        return json(draft, 201)
+        return completed(draft)
       }
       if (path.startsWith('/api/v1/story-generations?')) return json({ items: saved ? [saved] : [], hasMore: false })
       if (path === '/api/v1/story-generations/700') return json(draft)
@@ -148,10 +155,10 @@ describe('mobile live mode', () => {
     await wrapper.get('#workshop-free-brief').setValue('小海獭把蓝纽扣递给小螃蟹。')
     await wrapper.get('.workshop-form').trigger('submit')
     await flushPromises()
-    const [, options] = fetch.mock.calls.find(([path, options]) => path === '/api/v1/story-generations' && options.method === 'POST')
+    const [, options] = fetch.mock.calls.find(([path, options]) => path === jobsPath && options.method === 'POST')
     expect(options.headers.get('X-CSRF-Token')).toBe(csrf)
     expect(JSON.parse(options.body)).toMatchObject({ creationMode: 'FREE', creativeBrief: '小海獭把蓝纽扣递给小螃蟹。' })
-    expect(wrapper.get('.mobile-main h1').text()).toContain(draft.title)
+    await vi.waitFor(() => expect(wrapper.get('.mobile-main h1').text()).toContain(draft.title), { timeout: 3000 })
     await wrapper.get('button[aria-label="返回创作工坊"]').trigger('click')
     await flushPromises()
     await wrapper.get('.creation-status').trigger('click')
@@ -234,10 +241,11 @@ describe('mobile live mode', () => {
         currentPage: 2, visitedPageNumbers: [1, 2], revision: 8,
       } })
       if (path === '/api/v1/story-versions/699') return json({ ...story, storyVersionId: 699, status: 'APPROVED_PRIVATE' })
-      if (path === '/api/v1/story-generations' && options.method === 'POST') {
+      if (path === jobsPath && options.method === 'POST') {
         submitted = JSON.parse(options.body)
-        return json(draft, 201)
+        return queued()
       }
+      if (path === jobsPath + '/7') return completed(draft)
       return json({ items: [] })
     }, { publicSite: true })
     await vi.dynamicImportSettled()
@@ -252,6 +260,7 @@ describe('mobile live mode', () => {
     await flushPromises()
     expect(submitted).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: 8 })
     expect(submitted).not.toHaveProperty('ageBand')
+    await vi.waitFor(() => expect(wrapper.find('.draft-reset').exists()).toBe(true), { timeout: 3000 })
   })
 
   it('does not show the former guardian’s workshop response after the mobile account changes', async () => {
@@ -263,19 +272,19 @@ describe('mobile live mode', () => {
     const fetch = mountApp(async (path, options) => {
       if (path === '/api/v1/auth/sessions/current') return json({ accountId, role: 'GUARDIAN' })
       if (path === '/api/v1/child-profiles') return json({ items: [child] })
-      if (path === '/api/v1/story-generations' && options.method === 'POST') return generation
+      if (path === jobsPath && options.method === 'POST') return generation
       return json({ items: [], hasMore: false })
     }, { publicSite: true })
     await vi.dynamicImportSettled()
     await flushPromises()
     await wrapper.get('.quick-entry').trigger('click')
     await wrapper.get('.workshop-form').trigger('submit')
-    expect(fetch.mock.calls.some(([path, options]) => path === '/api/v1/story-generations' && options.method === 'POST')).toBe(true)
+    expect(fetch.mock.calls.some(([path, options]) => path === jobsPath && options.method === 'POST')).toBe(true)
 
     accountId = 11
     login('workshop-second')
     await flushPromises()
-    finishGeneration(json({ ...story, title: '第一位家长的草稿', status: 'PENDING_REVIEW' }, 201))
+    finishGeneration(completed({ ...story, title: '第一位家长的草稿', status: 'PENDING_REVIEW' }))
     await flushPromises()
     expect(wrapper.get('.mobile-main h1').text()).toBe('创作工坊')
     expect(wrapper.get('.creations-empty').text()).toBe('还没有创作绘本。')

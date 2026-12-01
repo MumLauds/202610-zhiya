@@ -46,6 +46,17 @@ def test_job_resumes_at_saved_text_and_replays_one_draft(cont_env, monkeypatch):
     assert first.get("/api/v1/story-generation-jobs").json()["data"]["items"][0]["jobId"] == job
     asyncio.run(jobs.run_one(app))
     assert first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]["phase"] == "FINALIZE"
+    original_save = stories.save_draft
+
+    def locked_media(*args, **kwargs):
+        raise stories.MediaDependencyError("temporarily locked test image")
+
+    monkeypatch.setattr(stories, "save_draft", locked_media)
+    asyncio.run(jobs.run_one(app))
+    assert first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]["status"] == "RUNNING"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE workshop_generation_jobs SET lease_until=0 WHERE id=?", (job,))
+    monkeypatch.setattr(stories, "save_draft", original_save)
     asyncio.run(jobs.run_one(app))
     replay = first.post("/api/v1/story-generations", headers=headers, json=spec)
     assert replay.status_code == 200, replay.text

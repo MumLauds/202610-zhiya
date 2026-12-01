@@ -242,7 +242,8 @@ CREATE TABLE IF NOT EXISTS workshop_generation_jobs (
     completion_tokens INTEGER CHECK (completion_tokens BETWEEN 0 AND 1000000),
     lease TEXT,
     lease_until INTEGER NOT NULL DEFAULT 0,
-    dispatched INTEGER NOT NULL DEFAULT 0 CHECK (dispatched IN (0,1))
+    dispatched INTEGER NOT NULL DEFAULT 0 CHECK (dispatched IN (0,1)),
+    finalize_retries INTEGER NOT NULL DEFAULT 0 CHECK (finalize_retries IN (0,1))
 ) STRICT;
 CREATE INDEX IF NOT EXISTS idx_workshop_jobs_ready ON workshop_generation_jobs(lease_until, id) WHERE phase <> 'DONE';
 

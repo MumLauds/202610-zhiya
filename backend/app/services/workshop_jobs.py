@@ -132,6 +132,13 @@ def finalize(db, row, request, spec, source, carried):
         response = stories.save_draft(db, request, spec, row["owner_account_id"], source, carried, row["total_pages"],
                                       row["decision_page"], draft, images, millis(), illustration)
     except stories.MediaDependencyError:
+        if not row["finalize_retries"]:
+            # Only the local transaction is retried; text and charged image checkpoints survive.
+            db.execute("ROLLBACK TO workshop_draft")
+            db.execute("RELEASE workshop_draft")
+            db.execute("""UPDATE workshop_generation_jobs SET lease=NULL,lease_until=?,finalize_retries=1
+                          WHERE id=?""", (millis() + 1000, row["id"]))
+            return
         response = error(request, 503, "DEPENDENCY_UNAVAILABLE", "绘本媒体暂不可用")
     if response.status_code != 201:
         db.execute("ROLLBACK TO workshop_draft")
