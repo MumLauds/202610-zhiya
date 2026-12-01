@@ -206,7 +206,7 @@ h1, h2, h3, p { margin-top: 0; }
 .reader-content { display: grid; gap: 18px; padding: 18px; }
 .page-card { overflow: hidden; border: 1px solid var(--line); border-radius: 28px; background: #fff; }
 .page-visual { position: relative; overflow: hidden; background: #e8eee4; }
-.page-visual img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.page-visual img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; }
 .page-scene { position: absolute; left: 14px; bottom: 14px; padding: .38rem .65rem; color: #fff; background: rgba(26, 48, 34, .72); border-radius: 999px; backdrop-filter: blur(8px); font-size: .7rem; }
 .page-reading { padding: 20px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; }
@@ -229,7 +229,7 @@ h1, h2, h3, p { margin-top: 0; }
 .audio-foot { display: flex; justify-content: space-between; gap: .6rem; color: var(--ink-soft); font-size: .66rem; }
 .simulation-note { margin: .45rem 0 0; color: #8b7354; font-size: .64rem; line-height: 1.5; }
 
-.interaction-card { padding: 20px; background: #f1f6ed; border: 1px solid rgba(47, 106, 74, .12); border-radius: 26px; }
+.interaction-card { min-width: 0; padding: 20px; background: #fffaf0; border: 1px solid #e4d5bc; border-radius: 22px; }
 .interaction-card h2 { margin-bottom: 0; font-size: 1.35rem; }
 .agent-answer { margin-top: 1rem; padding: 1rem; background: rgba(255, 255, 255, .72); border-radius: 18px; }
 .answer-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .7rem; }

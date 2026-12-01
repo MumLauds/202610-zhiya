@@ -58,6 +58,19 @@ afterEach(() => {
   wrapper = undefined
 })
 
+it('reaches growth through the four main entries and six account sections', async () => {
+  await open('home')
+  const top = wrapper.findAll('.top-nav button')
+  expect(top.map(button => button.text())).toEqual(['首页', '绘本馆', '创作工坊', '个人中心'])
+  await top[3].trigger('click')
+  await vi.waitFor(() => expect(wrapper.get('.account-nav .active').text()).toBe('个人中心首页'))
+  const sections = wrapper.findAll('.account-nav button')
+  expect(sections.map(button => button.text())).toEqual(['个人中心首页', '个人资料', '儿童档案', '我的书架', '成长记录', '阅读计划'])
+  await sections[4].trigger('click')
+  await vi.waitFor(() => expect(wrapper.get('.family-growth-history h2').text()).toBe('阅读足迹'))
+  expect(location.hash).toBe('#account/growth')
+})
+
 it('opens cold-start growth history before the saved bookshelf selection is restored', async () => {
   const releaseFirstPage = holdBookshelfPage(1)
   listReadingSessions.mockResolvedValue([historyRow(11, [1])])
@@ -65,10 +78,11 @@ it('opens cold-start growth history before the saved bookshelf selection is rest
 
   expect(listStorybooks.mock.calls.map(([query]) => query.page)).toEqual([1])
   expect(wrapper.get('.top-nav [aria-current="page"]').text()).toBe('个人中心')
-  const growthNav = wrapper.findAll('.top-nav button').find(button => button.text() === '成长记录')
+  expect(wrapper.get('.top-nav').text()).not.toContain('成长记录')
+  const growthNav = wrapper.findAll('.account-nav button').find(button => button.text() === '成长记录')
   await growthNav.trigger('click')
   await flushPromises()
-  expect(wrapper.get('.recent-item').text()).toContain('阅读记录 #11')
+  expect(wrapper.get('.family-history-table tbody tr').text()).toContain('#11')
   expect(listReadingSessions).toHaveBeenCalledTimes(1)
 
   releaseFirstPage()
@@ -83,7 +97,7 @@ it('opens the saved summary from a finished history row', async () => {
   getReadingSession.mockResolvedValue({ session: finished, events: [], report: { status: 'READY', summary: '今天读了第一页' } })
   listStorybooks.mockResolvedValue([book])
   await open('account/growth')
-  await wrapper.get('.recent-item button.secondary').trigger('click')
+  await wrapper.get('.family-history-table tbody button.secondary').trigger('click')
   await vi.waitFor(() => expect(wrapper.text()).toContain('今天读了第一页'))
   expect(getReadingSession).toHaveBeenCalledWith(11)
   expect(createReadingSession).not.toHaveBeenCalled()
@@ -1008,8 +1022,8 @@ it('loads growth history after reaching it while login is pending', async () => 
     await flushPromises()
     expect(location.hash).toBe('#account/growth')
     expect(listReadingSessions).toHaveBeenCalledOnce()
-    const row = wrapper.get('.recent-item')
-    expect(row.text()).toContain('阅读记录 #55')
+    const row = wrapper.get('.family-history-table tbody tr')
+    expect(row.text()).toContain('#55')
     expect(row.get('button.secondary').text()).toContain('查看小结')
   } finally {
     vi.unstubAllEnvs()
@@ -1085,7 +1099,7 @@ it('replaces an open guardian dialog and its history when a different parent sig
   listProfiles.mockResolvedValueOnce([{ childProfileId: 7, nickname: '小芽' }])
   listReadingSessions.mockResolvedValueOnce([historyRow(11, [1])])
   await open('account/growth')
-  await wrapper.get('.recent-item button.danger').trigger('click')
+  await wrapper.get('.family-history-table tbody button.danger').trigger('click')
   expect(wrapper.get('[role="dialog"]').text()).toContain('阅读记录 #11')
 
   let finishProfiles
@@ -1094,22 +1108,23 @@ it('replaces an open guardian dialog and its history when a different parent sig
   window.dispatchEvent(new StorageEvent('storage', { key: 'zhiya.account', storageArea: localStorage }))
   await flushPromises()
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-  expect(wrapper.find('.recent-item').exists()).toBe(false)
+  expect(wrapper.find('.family-history-table tbody tr').exists()).toBe(false)
   expect(wrapper.text()).not.toContain('小芽')
   listStorybooks.mockResolvedValueOnce([{ ...book, storyVersionId: 99, title: '小禾的绘本' }])
   listReadingSessions.mockResolvedValueOnce([{ ...historyRow(22, [1, 2]), storyVersionId: 99 }])
   finishProfiles([{ childProfileId: 8, nickname: '小禾' }])
   await flushPromises()
   expect(wrapper.get('.account-person').text()).toContain('parent-b')
-  expect(wrapper.get('.recent-item').text()).toContain('小禾的绘本')
-  expect(wrapper.get('.recent-item').text()).toContain('阅读记录 #22')
-  expect(wrapper.text()).not.toContain('阅读记录 #11')
+  const rows = wrapper.get('.family-history-table tbody')
+  expect(rows.text()).toContain('小禾的绘本')
+  expect(rows.text()).toContain('#22')
+  expect(rows.text()).not.toContain('#11')
   expect(deleteReadingSession).not.toHaveBeenCalled()
 })
 
 const deletionCases = [
   { kind: 'profile', section: 'children', row: '.child-card', items: [{ childProfileId: 7 }, { childProfileId: 8 }], read: listProfiles, remove: deleteProfile },
-  { kind: 'session', section: 'growth', row: '.recent-item', items: [historyRow(11, [1]), historyRow(12, [1, 2])], read: listReadingSessions, remove: deleteReadingSession },
+  { kind: 'session', section: 'growth', row: '.family-history-table tbody tr', items: [historyRow(11, [1]), historyRow(12, [1, 2])], read: listReadingSessions, remove: deleteReadingSession },
 ]
 
 it.each(deletionCases)('reconciles a lost reply or a 404 for a $kind deletion', async ({ section, row, items, read, remove }) => {
@@ -1256,7 +1271,7 @@ it('keeps an unlisted deletion actionable after a reload until the owner explici
   deleteReadingSession.mockRejectedValueOnce(uncertainDelete())
   getDeletionStatus.mockResolvedValue(true)
   await open('account/growth')
-  await wrapper.get('.recent-item button.danger').trigger('click')
+  await wrapper.get('.family-history-table tbody button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
   await flushPromises()
   expect(wrapper.get('[role="dialog"]').text()).toContain('仍保存在当前账号')
@@ -1282,7 +1297,7 @@ it('finishes on an authoritative DELETE 404 even if the history refresh fails', 
   listReadingSessions.mockResolvedValueOnce([historyRow(11, [1])]).mockRejectedValueOnce(offline())
   deleteReadingSession.mockRejectedValueOnce(missing())
   await open('account/growth')
-  await wrapper.get('.recent-item button.danger').trigger('click')
+  await wrapper.get('.family-history-table tbody button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
   await flushPromises()
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
@@ -1305,7 +1320,7 @@ it.each([undefined, 'unavailable'])('retains an unlisted deletion if the status 
   if (result === 'unavailable') getDeletionStatus.mockRejectedValueOnce(offline())
   else getDeletionStatus.mockResolvedValueOnce(result)
   await open('account/growth')
-  await wrapper.get('.recent-item button.danger').trigger('click')
+  await wrapper.get('.family-history-table tbody button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
   await flushPromises()
   expect(wrapper.find('[role="dialog"] button.danger').exists()).toBe(false)
@@ -1322,7 +1337,7 @@ it.each([
   listProfiles.mockResolvedValueOnce(profiles).mockResolvedValue([profiles[1]])
   if (reply === 'unknown') deleteProfile.mockRejectedValueOnce(uncertainDelete())
   await open('account/children')
-  const editingCard = wrapper.findAll('.child-card').find(card => card.text().includes('档案 #' + editedId))
+  const editingCard = wrapper.findAll('.child-card').find(card => card.text().includes('档案编号 · #' + editedId))
   await editingCard.findAll('button').find(button => button.text() === '编辑档案').trigger('click')
   await wrapper.get('form.profile-form input').setValue('未保存的草稿')
   await wrapper.get('.child-card button.danger').trigger('click')

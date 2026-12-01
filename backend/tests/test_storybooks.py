@@ -13,7 +13,7 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.v1.auth import _login_attempts
+from app.api.v1.auth import _login_attempts, iso_utc
 from app.main import app
 
 SCHEMA = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
@@ -167,7 +167,11 @@ def test_reading_session_create_recovery_and_isolation(bookshelf):
         "events": [], "report": None}
     assert second.get(f"/api/v1/reading-sessions/{session_id}").status_code == 404
     assert second.get("/api/v1/reading-sessions").json()["data"]["items"] == []
-    assert first.get("/api/v1/reading-sessions").json()["data"]["items"] == [session]
+    with closing(sqlite3.connect(path)) as db:
+        created_at, = db.execute("SELECT created_at FROM reading_sessions WHERE id = ?", (session_id,)).fetchone()
+    assert first.get("/api/v1/reading-sessions").json()["data"]["items"] == [
+        {**session, "createdAt": iso_utc(created_at), "startedAt": None, "endedAt": None}
+    ]
     assert first.get("/api/v1/reading-sessions", params={"pageSize": 51}).status_code == 422
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE story_versions SET status = 'WITHDRAWN' WHERE id = 11")

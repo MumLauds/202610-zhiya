@@ -14,7 +14,6 @@ const readerItems = [
   { label: '首页', path: 'home', icon: '/assets/figma-prototype/icon-house.svg' },
   { label: '绘本馆', path: 'library', icon: '/assets/figma-prototype/icon-bookmark.svg' },
   { label: '创作工坊', path: 'workshop', icon: '/assets/figma-prototype/icon-spark.svg' },
-  { label: '成长记录', path: 'account/growth', icon: '/assets/figma-prototype/icon-clock.svg' },
   { label: '个人中心', path: 'account/overview', icon: '/assets/figma-prototype/icon-users.svg' },
 ]
 const items = computed(() => props.auth.role === 'ADMIN'

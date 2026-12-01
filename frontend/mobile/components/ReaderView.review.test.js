@@ -18,6 +18,7 @@ const inProgress = {
   readingSessionId: 42,
   storyVersionId: book.storyVersionId,
   status: 'IN_PROGRESS',
+  mode: 'PARENT_CHILD',
   currentPage: 1,
   revision: 1,
   visitedPageNumbers: [1],
@@ -79,7 +80,7 @@ async function openReader({
 }
 
 async function clickButton(label) {
-  const button = wrapper.findAll('button').find((candidate) => candidate.text() === label)
+  const button = wrapper.findAll('button').find((candidate) => (candidate.attributes('aria-label') || candidate.text()) === label)
   expect(button, `missing button: ${label}`).toBeDefined()
   await button.trigger('click')
   await flushPromises()
@@ -143,9 +144,9 @@ describe('ReaderView session recovery and interaction', () => {
         interactionEventId: 15, revision: 3, outputText: '一起看看书页吧。', status: 'FALLBACK', strategyType: 'NO_KNOWLEDGE_FALLBACK',
       } }) },
     })
-    await clickButton('提出本页问题')
+    await clickButton('问问芽芽')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('它在做什么？')
+    await wrapper.get('[role="dialog"] textarea').setValue('它在做什么？')
     expect(api.submitQuestion).not.toHaveBeenCalled()
     await clickButton('确认提问')
     expect(api.submitQuestion).toHaveBeenCalledWith(42, expect.objectContaining({
@@ -162,7 +163,7 @@ describe('ReaderView session recovery and interaction', () => {
       status: 'GENERATED', strategyType: 'CONCRETE_RECALL' }
     const api = await openReader({
       snapshot: { ...questionedPageOne, mode: 'PARENT_CHILD', revision: 3 },
-      events: [savedQuestion(1, 2), oldAnswer],
+      events: [{ eventType: 'STARTED', pageNumber: 1, interactionEventId: 21 }, savedQuestion(1, 2), oldAnswer],
       readerBook: { ...book, branches: [{ branchId: 7, fromPageNumber: 2, nextPageNumber: 1,
         choiceLabel: '回到第一页', reviewStatus: 'APPROVED' }] },
       sessionApi: {
@@ -184,13 +185,47 @@ describe('ReaderView session recovery and interaction', () => {
     expect(wrapper.text()).not.toContain(oldAnswer.outputText)
     expect(wrapper.text()).not.toContain('播放芽芽的回答')
 
-    await clickButton('提出本页问题')
+    await clickButton('问问芽芽')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('小兔现在在哪里？')
+    await wrapper.get('[role="dialog"] textarea').setValue('小兔现在在哪里？')
     await clickButton('确认提问')
     expect(api.submitQuestion).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain(newAnswer.outputText)
     expect(wrapper.text()).toContain('播放芽芽的回答')
+
+    await clickButton('上一页')
+    expect(wrapper.get('.page-scene').text()).toBe('第二页')
+    expect(wrapper.find('.reader-conversation li').exists()).toBe(false)
+    await clickButton('上一页')
+    expect(wrapper.get('.reader-conversation').text()).toContain(oldAnswer.outputText)
+    expect(wrapper.text()).not.toContain(newAnswer.outputText)
+    expect(wrapper.find('.mobile-reader-composer').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('播放芽芽的回答')
+    await clickButton('下一页 →')
+    await clickButton('下一页 →')
+    expect(wrapper.get('.reader-conversation').text()).toContain(newAnswer.outputText)
+    expect(wrapper.text()).not.toContain(oldAnswer.outputText)
+    expect(api.addEvent).toHaveBeenCalledTimes(1)
+    expect(api.chooseBranch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the inline draft when the voice dialog is cancelled and clears it after sending', async () => {
+    const api = await openReader({ sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: {
+      interactionEventId: 23, revision: 2, replyText: '我们一起看看。',
+    } }) } })
+    const draft = wrapper.get('.mobile-reader-composer textarea')
+    await draft.setValue('我看到了小熊。')
+    await clickButton('录音或编辑回答')
+    const dialogText = wrapper.get('[role="dialog"] textarea')
+    expect(dialogText.element.value).toBe('我看到了小熊。')
+    await dialogText.setValue('还没有确认的修改')
+    await clickButton('关闭')
+    expect(draft.element.value).toBe('我看到了小熊。')
+    expect(api.addEvent).not.toHaveBeenCalled()
+    await wrapper.get('.mobile-reader-composer').trigger('submit')
+    await flushPromises()
+    expect(api.addEvent).toHaveBeenCalledExactlyOnceWith(42, expect.objectContaining({ inputText: '我看到了小熊。' }))
+    expect(draft.element.value).toBe('')
   })
 
   it('directs an unknown create outcome to growth records without a retry button', async () => {
@@ -293,7 +328,7 @@ describe('ReaderView session recovery and interaction', () => {
       .mockResolvedValue({ data: { audioUrl: '/page-three.mp3' } })
     await openReader({
       snapshot: questionedPageOne, events: [savedQuestion(1, 2)], voiceApi: { synthesizePage },
-      sessionApi: { addEvent: vi.fn().mockResolvedValueOnce({ data: { revision: 3 } })
+      sessionApi: { addEvent: vi.fn().mockResolvedValueOnce({ data: { interactionEventId: 23, revision: 3 } })
         .mockResolvedValueOnce({ data: { revision: 5 } }) },
     })
     expect(synthesizePage).not.toHaveBeenCalled()
@@ -359,7 +394,7 @@ describe('ReaderView session recovery and interaction', () => {
       .mockResolvedValueOnce({ data: { ...initialQuestion, revision: 4, outputText: '还看到什么？', answerOptions: ['风声', '雨声'] } })
     const api = await openReader({
       snapshot: { ...inProgress, mode: 'CHILD_SOLO' },
-      sessionApi: { submitGuidance, addEvent: vi.fn().mockResolvedValue({ data: { revision: 3 } }) },
+      sessionApi: { submitGuidance, addEvent: vi.fn().mockResolvedValue({ data: { interactionEventId: 23, revision: 3 } }) },
     })
     expect(wrapper.text()).not.toContain('孩子回答')
     await clickButton('不知道')
@@ -411,11 +446,12 @@ describe('ReaderView session recovery and interaction', () => {
 
   it('sends confirmed manual text as a page-scoped ANSWER event', async () => {
     const api = await openReader({
-      sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: { revision: 3 } }) },
+      sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: { interactionEventId: 23, revision: 3 } }) },
     })
-    await clickButton('孩子回答')
+    await clickButton('请芽芽起个头')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue(' 小兔子 ')
+    await wrapper.get('[role="dialog"] textarea').setValue(' 小兔子 ')
     await clickButton('确认回答')
 
     expect(api.addEvent).toHaveBeenCalledTimes(1)
@@ -428,7 +464,7 @@ describe('ReaderView session recovery and interaction', () => {
         clientEventId: expect.any(String),
       }),
     ])
-    expect(wrapper.get('.answer-confirmation').text()).toContain('小兔子')
+    expect(wrapper.get('.reader-conversation-child p').text()).toContain('小兔子')
   })
 
   it('synthesizes and plays the first answer audio from a current result', async () => {
@@ -441,6 +477,7 @@ describe('ReaderView session recovery and interaction', () => {
     })
     const synthesizeInteraction = vi.fn().mockResolvedValue({ data: { audioUrl: '/answer.mp3' } })
     await openReader({ voiceApi: { synthesizeInteraction } })
+    await clickButton('请芽芽起个头')
 
     await clickButton('播放回答音频')
     expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith({ interactionEventId: 22, signal: expect.any(AbortSignal) })
@@ -513,23 +550,24 @@ describe('ReaderView session recovery and interaction', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({
         error: { code: 'DEPENDENCY_UNAVAILABLE', message: '暂时无法保存回答', retryable: false },
       }), { status: 503 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { revision: 3 } }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { interactionEventId: 23, revision: 3 } }), { status: 201 }))
     vi.stubGlobal('fetch', fetch)
     const api = new ReadingSessionsApi()
     const addEvent = vi.fn(api.addEvent.bind(api))
     await openReader({ sessionApi: { addEvent } })
-    await clickButton('孩子回答')
+    await clickButton('请芽芽起个头')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('小兔子在树下')
+    await wrapper.get('[role="dialog"] textarea').setValue('小兔子在树下')
     await clickButton('确认回答')
 
     expect(wrapper.get('[role="dialog"]').text()).toContain('暂时无法保存回答')
-    expect(wrapper.get('textarea').element.value).toBe('小兔子在树下')
+    expect(wrapper.get('[role="dialog"] textarea').element.value).toBe('小兔子在树下')
     expect(addEvent).toHaveBeenCalledTimes(1)
     await clickButton('确认回答')
 
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    expect(wrapper.get('.answer-confirmation').text()).toContain('小兔子在树下')
+    expect(wrapper.get('.reader-conversation-child p').text()).toContain('小兔子在树下')
     expect(addEvent).toHaveBeenCalledTimes(2)
     expect(addEvent.mock.calls.map(([, payload]) => payload.inputText)).toEqual(['小兔子在树下', '小兔子在树下'])
   })
@@ -540,6 +578,7 @@ describe('ReaderView session recovery and interaction', () => {
       .mockResolvedValueOnce({ data: initialQuestion })
     const get = vi.fn().mockResolvedValue({ data: { session: inProgress, events: [], report: null } })
     await openReader({ sessionApi: { submitGuidance, get } })
+    await clickButton('请芽芽起个头')
     expect(submitGuidance).toHaveBeenCalledTimes(1)
     await clickButton('重新核对进度')
 
@@ -548,7 +587,7 @@ describe('ReaderView session recovery and interaction', () => {
     expect(submitGuidance.mock.calls[0][1].clientEventId).toEqual(expect.any(String))
     expect(submitGuidance.mock.calls[1].slice(0, 2)).toEqual(submitGuidance.mock.calls[0].slice(0, 2))
     expect(wrapper.text()).toContain(initialQuestion.outputText)
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(submitGuidance).toHaveBeenCalledTimes(2)
   })
@@ -562,7 +601,7 @@ describe('ReaderView session recovery and interaction', () => {
 
     expect(wrapper.text()).toContain(initialQuestion.outputText)
     expect(wrapper.text()).not.toContain('上一页的问题')
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(api.submitGuidance).not.toHaveBeenCalled()
   })
@@ -575,6 +614,7 @@ describe('ReaderView session recovery and interaction', () => {
     const api = new ReadingSessionsApi()
     const get = vi.fn().mockResolvedValue({ data: { session: inProgress, events: [], report: null } })
     await openReader({ sessionApi: { get, submitGuidance: api.submitGuidance.bind(api) } })
+    await clickButton('请芽芽起个头')
 
     expect(get).toHaveBeenCalledExactlyOnceWith(42, expect.any(Object))
     expect(wrapper.text()).not.toContain('重新核对进度')
@@ -586,20 +626,21 @@ describe('ReaderView session recovery and interaction', () => {
   it('PR41 followup gateway answer recovers the original text by replaying the same event key', async () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(new Response('<h1>Gateway Timeout</h1>', { status: 504 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { revision: 3 } }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { interactionEventId: 23, revision: 3 } }), { status: 201 }))
     vi.stubGlobal('fetch', fetch)
     const api = new ReadingSessionsApi()
     const get = vi.fn().mockResolvedValue({
       data: { session: { ...inProgress, revision: 2 }, events: [], report: null },
     })
     await openReader({ sessionApi: { get, addEvent: api.addEvent.bind(api) } })
-    await clickButton('孩子回答')
+    await clickButton('请芽芽起个头')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('小兔子在草地上')
+    await wrapper.get('[role="dialog"] textarea').setValue('小兔子在草地上')
     await clickButton('确认回答')
 
     expect(fetch).toHaveBeenCalledTimes(1)
-    expect(wrapper.find('.answer-confirmation').exists()).toBe(false)
+    expect(wrapper.find('.reader-conversation-child').exists()).toBe(false)
     await clickButton('重新核对进度')
 
     expect(get).toHaveBeenCalledTimes(2)
@@ -611,7 +652,7 @@ describe('ReaderView session recovery and interaction', () => {
     })
     expect(fetch.mock.calls.map(([path]) => path)).toEqual(Array(2).fill('/api/v1/reading-sessions/42/events'))
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(firstBody)
-    expect(wrapper.get('.answer-confirmation').text()).toContain('小兔子在草地上')
+    expect(wrapper.get('.reader-conversation-child p').text()).toContain('小兔子在草地上')
     expect(wrapper.text()).not.toContain('重新核对进度')
   })
 
@@ -649,13 +690,14 @@ describe('ReaderView session recovery and interaction', () => {
     vi.stubGlobal('fetch', fetch)
     const api = new ReadingSessionsApi()
     await openReader({ sessionApi: { get: api.get.bind(api), addEvent: api.addEvent.bind(api) } })
-    await clickButton('孩子回答')
+    await clickButton('请芽芽起个头')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue(text)
+    await wrapper.get('[role="dialog"] textarea').setValue(text)
     await clickButton('确认回答')
 
     expect(posts).toHaveLength(1)
-    expect(wrapper.find('.answer-confirmation').exists()).toBe(false)
+    expect(wrapper.find('.reader-conversation-child').exists()).toBe(false)
     await clickButton('重新核对进度')
 
     expect(committed.size).toBe(1)
@@ -669,18 +711,20 @@ describe('ReaderView session recovery and interaction', () => {
     expect(wrapper.get('.page-scene').text()).toBe(currentPage === 1 ? '第一页' : '第二页')
     expect(wrapper.text()).not.toContain('重新核对进度')
     if (currentPage === 1) {
-      expect(wrapper.get('.answer-confirmation').text()).toContain(text)
-      await clickButton('孩子回答')
+      expect(wrapper.get('.reader-conversation-child p').text()).toContain(text)
+      await clickButton('录音或编辑回答')
       await clickButton('改用文字输入')
-      expect(wrapper.get('textarea').element.value).toBe('')
+      expect(wrapper.get('[role="dialog"] textarea').element.value).toBe('')
     } else {
-      expect(wrapper.find('.answer-confirmation').exists()).toBe(false)
+      expect(wrapper.find('.reader-conversation-child').exists()).toBe(false)
     }
   })
 
   it('PR41 final recovery reuses a newly generated question after revisiting a read page', async () => {
     const submitGuidance = vi.fn().mockResolvedValue({ data: { ...initialQuestion, revision: 3 } })
     const api = await openReader({ snapshot: pageTwo, sessionApi: { submitGuidance } })
+    expect(api.submitGuidance).not.toHaveBeenCalled()
+    await clickButton('请芽芽起个头')
     expect(wrapper.text()).toContain(initialQuestion.outputText)
 
     await clickButton('上一页')
@@ -690,7 +734,7 @@ describe('ReaderView session recovery and interaction', () => {
     expect(wrapper.get('.page-scene').text()).toBe('第二页')
     expect(wrapper.text()).toContain(initialQuestion.outputText)
 
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(submitGuidance).toHaveBeenCalledExactlyOnceWith(42, expect.objectContaining({
       pageNumber: 2, feedback: 'INITIAL', expectedRevision: 2,
@@ -709,8 +753,8 @@ describe('guardian answer follow-ups', () => {
 
   function expectFollowup() {
     const card = wrapper.get('section[aria-labelledby="interaction-title"]')
-    expect(card.findAll('.answer-confirmation, .agent-text').map(item => item.text())).toEqual([
-      '上一轮回答：雨伞', '芽芽：' + replyText, '芽芽追问：' + followupQuestion,
+    expect(card.findAll('.reader-conversation li p').map(item => item.text())).toEqual([
+      question.outputText, '雨伞', receipt.replyText,
     ])
     expect(wrapper.text().split(followupQuestion)).toHaveLength(2)
   }
@@ -720,12 +764,12 @@ describe('guardian answer follow-ups', () => {
       snapshot: parent, events: [question],
       sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: receipt }) },
     })
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('雨伞')
+    await wrapper.get('[role="dialog"] textarea').setValue('雨伞')
     await clickButton('确认回答')
     expectFollowup()
-    expect(wrapper.text()).not.toContain(question.outputText)
+    expect(wrapper.text()).toContain(question.outputText)
     expect(api.addEvent).toHaveBeenCalledTimes(1)
   })
 
@@ -734,9 +778,9 @@ describe('guardian answer follow-ups', () => {
     const response = new Promise(done => { resolve = done })
     const addEvent = vi.fn().mockReturnValue(response)
     await openReader({ snapshot: parent, events: [question], sessionApi: { addEvent } })
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('雨伞')
+    await wrapper.get('[role="dialog"] textarea').setValue('雨伞')
     await clickButton('确认回答')
 
     const dialog = wrapper.get('[role="dialog"]')
@@ -758,9 +802,9 @@ describe('guardian answer follow-ups', () => {
         agentReceipt: { version: '2.0', decision: 'FALLBACK', reason: 'API_TIMEOUT' } } })
       .mockResolvedValueOnce({ data: { ...receipt, interactionEventId: 24, revision: 4 } })
     await openReader({ snapshot: parent, events: [question], sessionApi: { addEvent } })
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('我想让雨伞飞起来。')
+    await wrapper.get('[role="dialog"] textarea').setValue('我想让雨伞飞起来。')
     await clickButton('确认回答')
     expect(wrapper.text()).toContain('芽芽这次想得有点久')
     expect(addEvent).toHaveBeenCalledTimes(1)
@@ -783,9 +827,9 @@ describe('guardian answer follow-ups', () => {
       .mockResolvedValueOnce({ data: { ...receipt, interactionEventId: 24, revision: 4 } })
     await openReader({ snapshot: parent, events: [question], sessionApi: { [ask ? 'submitQuestion' : 'addEvent']: write,
       get: vi.fn().mockResolvedValue({ data: { session: { ...parent, revision: 3 }, events: [question, { ...timeout, eventType: kind, pageNumber: 1 }] } }) } })
-    await clickButton(ask ? '提出本页问题' : '孩子回答')
+    await clickButton(ask ? '问问芽芽' : '录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('雨伞')
+    await wrapper.get('[role="dialog"] textarea').setValue('雨伞')
     await clickButton(ask ? '确认提问' : '确认回答')
     expect(wrapper.findAll('button').map(b => b.text())).not.toContain('再试一次')
     await clickButton('重新核对进度')
@@ -833,17 +877,16 @@ describe('guardian answer follow-ups', () => {
     const priorEvents = [question, answer, secondAnswer]
     await openReader({ snapshot: { ...parent, revision: 4 }, events: priorEvents,
       sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: fallbackReceipt }) } })
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue(noFollowup.inputText)
+    await wrapper.get('[role="dialog"] textarea').setValue(noFollowup.inputText)
     await clickButton('确认回答')
 
     function expectRetainedQuestion() {
       const card = wrapper.get('section[aria-labelledby="interaction-title"]')
-      expect(card.text()).not.toContain(question.outputText)
-      expect(card.text()).not.toContain(followupQuestion)
-      expect(card.findAll('.agent-text, .answer-confirmation').map(item => item.text())).toEqual([
-        secondFollowup, '家长确认文本：' + noFollowup.inputText, '芽芽：' + fallbackReceipt.replyText,
+      expect(card.findAll('.reader-conversation li p').map(item => item.text())).toEqual([
+        question.outputText, answer.inputText, answer.replyText, secondAnswer.inputText,
+        secondAnswer.replyText, noFollowup.inputText, fallbackReceipt.replyText,
       ])
     }
 
@@ -864,10 +907,10 @@ describe('guardian answer follow-ups', () => {
     expectRetainedQuestion()
     await clickButton('已听懂')
     const card = wrapper.get('section[aria-labelledby="interaction-title"]')
-    expect(card.get('.agent-text').text()).toBe(nextPromptReceipt.outputText)
-    expect(card.text()).not.toContain(followupQuestion)
-    expect(card.text()).not.toContain(secondFollowup)
-    expect(card.get('.answer-confirmation').text()).toBe('上一轮回答：' + noFollowup.inputText)
+    expect(card.findAll('.reader-conversation li p').at(-1).text()).toBe(nextPromptReceipt.outputText)
+    expect(card.text()).toContain(followupQuestion)
+    expect(card.text()).toContain(secondFollowup)
+    expect(card.findAll('.reader-conversation-child p').at(-1).text()).toBe(noFollowup.inputText)
   })
 
   it('keeps a blank settled initial receipt without generating another prompt', async () => {
@@ -884,7 +927,7 @@ describe('guardian answer follow-ups', () => {
         interactionEventId: 23, revision: 3, status: 'FALLBACK', strategyType: 'CONTEXT_QUESTION', outputText: '',
       } }) } })
     await clickButton('已听懂')
-    expect(wrapper.get('.agent-text').text()).toBe(question.outputText)
+    expect(wrapper.get('.reader-conversation li p').text()).toBe(question.outputText)
     expect(api.submitGuidance).toHaveBeenCalledTimes(1)
   })
 
@@ -907,9 +950,9 @@ describe('guardian answer follow-ups', () => {
     const api = await openReader({ snapshot: parent, events: [question],
       sessionApi: { get: live.get.bind(live), addEvent: live.addEvent.bind(live) } })
 
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue('雨伞')
+    await wrapper.get('[role="dialog"] textarea').setValue('雨伞')
     await clickButton('确认回答')
 
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
@@ -923,9 +966,9 @@ describe('guardian answer follow-ups', () => {
     expect(JSON.parse(fetch.mock.calls[3][1].body)).toEqual(JSON.parse(fetch.mock.calls[0][1].body))
     expectFollowup()
     expect(api.submitGuidance).not.toHaveBeenCalled()
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    expect(wrapper.get('textarea').element.value).toBe('')
+    expect(wrapper.get('[role="dialog"] textarea').element.value).toBe('')
   })
 
   it('does not render a prior visit follow-up when a branch revisits the same page', async () => {
@@ -938,8 +981,10 @@ describe('guardian answer follow-ups', () => {
       ],
       sessionApi: { submitGuidance: vi.fn().mockResolvedValue({ data: newPrompt }) },
     })
-    expect(wrapper.get('.agent-text').text()).toBe(newPrompt.outputText)
-    expect(wrapper.find('.guardian-answer-reply').exists()).toBe(false)
+    expect(api.submitGuidance).not.toHaveBeenCalled()
+    await clickButton('请芽芽起个头')
+    expect(wrapper.get('.reader-conversation li p').text()).toBe(newPrompt.outputText)
+    expect(wrapper.find('.reader-conversation-child').exists()).toBe(false)
     expect(wrapper.text()).not.toContain(followupQuestion)
     expect(api.submitGuidance).toHaveBeenCalledTimes(1)
   })
@@ -953,18 +998,17 @@ describe('guardian short-answer acknowledgement', () => {
   const answer = { ...receipt, eventType: 'ANSWER', pageNumber: 1, inputText: text }
 
   async function submitTypedShortAnswer() {
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('改用文字输入')
-    await wrapper.get('textarea').setValue(text)
+    await wrapper.get('[role="dialog"] textarea').setValue(text)
     await clickButton('确认回答')
   }
 
   function expectAcknowledgement() {
     const card = wrapper.get('section[aria-labelledby="interaction-title"]')
-    expect(card.get('.agent-text').text()).toBe(question.outputText)
-    expect(card.get('.answer-confirmation:not(.guardian-answer-reply)').text()).toBe('家长确认文本：' + text)
-    expect(card.get('[role="status"] .guardian-answer-reply').text()).toBe('芽芽：' + receipt.replyText)
-    expect(wrapper.findAll('.guardian-answer-reply')).toHaveLength(1)
+    expect(card.findAll('.reader-conversation li p').map(item => item.text())).toEqual([
+      question.outputText, text, receipt.replyText,
+    ])
     expect(card.text()).not.toContain('芽芽追问')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   }
@@ -1012,12 +1056,12 @@ describe('guardian short-answer acknowledgement', () => {
       events: [question, answer, { interactionEventId: 24, eventType: 'PAGE_CHANGED', pageNumber: 2 },
         ...branchEvents, nextQuestion],
     })
-    expect(wrapper.get('.agent-text').text()).toBe(nextQuestion.outputText)
-    expect(wrapper.find('.guardian-answer-reply').exists()).toBe(false)
+    expect(wrapper.get('.reader-conversation li p').text()).toBe(nextQuestion.outputText)
+    expect(wrapper.find('.reader-conversation-child').exists()).toBe(false)
     resolveAnswer({ data: receipt })
     await flushPromises()
-    expect(wrapper.get('.agent-text').text()).toBe(nextQuestion.outputText)
-    expect(wrapper.find('.guardian-answer-reply').exists()).toBe(false)
+    expect(wrapper.get('.reader-conversation li p').text()).toBe(nextQuestion.outputText)
+    expect(wrapper.find('.reader-conversation-child').exists()).toBe(false)
     expect(wrapper.text()).not.toContain(text)
     expect(api.addEvent).toHaveBeenCalledTimes(1)
     expect(restored.addEvent).not.toHaveBeenCalled()
@@ -1045,7 +1089,7 @@ describe('guardian short-answer acknowledgement', () => {
     const transcribe = vi.fn().mockResolvedValue({ data: { text, reliable: false } })
     const api = await openReader({ snapshot: parent, events: [question], voiceApi: { transcribe },
       sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: receipt }) } })
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('开始录音')
     await wrapper.get('.record-button').trigger('click')
     await clickButton('提交转写')
@@ -1053,10 +1097,10 @@ describe('guardian short-answer acknowledgement', () => {
       file: expect.any(Blob), readingSessionId: 42, pageNumber: 1, revision: 2,
     }))
     expect(track.stop).toHaveBeenCalledOnce()
-    expect(wrapper.get('textarea').element.value).toBe(text)
+    expect(wrapper.get('[role="dialog"] textarea').element.value).toBe(text)
     expect(wrapper.get('.warning-note').text()).toContain('请家长仔细核对')
     expect(api.addEvent).not.toHaveBeenCalled()
-    expect(wrapper.find('.guardian-answer-reply').exists()).toBe(false)
+    expect(wrapper.find('.reader-conversation-child').exists()).toBe(false)
 
     await clickButton('确认回答')
     expect(api.addEvent).toHaveBeenCalledExactlyOnceWith(42, expect.objectContaining({

@@ -1,4 +1,4 @@
-import { isYayaTimeout, mergeReadingReceipt } from '../../src/data/readingQuestions.js'
+import { mergeReadingReceipt } from '../../src/data/readingQuestions.js'
 import { ApiError } from '../api/client.js'
 import { createClientEventId } from './ids.js'
 
@@ -172,7 +172,7 @@ export class ReadingSessionMachine {
 
   async chooseBranch(branchId, { signal, clientEventId = this.keyFactory('branch') } = {}) {
     if (this.session?.status !== 'IN_PROGRESS') throw new Error('请先开始阅读')
-    const { readingSessionId, revision } = this.session
+    const { readingSessionId, revision, currentPage } = this.session
     const payload = { branchId, expectedRevision: revision, clientEventId }
     return this._runMutation({
       canSupersedeInitial: true,
@@ -185,7 +185,7 @@ export class ReadingSessionMachine {
           visitedPageNumbers: data.visitedPageNumbers,
           revision: data.revision,
         }
-        this._addGuardianVisit('BRANCH_CHOSEN', data.currentPage, data)
+        this._addGuardianVisit('BRANCH_CHOSEN', currentPage, data)
         this.answerOptions = null
       },
     })
@@ -283,7 +283,8 @@ export class ReadingSessionMachine {
       apply: (data) => {
         this.session = { ...this.session, revision: Math.max(this.session.revision, data.revision) }
         const event = { ...data, pageNumber, eventType: 'ASK' }
-        if (isYayaTimeout(event) && !event.agentReceipt.inputRedacted) event.inputText = inputText
+        if (event.agentReceipt?.version === '2.0' && !event.agentReceipt.inputRedacted
+            && event.agentReceipt.reason !== 'SAFETY_BLOCK') event.inputText = inputText
         this.events = mergeReadingReceipt(this.events, event)
       },
       result: true,

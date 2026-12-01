@@ -76,6 +76,8 @@ def test_dashscope_sends_consistent_illustration_brief_for_each_page(monkeypatch
         assert "小熊沿用" not in prompt and "家人" not in prompt
         assert ("奶白色绒毛" in prompt) == ("小兔" in cast)
         assert "只画本页明确出场的角色" in prompt and "自然动物体态" in prompt
+        assert "物种、毛色和体态沿用角色档案" in prompt
+        assert "仅按画面明确的剧情变更服饰或道具" in prompt
         assert "无字" in prompt and "无标识" in prompt
         assert "适合3至6岁" in prompt
         assert "不含暴力或成人内容" in prompt
@@ -175,3 +177,41 @@ def test_turbo_rejects_download_over_eight_mib_before_media_pinning(monkeypatch)
             replace(SETTINGS, model="qwen-image-2.1-turbo"), ["海边的小海獭"], page_casts=[{}], **BRIEF,
         ))
     assert calls == ["POST", "GET"]
+
+
+@pytest.mark.parametrize("failure", [401, 429, 500, "download", "decode", "timeout", "partial"])
+def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, failure):
+    from io import BytesIO
+
+    from PIL import Image
+
+    png = BytesIO()
+    Image.new("RGB", (2, 2), "orange").save(png, format="PNG")
+    downloads = []
+    requests = []
+
+    def handle(request):
+        if request.method == "POST":
+            requests.append(request)
+            if isinstance(failure, int):
+                return httpx.Response(failure)
+            if failure == "timeout":
+                raise httpx.ReadTimeout("transport timed out", request=request)
+            if failure == "partial" and len(requests) == 2:
+                return httpx.Response(500)
+            return provider_response([{"image": f"{RESULT_BASE}/{len(requests)}.png"}])
+        downloads.append(request.url.path)
+        if failure == "download":
+            return httpx.Response(502)
+        return httpx.Response(200, content=b"not an image" if failure == "decode" else png.getvalue())
+
+    mock_provider(monkeypatch, handle)
+    scenes = ["小海獭看海"] if failure != "partial" else ["小海獭看海", "小海獭打开篮子"]
+    if failure != "decode":
+        monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda _: pytest.fail("Media was pinned"))
+    with pytest.raises(image_generation.ImageGenerationError, match="^Illustration generation failed$"):
+        asyncio.run(image_generation.generate_story_illustrations(
+            SETTINGS, scenes, page_casts=[{} for _ in scenes], **BRIEF,
+        ))
+    assert len(requests) == len(scenes)
+    assert len(downloads) == int(failure in ("download", "decode", "partial"))

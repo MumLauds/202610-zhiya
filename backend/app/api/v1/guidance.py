@@ -211,9 +211,19 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
                 return fail_session_event(db, request, owner, session_id, key, digest, 404,
                                           "RESOURCE_NOT_FOUND", "当前页不可用")
             if new_agent and not ask:
+                recent_openings = ()
+                if parent_guidance and payload.feedback == "INITIAL":
+                    recent_openings = tuple(row["output_text"] for row in db.execute(
+                        """SELECT output_text FROM interaction_events
+                           WHERE session_id = ? AND version_id = ? AND id < ?
+                             AND event_type = 'QUESTION' AND result_status = 'SUCCESS' AND output_text IS NOT NULL
+                           ORDER BY id DESC LIMIT 3""",
+                        (session_id, session["version_id"], arrival_id),
+                    ))
                 result = request.app.state.yaya_agent.guidance(
                     payload.feedback, child_mode=session["mode"] == "CHILD_SOLO",
-                    page_text=context["body_text"], age_band=context["age_band"], used=seen_questions)
+                    page_text=context["body_text"], age_band=context["age_band"],
+                    used=seen_questions, recent_openings=recent_openings)
                 response = save_event(db, request, session, payload, digest, result, now)
                 record_session_event(db, owner, session_id, key, digest, now, 201, response)
                 return JSONResponse(status_code=201, content=response)

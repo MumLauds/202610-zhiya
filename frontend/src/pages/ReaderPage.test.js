@@ -48,7 +48,7 @@ async function startRecording() {
 
 async function receiveUnconfirmedTranscript() {
   transcribe.mockResolvedValueOnce({ text: '小免在哪里？', status: 'RECOGNIZED', reliable: false })
-  render()
+  render({ askQuestion: vi.fn().mockResolvedValue(true) })
   await startRecording()
   await wrapper.get('.mic-button').trigger('click')
   await flushPromises()
@@ -56,6 +56,7 @@ async function receiveUnconfirmedTranscript() {
 }
 
 beforeEach(() => {
+  localStorage.removeItem('zhiya.reader.autoplay-replies')
   vi.resetAllMocks()
   track = { stop: vi.fn() }
   getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [track] })
@@ -92,8 +93,8 @@ afterEach(() => { wrapper?.unmount(); wrapper = null; vi.unstubAllGlobals() })
 it('places page turns on the book and offers one answer entry with text and recording', async () => {
   render()
   const sidebar = wrapper.get('.reader-side')
-  expect(sidebar.findAll(':scope > .side-card').map(card => card.get('h2').text())).toEqual([
-    expect.stringContaining('阅读模式'), expect.stringContaining('共读小提问'), expect.stringContaining('家长的共读提示'),
+  expect(sidebar.findAll(':scope > .side-card').map(card => card.get('h2, summary').text())).toEqual([
+    expect.stringContaining('阅读模式'), expect.stringContaining('和芽芽聊聊'), expect.stringContaining('家长的共读提示'),
   ])
   expect(sidebar.find('.reader-edge').exists()).toBe(false)
   expect(wrapper.find('.reader-heading p').exists()).toBe(false)
@@ -314,8 +315,8 @@ describe('parent transcript review', () => {
     }] })
     pending.resolve(true)
     await flushPromises()
-    expect(wrapper.get('.question-saved').text()).toContain('雨伞')
-    expect(wrapper.get('.question-reply').text()).toBe('芽芽：我听到你的观察啦。')
+    expect(wrapper.get('.reader-conversation-child p').text()).toBe('雨伞')
+    expect(wrapper.findAll('.reader-conversation li p').at(-1).text()).toBe('我听到你的观察啦。')
   })
 
   it('keeps a late answer failure off the new reading page', async () => {
@@ -365,7 +366,7 @@ describe('parent transcript review', () => {
       await startRecording()
     }
     const editor = wrapper.get('.reader-answer textarea')
-    expect(button('提交回答').element.disabled).toBe(true)
+    expect(button('告诉芽芽').element.disabled).toBe(true)
     await editor.setValue('  小兔回家了。 ')
     expect(getUserMedia).toHaveBeenCalledTimes(entry === 'denied' ? 1 : 0)
     expect(transcribe).not.toHaveBeenCalled()
@@ -383,12 +384,12 @@ describe('parent transcript review', () => {
     expect(form.get('[role="status"]').text()).toContain('核对转写')
     expect(editor.element.value).toBe('小免在哪里？')
     await editor.setValue('   ')
-    expect(button('提交回答').element.disabled).toBe(true)
+    expect(button('告诉芽芽').element.disabled).toBe(true)
     await editor.setValue('  小兔在哪里？  ')
-    expect(wrapper.props('submitAnswer')).not.toHaveBeenCalled()
+    expect(wrapper.props('askQuestion')).not.toHaveBeenCalled()
     await form.trigger('submit')
     await flushPromises()
-    expect(wrapper.props('submitAnswer')).toHaveBeenCalledExactlyOnceWith('小兔在哪里？')
+    expect(wrapper.props('askQuestion')).toHaveBeenCalledExactlyOnceWith('小兔在哪里？')
     expect(transcribe).toHaveBeenCalledTimes(1)
   })
 
@@ -396,14 +397,14 @@ describe('parent transcript review', () => {
     const form = await receiveUnconfirmedTranscript()
     await form.trigger('submit')
     await flushPromises()
-    expect(wrapper.props('submitAnswer')).toHaveBeenCalledExactlyOnceWith('小免在哪里？')
+    expect(wrapper.props('askQuestion')).toHaveBeenCalledExactlyOnceWith('小免在哪里？')
     await startRecording()
     await form.get('.mic-button').trigger('click')
     await flushPromises()
     expect(form.get('textarea').element.value).toBe('识别的声音')
     await button('清除转写').trigger('click')
     expect(form.get('textarea').element.value).toBe('')
-    expect(wrapper.props('submitAnswer')).toHaveBeenCalledTimes(1)
+    expect(wrapper.props('askQuestion')).toHaveBeenCalledTimes(1)
   })
 
   it('replaces the draft on re-recording and uploads only after the next explicit stop', async () => {
@@ -1017,7 +1018,7 @@ describe('reader state and visual progress', () => {
     await wrapper.setProps({ session: { ...session, status: 'FINISHED' }, report: { status: 'PENDING', summary } })
     const card = wrapper.get('.reader-summary[role="dialog"]')
     expect(card.element).toBe(dialog)
-    expect(card.get('h2').text()).toBe('本次共读小结')
+    expect(card.get('h2, summary').text()).toBe('本次共读小结')
     expect(card.text()).toContain(summary)
     await wrapper.setProps({ report: { status: 'READY', summary } })
     expect(card.text()).toContain('小结已生成')
@@ -1140,9 +1141,8 @@ describe('reader state and visual progress', () => {
 
   it('locks every reading interaction while progress is pending', () => {
     render({ syncRequired: true })
-    expect(button('已理解').element.disabled).toBe(true)
-    expect(button('还没懂').element.disabled).toBe(true)
-    expect(button('跳过本页').element.disabled).toBe(true)
+    expect(button('已理解')).toBeUndefined()
+    expect(button('还没懂')).toBeUndefined()
     expect(wrapper.get('.reader-answer textarea').element.disabled).toBe(true)
     expect(button('下一页').element.disabled).toBe(true)
     expect(button('结束本次阅读').element.disabled).toBe(true)
@@ -1153,20 +1153,6 @@ describe('reader state and visual progress', () => {
 })
 
 describe('guided reading interactions', () => {
-  it('preserves the child answer when cancelling a separate story question', async () => {
-    render({ askQuestion: vi.fn() })
-    const editor = wrapper.get('.reader-answer textarea')
-    await editor.setValue('这是孩子的回答。')
-    await button('问问芽芽').trigger('click')
-    const dialog = wrapper.get('[role="dialog"]')
-    expect(dialog.get('textarea').element.value).toBe('')
-    await dialog.get('textarea').setValue('这是给芽芽的问题。')
-    await dialog.get('.modal-close').trigger('click')
-    expect(editor.element.value).toBe('这是孩子的回答。')
-    expect(wrapper.props('submitAnswer')).not.toHaveBeenCalled()
-    expect(wrapper.props('askQuestion')).not.toHaveBeenCalled()
-  })
-
   it('plays the saved Agent reply and detaches the avatar from audio after playback', async () => {
     const answer = { eventType: 'ANSWER', pageNumber: 1, interactionEventId: 44, revision: 2,
       replyText: '一起听一听雨声。', agentReceipt: { version: '2.0', action: 'RESPOND' } }
@@ -1185,28 +1171,50 @@ describe('guided reading interactions', () => {
     expect(button('播放芽芽的回应')).toBeUndefined()
   })
 
-  it('submits a guardian-confirmed question separately and plays only its saved event', async () => {
+  it('submits a story question from the shared composer and plays its saved event', async () => {
     const askQuestion = vi.fn().mockResolvedValue(true)
     const submitAnswer = vi.fn()
     render({ askQuestion, submitAnswer })
     const editor = wrapper.get('.reader-answer textarea')
-    await editor.setValue('本页回答草稿。')
-    await button('问问芽芽').trigger('click')
-    await wrapper.get('[role="dialog"] textarea').setValue(' 谁拿着伞？ ')
-    await button('确认文字').trigger('click')
+    expect(button('问问芽芽')).toBeUndefined()
+    await editor.setValue(' 谁拿着伞？ ')
     expect(askQuestion).not.toHaveBeenCalled()
-    await button('提交问题').trigger('click')
+    await wrapper.get('.reader-answer').trigger('submit')
     await flushPromises()
     expect(askQuestion).toHaveBeenCalledWith('谁拿着伞？')
     expect(submitAnswer).not.toHaveBeenCalled()
     const answer = { eventType: 'ASK', pageNumber: 1, outputText: '小狐狸举着伞。', interactionEventId: 19, revision: 2 }
     await wrapper.setProps({ session: { ...initialSession, revision: 2 }, events: [questionEvent, answer] })
-    expect(editor.element.value).toBe('本页回答草稿。')
+    expect(editor.element.value).toBe('')
     synthesize.mockResolvedValueOnce({ audioUrl: '/api/v1/media/audio-test' })
     await button('播放故事回答').trigger('click')
     await flushPromises()
     expect(synthesize).toHaveBeenCalledWith({ interactionEventId: 19 }, expect.any(AbortSignal))
     expect(audios.at(-1).play).toHaveBeenCalledOnce()
+  })
+
+  it('sends a reviewed voice question without punctuation and resets the intent after success', async () => {
+    const askQuestion = vi.fn().mockResolvedValue(true)
+    const submitAnswer = vi.fn().mockResolvedValue(true)
+    transcribe.mockResolvedValueOnce({ text: '小兔为什么要走', reliable: true })
+    render({ askQuestion, submitAnswer })
+    await startRecording()
+    await wrapper.get('.mic-button').trigger('click')
+    await flushPromises()
+    const form = wrapper.get('.reader-answer')
+    expect(form.get('textarea').element.value).toBe('小兔为什么要走')
+    await form.get('select').setValue('ask')
+    expect(askQuestion).not.toHaveBeenCalled()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(askQuestion).toHaveBeenCalledExactlyOnceWith('小兔为什么要走')
+    expect(submitAnswer).not.toHaveBeenCalled()
+    expect(form.get('select').element.value).toBe('answer')
+    await form.get('textarea').setValue('也许是去找朋友？')
+    await form.get('select').setValue('answer')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(submitAnswer).toHaveBeenCalledExactlyOnceWith('也许是去找朋友？')
   })
 
   it('requests an initial question once when a confirmed page has no recoverable prompt', async () => {
@@ -1223,17 +1231,32 @@ describe('guided reading interactions', () => {
     expect(requestGuidance).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps page turning and skipping available while the automatic prompt is pending', async () => {
+  it('keeps page turning and the composer available while the opener is pending', async () => {
     const pending = deferred()
     const requestGuidance = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(true)
     render({ events: [], requestGuidance })
     await flushPromises()
-    expect(wrapper.get('.reader-answer textarea').element.disabled).toBe(true)
-    expect(button('跳过本页').element.disabled).toBe(false)
+    const editor = wrapper.get('.reader-answer textarea')
+    expect(editor.element.disabled).toBe(false)
+    await editor.setValue('我看到一把伞。')
+    expect(button('告诉芽芽').element.disabled).toBe(false)
     expect(button('下一页').element.disabled).toBe(false)
-    await button('跳过本页').trigger('click')
-    expect(requestGuidance).toHaveBeenCalledWith('SKIPPED')
+    expect(requestGuidance).toHaveBeenCalledExactlyOnceWith('INITIAL')
     pending.resolve(false)
+  })
+
+  it('allows a branch choice while the automatic opener is pending', async () => {
+    const opening = deferred()
+    const chooseBranch = vi.fn().mockResolvedValue(true)
+    render({ events: [], chooseBranch, requestGuidance: () => opening.promise,
+      book: { ...book, branches: [{ branchId: 501, fromPageNumber: 1, nextPageNumber: 3,
+        choiceLabel: '跟着小船走', reviewStatus: 'APPROVED' }] } })
+    await flushPromises()
+    expect(button('跟着小船走').element.disabled).toBe(false)
+    await button('跟着小船走').trigger('click')
+    expect(chooseBranch).toHaveBeenCalledExactlyOnceWith(501)
+    opening.resolve(false)
+    await flushPromises()
   })
 
   it('restores a saved question and submits understanding feedback for a new prompt', async () => {
@@ -1249,28 +1272,29 @@ describe('guided reading interactions', () => {
       session: { ...initialSession, revision: 2 },
       events: [questionEvent, { ...questionEvent, interactionEventId: 11, outputText: '你看到哪棵树？' }],
     })
-    expect(editor.element.value).toBe('')
+    expect(editor.element.value).toBe('这是对原问题的回答。')
   })
 
-  it('shows the latest safety response and leaves skip and navigation available', async () => {
+  it('shows the latest safety response and leaves navigation available', () => {
     const requestGuidance = vi.fn().mockResolvedValue(true)
     const blocked = { interactionEventId: 11, eventType: 'FEEDBACK', pageNumber: 1,
       feedback: 'NOT_UNDERSTOOD', strategyType: 'SAFETY_BLOCK', outputText: '这个问题我们请爸爸妈妈来一起说好吗？' }
     render({ requestGuidance, events: [questionEvent, blocked] })
     expect(wrapper.text()).toContain(blocked.outputText)
-    expect(wrapper.text()).not.toContain(questionEvent.outputText)
-    for (const label of ['已理解', '还没懂', '提交回答']) {
-      expect(button(label).element.disabled).toBe(true)
-    }
+    expect(wrapper.text()).toContain(questionEvent.outputText)
+    expect(button('已理解')).toBeUndefined()
+    expect(button('还没懂')).toBeUndefined()
+    expect(button('告诉芽芽').element.disabled).toBe(true)
     expect(button('下一页').element.disabled).toBe(false)
-    await button('跳过本页').trigger('click')
-    expect(requestGuidance.mock.calls).toEqual([['SKIPPED']])
+    expect(requestGuidance).not.toHaveBeenCalled()
   })
 
   it('restores skipped prompts and does not silently generate another one', async () => {
     const requestGuidance = vi.fn().mockResolvedValue(true)
+    const askQuestion = vi.fn().mockResolvedValue(true)
+    const submitAnswer = vi.fn()
     render({
-      requestGuidance,
+      requestGuidance, askQuestion, submitAnswer,
       events: [
         questionEvent,
         { interactionEventId: 11, eventType: 'FEEDBACK', pageNumber: 1, feedback: 'SKIPPED', strategyType: 'SKIP', outputText: '' },
@@ -1278,8 +1302,16 @@ describe('guided reading interactions', () => {
     })
     await flushPromises()
     expect(wrapper.text()).toContain('这一页的提问已跳过')
-    expect(button('已理解').element.disabled).toBe(true)
-    expect(wrapper.get('.reader-answer textarea').element.disabled).toBe(true)
+    expect(button('已理解')).toBeUndefined()
+    const form = wrapper.get('.reader-answer')
+    expect(form.get('textarea').element.disabled).toBe(false)
+    expect(form.get('select').element.value).toBe('ask')
+    expect(form.find('option[value="answer"]:enabled').exists()).toBe(false)
+    await form.get('textarea').setValue('小兔为什么要走')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(askQuestion).toHaveBeenCalledExactlyOnceWith('小兔为什么要走')
+    expect(submitAnswer).not.toHaveBeenCalled()
     expect(requestGuidance).not.toHaveBeenCalled()
   })
 
@@ -1306,9 +1338,9 @@ describe('guided reading interactions', () => {
         { interactionEventId: 12, eventType: 'ANSWER', pageNumber: 1, inputText: '小兔躲在树后。', replyText: '你从画面哪里看出来的？' },
       ],
     })
-    expect(wrapper.text()).toContain('孩子的回答：')
+    expect(wrapper.find('.reader-conversation-child').exists()).toBe(true)
     expect(wrapper.text()).toContain('小兔躲在树后。')
-    expect(wrapper.get('.question-card [role="status"] .question-reply').text()).toBe('芽芽：你从画面哪里看出来的？')
+    expect(wrapper.findAll('.reader-conversation li p').at(-1).text()).toBe('你从画面哪里看出来的？')
 
     await wrapper.setProps({
       session: { ...initialSession, currentPage: 3, visitedPageNumbers: [1, 3], revision: 4 },
@@ -1345,11 +1377,11 @@ describe('guided reading interactions', () => {
     const saved = { interactionEventId: 12, eventType: 'ANSWER', pageNumber: 1,
       inputText: '第一场已保存的回答', replyText: '这是读回的芽芽回应。' }
     await wrapper.setProps({ session: { ...initialSession, revision: 2 }, events: [questionEvent, saved] })
-    expect(wrapper.get('.question-reply').text()).toBe('芽芽：这是读回的芽芽回应。')
+    expect(wrapper.findAll('.reader-conversation li p').at(-1).text()).toBe('这是读回的芽芽回应。')
     expect(wrapper.get('.reader-answer textarea').element.disabled).toBe(false)
     second.resolve(false)
     await flushPromises()
-    expect(wrapper.get('.question-reply').text()).toBe('芽芽：这是读回的芽芽回应。')
+    expect(wrapper.findAll('.reader-conversation li p').at(-1).text()).toBe('这是读回的芽芽回应。')
     expect(wrapper.find('.question-error').exists()).toBe(false)
   })
 
@@ -1416,6 +1448,116 @@ describe('guided reading interactions', () => {
   })
 })
 
+it('highlights a saved opener without offering separate skip or replacement actions', () => {
+  const requestGuidance = vi.fn()
+  render({ requestGuidance })
+  expect(wrapper.get('.reader-conversation-opening').text()).toContain(questionEvent.outputText)
+  expect(button('先继续看')).toBeUndefined()
+  expect(button('再问一个')).toBeUndefined()
+  expect(requestGuidance).not.toHaveBeenCalled()
+})
+
+it('does not generate an opening over a restored child question or answer', () => {
+  const requestGuidance = vi.fn()
+  render({ requestGuidance, events: [{ interactionEventId: 15, eventType: 'ASK', pageNumber: 1, outputText: '小兔在这里。' }] })
+  expect(requestGuidance).not.toHaveBeenCalled()
+})
+
+describe('conversation reply autoplay', () => {
+  const answer = { interactionEventId: 11, eventType: 'ANSWER', pageNumber: 1, replyText: '小兔举起了伞。',
+    agentReceipt: { version: '2.0', action: 'RESPOND', decision: 'UNCHANGED' } }
+  const ask = { interactionEventId: 11, eventType: 'ASK', pageNumber: 1, outputText: '小兔举起了伞。',
+    revision: 2, status: 'GENERATED', strategyType: 'CONTEXT_QUESTION' }
+  const key = 'zhiya.reader.autoplay-replies'
+
+  function present(event, prop) {
+    const session = { ...initialSession, revision: 2 }
+    const events = [questionEvent, event]
+    render({ [prop]: vi.fn(async () => {
+      await wrapper.setProps({ session, events })
+      return true
+    }) })
+    return { session, events }
+  }
+
+  async function send(text) {
+    await wrapper.get('.reader-answer textarea').setValue(text)
+    await wrapper.get('.reader-answer').trigger('submit')
+    await flushPromises()
+  }
+
+  it.each([
+    [answer, 'submitAnswer', '我看到一把伞。', { interactionEventId: 11, readReply: true }],
+    [ask, 'askQuestion', '谁举起了伞？', { interactionEventId: 11 }],
+  ])('plays a fresh %s once and leaves restored history quiet', async (event, prop, text, request) => {
+    const snapshot = present(event, prop)
+    await send(text)
+    expect(wrapper.props(prop)).toHaveBeenCalledExactlyOnceWith(text)
+    expect(synthesize).toHaveBeenCalledExactlyOnceWith(request, expect.any(AbortSignal))
+    expect(audios[0].play).toHaveBeenCalledOnce()
+    await wrapper.setProps({ events: [...snapshot.events] })
+    wrapper.unmount()
+    render(snapshot)
+    await flushPromises()
+    expect(synthesize).toHaveBeenCalledTimes(1)
+  })
+
+  it('retains the text and offers manual playback when autoplay fails', async () => {
+    present(answer, 'submitAnswer')
+    synthesize.mockRejectedValueOnce(new Error('TTS unavailable'))
+    await send('我看到一把伞。')
+    expect(wrapper.get('.reader-conversation').text()).toContain(answer.replyText)
+    expect(wrapper.get('.question-card').text()).toContain('语音未能自动播放')
+    await button('播放芽芽的回应').trigger('click')
+    await flushPromises()
+    expect(synthesize).toHaveBeenCalledTimes(2)
+    expect(audios[0].play).toHaveBeenCalledOnce()
+  })
+
+  it('waits for confirmed voice text and plays the resulting reply', async () => {
+    present(answer, 'submitAnswer')
+    await startRecording()
+    await wrapper.get('.mic-button').trigger('click')
+    await flushPromises()
+    expect(wrapper.props('submitAnswer')).not.toHaveBeenCalled()
+    expect(synthesize).not.toHaveBeenCalled()
+    await wrapper.get('.reader-answer').trigger('submit')
+    await flushPromises()
+    expect(wrapper.props('submitAnswer')).toHaveBeenCalledExactlyOnceWith('识别的声音')
+    expect(synthesize).toHaveBeenCalledExactlyOnceWith({ interactionEventId: 11, readReply: true }, expect.any(AbortSignal))
+  })
+
+  it('persists the autoplay preference without disabling manual playback', async () => {
+    present(answer, 'submitAnswer')
+    const control = wrapper.get('[role="switch"]')
+    expect(control.attributes('aria-checked')).toBe('true')
+    await control.trigger('click')
+    expect(localStorage.getItem(key)).toBe('off')
+    await send('我看到一把伞。')
+    expect(synthesize).not.toHaveBeenCalled()
+    wrapper.unmount()
+    render({ events: [questionEvent, answer], session: { ...initialSession, revision: 2 } })
+    expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    await button('播放芽芽的回应').trigger('click')
+    await flushPromises()
+    expect(synthesize).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not interrupt page narration or read a fallback aloud', async () => {
+    present(answer, 'submitAnswer')
+    await button('朗读').trigger('click')
+    await flushPromises()
+    await send('我看到一把伞。')
+    expect(synthesize).toHaveBeenCalledTimes(1)
+    expect(audios[0].pause).not.toHaveBeenCalled()
+    wrapper.unmount()
+    synthesize.mockClear()
+    present({ ...answer, agentReceipt: { ...answer.agentReceipt, decision: 'FALLBACK' } }, 'submitAnswer')
+    await send('这次没有等到成功回复。')
+    expect(synthesize).not.toHaveBeenCalled()
+  })
+})
+
 it('uses a saved follow-up as the current question and does not print it twice', async () => {
   const answer = {
     interactionEventId: 11, eventType: 'ANSWER', pageNumber: 1, inputText: '树后。',
@@ -1424,11 +1566,11 @@ it('uses a saved follow-up as the current question and does not print it twice',
   render()
   await wrapper.setProps({ events: [questionEvent, answer] })
   const card = wrapper.get('.question-card')
-  expect(card.findAll('.question-saved, .question-reply, .question-followup').map(item => item.text())).toEqual([
-    '上一轮回答：树后。', '芽芽：你找到了一条线索。', '芽芽追问：你还看到了什么？',
+  expect(card.findAll('.reader-conversation li p').map(item => item.text())).toEqual([
+    questionEvent.outputText, '树后。', answer.replyText,
   ])
   expect(wrapper.text().split(answer.followupQuestion)).toHaveLength(2)
-  expect(card.text()).not.toContain(questionEvent.outputText)
+  expect(card.text()).toContain(questionEvent.outputText)
   await wrapper.get('.reader-answer textarea').setValue('草地。')
   await wrapper.get('.reader-answer').trigger('submit')
   expect(wrapper.props('submitAnswer')).toHaveBeenCalledWith('草地。')
@@ -1440,7 +1582,7 @@ it('restores the follow-up from a saved answer on a fresh reader view', () => {
     replyText: '很好。你还看到了什么？', followupQuestion: '你还看到了什么？',
   }] })
   expect(wrapper.get('.reader-side').text()).toContain('你还看到了什么？')
-  expect(wrapper.get('.reader-side').text()).not.toContain(questionEvent.outputText)
+  expect(wrapper.get('.reader-side').text()).toContain(questionEvent.outputText)
 })
 
 it('keeps the real question after a saved answer without a follow-up and labels the next round correctly', async () => {
@@ -1475,12 +1617,12 @@ it('keeps the real question after a saved answer without a follow-up and labels 
 
   function expectRetainedQuestion() {
     const card = wrapper.get('.question-card')
-    expect(card.text()).not.toContain(questionEvent.outputText)
-    expect(card.text()).not.toContain(firstFollowup)
+    expect(card.text()).toContain(questionEvent.outputText)
+    expect(card.text()).toContain(firstFollowup)
     expect(card.text().split(followupQuestion)).toHaveLength(2)
     expect(card.text().indexOf(followupQuestion)).toBeLessThan(card.text().indexOf(noFollowup.inputText))
-    expect(card.get('.question-saved').text()).toBe('孩子的回答：' + noFollowup.inputText)
-    expect(card.get('.question-reply').text()).toBe('芽芽：' + noFollowup.replyText)
+    expect(card.findAll('.reader-conversation-child p').at(-1).text()).toBe(noFollowup.inputText)
+    expect(card.findAll('.reader-conversation li p').at(-1).text()).toBe(noFollowup.replyText)
   }
 
   expectRetainedQuestion()
@@ -1490,8 +1632,8 @@ it('keeps the real question after a saved answer without a follow-up and labels 
   await wrapper.setProps({ events: [...terminalEvents, newerQuestion] })
   const card = wrapper.get('.question-card')
   expect(card.text()).toContain(newerQuestion.outputText)
-  expect(card.text()).not.toContain(followupQuestion)
-  expect(card.get('.question-saved').text()).toBe('上一轮回答：' + noFollowup.inputText)
+  expect(card.text()).toContain(followupQuestion)
+  expect(card.findAll('.reader-conversation-child p').at(-1).text()).toBe(noFollowup.inputText)
 })
 
 it.each(['IN_PROGRESS', 'FINISHED'])('separates answers on repeated visits when viewing %s history', async (status) => {
@@ -1524,12 +1666,12 @@ it.each(['IN_PROGRESS', 'FINISHED'])('separates answers on repeated visits when 
   await button('上一页').trigger('click')
   expect(displayedPageNumber()).toBe(1)
   expect(card.text()).toContain(firstFollowup)
-  expect(card.get('.question-saved').text()).toBe('孩子的回答：它在走路。')
+  expect(card.findAll('.reader-conversation-child p').at(-1).text()).toBe('它在走路。')
   expect(card.text()).not.toContain(secondQuestion)
   expect(card.text()).not.toContain(terminalReply)
 })
 
-it('requests current-visit guidance after a branch returns to the same page', () => {
+it('requests fresh guidance after a branch returns to the same page', async () => {
   const requestGuidance = vi.fn().mockResolvedValue(true)
   render({
     session: { ...initialSession, visitedPageNumbers: [1, 3, 1], revision: 6 },

@@ -63,6 +63,17 @@ body[data-view="account"] .avatar-button,
   background: url("/assets/family-reading-hero.webp") left bottom / 235% auto no-repeat;
   mask-image: linear-gradient(transparent, #000 68%);
 }
+.family-space:is([data-account-section="growth"], [data-account-section="children"]) .account-sidebar {
+  min-height: calc(100svh - var(--header-h) - 50px);
+  padding-bottom: clamp(112px, 12vw, 165px);
+}
+.family-space:is([data-account-section="growth"], [data-account-section="children"]) .account-sidebar::after {
+  height: clamp(112px, 12vw, 165px);
+  background:
+    url("/assets/account-yaya.webp") right 9px bottom 13px / auto clamp(63px, 7.6vw, 110px) no-repeat,
+    url("/assets/account-sidebar-books.webp") left bottom / 79% auto no-repeat;
+  mask-image: none;
+}
 
 .family-space .account-person { padding: 2px 6px 0; gap: 13px; }
 .family-space .account-person strong { font-size: 1.13rem; line-height: 1.4; overflow-wrap: anywhere; }
@@ -166,6 +177,23 @@ body[data-view="account"] .avatar-button,
   min-height: clamp(256px, 21vw, 308px);
   background-size: 100% 100%, min(100%, 1160px) auto;
 }
+.family-space .account-hero--books {
+  position: relative;
+  min-height: clamp(155px, 13vw, 206px);
+  border-color: #efe6d5;
+  background:
+    url("/assets/account-profile-books.webp") right 4% bottom / auto 96% no-repeat,
+    radial-gradient(ellipse at 90% 112%, #f0d3a4 0 29%, transparent 30%),
+    linear-gradient(115deg, #f8ead6, #fbf5e9 62%, #f6ebd6);
+}
+.family-space[data-account-section="growth"] .account-hero--books {
+  min-height: clamp(145px, 11vw, 168px);
+  background:
+    url("/assets/account-growth-books.webp") right 7% bottom / auto 96% no-repeat,
+    url("/assets/account-meadow.webp") right bottom -20px / min(58%, 680px) auto no-repeat,
+    linear-gradient(115deg, #f8ead6, #fbf5e9 62%, #f6ebd6);
+}
+.family-space .account-hero--books .account-hero-copy { width: min(65%, 42rem); }
 .family-space .account-hero-copy { width: min(65%, 38rem); }
 .family-space .account-hero h1 {
   position: relative;
@@ -177,6 +205,20 @@ body[data-view="account"] .avatar-button,
   letter-spacing: -.025em;
 }
 .family-space .account-hero:not(.account-hero--overview) h1 { font-size: clamp(1.95rem, 3.05vw, 2.8rem); }
+.family-space .account-hero--books h1 { width: fit-content; font-size: clamp(2rem, 3.6vw, 3.35rem); }
+.family-space .account-hero--books h1::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto calc(100% + 8px);
+  width: 28px;
+  height: 26px;
+  background:
+    linear-gradient(120deg, transparent 38%, #ada94d 40% 62%, transparent 64%) top left / 13px 16px,
+    linear-gradient(142deg, transparent 39%, #ada94d 41% 60%, transparent 62%) top 3px left 8px / 19px 15px,
+    radial-gradient(ellipse at center, #ada94d 56%, transparent 59%) bottom 5px right / 15px 5px;
+  background-repeat: no-repeat;
+  rotate: -8deg;
+}
 .family-space .account-hero--overview h1::after {
   content: "";
   display: block;
@@ -269,32 +311,66 @@ body[data-view="account"] .avatar-button,
 
 .family-chip { display: inline-flex; width: fit-content; align-items: center; border-radius: 99px; padding: 3px 10px; color: #36573a; background: #e9eedb; font-size: .81rem; line-height: 1.4; font-weight: 650; overflow-wrap: anywhere; }
 .family-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.family-space .child-grid { grid-template-columns: 1fr; gap: 14px; }
+.family-profile-heading { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 4px 0; }
+.family-profile-heading h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0; font: 750 clamp(1.16rem, 1.85vw, 1.55rem)/1.25 var(--font-story); }
+.family-profile-heading h2 svg { width: 25px; color: #6a813d; flex: none; }
+.family-profile-heading small { font: 500 .8rem/1.35 var(--font-ui, sans-serif); color: var(--family-muted); }
+.family-profile-heading .primary { flex: none; }
+.family-profile-heading .primary svg { color: #ffe0a0; }
+.family-space .child-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 1.2vw, 18px); align-items: stretch; }
 .family-space .child-card {
   display: grid;
-  grid-template-columns: minmax(0, .95fr) minmax(0, 1.25fr) minmax(174px, .8fr);
-  column-gap: 18px;
-  row-gap: 12px;
-  align-items: start;
+  grid-template-rows: auto auto 1fr auto;
+  align-content: start;
+  gap: 13px;
+  padding: clamp(13px, 1.38vw, 21px);
   overflow: hidden;
 }
-.family-space .child-card.active { border-color: #a6ba83; box-shadow: inset 0 0 0 1px #d6e3bf, var(--family-shadow); padding-top: clamp(38px, 3.7vw, 48px); }
-.family-active-ribbon { position: absolute; inset: 0 auto auto 17px; display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; color: #fff; background: var(--family-green); border-radius: 0 0 12px 12px; font-weight: 700; font-size: .85rem; }
-.family-active-ribbon svg { width: 15px; height: 15px; color: #f7ce7a; }
-.family-child-identity { display: flex; align-items: center; gap: clamp(10px, 1.4vw, 18px); min-width: 0; }
-.family-space .child-avatar { display: grid; place-items: center; color: #795224; background: #f1dcad; flex: none; width: clamp(57px, 6.7vw, 95px); height: clamp(57px, 6.7vw, 95px); border-radius: 22%; font: 700 clamp(1.9rem, 3.4vw, 3rem)/1 var(--font-story); }
+.family-space .child-card.active { border-color: #81a862; box-shadow: inset 0 0 0 1px #d9e7cb, var(--family-shadow); }
+.family-active-ribbon { z-index: 1; position: absolute; inset: 9px 9px auto auto; display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; color: #fff; background: #567637; border-radius: 99px; font-weight: 700; font-size: .76rem; }
+.family-active-ribbon svg { width: 14px; height: 14px; }
+.family-child-identity {
+  position: relative; isolation: isolate; display: flex; align-items: center; gap: clamp(10px, 1.4vw, 18px);
+  min-width: 0; padding: 11px 0 23px;
+}
+.family-child-identity::before, .family-child-identity::after {
+  content: ""; position: absolute; z-index: -1; inset: auto -46px -2px -45px; height: 43px;
+  background: #e9edd7; clip-path: ellipse(67% 86% at 32% 112%);
+}
+.family-child-identity::after { background: #e1e8ce; clip-path: ellipse(41% 105% at 83% 114%); }
+.family-space .child-avatar { display: grid; place-items: center; color: #795224; background: #f1dcad; flex: none; width: clamp(72px, 7.4vw, 109px); height: clamp(72px, 7.4vw, 109px); border-radius: 50%; font: 700 clamp(1.9rem, 3.4vw, 3rem)/1 var(--font-story); }
 .family-space .child-avatar[data-tone="0"] { background: #f3e1b9; }
 .family-space .child-avatar[data-tone="1"] { color: #315d46; background: #e1ead7; }
 .family-space .child-avatar[data-tone="2"] { color: #415e7a; background: #dce8f1; }
-.family-child-identity h2 { margin: 0 0 5px; font: 750 clamp(1.18rem, 2.65vw, 2rem)/1.12 var(--font-story); }
-.family-child-identity small { display: block; color: var(--family-muted); font-size: .75rem; margin-top: 4px; }
-.family-child-preferences { display: grid; gap: 10px; padding-inline-start: 14px; border-inline-start: 1px solid var(--family-line); }
+.family-child-identity h2 { margin: 0 0 7px; font: 750 clamp(1.16rem, 1.76vw, 1.55rem)/1.15 var(--font-story); overflow-wrap: anywhere; }
+.family-child-identity small { display: block; color: var(--family-muted); font-size: .79rem; margin-top: 6px; }
+.family-child-identity .family-chip { color: #5b4831; background: #fae9cc; }
+.family-child-preferences { display: grid; gap: 10px; }
 .family-child-preferences h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: .9rem; }
-.family-child-preferences h3 svg { flex: none; width: 18px; height: 18px; color: #a26221; }
+.family-child-preferences h3 svg { flex: none; width: 18px; height: 18px; color: #637e3c; }
+.family-child-preferences .family-chips, .family-child-preferences > div > p { padding-inline-start: 24px; }
+.family-child-preferences .family-chip { color: #5d5140; background: #f3e9d9; }
 .family-space .family-child-preferences p { color: var(--family-muted); font-size: .88rem; }
-.family-space .child-card > .yaya-consent { grid-column: 3; grid-row: span 2; min-width: 0; }
-.family-space .child-card .card-actions { display: flex; grid-column: span 2; flex-wrap: wrap; margin: 0; gap: 7px; }
-.family-space .child-card .card-actions button { padding-inline: 12px; }
+.family-child-goal {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 6px;
+  width: 100%; padding: 9px 0; border: solid var(--family-line); border-width: 1px 0;
+  background: transparent; color: var(--family-ink); text-align: start;
+}
+.family-child-goal:hover:not(:disabled) { background: #f3f3e9; }
+.family-child-goal > span { display: grid; gap: 4px; font-size: .89rem; }
+.family-child-goal b { font: 750 1.25rem/1.1 var(--font-story); }
+.family-child-goal svg:first-child { color: #637e3c; }
+.family-child-goal svg:last-child { align-self: center; color: var(--family-muted); }
+.family-space .child-card .card-actions { display: flex; flex-wrap: wrap; margin: 0; gap: 6px; }
+.family-space .child-card .card-actions button { padding-inline: 7px; font-size: .79rem; border-radius: 10px; }
+.family-space .child-card .card-actions button svg { width: 16px; height: 16px; }
+.family-space .account-card.family-profile-note {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 15px; overflow: hidden;
+  background: url("/assets/account-meadow.webp") right bottom -9px / auto 60px no-repeat, var(--family-paper);
+}
+.family-profile-note h2 { display: flex; align-items: center; gap: 7px; font: 750 1.04rem/1.3 var(--font-story); }
+.family-profile-note h2 svg { flex: none; width: 19px; color: var(--family-gold); }
+.family-profile-note p { padding-inline: 14px min(17%, 150px); border-inline-start: 1px solid var(--family-line); color: var(--family-muted); font-size: .85rem; }
 .family-profile-dialog .profile-form { display: grid; gap: 10px; }
 .family-profile-dialog .profile-form h2 { font-family: var(--font-story); }
 
@@ -353,30 +429,62 @@ body[data-view="account"] .avatar-button,
 .family-space .favorite-button:hover { background: #f2e6d7; }
 
 .family-growth-panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
-.family-growth-highlight > div:not(.account-card-head) { display: flex; align-items: center; gap: 8px; padding: 9px; background: #f9f1e3; border-radius: 12px; margin-top: 7px; }
-.family-space .family-growth-highlight .family-icon-badge { flex: none; width: 32px; }
-.family-growth-highlight p { color: var(--family-muted); font-size: .8rem; line-height: 1.4; }
-.family-growth-highlight p strong { display: block; color: var(--family-ink); font-size: .9rem; }
-.family-bars { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
-.family-bars li { display: grid; grid-template-columns: minmax(54px, .95fr) minmax(24px, 1.05fr) auto; gap: 6px; align-items: center; font-size: .82rem; }
-.family-bars li span { overflow-wrap: anywhere; }
-.family-session-list { display: grid; }
-.family-space .family-session-list .recent-item {
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) auto auto;
-  gap: 11px;
-  align-items: center;
-  min-width: 0;
-  padding: 10px 0;
-  border: 0;
-  border-top: 1px solid var(--family-line);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+.family-space .family-growth-panels .account-card { padding: clamp(14px, 1.4vw, 20px); }
+.family-growth-panels .account-card-head { padding-bottom: 12px; border-bottom: 1px solid #eee5d9; }
+.family-space .family-growth-panels .account-card-head svg { color: #788f45; }
+.family-growth-highlight ul { display: grid; gap: 12px; margin: 0; padding-inline-start: 19px; font-size: .94rem; line-height: 1.53; }
+.family-growth-highlight li::marker { color: #6b873f; }
+.family-bars { display: grid; gap: 14px; margin: 0; padding: 4px 0; list-style: none; }
+.family-bars li {
+  display: grid; grid-template-columns: 3.9em minmax(14px, 1fr) 3em 2.6em;
+  align-items: center; gap: 7px; font-size: .9rem;
 }
-.family-session-list .growth-record-main p { font-size: .84rem; color: var(--family-muted); }
-.family-space .family-session-list .recent-item-actions { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
-.family-space .family-session-list .recent-item-actions button { min-height: 36px; font-size: .8rem; }
+.family-bars li > :nth-last-child(-n+2) { text-align: end; white-space: nowrap; font-size: .8rem; }
+.family-space :is(.family-bars, .family-ranked-books) progress { height: 12px; background: #ebe6dd; }
+.family-space :is(.family-bars, .family-ranked-books) progress::-webkit-progress-value { background: #a0bf81; }
+.family-space :is(.family-bars, .family-ranked-books) progress::-moz-progress-bar { background: #a0bf81; }
+.family-space .family-bars [data-reading-status="FINISHED"] progress::-webkit-progress-value { background: #839e64; }
+.family-space .family-bars [data-reading-status="FINISHED"] progress::-moz-progress-bar { background: #839e64; }
+.family-space .family-bars [data-reading-status="INTERRUPTED"] progress::-webkit-progress-value { background: #eac36b; }
+.family-space .family-bars [data-reading-status="INTERRUPTED"] progress::-moz-progress-bar { background: #eac36b; }
+.family-ranked-books { margin: -8px 0 0; padding: 0; list-style: none; }
+.family-ranked-books li {
+  display: grid; grid-template-columns: 25px minmax(42px, 58px) minmax(0, 1fr) auto;
+  align-items: center; gap: 9px; padding: 6px 0; font-size: .86rem;
+}
+.family-ranked-books li + li { border-top: 1px solid #eee5d9; }
+.family-ranked-books li > div { display: grid; gap: 5px; overflow-wrap: anywhere; }
+.family-ranked-books li > span:last-child { white-space: nowrap; }
+.family-book-rank {
+  display: grid; place-items: center; width: 24px; aspect-ratio: 1; border-radius: 50%;
+  color: #88551d; background: #f8e4b9; font-weight: 750;
+}
+.family-ranked-books img, .family-history-book img {
+  display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 7px; background: #e8eddc;
+}
+.family-growth-history .account-card-head { justify-content: space-between; flex-wrap: wrap; }
+.family-growth-history .family-history-note { display: flex; align-items: center; gap: 7px; margin: 0; }
+.family-history-note svg { width: 17px; height: 17px; flex: none; }
+.family-history-scroll { overflow-x: auto; }
+.family-history-table { width: 100%; min-width: 695px; border-collapse: separate; border-spacing: 0; font-size: .89rem; text-align: start; }
+.family-history-table th { padding: 9px 10px; text-align: start; background: #e9eddf; color: var(--family-ink); white-space: nowrap; }
+.family-history-table th:first-child { border-radius: 10px 0 0 10px; }
+.family-history-table th:last-child { border-radius: 0 10px 10px 0; }
+.family-history-table td { padding: 6px 10px; border-bottom: 1px solid #eee5d9; }
+.family-history-table th:nth-child(2) { width: 24%; }
+.family-history-table time { white-space: nowrap; }
+.family-sort-time {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent;
+  color: inherit; font: inherit;
+}
+.family-sort-time svg.is-ascending { rotate: 180deg; }
+.family-history-book { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: center; gap: 9px; overflow-wrap: anywhere; }
+.family-history-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.family-space .family-history-actions button { min-height: 33px; padding-inline: 8px; font-size: .8rem; white-space: nowrap; }
+.family-history-table .family-chip { gap: 4px; white-space: nowrap; }
+.family-history-table .family-chip svg { width: 14px; height: 14px; }
+.family-history-table .family-chip:is([data-reading-status="IN_PROGRESS"], [data-reading-status="INTERRUPTED"]) { color: #81541b; background: #fbefd2; }
+.family-history-table .family-chip[data-reading-status="CREATED"] { color: #565c54; background: #ecebe5; }
 .family-load-more { margin-top: 12px; }
 
 .family-profile-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(220px, 1fr); gap: 14px; align-items: start; }
@@ -411,13 +519,19 @@ body[data-view="account"] .avatar-button,
 
 @media (max-width: 1180px) {
   .family-space .shelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .family-space .child-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .family-growth-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .family-growth-panels > :last-child { grid-column: 1 / -1; }
+}
+@media (min-width: 1380px) {
+  .family-space .child-card .card-actions button { padding-inline: 4px; gap: 4px; }
+  .family-space .child-card .card-actions button svg { width: 14px; height: 14px; }
 }
 @media (max-width: 945px) {
   .family-space .account-layout { grid-template-columns: 1fr; }
   .family-space .account-sidebar { min-height: auto; padding: 14px; background: var(--family-paper); position: static; gap: 9px; }
   .family-space .account-sidebar::after { display: none; }
+  .family-space:is([data-account-section="growth"], [data-account-section="children"]) .account-sidebar { min-height: auto; padding-bottom: 14px; }
   .family-space .account-person { padding-inline: 2px; }
   .family-space .account-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .family-space .account-nav-button { min-height: 43px; justify-content: center; padding-inline: 4px; gap: 5px; }
@@ -442,6 +556,18 @@ body[data-view="account"] .avatar-button,
     background-size: 100% 100%, auto 140px;
   }
   .family-space .account-hero--overview { min-height: 258px; }
+  .family-space .account-hero--books,
+  .family-space[data-account-section="growth"] .account-hero--books {
+    min-height: 210px; background-size: auto 108px, cover, cover;
+  }
+  .family-space[data-account-section="growth"] .account-hero--books { background-size: auto 108px, min(75%, 240px) auto, cover; }
+  .family-space .account-hero--books .account-hero-copy { width: 100%; }
+  .family-space .account-hero--books::after {
+    content: ""; position: absolute; inset: auto auto 12px 17px; width: 56px; height: 65px;
+    background: url("/assets/account-yaya.webp") center / contain no-repeat;
+  }
+  .family-space .account-hero--books .family-hero-description { max-width: min(100%, 345px); }
+  .family-space .account-hero--books h1::after { width: 24px; scale: .8; }
   .family-space .account-hero-copy { width: min(100%, 290px); }
   .family-space .account-hero h1 { font-size: clamp(1.75rem, 7vw, 2.2rem); }
   .family-space .account-hero .family-eyebrow { margin-bottom: 5px; font-size: .76rem; }
@@ -453,10 +579,11 @@ body[data-view="account"] .avatar-button,
   .family-space .stat-card > div > span { font-size: .76rem; }
   .family-space .stats-grid--three .stat-card { grid-template-columns: 1fr; }
   .family-space .stats-grid--three .family-icon-badge { width: 27px; }
-  .family-space .child-card { grid-template-columns: 1fr; }
-  .family-space .child-card > .yaya-consent, .family-space .child-card .card-actions { grid-area: auto; }
-  .family-child-preferences { padding: 9px 0 0; border-inline-start: 0; border-top: 1px solid var(--family-line); }
+  .family-space .child-grid { grid-template-columns: 1fr; }
   .family-space .child-card .card-actions button { flex: 1 0 auto; min-height: 44px; }
+  .family-space .account-card.family-profile-note { grid-template-columns: 1fr; gap: 7px; background-size: auto 35px; }
+  .family-profile-note p { border: 0; padding-inline: 0; padding-bottom: 18px; }
+  .family-space .family-history-actions button { min-height: 44px; }
   .family-growth-panels, .family-profile-grid, .family-space .shelf-grid, .family-plan-footer { grid-template-columns: 1fr; }
   .family-plan-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .family-week { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
@@ -471,10 +598,8 @@ body[data-view="account"] .avatar-button,
   .family-reading-timeline .account-book-progress { grid-row: 2; grid-column: 2; }
   .family-reading-timeline .account-book-action { grid-column: 3; grid-row: 1 / span 2; font-size: .76rem; max-width: 82px; min-height: 44px; padding-inline: 7px; }
   .family-reading-timeline .account-book-action svg { display: none; }
-  .family-space .family-session-list .recent-item { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 6px; }
-  .family-space .family-session-list .recent-item-actions { grid-column: 2 / -1; }
   .family-space .favorite-button { width: 44px; height: 44px; }
-  .family-space .account-book-action, .family-space .family-session-list .recent-item-actions button { min-height: 44px; }
+  .family-space .account-book-action { min-height: 44px; }
 }
 @media (max-width: 365px) {
   body[data-view="account"] .top-nav .nav-icon { display: none; }

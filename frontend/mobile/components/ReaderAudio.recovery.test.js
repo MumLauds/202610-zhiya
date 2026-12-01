@@ -61,7 +61,7 @@ async function openReader({
 }
 
 function getButton(label) {
-  return wrapper.findAll('button').find((button) => button.text() === label)
+  return wrapper.findAll('button').find((button) => (button.attributes('aria-label') || button.text()) === label)
 }
 
 async function clickButton(label) {
@@ -106,6 +106,7 @@ describe('Reader audio recovery', () => {
     const submitGuidance = vi.fn().mockImplementation(() => new Promise((resolve) => { resolveGuidance = resolve }))
     const synthesizePage = vi.fn().mockResolvedValue({ data: { audioUrl: '/page.mp3' } })
     await openReader({ snapshot: inProgress, events: [], voiceApi: { synthesizePage }, submitGuidance })
+    await clickButton('请芽芽起个头')
     await clickButton('播放本页朗读')
 
     expect(wrapper.getComponent(PageAudioPlayer).props('src')).toBe('/page.mp3')
@@ -131,6 +132,7 @@ describe('Reader audio recovery', () => {
     let resolveGuidance
     const submitGuidance = vi.fn().mockImplementation(() => new Promise(resolve => { resolveGuidance = resolve }))
     await openReader({ snapshot: inProgress, events: [], voiceApi: { synthesizePage }, submitGuidance })
+    await clickButton('请芽芽起个头')
     await clickButton('播放本页朗读')
     resolveGuidance({ data: question })
     await flushPromises()
@@ -193,7 +195,7 @@ describe('Reader audio recovery', () => {
       voiceApi: { synthesizeInteraction },
     })
 
-    expect(wrapper.get('.agent-text').text()).toBe(question.outputText)
+    expect(wrapper.get('.reader-conversation li p').text()).toBe(question.outputText)
     await clickButton('播放回答音频')
     expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith({ interactionEventId: question.interactionEventId, signal: expect.any(AbortSignal) })
     expect(media[0].src).toBe('/answer.mp3')
@@ -209,7 +211,7 @@ describe('Reader audio recovery', () => {
       voiceApi: { synthesizeInteraction },
     })
 
-    expect(wrapper.get('.agent-text').text()).toBe(question.outputText)
+    expect(wrapper.get('.reader-conversation li p').text()).toBe(question.outputText)
     expect(getButton('播放回答音频')).toBeUndefined()
     expect(synthesizeInteraction).not.toHaveBeenCalled()
   })

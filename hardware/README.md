@@ -55,6 +55,8 @@ ESP-IDF 分区表位于 `0x8000`。NVS 从 `0x9000` 开始，占 24 KiB，供后
 
 ## 任务状态与项目边界
 
+H06/H07 核心实板验收与 H08 已完成的 HTTP、入网及栈修复结果见 [阶段性实板验收报告](docs/hardware-board-acceptance.md)。
+
 - H00 已提交[硬件设计变更申请](docs/h00-hardware-change-request.md)和[接口决策登记](docs/h00-interface-decisions.md)供团队评审，涵盖选型风险、验收条件和后端依赖。
 
 - H01 已在 Windows 上使用 ESP-IDF v5.5.5 验证 `idf.py set-target esp32s3` 和 `idf.py build`，生成应用、引导程序和分区表。已通过实板烧录、USB 串口启动及 Flash/PSRAM 自检。此阶段的设备行为限于串口诊断。

@@ -53,7 +53,7 @@ async function openReader(voiceApi, { mode = session.mode, sessionApi = {}, expi
 }
 
 function getButton(label) {
-  return wrapper.findAll('button').find((button) => button.text() === label)
+  return wrapper.findAll('button').find((button) => (button.attributes('aria-label') || button.text()) === label)
 }
 
 async function clickButton(label) {
@@ -162,7 +162,7 @@ describe('Reader audio playback and recording exclusion', () => {
     else await clickButton('播放回答音频')
     expect(playingSources(media)).toEqual([`/${source}.mp3`])
 
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('开始录音')
     expect(getUserMedia).toHaveBeenCalledTimes(1)
     expect(start).not.toHaveBeenCalled()
@@ -189,7 +189,7 @@ describe('Reader audio playback and recording exclusion', () => {
     const [{ signal }] = synthesizeInteraction.mock.calls[0]
     expect(signal.aborted).toBe(false)
 
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('开始录音')
     expect(getUserMedia).toHaveBeenCalledTimes(1)
     expect(signal.aborted).toBe(true)
@@ -290,7 +290,7 @@ describe('Reader voice request lock recovery', () => {
     const [{ signal }] = synthesizePage.mock.calls[0]
     expect(signal.aborted).toBe(false)
 
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
     expect(signal.aborted).toBe(true)
 
@@ -320,7 +320,7 @@ describe('Reader voice request lock recovery', () => {
       transcribe, synthesizePage: vi.fn().mockRejectedValue(new Error('暂时无法准备朗读')),
     })
 
-    await clickButton('孩子回答')
+    await clickButton('录音或编辑回答')
     await clickButton('开始录音')
     await wrapper.get('.record-button.is-recording').trigger('click')
     await flushPromises()

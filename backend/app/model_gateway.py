@@ -6,6 +6,8 @@ import logging
 import math
 import re
 from collections.abc import Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from time import perf_counter
 from urllib.parse import urlsplit
@@ -18,6 +20,30 @@ from app.errors import ServiceError
 
 logger = logging.getLogger("zhiya.model")
 MAX_RESPONSE_BYTES = 1024 * 1024
+_response_diagnostics = ContextVar("model_response_diagnostics", default=None)
+_KNOWN_FINISH_REASONS = {"stop", "length", "content_filter", "tool_calls", "function_call"}
+
+
+@contextmanager
+def model_response_diagnostics(request_id: str, inspect_content: Callable[[str], dict], **request_metadata):
+    """Collect metadata only for a caller that explicitly requests diagnostics."""
+    fields = {"request_id": request_id, **request_metadata}
+    token = _response_diagnostics.set((fields, inspect_content))
+    try:
+        yield fields
+    except TimeoutError:
+        # The workshop's outer deadline cancels the inner gateway call first.
+        if fields.get("outcome") == "CANCELLED":
+            fields["outcome"] = "MODEL_TIMEOUT"
+        raise
+    finally:
+        _response_diagnostics.reset(token)
+        if "call_id" in fields:
+            try:
+                logger.info("model_response_diagnostic %s", json.dumps(fields, sort_keys=True))
+            except Exception:
+                # A failed diagnostic log must preserve the request result or exception.
+                pass
 
 
 @dataclass(frozen=True)
@@ -67,16 +93,19 @@ class ModelGateway:
 
     async def generate(self, *, input_text: str, system_prompt: str, context_text: str = "",
                        timeout_seconds: float | None = None, json_object: bool = False,
-                       page_image_url: str | None = None, max_output_token_budget: int | None = None) -> str:
+                       page_image_url: str | None = None, max_output_token_budget: int | None = None,
+                       use_workshop_illustration_budget: bool = False) -> str:
         reply = await self.generate_detailed(input_text=input_text, system_prompt=system_prompt,
                                              context_text=context_text, timeout_seconds=timeout_seconds,
                                              json_object=json_object, page_image_url=page_image_url,
-                                             max_output_token_budget=max_output_token_budget)
+                                             max_output_token_budget=max_output_token_budget,
+                                             use_workshop_illustration_budget=use_workshop_illustration_budget)
         return reply.text.strip()
 
     async def generate_detailed(self, *, input_text: str, system_prompt: str, context_text: str = "",
                                 timeout_seconds: float | None = None, json_object: bool = False,
                                 page_image_url: str | None = None, max_output_token_budget: int | None = None,
+                                use_workshop_illustration_budget: bool = False,
                                 require_model_match: bool = False,
                                 json_schema: dict | None = None,
                                 on_provider_id: Callable[[str], None] | None = None) -> ModelReply:
@@ -109,6 +138,9 @@ class ModelGateway:
 
         effective_timeout = self._settings.model_timeout_seconds if timeout_seconds is None else float(timeout_seconds)
         call_id = uuid4().hex
+        diagnostic = _response_diagnostics.get()
+        if diagnostic is not None:
+            diagnostic[0]["call_id"] = call_id
         started = perf_counter()
         outcome = "CANCELLED"
         try:
@@ -117,6 +149,7 @@ class ModelGateway:
                 output = await self._request(input_text, system_prompt, context_text, effective_timeout,
                                              json_object=json_object, page_image_url=page_image_url,
                                              max_output_token_budget=max_output_token_budget,
+                                             use_workshop_illustration_budget=use_workshop_illustration_budget,
                                              require_model_match=require_model_match, json_schema=json_schema,
                                              on_provider_id=on_provider_id)
             outcome = "OK"
@@ -132,12 +165,15 @@ class ModelGateway:
             raise
         finally:
             # No URL, headers, prompts, output, provider body or raw exception in logs.
+            if diagnostic is not None:
+                diagnostic[0]["outcome"] = outcome
             logger.info("model_call call_id=%s outcome=%s duration_ms=%d", call_id, outcome,
                         int((perf_counter() - started) * 1000))
 
     async def _request(self, input_text: str, system_prompt: str, context_text: str = "",
                        timeout_seconds: float | None = None, *, json_object: bool = False,
                        page_image_url: str | None = None, max_output_token_budget: int | None = None,
+                       use_workshop_illustration_budget: bool = False,
                        require_model_match: bool = False,
                        json_schema: dict | None = None,
                        on_provider_id: Callable[[str], None] | None = None) -> ModelReply:
@@ -147,7 +183,9 @@ class ModelGateway:
                 {"type": "image_url", "image_url": {"url": page_image_url}},
                 {"type": "text", "text": user_content},
             ]
-        max_tokens = self._settings.model_max_tokens
+        output_ceiling = (self._settings.model_workshop_illustration_max_tokens
+                          if use_workshop_illustration_budget else self._settings.model_max_tokens)
+        max_tokens = output_ceiling
         if max_output_token_budget is not None:
             max_tokens = min(max_tokens, max_output_token_budget)
         payload = {
@@ -171,6 +209,35 @@ class ModelGateway:
         if require_model_match:
             payload["max_completion_tokens"] = payload.pop("max_tokens")
 
+        diagnostic = _response_diagnostics.get()
+        if diagnostic is not None:
+            fields, inspect_content = diagnostic
+            model = self._settings.model_name
+            fields.update(
+                model_name=model if re.fullmatch(r"(?:qwen|deepseek)[a-z0-9.\-]{1,60}", model)
+                and self._settings.model_api_key not in model else "OTHER",
+                configured_global_max_tokens=self._settings.model_max_tokens,
+                configured_output_ceiling=output_ceiling,
+                requested_task_token_budget=max_output_token_budget,
+                effective_max_tokens=max_tokens,
+                provider_http_status=None,
+                provider_request_id=None,
+                finish_reason=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                response_bytes=None,
+                content_length=None,
+                content_present=None,
+                envelope_json_valid=None,
+                json_parse_valid=None,
+                generated_text_valid=None,
+                json_fence_present=None,
+                model_name_match=None,
+                refusal_present=None,
+                tool_calls_present=None,
+                response_valid=False,
+            )
+
         request_timeout = self._settings.model_timeout_seconds if timeout_seconds is None else timeout_seconds
         async with self._client.stream(
             "POST",
@@ -184,6 +251,10 @@ class ModelGateway:
         ) as response:
             provider_id = self._provider_id(response.headers.get("x-request-id") or
                                             response.headers.get("x-dashscope-request-id"))
+            if diagnostic is not None:
+                fields.update(provider_http_status=response.status_code,
+                              provider_request_id=self._diagnostic_provider_id(
+                                  response.headers.get("x-request-id"), response.headers.get("x-dashscope-request-id")))
             if provider_id and on_provider_id:
                 on_provider_id(provider_id)
             if response.status_code in (401, 403):
@@ -199,13 +270,18 @@ class ModelGateway:
                 raise ServiceError("MODEL_INVALID_RESPONSE", "文本模型须返回未压缩的响应")
             body = bytearray()
             async for chunk in response.aiter_bytes():
+                if diagnostic is not None:
+                    fields["response_bytes"] = len(body) + len(chunk)
                 if len(body) + len(chunk) > MAX_RESPONSE_BYTES:
                     raise ServiceError("MODEL_INVALID_RESPONSE", "文本模型响应过大")
                 body.extend(chunk)
 
         provider_payload = None
+        choice = message = content = None
+        envelope_json_valid = False
         try:
             provider_payload = json.loads(body)
+            envelope_json_valid = True
             choice = provider_payload["choices"][0]
             message = choice["message"]
             content = message["content"]
@@ -230,6 +306,33 @@ class ModelGateway:
             usage = {}
         tokens = [value if type(value) is int and 0 <= value <= 1_000_000 else None
                   for value in (usage.get("prompt_tokens"), usage.get("completion_tokens"))]
+        if diagnostic is not None:
+            finish = choice.get("finish_reason") if isinstance(choice, dict) else None
+            if finish is not None and (not isinstance(finish, str) or finish not in _KNOWN_FINISH_REASONS):
+                finish = "OTHER"
+            has_content = isinstance(content, str) and bool(content.strip())
+            provider_model = provider_payload.get("model") if isinstance(provider_payload, dict) else None
+            if not fields["provider_request_id"] and isinstance(provider_payload, dict):
+                fields["provider_request_id"] = self._diagnostic_provider_id(
+                    provider_payload.get("request_id"), provider_payload.get("id"))
+            fields.update(
+                finish_reason=finish,
+                prompt_tokens=tokens[0],
+                completion_tokens=tokens[1],
+                response_bytes=len(body),
+                content_length=len(content) if isinstance(content, str) else None,
+                content_present=has_content,
+                envelope_json_valid=envelope_json_valid,
+                model_name_match=provider_model == self._settings.model_name if isinstance(provider_model, str) else None,
+                refusal_present=bool(message.get("refusal")) if isinstance(message, dict) else None,
+                tool_calls_present=bool(message.get("tool_calls")) if isinstance(message, dict) else None,
+                response_valid=valid,
+            )
+            if has_content:
+                try:
+                    fields.update(inspect_content(content))
+                except Exception:
+                    fields.update(diagnostic_inspection_failed=True, diagnostic_failure_stage="inspect_content")
         if not provider_id and require_model_match and isinstance(provider_payload, dict):
             provider_id = self._provider_id(provider_payload.get("request_id") or provider_payload.get("id"))
             if provider_id and on_provider_id:
@@ -246,4 +349,14 @@ class ModelGateway:
         if (isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", value)
                 and self._settings.model_api_key not in value):
             return value
+        return None
+
+    def _diagnostic_provider_id(self, *candidates: object) -> str | None:
+        for candidate in candidates:
+            value = self._provider_id(candidate)
+            if value and re.fullmatch(
+                r"(?:[0-9a-f]{16,64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+                r"|(?:chatcmpl|req|request)[_-][a-z0-9_-]{8,100})", value, re.IGNORECASE,
+            ):
+                return value
         return None
