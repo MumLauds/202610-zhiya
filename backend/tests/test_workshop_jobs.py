@@ -2,25 +2,96 @@
 import asyncio
 from contextlib import closing
 from io import BytesIO
+from pathlib import Path
 import sqlite3
+import time
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 
+from app.api.v1.auth import password_hash
 from app.main import app
 from test_continuations import cont_env
 
 
-@pytest.fixture(autouse=True)
+async def idle_worker(app):
+    await asyncio.Event().wait()
+
+
+@pytest.fixture
 def manual_worker(monkeypatch):
     from app.services import workshop_jobs as jobs
 
-    async def idle(app):
-        await asyncio.Event().wait()
-
-    monkeypatch.setattr(jobs, "worker", idle)
+    monkeypatch.setattr(jobs, "worker", idle_worker)
 
 
-def test_job_resumes_at_saved_text_and_replays_one_draft(cont_env, monkeypatch):
+def test_existing_database_upgrades_on_start_and_accepts_jobs(tmp_path, monkeypatch):
+    from app.api.v1 import story_generations as stories
+    from app.services import workshop_jobs as jobs
+
+    path = tmp_path / "existing.sqlite3"
+    monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
+    credentials = {"account": "existing-guardian", "password": "existing-pass-12"}
+    digest = password_hash(credentials["password"])
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript((Path(__file__).resolve().parents[2] / "database" / "schema.sql").read_text("utf-8"))
+        schema = db.execute("SELECT name,sql FROM sqlite_schema WHERE tbl_name='workshop_generation_jobs' ORDER BY name").fetchall()
+        db.execute("DROP TABLE workshop_generation_jobs")
+        db.execute("INSERT INTO accounts VALUES(31,?,?,'GUARDIAN',1)", (credentials["account"], digest))
+        db.execute("INSERT INTO storybooks VALUES(71,31,'ORIGINAL',1)")
+    # Hold the first process before its first claim. The next lifespan uses the real worker.
+    with monkeypatch.context() as first_process:
+        first_process.setattr(jobs, "worker", idle_worker)
+        with TestClient(app, base_url="https://testserver") as client:
+            assert client.get("/api/v1/health").status_code == 200
+            assert client.post("/api/v1/auth/sessions", json=credentials).status_code == 201
+            job = submit(client, "after-migration")
+            assert submit(client, "after-migration") == job
+
+    calls = []
+
+    async def synthetic_text(*args, **kwargs):
+        calls.append(1)
+        return stories.GeneratedText(title="海边的风筝", pages=["小兔出门。", "风筝起飞。", "海风变小。", "小兔回家。"])
+
+    monkeypatch.setattr(stories, "generate_text", synthetic_text)
+    with TestClient(app, base_url="https://testserver") as client:
+        assert client.get("/api/v1/health").status_code == 200
+        assert client.post("/api/v1/auth/sessions", json=credentials).status_code == 201
+        deadline = time.monotonic() + 15
+        while True:
+            receipt = client.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
+            if receipt["status"] != "RUNNING" or time.monotonic() >= deadline:
+                break
+            time.sleep(0.1)
+        assert receipt["status"] == "SUCCEEDED", receipt
+        assert calls == [1]
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT id,password_hash FROM accounts").fetchall() == [(31, digest)]
+        assert db.execute("SELECT owner_guardian_id FROM storybooks WHERE id=71").fetchone() == (31,)
+        assert db.execute("SELECT name,sql FROM sqlite_schema WHERE tbl_name='workshop_generation_jobs' ORDER BY name").fetchall() == schema
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert db.execute("SELECT id FROM workshop_generation_jobs").fetchall() == [(job,)]
+
+
+def test_failed_queue_upgrade_rolls_back_and_health_can_retry(tmp_path, monkeypatch):
+    path = tmp_path / "upgrade-retry.sqlite3"
+    monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executescript((Path(__file__).resolve().parents[2] / "database" / "schema.sql").read_text("utf-8"))
+        db.execute("DROP TABLE workshop_generation_jobs")
+        db.execute("CREATE TABLE idx_workshop_jobs_ready(unrelated TEXT)")
+    with TestClient(app, base_url="https://testserver") as client:
+        assert client.get("/api/v1/health").status_code == 503
+        with closing(sqlite3.connect(path)) as db, db:
+            assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='workshop_generation_jobs'").fetchone()
+            db.execute("DROP TABLE idx_workshop_jobs_ready")
+        assert client.get("/api/v1/health").status_code == 200
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("SELECT type FROM sqlite_schema WHERE name='idx_workshop_jobs_ready'").fetchone() == ("index",)
+
+
+def test_job_resumes_at_saved_text_and_replays_one_draft(manual_worker, cont_env, monkeypatch):
     from app.api.v1 import story_generations as stories
     from app.services import workshop_jobs as jobs
 
@@ -78,7 +149,7 @@ def submit(first, key, *, illustrations=False):
     return response.json()["data"]["jobId"]
 
 
-def test_partial_images_and_late_worker_never_repeat_charge(cont_env, monkeypatch):
+def test_partial_images_and_late_worker_never_repeat_charge(manual_worker, cont_env, monkeypatch):
     from app.api.v1 import story_generations as stories
     from app.services import workshop_jobs as jobs
 
@@ -113,7 +184,7 @@ def test_partial_images_and_late_worker_never_repeat_charge(cont_env, monkeypatc
     assert receipt["result"]["illustration"] == {"status": "FALLBACK", "reason": "PROVIDER_UNAVAILABLE"}
 
 
-def test_dispatched_text_and_revoked_session_do_not_call_provider(cont_env):
+def test_dispatched_text_and_revoked_session_do_not_call_provider(manual_worker, cont_env):
     from app.services import workshop_jobs as jobs
 
     first, _, path, _ = cont_env
@@ -135,7 +206,7 @@ def test_dispatched_text_and_revoked_session_do_not_call_provider(cont_env):
         assert db.execute("SELECT text_attempts FROM workshop_generation_jobs WHERE id=?", (denied,)).fetchone() == (0,)
 
 
-def test_restart_keeps_each_finished_illustration_and_pinned_media(cont_env, monkeypatch):
+def test_restart_keeps_each_finished_illustration_and_pinned_media(manual_worker, cont_env, monkeypatch):
     from app.api.v1 import story_generations as stories
     from app.services import workshop_jobs as jobs
     from app.services.story_media import pin_generated_illustrations

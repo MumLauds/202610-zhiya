@@ -4,4 +4,4 @@ from app.services.reading_reports import ensure_startup_recovered
 
 
 def is_ready() -> bool:
-    return database_ready(database_path()) and ensure_startup_recovered()
+    return ensure_startup_recovered() and database_ready(database_path())
