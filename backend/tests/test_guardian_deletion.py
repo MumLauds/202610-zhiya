@@ -103,6 +103,7 @@ def test_guardian_erasure_replay_and_registration(stores, tmp_path, monkeypatch)
 def test_media_sweep_keeps_family_and_running_job_references(stores):
     import hashlib
     import json
+    import time
     from app.services.erased_media import sweep
     from app.services.story_media import _pin_store_root
 
@@ -130,25 +131,86 @@ def test_media_sweep_keeps_family_and_running_job_references(stores):
                            (json.dumps({str(i): {"blob": n} for i,n in enumerate(names, 1)}), version))
             db.execute("""CREATE TABLE IF NOT EXISTS workshop_generation_jobs(id INTEGER PRIMARY KEY
                     REFERENCES request_executions(id) ON DELETE CASCADE, request_id TEXT,images_json TEXT,
-                    phase TEXT,art_mode TEXT,total_pages INTEGER,new_page_count INTEGER)""")
+                    phase TEXT,art_mode TEXT,total_pages INTEGER,new_page_count INTEGER,lease_until INTEGER)""")
             db.execute("""CREATE TABLE IF NOT EXISTS operational_events(request_id TEXT,occurred_at INTEGER,
                           service TEXT,outcome TEXT)""")
+            lease_until = int(time.time() * 1000) + 600_000
             for account, token, names in ((owner, "e"*32, [private]), (survivor, "a"*32, [pending])):
                 row = db.execute("""INSERT INTO request_executions(owner_account_id,scope_type,scope_id,client_request_id,
                     request_digest,status,execution_token,started_at,deadline_at) VALUES(?,'STORY_GENERATION',?,
                     'generate','test','RUNNING','lease',1,2)""", (account, account)).lastrowid
                 db.execute("""INSERT INTO workshop_generation_jobs(id,request_id,images_json,phase,art_mode,
-                              total_pages,new_page_count) VALUES(?,?,?,'IMAGE','AI',2,2)""",
-                           (row, token, json.dumps([{"blob": name} for name in names])))
+                              total_pages,new_page_count,lease_until) VALUES(?,?,?,'IMAGE','AI',2,2,?)""",
+                           (row, token, json.dumps([{"blob": name} for name in names]), lease_until))
                 db.execute("INSERT INTO operational_events(request_id,occurred_at,service,outcome) VALUES(?,1,'IMAGE','OK')", (token,))
         assert first.post(URL, json=CONFIRM, headers=headers).status_code == 204
         assert (blobs/private).is_file()
         with closing(connect()) as db, db:
             assert [r[0] for r in db.execute("SELECT request_id FROM workshop_generation_jobs")] == ["a"*32]
-            assert [r[0] for r in db.execute("SELECT request_id FROM operational_events")] == ["a"*32]
+            traces = db.execute("""SELECT request_id FROM operational_events
+                                WHERE request_id IN (?,?)""", ("e"*32, "a"*32)).fetchall()
+            assert [row[0] for row in traces] == ["a"*32]
             assert sweep(db, live) == 2
             assert sweep(db, live) == 0
         assert {p.name for p in blobs.iterdir()} == {shared, pending}
+
+
+def test_http_diagnostics_remove_receipt_links_and_keep_only_route_metadata(stores, tmp_path, monkeypatch):
+    import json
+    import re
+
+    pytest.importorskip("app.db.operational_events", reason="requires the operational-history middleware")
+    media = tmp_path / "source-media"
+    media.mkdir()
+    mapping = tmp_path / "covers.json"
+    mapping.write_text("[]", encoding="utf-8")
+    monkeypatch.setenv("ZHIYA_MEDIA_ROOT", str(media))
+    monkeypatch.setenv("ZHIYA_COVER_MAPPING_PATH", str(mapping))
+    with TestClient(app, base_url="https://testserver") as client:
+        owner, headers = login(client, CREDS)
+        profile = client.post("/api/v1/child-profiles", headers=headers,
+                              json={"ageBand": "AGE_4_5", "preferredMinutes": 12})
+        profile.raise_for_status()
+        profile_id = profile.json()["data"]["childProfileId"]
+        private_nickname = "合成私有昵称"
+        updated = client.patch(f"/api/v1/child-profiles/{profile_id}", headers=headers,
+                               params={"note": "synthetic-private-query"}, json={"nickname": private_nickname})
+        updated.raise_for_status()
+        routine_id = updated.headers["X-Request-ID"]
+        with closing(connect()) as db, db:
+            version = add_private(db, owner, "synthetic-private-story")
+            db.execute("""UPDATE story_versions SET status='APPROVED_PRIVATE', reviewed_by_id=?, reviewed_at=1,
+                          approved_page_media_json='{}' WHERE id=?""", (owner, version))
+        created = client.post("/api/v1/reading-sessions", headers=headers, json={
+            "childProfileId": profile_id, "storyVersionId": version,
+            "mode": "PARENT_CHILD", "clientRequestId": "synthetic-reading-key",
+        })
+        created.raise_for_status()
+        linked_id = created.headers["X-Request-ID"]
+        assert linked_id != routine_id
+        with closing(connect()) as db:
+            assert db.execute("""SELECT 1 FROM request_executions WHERE owner_account_id=?
+                              AND json_extract(response_body,'$.requestId')=?""", (owner, linked_id)).fetchone()
+            assert db.execute("SELECT 1 FROM operational_events WHERE request_id=? AND service='HTTP'", (linked_id,)).fetchone()
+        deleted = client.post(URL, json=CONFIRM, headers=headers)
+        assert deleted.status_code == 204
+        with closing(connect()) as db:
+            assert not db.execute("SELECT 1 FROM operational_events WHERE request_id=?", (linked_id,)).fetchone()
+            assert not db.execute("SELECT 1 FROM request_executions WHERE owner_account_id=?", (owner,)).fetchone()
+            for trace_id, route, status in ((routine_id, "/api/v1/child-profiles/{profile_id}", 200),
+                                             (deleted.headers["X-Request-ID"], URL, 204)):
+                assert re.fullmatch("[a-f0-9]{32}", trace_id)
+                rows = db.execute("SELECT * FROM operational_events WHERE request_id=?", (trace_id,)).fetchall()
+                assert len(rows) == 1
+                row = dict(rows[0])
+                assert set(row) == {"id", "request_id", "occurred_at", "service", "outcome", "reason", "duration_ms",
+                                    "prompt_tokens", "completion_tokens", "http_status", "route", "model"}
+                assert (row["service"], row["outcome"], row["http_status"], row["route"]) == ("HTTP", "OK", status, route)
+                assert all(row[field] is None for field in ("reason", "model", "prompt_tokens", "completion_tokens"))
+                assert all(type(row[field]) is int for field in ("id", "occurred_at", "duration_ms"))
+                serialized = json.dumps(row, ensure_ascii=False)
+                assert all(value not in serialized for value in
+                           (private_nickname, CREDS["account"], CREDS["password"], "synthetic-private-query"))
 
 
 def test_pruned_markers_block_older_snapshot_and_missing_journal(stores, tmp_path, monkeypatch):
