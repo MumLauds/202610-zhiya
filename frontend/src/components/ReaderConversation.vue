@@ -57,10 +57,7 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
   gap: 10px;
   max-height: clamp(130px, 26vh, 265px);
   margin: 0;
-  padding: 8px;
-  border: 1px solid #e6decf;
-  border-radius: 22px;
-  background: #fbf7ee;
+  padding: 2px 4px 2px 0;
   overflow-x: hidden;
   overflow-y: auto;
   list-style: none;
