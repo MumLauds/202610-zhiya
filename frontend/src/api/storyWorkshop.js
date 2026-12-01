@@ -1,4 +1,4 @@
-import { apiRequest } from './client'
+import { ApiError, apiRequest } from './client'
 
 export async function getIllustrationCapability(signal) {
   const result = await apiRequest('/health?includeIllustration=true', { cache: 'no-store', signal })
@@ -17,7 +17,40 @@ export async function getReviewDraft(versionId, signal) {
   return result.data
 }
 
-export async function generateStory(payload) {
+export async function listGenerationJobs(page, signal) {
+  return (await apiRequest(`/story-generation-jobs?page=${page}`, { cache: 'no-store', signal })).data
+}
+
+export function generationProgress(job) {
+  if (job.phase === 'IMAGE') return `正在绘制插画，已完成 ${job.completedImages} / ${job.newPageCount} 页`
+  if (job.phase === 'FINALIZE') return '正在保存待审核草稿'
+  if (job.phase === 'TEXT') return job.usage?.textAttempts ? '正在生成文字草稿' : '已进入生成队列'
+  return { SUCCEEDED: '草稿已生成', FAILED: '任务已结束', UNKNOWN: '文字生成结果未知' }[job.status]
+}
+
+export async function getGenerationJob(id, signal) {
+  return (await apiRequest(`/story-generation-jobs/${id}`, { cache: 'no-store', signal })).data
+}
+
+export async function generateStory(payload, observe) {
+  if (observe) {
+    let job = (await apiRequest('/story-generation-jobs', { method: 'POST', body: payload })).data
+    // The same key may refer to a draft completed through the synchronous API.
+    if (job.storyVersionId) return job
+    while (job.status === 'RUNNING') {
+      if (!observe(job)) throw new DOMException('Workshop changed', 'AbortError')
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      if (!observe(job)) throw new DOMException('Workshop changed', 'AbortError')
+      try {
+        job = await getGenerationJob(job.jobId)
+      } catch (cause) {
+        if (cause.status === 401 || cause.status === 403 || cause.status === 404) throw cause
+        throw new ApiError('任务进度暂时不可用，可稍后查询', { code: 'REQUEST_IN_PROGRESS', retryable: true })
+      }
+    }
+    if (job.result) return job.result
+    throw new ApiError(job.error?.message || '生成任务已结束', { code: job.error?.code, status: job.httpStatus })
+  }
   const result = await apiRequest('/story-generations', {
     method: 'POST',
     body: payload,

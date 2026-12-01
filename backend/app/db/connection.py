@@ -8,6 +8,7 @@ BUSINESS_TABLES = frozenset({
     "accounts", "auth_sessions", "child_profiles", "storybooks", "story_versions",
     "story_pages", "story_branches", "child_grants", "child_grant_books", "reading_sessions",
     "interaction_events", "reading_reports", "request_executions", "knowledge_items", "event_evidence",
+    "workshop_generation_jobs",
 })
 
 

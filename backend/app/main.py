@@ -32,6 +32,7 @@ from app.services.voice_access import VoiceAuthenticator
 from app.services.voice_auth import GuardianVoiceAuthenticator
 from app.services.voice_media import VoiceMediaStore
 from app.services.reading_reports import recover_pending_reports
+from app.services import workshop_jobs
 from app.services.yaya_agent import YayaAgent
 from app.services.yaya_agent_config import YayaSettings
 
@@ -76,11 +77,15 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
                     await asyncio.sleep(30)
                     app.state.voice_media.expire()
             expiry_task = asyncio.create_task(expire_audio())
+            workshop_task = asyncio.create_task(workshop_jobs.worker(app))
             try:
                 yield
             finally:
                 expiry_task.cancel()
                 usage_task.cancel()
+                workshop_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await workshop_task
                 with suppress(asyncio.CancelledError):
                     await expiry_task
                 with suppress(asyncio.CancelledError):

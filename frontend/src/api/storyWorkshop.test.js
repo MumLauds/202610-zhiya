@@ -33,4 +33,22 @@ describe('story workshop API contract', () => {
       body: { versionNumber: 2, reviewedAllBranches: true },
     })
   })
+
+  it('submits one job and reads its result without regenerating the story', async () => {
+    vi.useFakeTimers()
+    try {
+      const queued = { jobId: 17, phase: 'TEXT', status: 'RUNNING' }
+      apiRequest.mockResolvedValueOnce({ data: queued }).mockResolvedValueOnce({
+        data: { jobId: 17, status: 'SUCCEEDED', result: { storyVersionId: 18 } },
+      })
+      const observe = vi.fn(() => true)
+      const pending = generateStory({ clientRequestId: 'queued-example' }, observe)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(await pending).toEqual({ storyVersionId: 18 })
+      expect(observe).toHaveBeenCalledWith(queued)
+      expect(apiRequest.mock.calls.map(([url]) => url)).toEqual(['/story-generation-jobs', '/story-generation-jobs/17'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

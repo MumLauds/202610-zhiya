@@ -41,6 +41,9 @@
 | API-025 | POST /api/v1/story-generations | 已认证家长 |
 | API-025a | GET /api/v1/story-generations | 已认证家长，仅返回自己名下的原创版本 |
 | API-025b | GET /api/v1/story-generations/{version_id} | 已认证家长，恢复本人待审核原创草稿 |
+| API-025c | POST /api/v1/story-generation-jobs | 家长与 CSRF 校验，持久化快速创作、自由创作或续写任务 |
+| API-025d | GET /api/v1/story-generation-jobs?page=1 | 家长，按新到旧分页读取本人生成任务 |
+| API-025e | GET /api/v1/story-generation-jobs/{job_id} | 家长，读取本人任务进度与结果 |
 | API-026 | POST /api/v1/story-versions/{version_id}/approvals | 已认证家长且草稿归本人 |
 | API-027 | POST /api/v1/admin/storybooks | 内容管理员 |
 | API-028 | PATCH /api/v1/admin/story-versions/{version_id} | 内容管理员 |
@@ -48,6 +51,12 @@
 | API-030 | POST /api/v1/admin/knowledge-items | 内容管理员 |
 | API-031 | PATCH /api/v1/admin/knowledge-items/{knowledge_id} | 内容管理员 |
 | API-032 | GET /api/v1/health | 匿名 |
+
+### 异步创作任务
+
+异步接口与 API-025 共用创作参数、摘要和幂等命名空间。新作业或进行中的重复提交返回 202，已结束作业返回 200。相同请求键对应不同参数时返回 409。旧同步接口继续提供原有响应。跨接口重放以前已完成的同步请求会返回原草稿。
+
+列表每页 12 项，返回 `items` 和 `hasMore`。每项包含 `jobId`、`sourceReadingSessionId`、`status`、`phase`、`completedImages`、`newPageCount` 和 `usage`。执行状态为 RUNNING、SUCCEEDED、FAILED 或 UNKNOWN。阶段为 TEXT、IMAGE、FINALIZE 或 DONE。详情在成功时附带经当前归属校验的 `result`，失败或结果未知时附带 `httpStatus` 和安全的 `error` 对象。读其他家庭的详情返回 404。费用和 Token 没有供应商证据时为 null。流程、迁移和故障恢复见[创作工坊持久化任务](workshop-generation-jobs.md)。
 
 ## G04 最小业务接口评审稿
 
