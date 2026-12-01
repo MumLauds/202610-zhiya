@@ -82,12 +82,7 @@
     h1, h2, h3, p, blockquote { margin-top: 0; overflow-wrap: anywhere; }
     a { color: inherit; }
     @media (hover: hover) and (pointer: fine) {
-      :where(
-        h1, h2, h3, h4, h5, h6, label, legend, .static-text, .eyebrow,
-        .section-heading > p, .home-copy > p, .home-plan-counts, .card-description, .family-hero-description, .form-hint,
-        .modal-head > div > p, .reading-label, .reader-chat-intro, .page-number,
-        .narration-status, .question-saved, .question-error, .parent-tip > p, p[role="status"], span[role="status"]
-      ):not(:where(a[href], button, summary, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"]), .flip-page, .reader-conversation) *) {
+      :where(.static-text, .reader-chat-intro, .reading-label):not(:where(a[href], button, summary, [role="button"], [role="link"], [contenteditable]:not([contenteditable="false"]), .flip-page, .reader-conversation) *) {
         cursor: default;
         -webkit-user-select: none;
         user-select: none;

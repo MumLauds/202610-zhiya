@@ -820,7 +820,7 @@ function exitReading() {
 <style scoped>
 .mobile-yaya { float: right; width: 82px; height: 96px; }
 .reader-view :deep(.mobile-chat-yaya) { width: 44px; height: 52px; }
-.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) 78px; align-items: center; gap: 6px; margin-top: 14px; }
+.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(78px, max-content); align-items: center; gap: 6px; margin-top: 14px; }
 .mobile-reader-composer .button { min-width: 44px; min-height: 44px; padding: 4px 9px; white-space: nowrap; }
 .mobile-reader-composer .button-soft { padding: 0; border-radius: 50%; color: #315940; background: #e9eddc; }
 .mobile-reader-composer .button-soft svg { width: 20px; height: 20px; }
