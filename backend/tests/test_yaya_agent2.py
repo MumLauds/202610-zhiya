@@ -195,6 +195,37 @@ def test_repeated_action_requires_same_actor_action_and_object_on_current_page(c
     assert outcome.reply == expected
 
 
+@pytest.mark.parametrize(("child", "quotes", "draft", "expected"), [
+    # Recorded synthetic NC03 provider draft. The same wording was displayed unchanged.
+    ("它又滚到草丛里了。", ("小球从斜坡滚下来，钻进草丛。",),
+     "书里只写了滚进草丛这一次呀。", "小球从斜坡滚下来，钻进草丛。"),
+    ("它又拿出纸伞啦！", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "小熊打开木盒，取出纸伞。"),
+    ("它又推窗了。", ("小熊推窗，伸出手。",), "小熊把窗推开啦。", "小熊把窗推开啦。"),
+    ("它又拿出纸伞几次了？", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("我说它又拿出纸伞三次", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("它是不是又拿出纸伞了", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("它又开了蓝门。", ("小鹿只打开了红门。",), "不是蓝门，小鹿打开的是红门。", "不是蓝门，小鹿打开的是红门。"),
+    ("我想象它又拿出纸伞啦！", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("也许它又拿出纸伞啦。", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("它又拿出纸伞没有", ("小熊打开木盒，取出纸伞。",),
+     "这一页只提到拿纸伞一次呢。", "这一页只提到拿纸伞一次呢。"),
+    ("它又捡起贝壳了。", ("小鸭捡起贝壳。", "小熊也捡起贝壳。"),
+     "书里只写了捡起贝壳一次。", "书里只写了捡起贝壳一次。"),
+    ("它又推窗啦。", ("小鹿只推窗一次。",), "书里只写了推窗一次。", "书里只写了推窗一次。"),
+])
+def test_retelling_is_distinct_from_counting(child, quotes, draft, expected):
+    outcome = project(ModelReply(json.dumps({"reply": draft, "next_action": "RESPOND"}, ensure_ascii=False)),
+                      (), child_text=child, current_page_quotes=quotes)
+    assert outcome.reply == expected
+    assert outcome.decision == ("UNCHANGED" if draft == expected else "REPLY_ONLY")
+
+
 def test_repetition_projection_preserves_output_safety():
     draft = ModelReply(json.dumps({"reply": "小熊吞又药啦。", "next_action": "RESPOND"}))
     outcome = project(draft, (), child_text="又一下！", current_page_quotes=("小熊看向窗外。",))
