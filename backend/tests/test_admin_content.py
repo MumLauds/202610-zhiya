@@ -68,6 +68,28 @@ def test_editor_permissions(editorial, method, path, body):
         assert admin.request(method, ADMIN + path, json=body).status_code == 403
 
 
+def test_admin_get_responses_are_not_cacheable(editorial):
+    admin, parent, _, _ = editorial
+    profile = parent.post("/api/v1/child-profiles", headers=auth(parent), json={
+        "ageBand": "AGE_4_5", "preferredMinutes": 15,
+    })
+    assert profile.status_code == 201
+    profile_id = profile.json()["data"]["childProfileId"]
+    book = admin.post(ADMIN + "/storybooks", headers=auth(admin), json=BOOK)
+    assert book.status_code == 201
+    version_id = book.json()["data"]["storyVersionId"]
+
+    paths = ["/overview", "/users", "/child-profiles", "/consents", f"/consents/{profile_id}",
+             "/agents", "/agents/usage", "/system/health", "/audit-events", "/knowledge-items",
+             "/story-versions", f"/story-versions/{version_id}"]
+    for path in paths:
+        response = admin.get(ADMIN + path)
+        assert response.status_code == 200, path
+        assert response.headers.get("Cache-Control") == "no-store", path
+        assert set(response.json()) == {"data", "requestId"}, path
+        assert response.json()["requestId"] == response.headers["X-Request-ID"], path
+
+
 def test_console_reads_only_allowed_metadata_and_audits_committed_operations(editorial):
     admin, parent, path, _ = editorial
     profile_id = parent.post("/api/v1/child-profiles", headers=auth(parent), json={
@@ -253,8 +275,9 @@ def test_knowledge_revisions_retirement_and_concurrent_replay(editorial):
     assert admin.post(url, json=KNOWLEDGE, headers=auth(admin)).status_code == 409
     def patch(source, payload, key=None):
         return admin.patch(f"{url}/{source}", json=payload, headers=auth(admin, key))
-    draft = patch(id1, {"content": "看看湖边的蓝色纸船。", "status": "DRAFT"}).json()["data"]
+    draft = patch(id1, {"content": "看看湖边的蓝色纸船。"}).json()["data"]
     assert draft["versionNumber"] == 2 and draft["ageBand"] == "AGE_4_5"
+    assert draft["status"] == "DRAFT" and not draft["current"] and draft["reviewedAt"] is None
     assert admin.get(url, params={"status": "APPROVED", "query": "观察"}).json()["data"]["items"] == [first]
     with ThreadPoolExecutor(max_workers=2) as pool:
         replies = list(pool.map(lambda _: patch(draft["knowledgeItemId"], {"status": "APPROVED", "ageBand": None}, "approve"), range(2)))
@@ -262,6 +285,11 @@ def test_knowledge_revisions_retirement_and_concurrent_replay(editorial):
     assert replies[0].json()["data"] == replies[1].json()["data"]
     approved = replies[0].json()["data"]
     assert approved["versionNumber"] == 3 and approved["ageBand"] is None
+    history = admin.get(url, params={"itemKey": first["itemKey"]}).json()["data"]["items"]
+    assert [(item["versionNumber"], item["status"], item["current"]) for item in history] == [
+        (3, "APPROVED", True), (2, "DRAFT", False), (1, "RETIRED", False),
+    ]
+    assert [item["content"] for item in history] == [draft["content"], draft["content"], first["content"]]
     assert patch(id1, {"status": "RETIRED"}).status_code == 409
     assert patch(approved["knowledgeItemId"], {"status": "RETIRED", "content": "不可混入"}).status_code == 422
     retired = patch(approved["knowledgeItemId"], {"status": "RETIRED"}).json()["data"]
