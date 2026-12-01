@@ -5,6 +5,9 @@
 #include <string.h>
 #include "board_boot.h"
 #include "h08_diagnostics.h"
+#ifdef ZHIYA_H12_MOCK_MEDIA
+#include "product_media.h"
+#endif
 #ifdef ZHIYA_COMBINED_MODE
 #include "demo_audio.h"
 #include "demo_mock.h"
@@ -99,7 +102,16 @@ static void network(void *ignored)
     (void)ignored;
     for (;;) {
         job_t job;
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        /* H08 is the sole network owner. JSON diagnostics take priority at each
+         * scheduling boundary; the H12 job has a bounded deadline. */
+        if (xQueueReceive(jobs, &job, pdMS_TO_TICKS(20) + 1) != pdPASS) {
+            product_media_owner_step();
+            continue;
+        }
+#else
         xQueueReceive(jobs, &job, portMAX_DELAY);
+#endif
 #ifdef ZHIYA_COMBINED_MODE
         const bool secure = true;
 #else
@@ -330,6 +342,22 @@ static void command(char *line)
     }
     if (!argc) { return; }
     const char *cmd = argv[0];
+#ifdef ZHIYA_H12_MOCK_MEDIA
+    if (argc == 2 && strcmp(cmd, "media") == 0) {
+        if (strcmp(argv[1], "off") == 0) {
+            product_media_disable();
+            puts("[H12 Mock] off; local pictures resume on next navigation");
+        } else if (!jobs) {
+            puts("[H12 Mock] use join first");
+        } else {
+            const bool ok = product_media_enable(argv[1], ca_begin,
+                                                 (uintptr_t)ca_end - (uintptr_t)ca_begin);
+            puts(ok ? "[H12 Mock] enabled; enter or turn a reading page" :
+                      "[H12 Mock] rejected (private HTTPS origin, pinned CA, or allocation)");
+        }
+        return;
+    }
+#endif
     if (argc == 1 && strcmp(cmd, "join") == 0) { join(); return; }
     if (argc == 1 && (strcmp(cmd, "leave") == 0 || strcmp(cmd, "cancel") == 0)) {
         atomic_store(&canceled, active);
@@ -361,6 +389,9 @@ static void command(char *line)
     if (argc == 2 && strcmp(cmd, "audio") == 0) { demo_audio_command(argv[1]); return; }
     puts("[DEMO] join | status | cancel | leave | audio COMMAND");
     puts("shelf HTTPS_ORIGIN [H08_SLOW] | detail HTTPS_ORIGIN VERSION [H08_SLOW]");
+#ifdef ZHIYA_H12_MOCK_MEDIA
+    puts("media HTTPS_ORIGIN | media off (Mock reading pictures)");
+#endif
 #else
     if (argc >= 3 && argc <= 4 && strcmp(cmd, "session") == 0 && submit(SESSION, argv[1], argv[2], NULL, NULL, argv[3])) { return; }
     if (argc >= 4 && argc <= 5 && strcmp(cmd, "create") == 0 && submit(CREATE, argv[1], argv[2], NULL, argv[3], argv[4])) { return; }
