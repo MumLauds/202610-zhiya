@@ -107,7 +107,8 @@ def browser_checks(origin, client, profile, voice, wires):
         assert started.value.status == 201
         result["desktop"].append("create_start")
         expect(page.get_by_role("heading", name="和芽芽聊聊")).to_be_visible()
-        expect(page.get_by_role("button", name="问问芽芽", exact=True)).to_have_count(0)
+        for label in ("问问芽芽", "先继续看", "再问一个"):
+            expect(page.get_by_role("button", name=label, exact=True)).to_have_count(0)
         opening = page.locator(".reader-conversation-opening p")
         expect(opening).to_be_visible()
         for width, height in ((1440, 900), (1366, 768), (1280, 800)):
@@ -117,11 +118,7 @@ def browser_checks(origin, client, profile, voice, wires):
             assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
         assert sum(event["eventType"] == "QUESTION"
                    for event in client.get(origin + "/api/v1" + route).json()["data"]["events"]) == 1
-        initial_question = opening.inner_text()
-        with page.expect_response(is_write(route + "/guidance")):
-            page.get_by_role("button", name="再问一个").click()
-        expect(opening).not_to_have_text(initial_question)
-        result["desktop"].append("aligned_spread_and_automatic_opener_replacement")
+        result["desktop"].append("aligned_spread_and_automatic_opener")
 
         def type_answer(text, action, displayed):
             editor = page.get_by_label("输入孩子的回答")

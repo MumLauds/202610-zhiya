@@ -1392,9 +1392,8 @@
     .reader-answer-input .mic-button.recording { color: #942f2e; background: #fbe8e2; }
     .reader-answer-input svg { width: 22px; height: 22px; flex: 0 0 auto; }
     .reader-answer-input textarea { flex: 1; min-width: 0; min-height: 44px; resize: vertical; padding: 10px 12px; border: 1px solid #d7cbb9; border-radius: 17px; background: #fffdf9; color: #2d392c; font: inherit; font-size: .92rem; line-height: 1.5; }
-    .reader-answer-state, .question-secondary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: #65594a; font-size: .84rem; }
-    .question-secondary { justify-content: center; column-gap: clamp(8px, 1.05vw, 16px); margin-top: 9px; }
-    .question-secondary .text-button, .reader-answer-state .text-button { min-height: 30px; padding: 0; }
+    .reader-answer-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: #65594a; font-size: .84rem; }
+    .reader-answer-state .text-button { min-height: 30px; padding: 0; }
     .reader-feedback { margin-top: 4px; color: #65594a; font-size: .8rem; }
     .side-card .reader-feedback summary { display: list-item; color: inherit; font-size: inherit; font-weight: 400; cursor: pointer; }
     .reader-feedback div { display: flex; gap: 10px; }

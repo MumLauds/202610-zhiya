@@ -1143,7 +1143,6 @@ describe('reader state and visual progress', () => {
     render({ syncRequired: true })
     expect(button('已理解')).toBeUndefined()
     expect(button('还没懂')).toBeUndefined()
-    expect(button('先继续看').element.disabled).toBe(true)
     expect(wrapper.get('.reader-answer textarea').element.disabled).toBe(true)
     expect(button('下一页').element.disabled).toBe(true)
     expect(button('结束本次阅读').element.disabled).toBe(true)
@@ -1208,7 +1207,7 @@ describe('guided reading interactions', () => {
     expect(requestGuidance).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps page turning and skipping available while the requested prompt is pending', async () => {
+  it('keeps page turning and the composer available while the opener is pending', async () => {
     const pending = deferred()
     const requestGuidance = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(true)
     render({ events: [], requestGuidance })
@@ -1217,10 +1216,8 @@ describe('guided reading interactions', () => {
     expect(editor.element.disabled).toBe(false)
     await editor.setValue('我看到一把伞。')
     expect(button('告诉芽芽').element.disabled).toBe(false)
-    expect(button('先继续看').element.disabled).toBe(false)
     expect(button('下一页').element.disabled).toBe(false)
-    await button('先继续看').trigger('click')
-    expect(requestGuidance).toHaveBeenCalledWith('SKIPPED')
+    expect(requestGuidance).toHaveBeenCalledExactlyOnceWith('INITIAL')
     pending.resolve(false)
   })
 
@@ -1240,7 +1237,7 @@ describe('guided reading interactions', () => {
     expect(editor.element.value).toBe('这是对原问题的回答。')
   })
 
-  it('shows the latest safety response and leaves skip and navigation available', async () => {
+  it('shows the latest safety response and leaves navigation available', () => {
     const requestGuidance = vi.fn().mockResolvedValue(true)
     const blocked = { interactionEventId: 11, eventType: 'FEEDBACK', pageNumber: 1,
       feedback: 'NOT_UNDERSTOOD', strategyType: 'SAFETY_BLOCK', outputText: '这个问题我们请爸爸妈妈来一起说好吗？' }
@@ -1251,8 +1248,7 @@ describe('guided reading interactions', () => {
     expect(button('还没懂')).toBeUndefined()
     expect(button('告诉芽芽').element.disabled).toBe(true)
     expect(button('下一页').element.disabled).toBe(false)
-    await button('先继续看').trigger('click')
-    expect(requestGuidance.mock.calls).toEqual([['SKIPPED']])
+    expect(requestGuidance).not.toHaveBeenCalled()
   })
 
   it('restores skipped prompts and does not silently generate another one', async () => {
@@ -1404,25 +1400,19 @@ describe('guided reading interactions', () => {
   })
 })
 
-it('highlights the opener and requests a replacement only when a question exists', async () => {
-  const replacement = { ...questionEvent, interactionEventId: 11, outputText: '假如你也在那里，最想看看什么？' }
-  const requestGuidance = vi.fn(async () => {
-    await wrapper.setProps({ events: [questionEvent, replacement], session: { ...initialSession, revision: 2 } })
-    return true
-  })
+it('highlights a saved opener without offering separate skip or replacement actions', () => {
+  const requestGuidance = vi.fn()
   render({ requestGuidance })
   expect(wrapper.get('.reader-conversation-opening').text()).toContain(questionEvent.outputText)
-  await button('再问一个').trigger('click')
-  await flushPromises()
-  expect(requestGuidance).toHaveBeenCalledExactlyOnceWith('INITIAL')
-  expect(wrapper.get('.reader-conversation-opening').text()).toContain(replacement.outputText)
+  expect(button('先继续看')).toBeUndefined()
+  expect(button('再问一个')).toBeUndefined()
+  expect(requestGuidance).not.toHaveBeenCalled()
 })
 
 it('does not generate an opening over a restored child question or answer', () => {
   const requestGuidance = vi.fn()
   render({ requestGuidance, events: [{ interactionEventId: 15, eventType: 'ASK', pageNumber: 1, outputText: '小兔在这里。' }] })
   expect(requestGuidance).not.toHaveBeenCalled()
-  expect(button('再问一个').element.disabled).toBe(true)
 })
 
 describe('conversation reply autoplay', () => {

@@ -184,9 +184,6 @@ const narrationKey = computed(() => props.authenticated && !props.loading && !pr
   && currentPage.value?.pageNumber === props.session.currentPage
   ? `${props.session.readingSessionId}:${currentPage.value.pageNumber}` : '')
 const canSubmitFeedback = computed(() => mediaAllowed.value && Boolean(currentQuestion.value) && !quietAnswer.value && !questionSkipped.value && !questionBlocked.value)
-const canSkipQuestion = computed(() => mediaAllowed.value && !questionSkipped.value)
-const canReplaceQuestion = computed(() => mediaAllowed.value && Boolean(currentQuestion.value)
-  && !questionSkipped.value && !questionBlocked.value && !guidanceLoading.value)
 const canAnswer = computed(() => mediaAllowed.value && !questionSkipped.value && !questionBlocked.value)
 const recordingBusy = computed(() => ['starting', 'recording', 'processing'].includes(voiceState.value))
 const inlineAnswer = computed(() => childAnswerDraft.value?.text ?? '')
@@ -261,11 +258,11 @@ watch([completionOpen, () => props.session?.status, () => props.report?.status],
   onCleanup(() => { cancelled = true; clearTimeout(timer) })
 })
 
-async function ensurePageQuestion(replaceQuestion = false) {
+async function ensurePageQuestion() {
   if (!mediaAllowed.value || props.session?.preview || guidanceLoading.value || questionSkipped.value || questionBlocked.value) return
-  if (replaceQuestion ? !canReplaceQuestion.value : currentQuestion.value || lastChildTurn.value || latestGuidanceEvent.value) return
+  if (currentQuestion.value || lastChildTurn.value || latestGuidanceEvent.value) return
   const key = pageGuidanceKey.value
-  if (!replaceQuestion && autoGuidanceKey.value === key) return
+  if (autoGuidanceKey.value === key) return
   const previousGuidance = latestGuidanceEvent.value
   const previousTurnId = lastChildTurn.value?.interactionEventId
   autoGuidanceKey.value = key
@@ -277,10 +274,7 @@ async function ensurePageQuestion(replaceQuestion = false) {
     if (!saved && pageGuidanceKey.value === key && autoGuidanceKey.value === key && !turnBusy.value && !interactionBusy.value
         && !questionSkipped.value && !rereading.value && latestGuidanceEvent.value === previousGuidance
         && lastChildTurn.value?.interactionEventId === previousTurnId) {
-      guidanceError.value = replaceQuestion ? '暂时没有新的问题，可以先继续读。' : '芽芽暂时没有想好问题。你也可以先说说你的想法。'
-    } else if (saved && replaceQuestion && pageGuidanceKey.value === key
-        && latestGuidanceEvent.value !== previousGuidance && latestGuidanceEvent.value?.strategyType === 'SKIP') {
-      guidanceError.value = '暂时没有新的问题，可以先继续读。'
+      guidanceError.value = '芽芽暂时没有想好问题。你也可以先说说你的想法。'
     }
     return saved
   } finally {
@@ -628,18 +622,6 @@ async function submitUnderstanding(feedback) {
   }
 }
 
-async function skipQuestion() {
-  if (!canSkipQuestion.value || interactionBusy.value) return
-  interactionBusy.value = true
-  guidanceError.value = ''
-  try {
-    const saved = await props.requestGuidance('SKIPPED')
-    if (!saved) guidanceError.value = '本页问题尚未跳过，请先确认当前进度后重试。'
-  } finally {
-    interactionBusy.value = false
-  }
-}
-
 async function chooseStoryBranch(branch) {
   if (!mediaAllowed.value || interactionBusy.value || !branch?.branchId) return
   interactionBusy.value = true
@@ -934,10 +916,6 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             </div>
             <p v-if="voiceError" class="question-error" role="alert">{{ voiceError }}</p>
           </form>
-          <div class="question-secondary">
-            <button class="text-button" type="button" :disabled="!canSkipQuestion || recordingBusy" @click="skipQuestion">先继续看</button>
-            <button v-if="!session.preview" class="text-button" type="button" :disabled="!canReplaceQuestion || recordingBusy" @click="ensurePageQuestion(true)">再问一个</button>
-          </div>
           <details v-if="canSubmitFeedback" class="reader-feedback">
             <summary>阅读反馈</summary>
             <div>
