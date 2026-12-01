@@ -25,11 +25,15 @@ verified-backup 会从新快照另行恢复一次，逐文件核对，执行 PRA
 python3 media_backup.py restore --bundle "$DOWNLOADED_SNAPSHOT" --destination "$NEW_RESTORE_DIR"
 ```
 
-restore 在新目录的 payload/ 下放置 data.sqlite3、media/、cover_mapping.json 和相应隐藏媒体目录。以隔离应用实例指向这三个资源，使用合成家长登录，核对历史和图片内容，再检查错误、大小及可读性。现存恢复目录会被拒绝。源文件摘要保证传输完整性，备份来源与对象版本的可信性由桶的访问控制、加密和版本管理提供。异地成功取回并完成演练后另行记录日期和耗时。
+restore 在新目录的 payload/ 下放置 data.sqlite3、media/、cover_mapping.json 和相应隐藏媒体目录。以隔离应用实例指向这三个资源，使用合成家长登录，核对历史和图片内容。现存恢复目录会被拒绝。源文件摘要用于检查传输完整性。备份来源与对象版本的可信性由桶的访问控制、加密和版本管理提供。异地成功取回并完成演练后另行记录日期和耗时。
+
+恢复出来的候选库保持隔离。对含家庭数据的快照，重新开放任何业务访问之前，需要使用备份之外的最新可信注销记录重放已删除家庭、复核跨家庭资源与媒体引用，并记录负责人和结果。当前工具的 VERIFIED 回执覆盖数据与媒体完整性；没有注销账本或无法确认重放进度的恢复候选继续隔离。
 
 ## 调度
 
-将本仓库的 media_backup.py 与 backup.py 一同放入批准的 Python 环境。可使用同目录的 zhiya-private-backup.service.example、zhiya-private-backup.timer.example 作为维护窗口内的安装模板。示例默认按日执行，Persistent 允许补跑；服务读取独立环境文件与私有目标目录。确认目标、保留策略、告警与权限后由负责人启用。默认保留历史快照，由具体组织的保留政策处理到期副本。
+将本仓库的 media_backup.py 与 backup.py 一同放入批准的 Python 环境。可使用同目录的 zhiya-private-backup.service.example、zhiya-private-backup.timer.example 作为维护窗口内的安装模板。示例每日执行，Persistent 允许补跑。服务读取独立环境文件与私有目标目录，成功完成当日演练后清理已到期的本格式快照。
+
+本项目为常规灾备选择 30 天滚动恢复窗口。正好满 30 天时快照失去恢复资格。expire 默认只列出符合格式、目录名与快照 ID 匹配的到期项，加 --apply 才清理。部署须对任务未运行、处理失败、旧格式遗留及超龄对象进行告警。对象桶的当前版本、历史版本和失败上传另外配置到期清理并核对结果。旧发布脚本的同卷副本需另行登记时点与保留责任。具体保留天数是本项目的产品取舍。[个人信息保护法第十九、四十七条](https://www.miit.gov.cn/jgsj/zfs/fl/art/2022/art_515a4b20c12f430eab54bb4f56d89f56.html)
 
 ## 验收
 

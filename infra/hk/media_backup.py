@@ -9,7 +9,7 @@ import sqlite3
 import tempfile
 import uuid
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from backup import read_only
@@ -18,10 +18,21 @@ DATABASE = "data.sqlite3"
 PINS = "." + DATABASE + ".media_pins"
 BLOB = re.compile(r"[a-f0-9]{64}\.(png|jpg|webp)")
 FORMAT = "zhiya-private-backup-v1"
+RETENTION = timedelta(days=30)
 
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def snapshot_age(manifest):
+    captured = datetime.fromisoformat(manifest["capturedAt"])
+    if captured.tzinfo is None:
+        raise ValueError("Missing snapshot timezone")
+    age = datetime.now(timezone.utc) - captured
+    if age < timedelta(0):
+        raise ValueError("Snapshot time is in the future")
+    return age
 
 
 def digest(path):
@@ -127,6 +138,8 @@ def restore(bundle, destination):
     manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
     if manifest.get("format") != FORMAT or not re.fullmatch(r"[a-f0-9]{32}", manifest["snapshotId"]):
         raise ValueError("Unrecognized backup format")
+    if snapshot_age(manifest) >= RETENTION:
+        raise ValueError("Snapshot is outside the 30-day recovery window")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".restore-", dir=destination.parent) as tmp:
         recovered = Path(tmp) / "payload"
@@ -158,6 +171,21 @@ def verified_backup(database, media, mapping, destination, receipts):
     return receipt
 
 
+def expired_bundles(directory):
+    for entry in directory.iterdir():
+        if not re.fullmatch(r"[a-f0-9]{32}", entry.name) or not entry.is_dir():
+            continue
+        if entry.is_symlink() or entry.is_junction() or entry.resolve().parent != directory.resolve():
+            raise ValueError("Unexpected linked backup directory")
+        marker = entry / "manifest.json"
+        if not marker.is_file() or marker.is_symlink():
+            continue
+        manifest = json.loads(marker.read_text(encoding="utf-8"))
+        if manifest.get("format") == FORMAT and manifest.get("snapshotId") == entry.name:
+            if snapshot_age(manifest) >= RETENTION:
+                yield entry
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -171,11 +199,19 @@ if __name__ == "__main__":
     recover = commands.add_parser("restore")
     recover.add_argument("--bundle", required=True, type=Path)
     recover.add_argument("--destination", required=True, type=Path)
+    expire = commands.add_parser("expire")
+    expire.add_argument("--directory", required=True, type=Path)
+    expire.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     if args.command == "capture":
         print(capture(args.database.absolute(), args.media, args.mapping, args.destination))
     elif args.command == "verified-backup":
         print(json.dumps(verified_backup(args.database, args.media, args.mapping,
                                          args.destination, args.receipts), sort_keys=True))
-    else:
+    elif args.command == "restore":
         print(json.dumps(restore(args.bundle, args.destination), sort_keys=True))
+    else:
+        for bundle in expired_bundles(args.directory):
+            if args.apply:
+                shutil.rmtree(bundle)
+            print(json.dumps({"snapshotId": bundle.name, "action": "EXPIRED" if args.apply else "ELIGIBLE"}))

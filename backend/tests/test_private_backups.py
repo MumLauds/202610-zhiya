@@ -14,7 +14,7 @@ from app.services.story_media import pin_database_versions
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "infra" / "hk"))
-from media_backup import DATABASE, PINS, capture, restore, verified_backup
+from media_backup import DATABASE, PINS, capture, expired_bundles, restore, verified_backup
 
 
 @pytest.fixture
@@ -98,3 +98,19 @@ def test_missing_legacy_manifest_prevents_verified_receipt(source, tmp_path):
     with pytest.raises(ValueError, match="original media manifest"):
         verified_backup(*source, tmp_path / "snapshots", receipts)
     assert not receipts.exists()
+
+
+def test_expired_backup_stays_out_of_restore_and_cleanup_is_scoped(source, tmp_path):
+    destination = tmp_path / "snapshots"
+    bundle = capture(*source, destination)
+    marker = bundle / "manifest.json"
+    doc = json.loads(marker.read_text())
+    doc["capturedAt"] = "2001-01-01T00:00:00+00:00"
+    marker.write_text(json.dumps(doc))
+    unrelated = destination / ("0" * 32)
+    unrelated.mkdir()
+    (unrelated / "manifest.json").write_text(json.dumps(doc))
+    assert list(expired_bundles(destination)) == [bundle]
+    assert bundle.is_dir() and unrelated.is_dir()
+    with pytest.raises(ValueError, match="30-day recovery window"):
+        restore(bundle, tmp_path / "outside-window")
