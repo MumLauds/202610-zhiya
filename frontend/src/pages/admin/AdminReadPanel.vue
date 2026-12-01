@@ -8,8 +8,8 @@ const props = defineProps({ section: { type: String, required: true } })
 const tab = ref({ users: 'users', agent: 'agents', system: 'system/health' }[props.section] || 'consents')
 const tabs = {
   users: [['users', '家长账号'], ['child-profiles', '儿童档案']],
-  agent: [['agents', '运行与配置'], ['diagnostics', '调用诊断'], ['agents/usage', '用量与费用']],
-  system: [['system/health', '服务健康'], ['deployments', '部署回执'], ['events', '异常事件'], ['audit-events', '操作审计']],
+  agent: [['agents', '运行与配置'], ['diagnostics', '调用诊断'], ['operations/metrics', '调用表现'], ['agents/usage', '用量与费用']],
+  system: [['system/health', '服务健康'], ['deployments', '部署与备份回执'], ['events', '异常事件'], ['audit-events', '操作审计']],
 }
 const columns = {
   users: [['guardianId', '家长 ID'], ['accountLabel', '脱敏账号'], ['createdAt', '注册时间'], ['profiles', '儿童档案'], ['readingSessions', '阅读会话']],
@@ -19,16 +19,22 @@ const columns = {
     ['expiresAt', '到期时间'], ['deploymentEligible', '出站名单'], ['verifiedAt', '核验时间']],
   'audit-events': [['adminId', '管理员 ID'], ['action', '操作'], ['resourceType', '资源类型'], ['resourceId', '资源 ID'],
     ['requestId', 'Request ID'], ['occurredAt', '时间'], ['outcome', '结果']],
-  'agents/usage': [['day', '日期'], ['reservations', '预算预留记录'], ['priced', '已计价记录'], ['estimatedCostMicros', '估算费用']],
+  'agents/usage': [['day', '日期'], ['reservations', '预算预留记录'], ['priced', '已计价记录'], ['settledCount', '已结算记录'],
+    ['reservedMicros', '预留金额'], ['settledMicros', '已结算金额'], ['estimatedCostMicros', '含预留估算']],
+  diagnostics: [['occurredAt', '时间'], ['service', '环节'], ['model', '模型'], ['outcome', '结果'], ['reason', '分类'],
+    ['durationMs', '耗时（毫秒）'], ['promptTokens', '输入 Token'], ['completionTokens', '输出 Token'],
+    ['route', '接口模板'], ['httpStatus', 'HTTP'], ['requestId', 'Request ID']],
+  events: [['occurredAt', '时间'], ['service', '环节'], ['outcome', '结果'], ['reason', '分类'], ['httpStatus', 'HTTP'], ['requestId', 'Request ID']],
 }
 
 const page = ref(1)
 const pageSize = 20
 const draft = reactive({ query: '', guardianId: '', ageBand: '', since: '', until: '', requestId: '' })
 const applied = ref({})
-const params = computed(() => columns[tab.value] && tab.value !== 'agents/usage' ? { ...applied.value, page: page.value, pageSize } : {})
+const params = computed(() => columns[tab.value] && tab.value !== 'agents/usage'
+  ? { ...applied.value, ...(tab.value === 'events' ? { failures: true } : {}), page: page.value, pageSize } : {})
 const { data, loading, error, reload } = useAdminResource(
-  () => ['diagnostics', 'deployments', 'events'].includes(tab.value) ? null : tab.value, params,
+  () => ({ deployments: 'system/receipts', events: 'diagnostics' }[tab.value] || tab.value), params,
 )
 const daily = ref(null)
 const detail = useAdminResource(() => daily.value ? 'consents/' + daily.value : null, ref({}))
@@ -70,7 +76,13 @@ function filter() {
   if (tab.value === 'users') {
     applied.value = { query: draft.query.trim(), since: draft.since ? Date.parse(draft.since + 'T00:00:00') : null,
       until: draft.until ? Date.parse(draft.until + 'T00:00:00') + 86_400_000 : null }
-  } else if (tab.value === 'audit-events') applied.value = { requestId: draft.requestId.trim() }
+  } else if (['audit-events', 'diagnostics', 'events'].includes(tab.value)) {
+    applied.value = { requestId: draft.requestId.trim() }
+    if (tab.value !== 'audit-events') Object.assign(applied.value, {
+      since: draft.since ? Date.parse(draft.since + 'T00:00:00') : null,
+      until: draft.until ? Date.parse(draft.until + 'T00:00:00') + 86_400_000 : null,
+    })
+  }
   else applied.value = { guardianId: draft.guardianId, ...(tab.value === 'child-profiles' ? { ageBand: draft.ageBand } : {}) }
 }
 
@@ -78,7 +90,7 @@ function format(field, value) {
   if (field.endsWith('At')) return adminDate(value)
   if (field === 'ageBand') return adminAges[value] || '—'
   if (field === 'deploymentEligible') return value ? '允许' : '未列入'
-  if (field === 'estimatedCostMicros') return value == null ? '—' : '¥' + (value / 1_000_000).toFixed(6)
+  if (field.endsWith('Micros')) return value == null ? '—' : '¥' + (value / 1_000_000).toFixed(6)
   return adminStatuses[value] || value || (value === 0 ? 0 : '—')
 }
 </script>
@@ -92,12 +104,7 @@ function format(field, value) {
               :class="{ active: tab === key }" :aria-pressed="tab === key" @click="changeTab(key)">{{ label }}</button>
     </nav>
 
-    <section v-if="tab === 'diagnostics' || tab === 'events'" class="management-panel">
-      <h2>{{ tab === 'diagnostics' ? '模型调用诊断暂未接入' : '异常事件暂未接入' }}</h2>
-      <p v-if="tab === 'diagnostics'">创作工坊的 model_response_diagnostic 当前写入服务日志，尚无可查询的脱敏诊断库。</p>
-      <p v-else>运行异常暂未集中持久化。可在操作审计中按 Request ID 查找管理记录。</p>
-    </section>
-    <section v-else-if="tab === 'deployments'" class="management-panel">
+    <section v-if="tab === 'deployments'" class="management-panel">
       <h2>当前发布回执</h2>
       <p v-if="receiptLoading" role="status">正在读取…</p>
       <dl v-else-if="receipt" class="management-facts">
@@ -106,15 +113,37 @@ function format(field, value) {
         <dt>发布运行编号</dt><dd>{{ receipt.run || '—' }}</dd>
       </dl>
       <p v-else>当前环境暂未提供公开发布回执。</p>
+      <p v-if="loading" role="status">正在读取历史回执…</p>
+      <p v-else-if="error" role="alert">{{ error }} <button type="button" @click="reload">重试</button></p>
+      <template v-else-if="data">
+        <section v-for="[key,label] in [['deployments','发布历史'],['backups','备份核验历史']]" :key="key">
+          <h3>{{ label }}</h3>
+          <p v-if="data[key].status === 'NOT_CONNECTED'">暂无可核实来源。</p>
+          <p v-else-if="data[key].status !== 'AVAILABLE'">回执目录暂不可读。</p>
+          <template v-else>
+            <p v-if="!data[key].items.length">目录中暂无有效回执。</p>
+            <p v-if="data[key].invalid">{{ data[key].invalid }} 份回执未通过格式核验。</p>
+            <p v-if="data[key].truncated">仅展示已读取的最近回执。</p>
+            <ul><li v-for="r in data[key].items" :key="r.snapshotId || r.run">
+              <template v-if="key === 'backups'">{{ r.snapshotId }} · {{ r.verifiedAt }} · 完整性校验通过 · {{ r.mediaFiles }} 个媒体文件</template>
+              <template v-else>{{ r.revision }} · 运行 {{ r.run }} · 回执记录于 {{ adminDate(r.recordedAt) }}</template>
+            </li></ul>
+          </template>
+        </section>
+      </template>
     </section>
     <template v-else>
-      <form v-if="['users', 'child-profiles', 'consents', 'audit-events'].includes(tab)" class="management-filters" @submit.prevent="filter">
+      <form v-if="['users', 'child-profiles', 'consents', 'audit-events', 'diagnostics', 'events'].includes(tab)" class="management-filters" @submit.prevent="filter">
         <template v-if="tab === 'users'">
           <label>账号或 ID<input v-model="draft.query" maxlength="64" placeholder="输入 ID 或完整脱敏账号"></label>
           <label>注册起日<input v-model="draft.since" type="date"></label>
           <label>注册止日<input v-model="draft.until" type="date" :min="draft.since || undefined"></label>
         </template>
-        <label v-else-if="tab === 'audit-events'">Request ID<input v-model="draft.requestId" maxlength="64"></label>
+        <template v-else-if="['audit-events','diagnostics','events'].includes(tab)">
+          <label>Request ID<input v-model="draft.requestId" maxlength="64"></label>
+          <template v-if="tab !== 'audit-events'"><label>起始日期<input v-model="draft.since" type="date"></label>
+            <label>截止日期<input v-model="draft.until" type="date" :min="draft.since || undefined"></label></template>
+        </template>
         <template v-else>
           <label>家长 ID<input v-model="draft.guardianId" type="number" min="1" max="9007199254740991" step="1"></label>
           <label v-if="tab === 'child-profiles'">年龄段
@@ -148,8 +177,29 @@ function format(field, value) {
             </table>
           </div>
         </section>
+        <section v-else-if="tab === 'operations/metrics'" class="management-panel">
+          <h2>最近七天已记录的调用</h2>
+          <p v-if="data.status !== 'AVAILABLE'">暂无可核实来源。</p>
+          <template v-else>
+            <p v-if="!data.items.length">暂无已记录的调用。</p>
+            <div v-for="m in data.items" :key="m.service">
+              <h3>{{ { TEXT_MODEL: '文本模型', IMAGE_BATCH: '插画生成任务', IMAGE_PAGE: '单页插画下载', YAYA_TURN: '芽芽对话' }[m.service] }}</h3>
+              <p v-if="m.service === 'YAYA_TURN'">{{ m.attempts }} 轮 · 本地 {{ m.localTurns }} 轮 · 降级 {{ m.fallbacks }} 轮</p>
+              <p v-else>{{ m.attempts }} 次尝试 · 成功 {{ m.succeeded }} · 失败 {{ m.failed }} · 取消 {{ m.cancelled }}
+                · {{ m.service === 'TEXT_MODEL' ? '有效响应率' : '失败率' }}
+                {{ m.succeeded + m.failed ? ((m.service === 'TEXT_MODEL' ? m.succeeded : m.failed) * 100 / (m.succeeded + m.failed)).toFixed(1) + '%' : '—' }}（已结束且未取消）</p>
+              <p v-if="m.service === 'TEXT_MODEL'">供应商报告输入 {{ m.promptTokens ?? '未知' }}、输出 {{ m.completionTokens ?? '未知' }} Token，完整用量覆盖 {{ m.metered }} / {{ m.attempts }} 次。</p>
+            </div>
+            <h3>授权异常</h3><p v-if="!data.authorization.length">暂无已记录的授权异常。</p>
+            <ul><li v-for="r in data.authorization" :key="r.reason">{{ r.reason }} · {{ r.events }} 次</li></ul>
+            <h3>已保存草稿的插画结果</h3><p v-if="!data.illustrations.length">暂无草稿回执。</p>
+            <ul><li v-for="r in data.illustrations" :key="r.outcome + (r.category || '')">{{ r.outcome }}
+              <span v-if="r.category">（{{ r.category }}）</span> · {{ r.drafts }} 份草稿</li></ul>
+          </template>
+        </section>
         <template v-else>
-          <p v-if="tab === 'agents/usage'" class="management-muted">估算费用按芽芽预算账本汇总：已结算的调用计入结算额，未取得结算金额的调用计入预留额。供应商 Token 用量与成功率暂未接入。</p>
+          <p v-if="tab === 'agents/usage'" class="management-muted">芽芽账本以人民币展示有计价依据的预留与结算金额。含预留估算将尚未结算的调用按预留额计入。</p>
+          <p v-if="['diagnostics','events'].includes(tab)" class="management-muted">最近 30 天已采集的元数据。Request ID 可关联同一请求的 HTTP、模型、芽芽、插画与管理审计记录。</p>
           <section v-if="!data.items.length" class="management-panel" role="status">{{ data.status === 'NOT_CONNECTED' ? '暂未接入' : '暂无记录' }}</section>
           <div v-else class="management-scroll" role="region" aria-label="查询结果" tabindex="0">
             <table class="management-table">

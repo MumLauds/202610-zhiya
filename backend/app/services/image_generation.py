@@ -1,6 +1,7 @@
 """Generate private story illustrations with the native DashScope image API."""
 
 import asyncio
+from app.db.operational_events import observe_image
 import os
 import re
 from dataclasses import dataclass, field
@@ -56,6 +57,7 @@ def image_generation_settings() -> ImageSettings | None:
     return ImageSettings(endpoint, api_key, model)
 
 
+@observe_image("IMAGE_PAGE")
 async def _generate_page(client: httpx.AsyncClient, settings: ImageSettings, art_direction: str,
                          illustration_scene: str, page_cast: dict[str, str]) -> bytes:
     prompt = f"{art_direction}{illustration_scene.rstrip('。')}。"
@@ -96,6 +98,7 @@ async def _generate_page(client: httpx.AsyncClient, settings: ImageSettings, art
     return bytes(data)
 
 
+@observe_image("IMAGE_BATCH")
 async def generate_story_illustrations(
     settings: ImageSettings, illustration_scenes: list[str], *, page_casts: list[dict[str, str]], topic: str, scene: str,
 ) -> list[dict]:

@@ -10,6 +10,8 @@ from app.api.v1.admin import admin_request
 from app.api.v1.storybooks import MAX_ID, AgeBand
 from app.config import WORKSHOP_TEXT_TIMEOUT_SECONDS
 from app.db import yaya_agent as ledger
+from app.db import operational_events as operations
+from app.services.operational_receipts import read_receipts
 from app.errors import ServiceError
 from app.services.image_generation import image_generation_settings
 from app.services.story_media import MediaDependencyError, ensure_media_dependencies
@@ -188,7 +190,8 @@ def inspect_consent(request: Request, profile_id: Identifier):
 @router.get("/agents")
 def agents(request: Request):
     return admin_request(request, lambda _db, _admin_id: {"services": service_configuration(request),
-                         "diagnostics": "LOG_ONLY", "providerUsage": "NOT_CONNECTED"})
+                         "diagnostics": "AVAILABLE" if table_exists(_db, "operational_events") else "NOT_CONNECTED",
+                         "providerUsage": "OBSERVED_ONLY"})
 
 
 @router.get("/agents/usage")
@@ -197,6 +200,9 @@ def agent_usage(request: Request):
         if not table_exists(db, "yaya_agent_calls"):
             return {"status": "NOT_CONNECTED", "items": []}
         rows = db.execute("""SELECT day,count(*) AS reservations,sum(priced) AS priced,
+            sum(CASE WHEN priced=1 THEN ceiling_micros END) AS reservedMicros,
+            sum(CASE WHEN priced=1 THEN settled_micros END) AS settledMicros,
+            count(*) FILTER (WHERE priced=1 AND settled_micros IS NOT NULL) AS settledCount,
             sum(CASE WHEN priced=1 THEN coalesce(settled_micros, ceiling_micros) END) AS estimatedCostMicros
             FROM yaya_agent_calls GROUP BY day ORDER BY day DESC LIMIT 30""")
         return {"status": "AVAILABLE", "items": [dict(row) for row in rows]}
@@ -213,8 +219,80 @@ def system_health(request: Request):
         except MediaDependencyError:
             media_status = "UNAVAILABLE"
         return {"api": "AVAILABLE", "database": "AVAILABLE", "media": media_status,
-                "services": service_configuration(request), "events": "NOT_CONNECTED"}
+                "services": service_configuration(request),
+                "events": "AVAILABLE" if table_exists(db, "operational_events") else "NOT_CONNECTED"}
     return admin_request(request, read)
+
+
+@router.get("/diagnostics")
+def diagnostics(request: Request, page: Page = 1, pageSize: PageSize = 20,
+                request_id: str = Query("", max_length=64, alias="requestId"),
+                since: Millis = None, until: Millis = None, failures: bool = False):
+    def read(db, _admin_id):
+        if since is not None and until is not None and since >= until:
+            raise ServiceError("VALIDATION_ERROR", "查询结束时间须晚于起始时间", 422)
+        params = {"since": max(since or 0, operations.cutoff()), "until": until if until is not None else MAX_ID,
+                  "request": request_id, "limit": pageSize, "offset": offset(page, pageSize)}
+        where = " WHERE occurred_at >= :since AND occurred_at < :until"
+        if request_id:
+            where += " AND request_id=:request"
+        queries = []
+        if table_exists(db, "operational_events"):
+            queries.append("""SELECT 'event-' || id id,request_id requestId,occurred_at occurredAt,service,
+                outcome,reason,duration_ms durationMs,prompt_tokens promptTokens,completion_tokens completionTokens,
+                http_status httpStatus,route,model FROM operational_events""" + where +
+                (" AND outcome IN ('FAILED','DENIED','FALLBACK','CANCELLED')" if failures else ""))
+        if not failures and table_exists(db, "admin_audit_events"):
+            queries.append("""SELECT 'audit-' || id,request_id,occurred_at,'ADMIN_AUDIT',outcome,action,
+                NULL,NULL,NULL,NULL,NULL,NULL FROM admin_audit_events""" + where)
+        if not queries:
+            return {"status": "NOT_CONNECTED", "items": [], "page": page, "pageSize": pageSize}
+        # Keep names stable when only the legacy admin audit table is available.
+        sql = ("WITH history(id,requestId,occurredAt,service,outcome,reason,durationMs,promptTokens,"
+               "completionTokens,httpStatus,route,model) AS (" + " UNION ALL ".join(queries) +
+               ") SELECT * FROM history ORDER BY occurredAt DESC,id DESC LIMIT :limit OFFSET :offset")
+        return page_data(db.execute(sql, params), page, pageSize)
+    return admin_request(request, read)
+
+
+@router.get("/operations/metrics")
+def operational_metrics(request: Request, days: int = Query(7, ge=1, le=30)):
+    def read(db, _admin_id):
+        if not table_exists(db, "operational_events"):
+            return {"status": "NOT_CONNECTED", "items": [], "authorization": [], "illustrations": []}
+        since = operations.cutoff(days)
+        rows = db.execute("""SELECT service, COUNT(*) attempts, COUNT(*) FILTER (WHERE outcome='OK') succeeded,
+            COUNT(*) FILTER (WHERE outcome='FAILED') failed, COUNT(*) FILTER (WHERE outcome='CANCELLED') cancelled,
+            COUNT(*) FILTER (WHERE outcome='FALLBACK') fallbacks, sum(prompt_tokens) promptTokens,
+            sum(completion_tokens) completionTokens,
+            COUNT(*) FILTER (WHERE prompt_tokens IS NOT NULL AND completion_tokens IS NOT NULL) metered,
+            count(*) FILTER (WHERE outcome='LOCAL') localTurns
+            FROM operational_events WHERE occurred_at>=? AND service<>'HTTP' GROUP BY service ORDER BY service""", (since,))
+        auth = db.execute("""SELECT CASE WHEN service='HTTP' THEN 'HTTP_' || http_status ELSE reason END reason,
+            COUNT(*) events FROM operational_events WHERE occurred_at>=? AND (outcome='DENIED' OR
+            (service='YAYA_TURN' AND reason IN ('PROFILE_NOT_AUTHORIZED','PROFILE_CONSENT_REQUIRED','GUARDIAN_NOT_ENROLLED')))
+            GROUP BY 1 ORDER BY events DESC,reason""", (since,))
+        # Completed drafts carry a durable illustration receipt, including fallback before an image call.
+        illustrations = db.execute("""
+            WITH finished AS (
+                SELECT json_extract(response_body,'$.data.illustration.status') status,
+                       json_extract(response_body,'$.data.illustration.reason') reason
+                FROM request_executions WHERE scope_type='STORY_GENERATION' AND status='SUCCEEDED' AND completed_at>=?
+            ) SELECT CASE WHEN status IN ('TEMPLATE','FALLBACK','AI_GENERATED') THEN status ELSE 'UNKNOWN' END outcome,
+                     CASE WHEN reason IN ('PROVIDER_UNAVAILABLE','CAST_MISMATCH','NOT_CONFIGURED') THEN reason END category,
+                     COUNT(*) drafts FROM finished GROUP BY 1,2 ORDER BY drafts DESC,outcome,category
+        """, (since,))
+        return {"status": "AVAILABLE", "days": days, "items": [dict(row) for row in rows],
+                "authorization": [dict(row) for row in auth], "illustrations": [dict(row) for row in illustrations]}
+    return admin_request(request, read)
+
+
+@router.get("/system/receipts")
+def operational_receipts(request: Request):
+    return admin_request(request, lambda _db, _admin: {
+        "backups": read_receipts("ZHIYA_ADMIN_BACKUP_RECEIPTS_DIR", backups=True),
+        "deployments": read_receipts("ZHIYA_ADMIN_DEPLOYMENT_RECEIPTS_DIR", backups=False),
+    })
 
 
 @router.get("/audit-events")

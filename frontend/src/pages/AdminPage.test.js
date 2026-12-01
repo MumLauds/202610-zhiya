@@ -31,12 +31,14 @@ it('copies sparse page numbers, default routes, terminal pages and branch choice
 })
 
 it.each([['11-1', '11-1'], ['11-bad', '—']])('displays the deployment receipt run %s', async (run, expected) => {
-  vi.spyOn(adminApi, 'readAdmin').mockResolvedValue({ services: [] })
+  vi.spyOn(adminApi, 'readAdmin').mockImplementation(async path => path === 'system/receipts'
+    ? { deployments: { status: 'NOT_CONNECTED', items: [] }, backups: { status: 'NOT_CONNECTED', items: [] } }
+    : { services: [] })
   vi.stubGlobal('fetch', vi.fn(async url => url === '/_deployment/current.json'
     ? Response.json({ revision: 'a'.repeat(40), run })
     : new Response(null, { headers: { 'content-type': 'image/webp' } })))
   const view = mount(AdminReadPanel, { props: { section: 'system' } })
-  await view.findAll('button').find(button => button.text() === '部署回执').trigger('click')
+  await view.findAll('button').find(button => button.text() === '部署与备份回执').trigger('click')
   await flushPromises()
   expect(view.findAll('dd').map(cell => cell.text())).toEqual(['a'.repeat(40), '—', expected])
   view.unmount()

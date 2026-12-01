@@ -18,6 +18,7 @@ from pathlib import Path
 from starlette.concurrency import run_in_threadpool
 
 from app.db import yaya_agent as ledger
+from app.db.operational_events import record as record_operation
 from app.errors import ServiceError
 from app.model_gateway import InvalidModelOutput, ModelGateway, ModelReply, format_user_content
 from app.schemas.agent import AgentResult
@@ -689,6 +690,7 @@ class YayaAgent:
     async def turn(self, context: Context, *, request_id: str, guardian: int, session: int, disconnected,
                    allow_followup: bool = True) -> Outcome:
         def record(outcome: Outcome) -> Outcome:
+            record_operation("YAYA_TURN", outcome.decision, reason=outcome.reason)
             upstream = outcome.upstream
             logger.info(
                 "yaya request_id=%s model=%s prompt_sha256=%s decision=%s reason=%s provider_id=%s prompt_tokens=%s completion_tokens=%s",

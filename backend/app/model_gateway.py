@@ -17,6 +17,7 @@ import httpx
 
 from app.config import Settings, is_deepseek_endpoint
 from app.errors import ServiceError
+from app.db import operational_events as operations
 
 logger = logging.getLogger("zhiya.model")
 MAX_RESPONSE_BYTES = 1024 * 1024
@@ -143,6 +144,7 @@ class ModelGateway:
             diagnostic[0]["call_id"] = call_id
         started = perf_counter()
         outcome = "CANCELLED"
+        output = None
         try:
             # HTTPX phase timeouts do not bound the complete request, so also use a total deadline.
             async with asyncio.timeout(effective_timeout):
@@ -162,8 +164,19 @@ class ModelGateway:
             raise ServiceError(outcome, "文本模型服务暂不可用") from None
         except ServiceError as exc:
             outcome = exc.code
+            if isinstance(exc, InvalidModelOutput):
+                output = exc.usage
+            raise
+        except Exception:
+            outcome = "MODEL_INTERNAL_ERROR"
             raise
         finally:
+            operations.record("TEXT_MODEL", "OK" if outcome == "OK" else "CANCELLED" if outcome == "CANCELLED" else "FAILED",
+                              reason="OUTPUT_TRUNCATED" if diagnostic and diagnostic[0].get("finish_reason") == "length"
+                              else None if outcome in ("OK", "CANCELLED") else outcome, model=self._settings.model_name,
+                              duration=int((perf_counter() - started) * 1000),
+                              prompt=getattr(output, "prompt_tokens", None),
+                              completion=getattr(output, "completion_tokens", None))
             # No URL, headers, prompts, output, provider body or raw exception in logs.
             if diagnostic is not None:
                 diagnostic[0]["outcome"] = outcome

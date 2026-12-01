@@ -50,6 +50,9 @@
 | API-030 | POST /api/v1/admin/knowledge-items | 内容管理员 |
 | API-031 | PATCH /api/v1/admin/knowledge-items/{knowledge_id} | 内容管理员 |
 | API-032 | GET /api/v1/health | 匿名 |
+| 管理中心历史 | GET /api/v1/admin/diagnostics | 管理员；按请求 ID、时间和异常状态分页 |
+| 管理中心调用统计 | GET /api/v1/admin/operations/metrics | 管理员；按 1–30 天查看已记录的模型、插画、授权指标 |
+| 管理中心运维回执 | GET /api/v1/admin/system/receipts | 管理员；只读部署与备份校验元数据 |
 
 ## G04 最小业务接口评审稿
 

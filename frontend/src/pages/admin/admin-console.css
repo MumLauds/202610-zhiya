@@ -134,6 +134,9 @@ dialog.management-sidebar::backdrop { background: #15291b70; }
 .management-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 12px 0; }
 .management-filters label { display: grid; gap: 4px; font-size: 12px; max-width: 100%; min-width: 0; }
 .management-filters label input, .management-filters label select { max-width: 100%; min-width: 0; width: min(180px, 100%); box-sizing: border-box; }
+.management-console .admin-tabs { flex-wrap: wrap; }
+.management-console .admin-tabs button { white-space: nowrap; }
+
 .management-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--admin-line); border-radius: 9px; background: var(--admin-panel); }
 .management-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 13px; text-align: left; }
 .management-table :is(th, td) { padding: 9px 11px; border-bottom: 1px solid #efecda; }

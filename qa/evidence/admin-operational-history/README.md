@@ -1,0 +1,22 @@
+# 管理中心运行历史验收
+
+本记录基于 `cac17e30d192f0f99b0b25a9d098f0bda9d8f311` 构建的功能分支。Windows 本地运行应用、隔离 SQLite 和 Chromium，使用合成账号与内容。
+
+| 验收内容 | 结果 |
+| --- | --- |
+| 管理员在真实后台创建知识条目，按返回的 Request ID 查询 | 同一次请求可查到 HTTP 201 和管理员审计 CREATE。[桌面截图](trace-desktop.png) |
+| 家长访问管理诊断 | 实际返回 403，授权异常显示 HTTP_403。[390 像素移动截图](authorization-mobile.png) |
+| 回执未接入 | 配置为空时备份、部署历史均显示暂无可核实来源。回执解析测试覆盖合成有效备份、校验失败及额外隐私字段。 |
+| 模型与 Token | 本地模型网关通过 HTTP MockTransport 接收有用量与无用量两种响应。两次调用、一次有计量、输入 6、输出 3。未访问计费服务。 |
+| 图片 | 对 HTTP 401、429、500、超时、下载、解码及部分成功分别检查失败结果。单页解码失败在媒体冻结时被捕获，批次失败，图像下载已成功。 |
+| 保留与最小字段 | 超过 30 天的事件无法检索，维护后从隔离数据库删除。私有请求参数、模型正文和文件路径均未出现在诊断结果。 |
+
+## 回归
+
+- `python -m pytest -q -c backend/pytest.ini backend/tests/test_admin_operations.py backend/tests/test_model_adapter.py backend/tests/test_yaya_agent2.py` 通过 143 项及 11 个子测试。
+- `python -m pytest -q -c backend/pytest.ini backend/tests/test_admin_operations.py backend/tests/test_image_generation.py` 通过 19 项。管理、健康与图片相关组合另通过 39 项，各组合存在重叠。
+- 前端 Vitest 运行 36 个文件，563 项通过。Node 移动写入恢复与阅读状态机 16 项通过。Vite public 模式构建通过。
+
+## 查询成本
+
+隔离磁盘 SQLite 写入 100,000 条合成模型事件。每个查询使用已认证的 FastAPI TestClient，预热一次，随后连续采样五次。精确 Request ID 查询中位数 24.24 ms，覆盖七天的服务聚合中位数 637.86 ms。查询计划显示精确查询使用 `idx_operations_request` 索引。生产硬件性能、供应商真实计量和生产回执接入情况尚待有权限的负责人另行验证。

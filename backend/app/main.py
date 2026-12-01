@@ -25,6 +25,7 @@ from app.api.v1.guidance import router as guidance_router
 from app.adapters.model import ModelAdapter
 from app.config import Settings
 from app.db import yaya_agent as yaya_db
+from app.db import operational_events as operations
 from app.errors import ServiceError
 from app.model_gateway import ModelGateway
 from app.speech_config import SpeechSettings
@@ -53,6 +54,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     async def lifespan(app: FastAPI):
         # Single-worker first release: settle leftover PENDING reports before serving requests.
         recover_pending_reports()
+        operations.maintain(install=True)
         async with ModelGateway(config) as gateway, VoiceGateway(speech_config) as voice_gateway, AsyncExitStack() as stack:
             app.state.model_settings = config
             app.state.model_gateway = gateway
@@ -66,6 +68,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
             async def expire_usage():
                 while True:
                     await asyncio.sleep(3600)
+                    await asyncio.to_thread(operations.maintain)
                     try:
                         await asyncio.to_thread(yaya_db.expire, yaya_config)
                     except Exception as exc:
@@ -99,21 +102,37 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
         request.state.request_id = uuid4().hex
         request.state.deferred_reports = []
         started = perf_counter()
+        events = []
+        token = operations.capture.set(events)
         try:
-            response = await call_next(request)
-        except Exception:
-            error = ServiceError("INTERNAL_ERROR", "服务暂时不可用", 500)
-            response = JSONResponse(error.as_response(request.state.request_id), status_code=500)
+            try:
+                response = await call_next(request)
+            except Exception:
+                error = ServiceError("INTERNAL_ERROR", "服务暂时不可用", 500)
+                response = JSONResponse(error.as_response(request.state.request_id), status_code=500)
+            route = request.scope.get("route")
+            route_path = getattr(route, "path", "")
+            duration = int((perf_counter() - started) * 1000)
+            if route_path.startswith("/api/v1/") and (route_path != "/api/v1/health" or response.status_code >= 400):
+                level = "OK"
+                if response.status_code in (401, 403):
+                    level = "DENIED"
+                elif response.status_code >= 400:
+                    level = "FAILED"
+                operations.record("HTTP", level, duration=duration, status=response.status_code, route=route_path)
+        finally:
+            operations.capture.reset(token)
         deferred = getattr(request.state, "deferred_reports", None)
-        if deferred:
+        if deferred or events:
             bg = StarletteBackgroundTasks()
+            if events:
+                bg.add_task(operations.persist, request.state.request_id, tuple(events))
             if response.background is not None:
                 bg.add_task(response.background)
-            for fn, args, kwargs in deferred:
+            for fn, args, kwargs in deferred or ():
                 bg.add_task(fn, *args, **kwargs)
             response.background = bg
         response.headers["X-Request-ID"] = request.state.request_id
-        route = request.scope.get("route")
         logger.info("http_request request_id=%s route=%s status=%d duration_ms=%d",
                     request.state.request_id, getattr(route, "path", "<unmatched>"),
                     response.status_code, int((perf_counter() - started) * 1000))

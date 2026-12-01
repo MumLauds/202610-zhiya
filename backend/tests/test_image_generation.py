@@ -184,6 +184,7 @@ def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, fail
     from io import BytesIO
 
     from PIL import Image
+    from app.db import operational_events
 
     png = BytesIO()
     Image.new("RGB", (2, 2), "orange").save(png, format="PNG")
@@ -209,9 +210,19 @@ def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, fail
     scenes = ["小海獭看海"] if failure != "partial" else ["小海獭看海", "小海獭打开篮子"]
     if failure != "decode":
         monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda _: pytest.fail("Media was pinned"))
-    with pytest.raises(image_generation.ImageGenerationError, match="^Illustration generation failed$"):
-        asyncio.run(image_generation.generate_story_illustrations(
-            SETTINGS, scenes, page_casts=[{} for _ in scenes], **BRIEF,
-        ))
+    events = []
+    token = operational_events.capture.set(events)
+    try:
+        with pytest.raises(image_generation.ImageGenerationError, match="^Illustration generation failed$"):
+            asyncio.run(image_generation.generate_story_illustrations(
+                SETTINGS, scenes, page_casts=[{} for _ in scenes], **BRIEF,
+            ))
+    finally:
+        operational_events.capture.reset(token)
+    outcomes = [(service, outcome) for _, service, outcome, *_ in events]
+    assert outcomes.count(("IMAGE_BATCH", "FAILED")) == 1
+    # A malformed image is detected during pinning, after the provider's download completed.
+    assert outcomes.count(("IMAGE_PAGE", "FAILED")) == (0 if failure == "decode" else 1)
+    assert sum(service == "IMAGE_PAGE" for service, _ in outcomes) == len(scenes)
     assert len(requests) == len(scenes)
     assert len(downloads) == int(failure in ("download", "decode", "partial"))
