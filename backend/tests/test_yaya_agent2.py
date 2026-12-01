@@ -589,6 +589,21 @@ def test_parent_feedback_without_a_short_excerpt_offers_a_second_question(page_t
     assert simpler.outputText and simpler.outputText != opening.outputText
 
 
+def test_parent_openers_use_current_page_details_and_vary_across_visits():
+    agent = YayaAgent(YayaSettings())
+    openers = []
+    for excerpt in ("小狐狸站在门口看着雨", "小熊打开窗户", "小鹿走到池塘旁", "松鼠放下篮子"):
+        result = agent.guidance("INITIAL", child_mode=False, page_text=excerpt + "。",
+                                age_band="AGE_3_4", recent_openings=tuple(openers))
+        assert result.status == "GENERATED"
+        assert result.outputText.startswith(f"「{excerpt}」，")
+        openers.append(result.outputText)
+    assert len({question.split("」，", 1)[1] for question in openers}) == 4
+    replacement = agent.guidance("INITIAL", child_mode=False, page_text="小狐狸站在门口看着雨。",
+                                 age_band="AGE_3_4", used=(openers[0],))
+    assert replacement.outputText != openers[0] and replacement.outputText.startswith("「小狐狸")
+
+
 def test_reviewed_story_facts_keep_actor_object_state_and_citation():
     source = "synthetic-yaya-staging"
     book = BOOK_ANNOTATIONS[source]

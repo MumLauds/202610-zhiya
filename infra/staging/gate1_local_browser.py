@@ -107,9 +107,20 @@ def browser_checks(origin, client, profile, voice, wires):
         assert started.value.status == 201
         result["desktop"].append("create_start")
         expect(page.get_by_role("heading", name="和芽芽聊聊")).to_be_visible()
-        expect(page.get_by_role("button", name="请芽芽起个头")).to_be_visible()
-        assert not any(event["eventType"] == "QUESTION"
-                       for event in client.get(origin + "/api/v1" + route).json()["data"]["events"])
+        opening = page.locator(".reader-conversation-opening p")
+        expect(opening).to_be_visible()
+        for width, height in ((1440, 900), (1366, 768), (1280, 800)):
+            page.set_viewport_size({"width": width, "height": height})
+            assert abs(page.locator(".narration-card").bounding_box()["y"] -
+                       page.locator(".flipbook-stage").bounding_box()["y"]) < 1
+            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert sum(event["eventType"] == "QUESTION"
+                   for event in client.get(origin + "/api/v1" + route).json()["data"]["events"]) == 1
+        initial_question = opening.inner_text()
+        with page.expect_response(is_write(route + "/guidance")):
+            page.get_by_role("button", name="再问一个").click()
+        expect(opening).not_to_have_text(initial_question)
+        result["desktop"].append("aligned_spread_and_automatic_opener_replacement")
 
         def type_answer(text, action, displayed):
             editor = page.get_by_label("输入孩子的回答")
@@ -123,7 +134,11 @@ def browser_checks(origin, client, profile, voice, wires):
             result["browser_response_ms_local"].append(round(1000 * (time.perf_counter() - before), 1))
             return receipt
 
-        type_answer("我想给叶子装两扇小翅膀。", "RESPOND", "小翅膀")
+        with page.expect_response(is_write("/voice/syntheses")) as reply_audio:
+            type_answer("我想给叶子装两扇小翅膀。", "RESPOND", "小翅膀")
+        assert reply_audio.value.status == 201 and reply_audio.value.request.post_data_json["readReply"]
+        page.get_by_role("switch", name="芽芽回复自动播音").click()
+        result["voice"].append("fresh_reply_autoplay_and_opt_out")
         type_answer("这样就可以飞到月亮背面啦。", "RESPOND", "月亮")
         assert "小翅膀" in wires[-1] and "我想给叶子装两扇小翅膀。" not in wires[-1]
         type_answer("你先别问，让我看看它怎么转。", "LISTEN", "好，我陪你看")
@@ -142,7 +157,11 @@ def browser_checks(origin, client, profile, voice, wires):
                                 files={"file": ("speech.wav", voice.audio, "audio/wav")})
             assert reply.status_code == status, (mode, reply.status_code)
         assert len(wires) == before and reply.json()["data"]["text"] == TRANSCRIPT
-        type_answer(reply.json()["data"]["text"], "RESPOND", REPLY)
+        page.get_by_label("输入孩子的回答").fill(reply.json()["data"]["text"])
+        with page.expect_response(is_write(route + "/questions")) as spoken_question:
+            page.get_by_role("button", name="告诉芽芽", exact=True).click()
+        require_receipt(spoken_question.value, "RESPOND")
+        expect(page.locator(".reader-conversation li > p").last).to_have_text(REPLY)
         assert wires[-1].endswith(TRANSCRIPT)
         result["voice"].append("asr_error_empty_and_confirmed_text_into_agent")
 

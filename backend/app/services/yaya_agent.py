@@ -655,20 +655,32 @@ class YayaAgent:
             context = replace(context, allow_provider=False, provider_blocker=reason)
         return replace(context, consent_check=check, database_instance_tag=ledger.database_instance_tag(db))
 
-    def guidance(self, feedback: str, *, child_mode: bool, page_text: str, age_band: str, used=()) -> AgentResult:
+    def guidance(self, feedback: str, *, child_mode: bool, page_text: str, age_band: str,
+                 used=(), recent_openings=()) -> AgentResult:
         excerpts = (sentence.rstrip("。！？.!?") for sentence in clean_sentences(page_text)
                     if len(sentence) <= 32 and "？" not in sentence and "?" not in sentence)
         if child_mode:
             excerpt = next(excerpts, "")
             question = f"书里说「{excerpt}」。你看到这一幕了吗？" if excerpt else "你看到这一页的图了吗？"
         else:
-            # A concrete story moment is a better opener than a short scene-setting fragment.
             excerpt = max(excerpts, key=len, default="")
-            observation = "这页哪里最吸引你？" if age_band == "AGE_3_4" else "这页哪个细节让你想多看一会儿？"
-            moment = f"读到「{excerpt}」时，你想到了什么？" if excerpt else "看着这一页，你想说点什么？"
-            # Feedback comes from the existing parent controls. Offer space to share, or a simpler observation.
-            candidates = (observation, moment) if feedback == "NOT_UNDERSTOOD" else (moment, observation)
+            observation = "你先注意到了什么？" if age_band == "AGE_3_4" else "你想再看看哪个细节？"
+            interpretation = "你怎么想这件事？"
+            emotion = "如果你也在场，会有什么感觉？"
+            imagination = "你猜接下来会发生什么？"
+            invitations = [observation, interpretation, emotion, imagination]
+            if feedback != "NOT_UNDERSTOOD" and re.search(r"开心|难过|紧张|害怕|着急|喜欢|担心", excerpt):
+                invitations.remove(emotion)
+                invitations.insert(0, emotion)
+            elif feedback != "NOT_UNDERSTOOD" and re.search(r"拿|走|跑|撑|放|等|打开|看着|寻找", excerpt):
+                invitations.remove(interpretation)
+                invitations.insert(0, interpretation)
+            if feedback == "INITIAL":
+                invitations.sort(key=lambda invitation: sum(
+                    old.endswith(invitation) for old in recent_openings))
             seen = {key_question(old) for old in used}
+            lead = f"「{excerpt}」" if excerpt else "看到这里"
+            candidates = (f"{lead}，{invitation}" for invitation in invitations)
             question = next((q for q in candidates if key_question(q) not in seen), "")
         if feedback == "SKIPPED" or not question:
             return AgentResult(status="FALLBACK", strategyType="SKIP", outputText="")

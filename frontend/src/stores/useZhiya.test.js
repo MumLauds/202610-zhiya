@@ -437,6 +437,41 @@ describe('authoritative reading progress', () => {
     expect(state.readingSyncRequired).toBe(false)
   })
 
+  it('skips after a concurrent initial question commits without restoring its late response', async () => {
+    const delayed = deferred()
+    const question = { interactionEventId: 4, eventType: 'QUESTION', pageNumber: 1, revision: 2 }
+    reading.requestReadingGuidance
+      .mockReturnValueOnce(delayed.promise)
+      .mockRejectedValueOnce(new ApiError('changed', { status: 409, code: 'SESSION_CONFLICT' }))
+      .mockResolvedValueOnce({ interactionEventId: 5, revision: 3, outputText: '', strategyType: 'SKIP' })
+    reading.getReadingSession.mockResolvedValueOnce({ ...detail({ revision: 2 }), events: [question] })
+
+    const opening = actions.requestGuidance('INITIAL')
+    expect(await actions.requestGuidance('SKIPPED')).toBe(true)
+    const attempts = reading.requestReadingGuidance.mock.calls.map(([, payload]) => [payload.feedback, payload.expectedRevision])
+    expect(attempts).toEqual([['INITIAL', 1], ['SKIPPED', 1], ['SKIPPED', 2]])
+    delayed.resolve(question)
+    expect(await opening).toBe(false)
+    expect(state.currentEvents.at(-1)).toMatchObject({ feedback: 'SKIPPED', strategyType: 'SKIP' })
+  })
+
+  it('resends a child question when the only competing write was the automatic opener', async () => {
+    const delayed = deferred()
+    const question = { eventType: 'QUESTION', pageNumber: 1, revision: 2, interactionEventId: 4 }
+    reading.requestReadingGuidance.mockReturnValueOnce(delayed.promise)
+    reading.getReadingSession.mockResolvedValueOnce({ ...detail({ revision: 2 }), events: [question] })
+    reading.askReadingQuestion
+      .mockRejectedValueOnce(new ApiError('changed', { status: 409, code: 'SESSION_CONFLICT' }))
+      .mockResolvedValueOnce({ revision: 3, interactionEventId: 5, outputText: '小兔打开了伞。' })
+    const opening = actions.requestGuidance('INITIAL')
+    expect(await actions.askQuestion('谁打开了伞？')).toBe(true)
+    expect(reading.askReadingQuestion.mock.calls.map(([, payload]) => [payload.expectedRevision, payload.inputText]))
+      .toEqual([[1, '谁打开了伞？'], [2, '谁打开了伞？']])
+    delayed.resolve(question)
+    expect(await opening).toBe(false)
+    expect(state.currentEvents.at(-1)).toMatchObject({ eventType: 'ASK', interactionEventId: 5 })
+  })
+
   it('finishes once on the revision saved by a concurrent initial question', async () => {
     const delayed = deferred()
     const question = { eventType: 'QUESTION', pageNumber: 1, revision: 2 }
