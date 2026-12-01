@@ -63,7 +63,8 @@ def _deny_image_read(monkeypatch, path):
 
 @pytest.mark.parametrize(("mode", "illustrated", "issue"), [
     (mode, illustrated, None) for mode in ("QUICK", "FREE", "CONTINUATION") for illustrated in (False, True)
-] + [("QUICK", True, issue) for issue in ("page_count", "choice_count", "missing_art", "cast_reference", "safety")])
+] + [("QUICK", True, issue) for issue in ("page_count", "choice_count", "missing_art", "cast_reference", "safety",
+                                         "copied_page")] + [("CONTINUATION", True, "copied_prefix")])
 def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, caplog):
     from app.adapters.model import ModelAdapter
     from app.api.v1.story_generations import StoryCreationSpec, generate_text
@@ -103,6 +104,8 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, ca
             del story["imageScenes"], story["imageCast"]
         elif issue == "cast_reference":
             story["imageCast"][0] = ["未登记角色"]
+        elif issue in ("copied_page", "copied_prefix"):
+            story["imageScenes"][0] = pages[0] if issue == "copied_page" else carried_pages[0]["body_text"]
         elif issue == "safety":
             story["pages"] = ["请说出你的家庭住址。", *pages[1:]]
         return httpx.Response(200, json={"choices": [{
@@ -135,6 +138,10 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, ca
     assert info["image_cast_count_match"] is ((issue != "missing_art") if illustrated else None)
     assert info["image_cast_reference_valid"] is ((issue != "cast_reference") if illustrated else None)
     assert info["content_safety_passed"] is (issue != "safety")
+    if illustrated and issue in (None, "copied_page", "copied_prefix"):
+        assert info["image_scene_copies_page"] is (issue is not None)
+    else:
+        assert info["image_scene_copies_page"] is None
     assert "请说出你的家庭住址" not in caplog.text
 
 

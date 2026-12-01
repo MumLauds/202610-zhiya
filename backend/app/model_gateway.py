@@ -31,6 +31,11 @@ def model_response_diagnostics(request_id: str, inspect_content: Callable[[str],
     token = _response_diagnostics.set((fields, inspect_content))
     try:
         yield fields
+    except TimeoutError:
+        # The workshop's outer deadline cancels the inner gateway call first.
+        if fields.get("outcome") == "CANCELLED":
+            fields["outcome"] = "MODEL_TIMEOUT"
+        raise
     finally:
         _response_diagnostics.reset(token)
         if "call_id" in fields:
@@ -240,7 +245,8 @@ class ModelGateway:
                                             response.headers.get("x-dashscope-request-id"))
             if diagnostic is not None:
                 fields.update(provider_http_status=response.status_code,
-                              provider_request_id=self._diagnostic_provider_id(provider_id))
+                              provider_request_id=self._diagnostic_provider_id(
+                                  response.headers.get("x-request-id"), response.headers.get("x-dashscope-request-id")))
             if provider_id and on_provider_id:
                 on_provider_id(provider_id)
             if response.status_code in (401, 403):
@@ -298,10 +304,10 @@ class ModelGateway:
                 finish = "OTHER"
             has_content = isinstance(content, str) and bool(content.strip())
             provider_model = provider_payload.get("model") if isinstance(provider_payload, dict) else None
-            response_id = (self._provider_id(provider_payload.get("request_id") or provider_payload.get("id"))
-                           if isinstance(provider_payload, dict) else None)
+            if not fields["provider_request_id"] and isinstance(provider_payload, dict):
+                fields["provider_request_id"] = self._diagnostic_provider_id(
+                    provider_payload.get("request_id"), provider_payload.get("id"))
             fields.update(
-                provider_request_id=self._diagnostic_provider_id(provider_id) or self._diagnostic_provider_id(response_id),
                 finish_reason=finish,
                 prompt_tokens=tokens[0],
                 completion_tokens=tokens[1],
@@ -337,11 +343,12 @@ class ModelGateway:
             return value
         return None
 
-    @staticmethod
-    def _diagnostic_provider_id(value: str | None) -> str | None:
-        if value and re.fullmatch(
-            r"(?:[0-9a-f]{16,64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-            r"|(?:chatcmpl|req|request)[_-][a-z0-9_-]{8,100})", value, re.IGNORECASE,
-        ):
-            return value
+    def _diagnostic_provider_id(self, *candidates: object) -> str | None:
+        for candidate in candidates:
+            value = self._provider_id(candidate)
+            if value and re.fullmatch(
+                r"(?:[0-9a-f]{16,64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+                r"|(?:chatcmpl|req|request)[_-][a-z0-9_-]{8,100})", value, re.IGNORECASE,
+            ):
+                return value
         return None

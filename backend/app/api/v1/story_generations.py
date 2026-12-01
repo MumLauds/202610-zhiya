@@ -306,7 +306,7 @@ async def generate_text(request, payload, source, carried_pages, total, decision
                 "include_illustrations": include_illustrations}
     inspect_content = partial(_inspect_draft_content, **expected)
     with model_response_diagnostics(request.state.request_id, inspect_content,
-                                    content_safety_passed=None, **expected) as diagnostics:
+                                    content_safety_passed=None, image_scene_copies_page=None, **expected) as diagnostics:
         async with asyncio.timeout(60):
             result = await adapter.generate(ModelGenerateRequest(
                 system_prompt=prompt,
@@ -338,9 +338,13 @@ async def generate_text(request, payload, source, carried_pages, total, decision
             not matches["image_scene_count_match"]
             or not matches["image_cast_count_match"]
             or not matches["image_cast_reference_valid"]
-            or _contains_copied_page(draft.imageScenes, [*draft.pages, *context["previousPages"]])
         ):
             raise ValueError("illustration scenes do not match the new pages")
+        if include_illustrations:
+            diagnostics["image_scene_copies_page"] = _contains_copied_page(
+                draft.imageScenes, [*draft.pages, *context["previousPages"]])
+            if diagnostics["image_scene_copies_page"]:
+                raise ValueError("illustration scenes do not match the new pages")
     return draft
 
 

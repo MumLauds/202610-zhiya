@@ -333,6 +333,38 @@ class ModelGatewayTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(info["diagnostic_failure_stage"], "inspect_content")
                 self.assertNotIn(UPSTREAM_BODY, record)
 
+    async def test_workshop_deadline_is_logged_as_timeout(self):
+        async def provider(_):
+            await asyncio.Event().wait()
+
+        async with ModelGateway(MODEL_SETTINGS, transport=httpx.MockTransport(provider)) as gateway:
+            with self.assertLogs("zhiya.model", "INFO") as logs, self.assertRaises(TimeoutError):
+                with model_response_diagnostics("workshop-deadline", INSPECT_DRAFT):
+                    async with asyncio.timeout(0):
+                        await gateway.generate(input_text=INPUT_TEXT, system_prompt=SYSTEM_PROMPT)
+        info = json.loads(logs.output[-1].partition("model_response_diagnostic ")[2])
+        self.assertEqual(info["outcome"], "MODEL_TIMEOUT")
+
+    async def test_workshop_diagnostic_uses_first_acceptable_provider_id(self):
+        safe_id = "req-provider-test-id"
+        for status, headers, ids in (
+            (429, {"x-request-id": UPSTREAM_BODY, "x-dashscope-request-id": safe_id}, {}),
+            (200, {}, {"request_id": f"req-{API_KEY}", "id": safe_id}),
+        ):
+            with self.subTest(status=status):
+                response = httpx.Response(status, headers=headers, json={**model_response(), **ids})
+                async with ModelGateway(MODEL_SETTINGS, transport=httpx.MockTransport(lambda _: response)) as gateway:
+                    with self.assertLogs("zhiya.model", "INFO") as logs:
+                        with model_response_diagnostics("provider-id-fallback", INSPECT_DRAFT):
+                            if status == 200:
+                                await gateway.generate(input_text=INPUT_TEXT, system_prompt=SYSTEM_PROMPT)
+                            else:
+                                await self.assert_service_error(gateway, "MODEL_RATE_LIMITED", 503)
+                record = logs.output[-1].partition("model_response_diagnostic ")[2]
+                self.assertEqual(json.loads(record)["provider_request_id"], safe_id)
+                self.assertNotIn(UPSTREAM_BODY, record)
+                self.assertNotIn(API_KEY, record)
+
     async def test_workshop_diagnostic_keeps_cancellation_visible(self):
         def cancelled_inspector(_):
             raise asyncio.CancelledError
