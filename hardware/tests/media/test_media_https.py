@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -37,24 +38,36 @@ class MediaLabTest(unittest.TestCase):
                 context = ssl.create_default_context(cafile=str(ca))
                 old = http.client.HTTPSConnection("127.0.0.1", server.server_port, context=context, timeout=5)
                 new = http.client.HTTPSConnection("127.0.0.1", server.server_port, context=context, timeout=5)
-                try:
-                    old.request("GET", first)
-                    response = old.getresponse()
-                    self.assertEqual(response.status, 200)
-                    self.assertEqual(int(response.getheader("Content-Length")), len(routes[first]))
-                    split = min(1024, len(routes[first]) - 1)
-                    self.assertEqual(response.read(split), routes[first][:split])
-                    response.close()
-                    old.close()  # Abandon the old partially delivered request.
-                    new.request("GET", second)
-                    response = new.getresponse()
-                    self.assertEqual(response.status, 200)
-                    self.assertEqual(response.read(), routes[second])
-                finally:
-                    old.close()
-                    new.close()
-                    server.shutdown()
-                    thread.join()
+                paused, resume = threading.Event(), threading.Event()
+
+                def pause(_seconds):
+                    paused.set()
+                    resume.wait(10)
+
+                # The next page must finish while page 1 remains paused.
+                # Avoid a fragile wall-clock assertion based on TLS duration.
+                with patch("mock_lab.sleep", side_effect=pause) as delay:
+                    try:
+                        old.request("GET", first)
+                        response = old.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(int(response.getheader("Content-Length")), len(routes[first]))
+                        split = min(1024, len(routes[first]) - 1)
+                        self.assertEqual(response.read(split), routes[first][:split])
+                        self.assertTrue(paused.wait(3))
+                        response.close()
+                        old.close()  # Abandon the old partially delivered request.
+                        new.request("GET", second)
+                        response = new.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(response.read(), routes[second])
+                        delay.assert_called_once_with(2)
+                    finally:
+                        resume.set()
+                        old.close()
+                        new.close()
+                        server.shutdown()
+                        thread.join()
 
     def test_catalog_and_tls_routes(self):
         header, routes, _ = catalog(ROOT)

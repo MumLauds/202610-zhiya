@@ -305,9 +305,27 @@ static void streamed_response(void)
     result = device_request(&request, NULL, 0, canceled, NULL);
     assert(result.status == DEVICE_CANCELED && result.attempts == 1 && socket_closes == 2);
     assert(!stream_header_calls && !stream_body_calls);
+
+    /* First read includes headers and one byte, then cancel before feeding the
+     * remaining two bytes. Neither stream callback may run again after return. */
+    stream_header_calls = stream_body_calls = 0;
+    piece = (size_t)(strstr(wire, "\r\n\r\n") - wire) + 5;
+    read_delay = 5;
+    cancel_at = clock_ms + 10;
+    result = device_request(&request, NULL, 0, canceled, NULL);
+    assert(result.status == DEVICE_CANCELED && result.attempts == 1 && socket_closes == 3);
+    assert(stream_header_calls == 1 && stream_body_calls == 1 && result.body_size == 1);
+
+    stream_header_calls = stream_body_calls = 0;
+    piece = sizeof(wire);
+    read_delay = 0;
+    cancel_at = -1;
+    result = device_request(&request, NULL, 0, canceled, NULL);
+    assert(result.status == DEVICE_OK && result.body_size == 3 && result.attempts == 1);
+    assert(stream_header_calls == 1 && stream_body_calls == 1 && socket_closes == 4);
     request.kind = DEVICE_JSON_RESPONSE;
     result = perform(&request);
-    assert(result.status == DEVICE_INVALID && socket_closes == 2);
+    assert(result.status == DEVICE_INVALID && socket_closes == 4);
     puts("PASS streamed request owns callback lifecycle, cancellation and zero retries");
 }
 

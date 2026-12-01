@@ -63,3 +63,5 @@ python hardware/tests/media/test_media.py --lvgl <LVGL目录>
 - [H12 NET] 记录白名单版本/页/素材 ID、H08 status/cause、HTTP、已接收/声明字节、elapsed_ms、剩余预算、attempts、SDK/TLS/证书 flags、sink error。status/cause 为 device_status_t 数字，media_error 为 media_pre_error_t 数字，0 表示 OK；证书 flags 为 0 不单独证明证书有效。H12 owner step_ms 是完整 worker step 耗时（含回收、网络、解码），UI ready 延迟包含排队；不是单独 decode_ms，不记录 URL/正文/凭据。H08 某些前置拒绝的 elapsed_ms=0。
 - --h12-fault-page N 将 CLI 故障限定为白名单中指定内页。--h12-media --h12-fault H12_SLOW_BODY --h12-fault-page 1 先发 1024 B（或不足时小于整图），打印 partial 标记再等待 2 s。第 2 页仍正常。主机新增中断旧 TLS 响应、读取下一页完整字节的测试；设备端需在 partial 标记后翻页、检查旧页取消日志与第 2 页图，等待旧服务端延迟结束确认无旧图覆盖。若 TLS 在 partial 前已超时，本次不能判定流中取消 PASS，应调整测试环境并重试，不放宽 1500 ms。无需压力测试。
 - P2 解码锁范围及单槽延迟回收暂保留，待实板数据后决定是否优化。
+
+补充回归：H08 transport 主机 fake 在首块含响应头及 1 B body 后取消，断言 attempts=1、已接收1 B、连接关闭；再发新请求并验证完整3 B及回调计数。Lab 测试用 Event 固定旧页停顿，要求下一页在解除旧页停顿前完成，并检查故障仅触发一次。这两项为新增待运行用例，不能代替实板 LVGL 代次测试。
