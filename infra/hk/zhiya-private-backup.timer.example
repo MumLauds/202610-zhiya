@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily verified Zhiya backup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=zhiya-private-backup.service
+
+[Install]
+WantedBy=timers.target
