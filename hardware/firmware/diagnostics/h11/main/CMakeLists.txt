@@ -1,0 +1,1 @@
+idf_component_register(SRCS "mock_diagnostic.c" PRIV_REQUIRES device_session log)
