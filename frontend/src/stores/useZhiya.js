@@ -9,6 +9,7 @@ import {
   updateAdminKnowledge,
   updateAdminStoryStatus,
 } from '../api/admin'
+import { adminSections } from '../data/adminSections'
 import { createProfile, deleteProfile, listProfiles, updateProfile } from '../api/profiles'
 import { getStoryVersion, listStorybooks, recommendStorybooks } from '../api/storybooks'
 import {
@@ -38,7 +39,7 @@ function parseRoute(hash = location.hash) {
   const parts = hash.replace(/^#/, '').split('/').filter(Boolean)
   const name = parts[0] || 'home'
   if (name === 'account') return { name, section: parts[1] || 'overview' }
-  if (name === 'admin') return { name, section: parts[1] || 'storybooks' }
+  if (name === 'admin') return { name, section: adminSections.some(([key]) => key === parts[1]) ? parts[1] : 'overview' }
   if (name === 'child') return { name, sessionId: Number(parts[1]) || null }
   if (name === 'detail') {
     const source = ['api', 'preview'].includes(parts[1]) ? parts[1] : null
@@ -134,6 +135,7 @@ const state = reactive({
   sessionsLoading: false,
   sessionsError: '',
   admin: {
+    filters: { storybooks: {}, knowledge: {} },
     storyVersions: [],
     knowledgeItems: [],
     nextStoryPage: null,
@@ -191,6 +193,7 @@ function clearAccountViews() {
   workshopRequest += 1
   state.workshop = emptyWorkshopState()
   state.admin.storyVersions = []
+  state.admin.filters = { storybooks: {}, knowledge: {} }
   state.admin.knowledgeItems = []
   state.admin.nextStoryPage = state.admin.nextKnowledgePage = null
   state.admin.storiesLoaded = false
@@ -472,7 +475,7 @@ async function trackAdminWrite(request) {
   }
 }
 
-async function loadAdminContent(section = state.route.section, { append = false } = {}) {
+async function loadAdminContent(section = state.route.section, { append = false, filters } = {}) {
   const knowledge = section === 'knowledge'
   const loading = knowledge ? 'loading' : 'storiesLoading'
   const loaded = knowledge ? 'knowledgeLoaded' : 'storiesLoaded'
@@ -484,11 +487,12 @@ async function loadAdminContent(section = state.route.section, { append = false 
   const page = append ? state.admin[nextField] : 1
   if (!page || !hasAdminSession() || state.admin[loading]) return false
   const epoch = authEpoch
+  if (filters) state.admin.filters[section] = filters
   state.admin[loading] = true
   state.admin[errorField] = ''
   try {
     const pageSize = 50
-    const { items } = await list({ page, pageSize })
+    const { items } = await list({ page, pageSize, ...state.admin.filters[section] })
     if (epoch !== authEpoch) return false
     const merged = append ? [...state.admin[itemsField], ...items] : items
     state.admin[itemsField] = [...new Map(merged.map(item => [item[idField], item])).values()]
@@ -1074,7 +1078,7 @@ async function refreshIdentity() {
     if (identity.role === 'ADMIN') {
       state.auth = { ...state.auth, status: 'authenticated', authenticated: true, role: 'ADMIN',
         accountId: identity.accountId, account: localStorage.getItem('zhiya.account') || '' }
-      if (state.route.name !== 'admin') replaceRoute('admin/storybooks')
+      if (state.route.name !== 'admin') replaceRoute('admin/overview')
       await handleRoute()
       return
     }
@@ -1171,7 +1175,7 @@ async function signIn(account, password) {
   localStorage.setItem('zhiya.role', state.auth.role)
   if (state.auth.role === 'ADMIN') {
     state.auth.nickname = account
-    navigate('admin/storybooks')
+    navigate('admin/overview')
     setToast('已登录内容管理空间')
     return
   }
@@ -2253,7 +2257,7 @@ async function handleRoute() {
   if (route.name === 'workshop') {
     if (!state.auth.authenticated) return
     if (state.auth.role !== 'GUARDIAN') {
-      replaceRoute('admin/storybooks')
+      replaceRoute('admin/overview')
       return
     }
     await syncWorkshopSource(route.sourceSessionId)
@@ -2261,14 +2265,15 @@ async function handleRoute() {
   }
   if (route.name === 'admin') {
     if (!state.auth.authenticated) {
-      replaceRoute('auth')
+      if (state.auth.status !== 'unavailable') replaceRoute('auth')
       return
     }
     if (state.auth.role !== 'ADMIN') {
       replaceRoute('home')
       return
     }
-    if (!(route.section === 'knowledge' ? state.admin.knowledgeLoaded : state.admin.storiesLoaded)) {
+    if (['storybooks', 'knowledge'].includes(route.section)
+        && !(route.section === 'knowledge' ? state.admin.knowledgeLoaded : state.admin.storiesLoaded)) {
       await loadAdminContent(route.section)
     }
     return
