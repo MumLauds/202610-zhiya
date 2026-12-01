@@ -1070,7 +1070,7 @@ describe('account isolation and logout', () => {
     if (change === 'account') localStorage.setItem('zhiya.account', 'parent-b')
     else document.cookie = 'zhiya_csrf=fixture-new-session; path=/'
     try {
-      window.history.replaceState({}, '', '/#account/growth')
+      window.history.replaceState({}, '', '/#account/shelf')
       await actions.syncRoute()
       const newProfiles = deferred()
       profiles.listProfiles.mockReturnValueOnce(newProfiles.promise)

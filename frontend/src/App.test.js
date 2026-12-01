@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { growthHistoryResponse } from '../tests/growthHistoryFixture'
 import { mountApp } from '../tests/mountApp'
 import { ApiError } from './api/client'
 import { login, parentUnlock } from './api/auth'
@@ -12,6 +13,16 @@ vi.mock('./api/profiles', () => ({ listProfiles: vi.fn(async () => []), deletePr
 vi.mock('./api/storybooks', () => ({ getStoryVersion: vi.fn(), listStorybooks: vi.fn(), recommendStorybooks: vi.fn() }))
 vi.mock('./api/reading', () => ({ getReadingSession: vi.fn(), addReadingEvent: vi.fn(), createReadingSession: vi.fn(), deleteReadingSession: vi.fn(), getDeletionStatus: vi.fn(), listReadingSessions: vi.fn(), updateReadingMode: vi.fn() }))
 
+vi.mock('./api/client', async importOriginal => {
+  const original = await importOriginal()
+  return { ...original, apiRequest: (path, options) => {
+    if (!path.startsWith('/reading-history/')) return original.apiRequest(path, options)
+    if (path.startsWith('/reading-history/sessions?')) return historyRead(path).then(sessions => growthHistoryResponse(path, sessions))
+    return Promise.resolve(growthHistoryResponse(path, []))
+  } }
+})
+
+const historyRead = vi.fn()
 const book = { storyVersionId: 88, title: '书架上的绘本', status: 'PUBLISHED', pages: [{ pageNumber: 1, text: '只在授权时可读的正文' }] }
 const firstPage = Array.from({ length: 30 }, (_, i) => ({ ...book, storyVersionId: i + 1, title: '绘本' + (i + 1) }))
 const missing = () => new ApiError('资源不可用', { status: 404, code: 'RESOURCE_NOT_FOUND' })
@@ -51,6 +62,8 @@ beforeEach(() => {
   listStorybooks.mockResolvedValue([book])
   recommendStorybooks.mockResolvedValue([])
   listReadingSessions.mockResolvedValue([])
+  historyRead.mockResolvedValue([])
+  listProfiles.mockImplementation(async () => location.hash === '#account/growth' ? [{ childProfileId: 7 }] : [])
   getDeletionStatus.mockResolvedValue(false)
 })
 afterEach(() => {
@@ -73,7 +86,7 @@ it('reaches growth through the four main entries and six account sections', asyn
 
 it('opens cold-start growth history before the saved bookshelf selection is restored', async () => {
   const releaseFirstPage = holdBookshelfPage(1)
-  listReadingSessions.mockResolvedValue([historyRow(11, [1])])
+  historyRead.mockResolvedValue([historyRow(11, [1])])
   await open('account/growth')
 
   expect(listStorybooks.mock.calls.map(([query]) => query.page)).toEqual([1])
@@ -83,17 +96,17 @@ it('opens cold-start growth history before the saved bookshelf selection is rest
   await growthNav.trigger('click')
   await flushPromises()
   expect(wrapper.get('.family-history-table tbody tr').text()).toContain('#11')
-  expect(listReadingSessions).toHaveBeenCalledTimes(1)
+  expect(historyRead).toHaveBeenCalledTimes(1)
 
   releaseFirstPage()
   await flushPromises()
   expect(listStorybooks.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 3])
-  expect(listReadingSessions).toHaveBeenCalledTimes(1)
+  expect(historyRead).toHaveBeenCalledTimes(1)
 })
 
 it('opens the saved summary from a finished history row', async () => {
   const finished = { ...historyRow(11, [1]), currentPage: 1 }
-  listReadingSessions.mockResolvedValue([finished])
+  historyRead.mockResolvedValue([finished])
   getReadingSession.mockResolvedValue({ session: finished, events: [], report: { status: 'READY', summary: '今天读了第一页' } })
   listStorybooks.mockResolvedValue([book])
   await open('account/growth')
@@ -1001,7 +1014,7 @@ it('loads growth history after reaching it while login is pending', async () => 
   vi.stubEnv('MODE', 'public')
   try {
     listProfiles.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
-    listReadingSessions.mockResolvedValue([historyRow(55, [1])])
+    historyRead.mockResolvedValue([historyRow(55, [1])])
     let completeLogin
     login.mockReturnValueOnce(new Promise((resolve) => { completeLogin = resolve }))
     await open('auth')
@@ -1016,12 +1029,12 @@ it('loads growth history after reaching it while login is pending', async () => 
     window.history.replaceState({}, '', '/#account/growth')
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     await flushPromises()
-    expect(listReadingSessions).not.toHaveBeenCalled()
+    expect(historyRead).not.toHaveBeenCalled()
 
     completeLogin({ data: { accountId: 1 } })
     await flushPromises()
     expect(location.hash).toBe('#account/growth')
-    expect(listReadingSessions).toHaveBeenCalledOnce()
+    expect(historyRead).toHaveBeenCalledOnce()
     const row = wrapper.get('.family-history-table tbody tr')
     expect(row.text()).toContain('#55')
     expect(row.get('button.secondary').text()).toContain('查看小结')
@@ -1097,7 +1110,7 @@ it('closes a completed deletion before the reads finish and retries only failed 
 it('replaces an open guardian dialog and its history when a different parent signs in in another tab', async () => {
   localStorage.setItem('zhiya.account', 'parent-a')
   listProfiles.mockResolvedValueOnce([{ childProfileId: 7, nickname: '小芽' }])
-  listReadingSessions.mockResolvedValueOnce([historyRow(11, [1])])
+  historyRead.mockResolvedValueOnce([historyRow(11, [1])])
   await open('account/growth')
   await wrapper.get('.family-history-table tbody button.danger').trigger('click')
   expect(wrapper.get('[role="dialog"]').text()).toContain('阅读记录 #11')
@@ -1111,10 +1124,12 @@ it('replaces an open guardian dialog and its history when a different parent sig
   expect(wrapper.find('.family-history-table tbody tr').exists()).toBe(false)
   expect(wrapper.text()).not.toContain('小芽')
   listStorybooks.mockResolvedValueOnce([{ ...book, storyVersionId: 99, title: '小禾的绘本' }])
-  listReadingSessions.mockResolvedValueOnce([{ ...historyRow(22, [1, 2]), storyVersionId: 99 }])
+  historyRead.mockResolvedValueOnce([{ ...historyRow(22, [1, 2]), storyVersionId: 99, title: '小禾的绘本' }])
   finishProfiles([{ childProfileId: 8, nickname: '小禾' }])
   await flushPromises()
   expect(wrapper.get('.account-person').text()).toContain('parent-b')
+  await wrapper.get('.child-switch select').setValue('8')
+  await flushPromises()
   const rows = wrapper.get('.family-history-table tbody')
   expect(rows.text()).toContain('小禾的绘本')
   expect(rows.text()).toContain('#22')
@@ -1124,11 +1139,12 @@ it('replaces an open guardian dialog and its history when a different parent sig
 
 const deletionCases = [
   { kind: 'profile', section: 'children', row: '.child-card', items: [{ childProfileId: 7 }, { childProfileId: 8 }], read: listProfiles, remove: deleteProfile },
-  { kind: 'session', section: 'growth', row: '.family-history-table tbody tr', items: [historyRow(11, [1]), historyRow(12, [1, 2])], read: listReadingSessions, remove: deleteReadingSession },
+  { kind: 'session', section: 'growth', row: '.family-history-table tbody tr', items: [historyRow(11, [1]), historyRow(12, [1, 2])], read: historyRead, reconcile: listReadingSessions, remove: deleteReadingSession },
 ]
 
-it.each(deletionCases)('reconciles a lost reply or a 404 for a $kind deletion', async ({ section, row, items, read, remove }) => {
+it.each(deletionCases)('reconciles a lost reply or a 404 for a $kind deletion', async ({ section, row, items, read, reconcile = read, remove }) => {
   read.mockResolvedValueOnce(items).mockResolvedValueOnce(items.slice(1)).mockResolvedValueOnce([])
+  if (reconcile !== read) reconcile.mockResolvedValueOnce(items.slice(1))
   remove.mockRejectedValueOnce(uncertainDelete()).mockRejectedValueOnce(missing())
   await open('account/' + section)
   for (let i = 0; i < items.length; i++) {
@@ -1142,11 +1158,11 @@ it.each(deletionCases)('reconciles a lost reply or a 404 for a $kind deletion', 
   }
 })
 
-it.each(deletionCases)('only queries after an uncertain $kind deletion until its presence is confirmed', async ({ section, row, items, read, remove }) => {
+it.each(deletionCases)('only queries after an uncertain $kind deletion until its presence is confirmed', async ({ section, row, items, read, reconcile = read, remove }) => {
   read.mockResolvedValue(items)
   await open('account/' + section)
   remove.mockRejectedValueOnce(uncertainDelete())
-  read.mockRejectedValueOnce(new ApiError('暂不可用', { status: 503 }))
+  reconcile.mockResolvedValue(items).mockRejectedValueOnce(new ApiError('暂不可用', { status: 503 }))
   await wrapper.get(row + ' button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
   await flushPromises()
@@ -1165,7 +1181,8 @@ it.each(deletionCases)('only queries after an uncertain $kind deletion until its
   expect(wrapper.findAll(row)).toHaveLength(1)
 })
 
-it.each(['overview', 'growth'])('shows unknown totals on %s after a profile deletion until history is available', async (section) => {
+it('shows unknown homepage totals after a profile deletion until history is available', async () => {
+  const section = 'overview'
   const survivors = [historyRow(12, [1, 2])]
   listProfiles.mockResolvedValueOnce([{ childProfileId: 7 }, { childProfileId: 8 }]).mockResolvedValue([{ childProfileId: 8 }])
   listReadingSessions.mockResolvedValueOnce([historyRow(11, [1]), ...survivors])
@@ -1176,24 +1193,24 @@ it.each(['overview', 'growth'])('shows unknown totals on %s after a profile dele
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     await flushPromises()
   }
-  expect(values()).toEqual(section === 'overview' ? ['2', '1', '3'] : ['2', '2', '1', '3'])
+  expect(values()).toEqual(['2', '1', '3'])
   await route('children')
   listReadingSessions.mockRejectedValue(new ApiError('暂不可用', { status: 503 }))
   await wrapper.get('.child-card button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
   await flushPromises()
   await route(section)
-  expect(values()).toEqual(Array(section === 'overview' ? 3 : 4).fill('待更新'))
+  expect(values()).toEqual(Array(3).fill('待更新'))
   let finishHistory
   listReadingSessions.mockReturnValueOnce(new Promise(resolve => { finishHistory = resolve }))
   await wrapper.get('.account-data-error button').trigger('click')
-  expect(values()).toEqual(Array(section === 'overview' ? 3 : 4).fill('读取中'))
+  expect(values()).toEqual(Array(3).fill('读取中'))
   finishHistory(survivors)
   await flushPromises()
-  expect(values()).toEqual(section === 'overview' ? ['1', '1', '2'] : ['1', '1', '1', '2'])
+  expect(values()).toEqual(['1', '1', '2'])
   listReadingSessions.mockResolvedValueOnce([])
   await route(section)
-  expect(values()).toEqual(Array(section === 'overview' ? 3 : 4).fill('0'))
+  expect(values()).toEqual(Array(3).fill('0'))
   expect(deleteProfile).toHaveBeenCalledOnce()
 })
 
@@ -1267,7 +1284,7 @@ it.each(['child', 'guardian'])('reconciles a lost unlock response using only rea
 
 it('keeps an unlisted deletion actionable after a reload until the owner explicitly confirms it', async () => {
   localStorage.setItem('zhiya.account', 'parent-a')
-  listReadingSessions.mockResolvedValueOnce([historyRow(11, [1])])
+  historyRead.mockResolvedValueOnce([historyRow(11, [1])])
   deleteReadingSession.mockRejectedValueOnce(uncertainDelete())
   getDeletionStatus.mockResolvedValue(true)
   await open('account/growth')
@@ -1294,14 +1311,14 @@ it('keeps an unlisted deletion actionable after a reload until the owner explici
 })
 
 it('finishes on an authoritative DELETE 404 even if the history refresh fails', async () => {
-  listReadingSessions.mockResolvedValueOnce([historyRow(11, [1])]).mockRejectedValueOnce(offline())
+  historyRead.mockResolvedValueOnce([historyRow(11, [1])]).mockRejectedValueOnce(offline())
   deleteReadingSession.mockRejectedValueOnce(missing())
   await open('account/growth')
   await wrapper.get('.family-history-table tbody button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
   await flushPromises()
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-  expect(wrapper.get('.account-data-error').text()).toContain('阅读记录暂未更新')
+  expect(wrapper.get('.account-data-error').text()).toContain('服务暂不可用')
   expect(getDeletionStatus).not.toHaveBeenCalled()
   expect(deleteReadingSession).toHaveBeenCalledOnce()
 })
@@ -1315,7 +1332,7 @@ it('discards deletion reminders saved for a different guardian', async () => {
 })
 
 it.each([undefined, 'unavailable'])('retains an unlisted deletion if the status lookup is %s', async result => {
-  listReadingSessions.mockResolvedValueOnce([historyRow(11, [1])])
+  historyRead.mockResolvedValueOnce([historyRow(11, [1])])
   deleteReadingSession.mockRejectedValueOnce(uncertainDelete())
   if (result === 'unavailable') getDeletionStatus.mockRejectedValueOnce(offline())
   else getDeletionStatus.mockResolvedValueOnce(result)

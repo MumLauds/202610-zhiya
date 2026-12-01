@@ -1,5 +1,5 @@
 <script setup>
-import ReadingHistoryGroups from '../components/ReadingHistoryGroups.vue'
+import GrowthRecord from '../components/GrowthRecord.vue'
 import { vModalFocus } from '../components/modalFocus'
 import AccountIcon from '../components/AccountIcon.vue'
 import AccountReadingCard from '../components/AccountReadingCard.vue'
@@ -14,7 +14,7 @@ import { mapApiBook } from '../data/preview'
 import { accountSections } from '../data/accountSections'
 import { ageLabels } from '../data/bookMetadata'
 import { defaultPlan, readPlan, readingProfileKey, useReadingPlanProgress, storePlan } from '../data/readingPlan'
-import { countReadPages } from '../data/readingProgress'
+import { historyStatusLabels as sessionStatusLabels } from '../data/readingHistory'
 
 const props = defineProps({
   section: { type: String, default: 'overview' },
@@ -68,7 +68,6 @@ const planError = ref(false)
 const shelfFilter = ref('all')
 const shelfQuery = ref('')
 const shelfOrder = ref('recent')
-const oldestFirst = ref(false)
 const favorites = ref([])
 const favoritesError = ref('')
 
@@ -105,7 +104,7 @@ const sectionInfo = {
   profile: ['个人资料', '查看家长信息与登录账号，安心管理家庭阅读空间。'],
   children: ['儿童档案管理', '管理孩子的阅读信息、兴趣与阅读目标，并设置芽芽智能共读的授权。'],
   shelf: ['我的书架', '把读过的故事和想读的绘本收在一起。'],
-  growth: ['成长记录', '回顾家庭的阅读足迹，见证孩子在阅读中的点滴成长。'],
+  growth: ['成长记录', '逐条管理家庭阅读记录，并按绘本查看阅读轨迹与会话完成情况。'],
   plan: ['阅读计划', '设定适合孩子的阅读目标，把共读写进每周的日程。'],
 }
 const shelfFilters = [
@@ -118,6 +117,9 @@ const weekLabels = ['周一', '周二', '周三', '周四', '周五', '周六', 
 const activeProfile = computed(() => {
   if (props.activeProfileId === null) return props.profiles[0] || null
   return props.profiles.find((profile) => profile.childProfileId === props.activeProfileId) || null
+})
+watch(() => activeProfile.value?.childProfileId, id => {
+  if (deleteTarget.value?.type === 'session' && deleteTarget.value.profileId !== id) deleteTarget.value = null
 })
 const planKey = computed(() => readingProfileKey(props.auth.accountId, activeProfile.value?.childProfileId))
 const accountTime = ref(new Date())
@@ -210,12 +212,6 @@ const savedAccount = computed(() => {
 const weekProgress = computed(() => plan.weekly > 0 ? Math.min(100, Math.round(planProgress.value.weekly / plan.weekly * 100)) : 0)
 const weekDate = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric' })
 const stats = computed(() => {
-  if (props.section === 'growth') return [
-    ['共读会话', growthValue('allSessions'), 'chat', '次'],
-    ['完成会话', growthValue('finished'), 'checkCircle', '次'],
-    ['已读绘本', growthValue('read'), 'book', '本'],
-    ['累计浏览页面', growthValue('pages'), 'layers', '页'],
-  ]
   if (props.section === 'plan') return [
     ['今日阅读分钟', `${planProgress.value.minutes}/${plan.minutes}`, 'clock', '分钟'],
     ['今日读完绘本', `${planProgress.value.books}/${plan.books}`, 'book', '本'],
@@ -228,9 +224,11 @@ const stats = computed(() => {
     ['当前档案', activeProfile.value ? '已选择' : profileAction.value, 'user'],
   ]
 })
-const unlistedDeleteIds = computed(() => [...(props.pendingDeletionChecks.session || [])].filter(
-  id => !props.sessions.some(session => session.readingSessionId === id),
-))
+const scopedRecoveryIds = computed(() => {
+  const profileId = activeProfile.value?.childProfileId
+  if (!props.auth.authenticated || !profileId) return []
+  return [...(props.pendingDeletionChecks.session || [])].filter(([, owner]) => owner === profileId).map(([id]) => id)
+})
 const profileDeletePending = computed(() => deleteBusy.value || props.pendingDeletionChecks.profile?.has(form.childProfileId))
 watch(() => props.profiles, profiles => {
   if (editing.value && form.childProfileId !== null && !profiles.some(p => p.childProfileId === form.childProfileId)) {
@@ -239,76 +237,9 @@ watch(() => props.profiles, profiles => {
     Object.assign(form, emptyProfile)
   }
 })
-const sessionStatusLabels = {
-  CREATED: '未开始',
-  IN_PROGRESS: '阅读中',
-  FINISHED: '已完成',
-  INTERRUPTED: '已中断',
-}
-const sessionStatusIcons = { CREATED: 'clock', IN_PROGRESS: 'play', FINISHED: 'check', INTERRUPTED: 'pause' }
-const recordTimeFormat = new Intl.DateTimeFormat('sv-SE', {
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-})
-const statusCounts = computed(() => Object.entries(sessionStatusLabels).map(([status, label]) => {
-  const count = props.sessions.filter(session => session.status === status).length
-  return { status, label, count, percent: props.sessions.length ? Math.round(count * 1000 / props.sessions.length) / 10 : 0 }
-}))
-
-function recordTime(session) {
-  const value = session.startedAt || session.createdAt
-  return value && Number.isFinite(Date.parse(value)) ? value : null
-}
-
-const growthRows = computed(() => props.sessions.map(session => {
-  const date = recordTime(session)
-  return {
-    session, date, timeLabel: date ? recordTimeFormat.format(new Date(date)) : '—',
-    title: sessionTitle(session), cover: sessionCover(session), pages: countReadPages(session),
-  }
-}))
-
-const sortedGrowthRows = computed(() => [...growthRows.value].sort((a, b) => {
-  if (!a.date || !b.date) return Number(Boolean(b.date)) - Number(Boolean(a.date))
-  const elapsed = Date.parse(a.date) - Date.parse(b.date)
-  return oldestFirst.value ? elapsed : -elapsed
-}))
-
-const growthHighlights = computed(() => {
-  const byVersion = new Map()
-  const byHour = new Map()
-  const today = accountTime.value
-  const firstDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6)
-  let recentFinished = 0
-  let datedCompletions = 0
-  for (const { session, date, pages, title, cover } of growthRows.value) {
-    if (session.status === 'FINISHED' && Number.isFinite(Date.parse(session.endedAt))) {
-      const ended = Date.parse(session.endedAt)
-      datedCompletions += 1
-      if (ended >= firstDay.getTime() && ended <= Date.now()) recentFinished += 1
-    }
-    if (!pages) continue
-    const id = session.storyVersionId
-    const book = byVersion.get(id) || { id, title, cover, count: 0 }
-    book.count += 1
-    byVersion.set(id, book)
-    if (date && session.startedAt) {
-      const hour = Math.floor(new Date(date).getHours() / 2) * 2
-      byHour.set(hour, (byHour.get(hour) || 0) + 1)
-    }
-  }
-  const books = [...byVersion.values()].sort((a, b) => b.count - a.count).slice(0, 3)
-  const [peak] = [...byHour].sort((a, b) => b[1] - a[1] || a[0] - b[0])
-  const topics = [...new Set(books.flatMap(book => booksByVersion.value.get(book.id)?.topics || []))].slice(0, 3)
-  const hour = n => String(n).padStart(2, '0') + ':00'
-  return { books, topics, recentFinished: datedCompletions === finishedSessions.value.length ? recentFinished : null,
-    readingHours: peak?.[1] > 1 ? `${hour(peak[0])} – ${hour(peak[0] + 2)}` : '' }
-})
-
 function growthValue(metric) {
   if (props.loading) return '读取中'
   if (props.sessionsError || !props.totalsLoaded) return '待更新'
-  if (metric === 'allSessions') return props.sessions.length
-  if (metric === 'finished') return finishedSessions.value.length
   if (metric === 'parentFinished') return finishedSessions.value.filter(session => session.mode === 'PARENT_CHILD').length
   return props.totals[metric] ?? 0
 }
@@ -385,10 +316,6 @@ function resetPlan() {
 function sessionTitle(session) {
   return booksByVersion.value.get(session.storyVersionId)?.title || `绘本期号 ${session.storyVersionId}`
 }
-function sessionCover(session) {
-  return booksByVersion.value.get(session.storyVersionId)?.cover || '/assets/image-placeholder.svg'
-}
-
 function openSession(session) {
   emit('navigate', `reader/${session.readingSessionId}`)
 }
@@ -412,24 +339,31 @@ function askDeleteProfile(profile) {
 }
 
 function askDeleteSession(session) {
+  const profileId = session.childProfileId
+  if (profileId != null && props.section === 'growth' && profileId !== activeProfile.value?.childProfileId) return
   deleteError.value = ''
   deleteTarget.value = {
     type: 'session',
     id: session.readingSessionId,
+    profileId,
     needsCheck: props.pendingDeletionChecks.session?.has(session.readingSessionId),
-    title: session.storyVersionId ? `${sessionTitle(session)}（${sessionRecordLabel(session)}）` : sessionRecordLabel(session),
+    title: session.storyVersionId ? `${session.title || sessionTitle(session)}（${sessionRecordLabel(session)}）` : sessionRecordLabel(session),
   }
 }
 
 async function confirmDelete() {
   const target = deleteTarget.value
   if (!target || deleteBusy.value) return
+  if (target.type === 'session' && target.profileId != null && props.section === 'growth' && target.profileId !== activeProfile.value?.childProfileId) {
+    deleteTarget.value = null
+    return
+  }
   deleteBusy.value = true
   deleteError.value = ''
   try {
     if (!target.needsCheck) {
       const remove = target.type === 'profile' ? props.deleteProfileAction : props.deleteSessionAction
-      const result = target.confirmedUnlisted ? await remove(target.id, true) : await remove(target.id)
+      const result = target.type === 'session' ? await remove(target.id, Boolean(target.confirmedUnlisted), target.profileId) : await remove(target.id)
       if (result !== 'unconfirmed') {
         if (result) {
           deleteTarget.value = null
@@ -514,7 +448,7 @@ async function confirmDelete() {
               <button class="text-button" type="button" @click="emit('navigate', 'account/overview')"><AccountIcon name="home" />个人中心</button>
               <span aria-hidden="true">/</span><span>{{ sectionLabel }}</span>
             </div>
-            <h1>{{ section === 'overview' ? (activeProfile?.nickname || '孩子') + '的阅读空间' : sectionInfo[section]?.[0] }}</h1>
+            <h1><AccountIcon v-if="section === 'growth'" name="trend" />{{ section === 'overview' ? (activeProfile?.nickname || '孩子') + '的阅读空间' : sectionInfo[section]?.[0] }}</h1>
             <p class="family-hero-description">{{ sectionInfo[section]?.[1] }}</p>
             <div v-if="section === 'overview'" class="family-hero-actions">
               <button class="primary" type="button" @click="emit('navigate', 'account/children')">管理儿童档案 <AccountIcon name="chevron" /></button>
@@ -533,7 +467,7 @@ async function confirmDelete() {
             {{ profilesLoading ? '正在重新读取…' : '重新读取家长资料' }}
           </button>
         </div>
-        <div v-if="sessionsError" class="account-data-error" role="alert">
+        <div v-if="sessionsError && section !== 'growth'" class="account-data-error" role="alert">
           <span>阅读记录暂未更新。{{ sessionsError }}</span>
           <button class="secondary" type="button" :disabled="loading" @click="emit('reload-sessions')">重新读取阅读记录</button>
         </div>
@@ -609,88 +543,19 @@ async function confirmDelete() {
         </template>
 
         <template v-else-if="section === 'growth'">
-          <ReadingHistoryGroups v-if="auth.authenticated" :key="auth.accountId" :profiles="profiles"
-            :active-profile-id="activeProfileId" :refresh-key="historyRefresh" @open="openSession" />
-          <details class="account-card">
-            <summary>逐条管理家庭阅读记录与查看已加载记录的统计</summary>
-            <div class="stats-grid">
-              <article v-for="[label, value, icon, unit] in stats" :key="label" class="stat-card">
-                <AccountIcon :name="icon" /><div>{{ label }} <strong>{{ value }}</strong> {{ unit }}</div>
-              </article>
-            </div>
-          <div v-if="totalsLoaded && !sessionsError && sessions.length" class="family-growth-panels">
-            <section class="account-card family-growth-highlight">
-              <div class="account-card-head"><h2><AccountIcon name="star" />阅读亮点</h2></div>
-              <ul>
-                <li v-if="growthHighlights.recentFinished !== null">近 7 天完成 <strong>{{ growthHighlights.recentFinished }}</strong> 次阅读。</li>
-                <li v-else>已完成 <strong>{{ finishedSessions.length }}</strong> 次阅读。</li>
-                <li v-if="growthHighlights.readingHours">最常阅读的时间段是 <strong>{{ growthHighlights.readingHours }}</strong>。</li>
-                <li v-else>已浏览 <strong>{{ totals.pages || 0 }}</strong> 页绘本。</li>
-                <li v-if="growthHighlights.topics.length">常读绘本的主题包括{{ growthHighlights.topics.join('、') }}。</li>
-              </ul>
-            </section>
-            <section class="account-card">
-              <div class="account-card-head"><h2><AccountIcon name="bars" />会话分布</h2></div>
-              <ul class="family-bars">
-                <li v-for="{ status, label, count, percent } in statusCounts" :key="status" :data-reading-status="status">
-                  <span>{{ label }}</span><progress :max="sessions.length" :value="count" :aria-label="label" />
-                  <span>{{ count }} 次</span><span>{{ percent }}%</span>
-                </li>
-              </ul>
-            </section>
-            <section class="account-card">
-              <div class="account-card-head"><h2><AccountIcon name="book" />常读绘本</h2></div>
-              <ol v-if="growthHighlights.books.length" class="family-ranked-books">
-                <li v-for="({ id, title, cover, count }, index) in growthHighlights.books" :key="id">
-                  <span class="family-book-rank">{{ index + 1 }}</span>
-                  <img :src="cover" alt="" loading="lazy">
-                  <div><strong>{{ title }}</strong><progress :max="growthHighlights.books[0].count" :value="count" :aria-label="title" /></div>
-                  <span><strong>{{ count }}</strong> 次</span>
-                </li>
-              </ol>
-              <p v-else class="family-helper">开始翻页后，这里会显示阅读过的绘本。</p>
-            </section>
-          </div>
-          <section class="account-card family-growth-history">
-            <div class="account-card-head">
-              <h2><AccountIcon name="calendar" />阅读足迹</h2>
-              <p v-if="sessions.length" class="family-history-note"><AccountIcon name="info" />统计基于当前已加载的阅读记录。</p>
-            </div>
-            <p v-if="loading && !sessions.length" class="family-helper" role="status">正在读取阅读记录…</p>
-            <div v-else-if="sessions.length" class="family-history-scroll" tabindex="0" role="region" aria-label="阅读足迹表格">
-              <table class="family-history-table">
-                <thead><tr>
-                  <th scope="col" :aria-sort="oldestFirst ? 'ascending' : 'descending'">
-                    <button type="button" class="family-sort-time" @click="oldestFirst = !oldestFirst">
-                      阅读时间 <AccountIcon name="arrowDown" :class="{ 'is-ascending': oldestFirst }" />
-                    </button>
-                  </th>
-                  <th scope="col">绘本信息</th><th scope="col">会话编号</th><th scope="col">阅读页数</th><th scope="col">会话状态</th><th scope="col">操作</th>
-                </tr></thead>
-                <tbody><tr v-for="{ session, date, timeLabel, title, cover, pages } in sortedGrowthRows" :key="session.readingSessionId">
-                  <td><time v-if="date" :datetime="date" :title="session.startedAt ? undefined : '会话创建时间'">{{ timeLabel }}</time><span v-else aria-label="时间暂缺">—</span></td>
-                  <td><div class="family-history-book"><img :src="cover" alt="" loading="lazy"><strong>{{ title }}</strong></div></td>
-                  <td>#{{ session.readingSessionId }}</td>
-                  <td>{{ pages }} 页</td>
-                  <td><span class="family-chip" :data-reading-status="session.status"><AccountIcon :name="sessionStatusIcons[session.status] || 'info'" />{{ sessionStatusLabels[session.status] || '状态待确认' }}</span></td>
-                  <td><div class="family-history-actions">
-                    <button v-if="session.status === 'FINISHED'" class="secondary" type="button" @click="openSession(session)">查看小结</button>
-                    <button class="danger" type="button" :aria-label="`删除记录 #${session.readingSessionId}`" :disabled="deleteBusy" @click="askDeleteSession(session)">删除记录</button>
-                  </div></td>
-                </tr></tbody>
-              </table>
-            </div>
-            <div v-else-if="totalsLoaded && !sessionsError && !unlistedDeleteIds.length" class="family-empty">
-              <AccountIcon name="book" /><h3>还没有真实阅读记录</h3><p>一起打开一本绘本，留下第一条阅读足迹。</p>
-              <button class="primary" type="button" @click="emit('navigate', 'library')">去绘本馆</button>
-            </div>
-            <button v-if="moreSessions" class="secondary family-load-more" type="button" :disabled="loading" @click="emit('more-sessions')">{{ loading ? '正在加载…' : '加载更多阅读记录' }}</button>
-            <div v-for="id in unlistedDeleteIds" :key="id" class="account-data-error">
-              <span>阅读记录 #{{ id }} · 删除结果待确认</span>
-              <button class="secondary" type="button" :disabled="deleteBusy" @click="askDeleteSession({ readingSessionId: id })">核对删除结果</button>
-            </div>
+          <GrowthRecord v-if="auth.authenticated && activeProfile" :key="auth.accountId + ':' + activeProfile.childProfileId"
+            :active-profile-id="activeProfile.childProfileId" :refresh-key="historyRefresh" :deleting="deleteBusy"
+            @open="openSession" @delete="askDeleteSession" />
+          <section v-else class="account-card family-growth-history">
+            <div class="account-card-head"><h2><AccountIcon name="calendar" />阅读足迹</h2></div>
+            <p v-if="profilesLoading" class="family-helper" role="status">正在读取儿童档案…</p>
+            <p v-else class="family-helper">请选择儿童档案后查看成长记录。</p>
           </section>
-          </details>
+          <div v-for="id in scopedRecoveryIds" :key="id" class="account-data-error">
+            <span>阅读记录 #{{ id }} · 删除结果待确认</span>
+            <button class="secondary" type="button" :disabled="deleteBusy"
+              @click="askDeleteSession({ readingSessionId: id, childProfileId: activeProfile.childProfileId })">核对删除结果</button>
+          </div>
         </template>
 
         <template v-else-if="section === 'shelf'">

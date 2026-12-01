@@ -8,16 +8,23 @@ import LibraryPage from './LibraryPage.vue'
 import ChildModePage from './ChildModePage.vue'
 import AdminPage from './AdminPage.vue'
 import { mapApiBook } from '../data/preview'
+import { growthHistoryResponse } from '../../tests/growthHistoryFixture'
 import { ApiError } from '../api/client'
 
 const wrappers = []
 const render = (component, props) => { const wrapper = mount(component, { props, global: { stubs: { BookCarousel: true } } }); wrappers.push(wrapper); return wrapper }
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 afterEach(() => {
+  vi.unstubAllGlobals()
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
   localStorage.clear()
   sessionStorage.clear()
 })
+
+function mockGrowth(sessions) {
+  vi.stubGlobal('fetch', vi.fn(async url =>
+    Response.json(growthHistoryResponse(url.replace('/api/v1', ''), sessions))))
+}
 
 describe('forms wait for completion', () => {
   it.each(['login', 'register'])('prevents duplicate %s and retains fields after failure', async (mode) => {
@@ -94,53 +101,43 @@ describe('forms wait for completion', () => {
     }
   })
 
-  it('confirms reading-history deletion without removing successful-row state early', async () => {
+  it('confirms reading-history deletion without removing the row early', async () => {
     const request = deferred()
     const remove = vi.fn().mockReturnValue(request.promise)
+    mockGrowth([{ readingSessionId: 7, status: 'FINISHED', pageCount: 1 }])
     const wrapper = render(AccountPage, {
       section: 'growth',
-      auth: { nickname: '家长', authenticated: true },
-      books: [{ storyVersionId: 88, title: '测试绘本' }],
-      sessions: [{
-        readingSessionId: 7, storyVersionId: 88, visitedPageNumbers: [1, 2, 3],
-        startPageNumber: 3, carriedPrefixPageCount: 2, status: 'FINISHED', revision: 2,
-      }],
-      totals: { read: 1, pages: 1, sessions: 1 },
-      saveProfileAction: vi.fn(),
+      auth: { authenticated: true },
+      profiles: [{ childProfileId: 2 }],
+      activeProfileId: 2,
+      totals: {},
       deleteSessionAction: remove,
     })
+    await flushPromises()
     expect(wrapper.get('.family-history-table tbody tr').text()).toContain('1 页')
-    await wrapper.findAll('button').find((button) => button.text() === '删除记录').trigger('click')
-    await wrapper.findAll('button').find((button) => button.text().includes('确认删除')).trigger('click')
-    expect(remove).toHaveBeenCalledWith(7)
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    await wrapper.get('button[aria-label="删除记录 #7"]').trigger('click')
+    expect(remove).not.toHaveBeenCalled()
+    await wrapper.get('[role="dialog"] button.danger').trigger('click')
+    expect(remove).toHaveBeenCalledWith(7, false, 2)
+    expect(wrapper.get('.family-history-table tbody tr').exists()).toBe(true)
+    mockGrowth([])
     request.resolve(true)
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.find('.family-history-table tbody tr').exists()).toBe(false)
   })
 
-  it('shows every history record and labels identical readings by record id', async () => {
-    const sessions = Array.from({ length: 5 }, (_, index) => ({
-      readingSessionId: 10 - index,
-      storyVersionId: 88,
-      visitedPageNumbers: [1],
-      status: 'FINISHED',
-      revision: 2,
-    }))
+  it('shows distinct record IDs for repeated readings of one book', async () => {
+    const sessions = [10, 9, 8, 7, 6].map(readingSessionId => ({ readingSessionId, status: 'FINISHED', pageCount: 1 }))
+    mockGrowth(sessions)
     const wrapper = render(AccountPage, {
-      section: 'growth',
-      auth: { nickname: '家长', authenticated: true },
-      books: [{ storyVersionId: 88, title: '同一本绘本' }],
-      sessions,
-      totals: { read: 1, pages: 5, sessions: 5 },
-      saveProfileAction: vi.fn(),
-      deleteSessionAction: vi.fn().mockResolvedValue(true),
+      section: 'growth', auth: { authenticated: true }, totals: {},
+      profiles: [{ childProfileId: 2 }], activeProfileId: 2,
     })
-    const deleteButtons = wrapper.findAll('button').filter((button) => button.text() === '删除记录')
-    expect(deleteButtons).toHaveLength(5)
-    expect(wrapper.get('.family-history-table tbody').text()).toContain('#10')
-    expect(wrapper.get('.family-history-table tbody').text()).toContain('#6')
-    await deleteButtons[4].trigger('click')
+    await flushPromises()
+    const buttons = wrapper.findAll('.family-history-table button.danger')
+    expect(buttons).toHaveLength(5)
+    await wrapper.get('button[aria-label="删除记录 #6"]').trigger('click')
     expect(wrapper.get('[role="dialog"]').text()).toContain('阅读记录 #6')
   })
 
@@ -228,8 +225,9 @@ describe('child-mode parent unlock', () => {
 describe('account display labels', () => {
   it('shows readable ages and reading states in profiles and both history lists', async () => {
     const statuses = ['CREATED', 'IN_PROGRESS', 'FINISHED', 'INTERRUPTED']
+    mockGrowth(statuses.map((status, index) => ({ status, readingSessionId: index + 1 })))
     const wrapper = render(AccountPage, {
-      section: 'children', auth: {}, totals: {}, saveProfileAction: vi.fn(),
+      section: 'children', auth: { authenticated: true }, activeProfileId: 1, totals: {}, saveProfileAction: vi.fn(),
       profiles: [{ childProfileId: 1, ageBand: 'AGE_4_5', preferredMinutes: 15 }],
       sessions: statuses.map((status, index) => ({
         readingSessionId: index + 1, status, currentPage: 1, visitedPageNumbers: [1],
@@ -239,6 +237,7 @@ describe('account display labels', () => {
     expect(wrapper.get('.child-card').text()).toContain('4–5 岁')
     for (const section of ['overview', 'growth']) {
       await wrapper.setProps({ section })
+      await flushPromises()
       const labels = wrapper.findAll(section === 'overview' ? '.account-reading-card' : '.family-history-table tbody tr').map(item => item.text())
       const expected = ['未开始', '阅读中', '已完成', '已中断']
       expect(labels).toHaveLength(section === 'overview' ? 3 : 4)

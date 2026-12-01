@@ -39,6 +39,7 @@
 | API-012 | GET /api/v1/reading-sessions | 已认证家长且归本人 |
 | API-012a | GET /api/v1/reading-history/books | 家长可见会话，先按绘本聚合再分页 |
 | API-012b | GET /api/v1/reading-history/books/{storybook_id}/sessions | 同一归属和可见范围内的独立会话 |
+| API-012c | GET /api/v1/reading-history/sessions | 独立阅读足迹的服务端筛选与分页 |
 | API-013 | GET /api/v1/reading-sessions/{session_id} | 本人家长或绑定会话儿童 |
 | API-014 | DELETE /api/v1/reading-sessions/{session_id} | 已认证家长且归本人 |
 | API-015 | POST /api/v1/reading-sessions/{session_id}/events | 本人家长或绑定会话儿童 |
@@ -74,6 +75,10 @@
 - 书内明细按最近活动时间、会话 ID 降序排列，保留版本、会话 ID、起止时间、访问页数、模式、状态及持久化小结。承接的历史页不重复计数，仅计入达到会话开始页的实际访问项。旧接口 API-012 仍按会话分页。
 - 两个查询均返回 `data.items/page/pageSize/hasMore`。分组首页另返回 `data.summary`，包括过滤后所有会话、绘本、完成会话、浏览页数、READY 小结和各主题的会话次数。多主题会话可分别计入多个主题。
 - `measuredGoalDays` 按儿童档案和 UTC+8 的会话开始日期计算有完整起止时间的档案日。`goalDaysMet` 统计这些档案日中，会话起止时长之和达到档案当前 `preferredMinutes` 的天数。界面显示的是会话起止时长，不能据此判断实际专注时间。设备本地阅读计划沿用原先的单独存储。
+
+`GET /api/v1/reading-history/sessions`（API-012c）沿用上述授权与分页字段。可按 `query`（绘本标题的子串，最多 120 字符）和 `status` 筛选。`order` 默认为 `desc`，可指定 `asc`，按最近活动时间和会话 ID 同向排列。响应中的会话与书内明细结构相同。
+
+`GET /api/v1/reading-history/books?growth=true` 首页同时返回成长总览。总览覆盖选中档案的全部匹配记录，与每页大小无关。`readBooks` 按有实际访问页的 `storybookId` 去重。`statusCounts` 按真实状态计数。`finishedLast7Days` 按结束时间统计近七天的完成会话。`readingLast30Days` 按开始时间统计近三十天的阅读，无开始时间的历史记录使用最近活动时间。`lastReadAt` 取最近一次已有阅读活动。`commonStartHour` 以北京时间统计每两小时的开始次数，至少两次才显示。`topBooks` 返回最多三本常读绘本，统计已开始或浏览过页面的会话。每个分组附 `finishedCount`、`inProgressCount` 和 `readCount`。
 
 ### 异步创作任务
 

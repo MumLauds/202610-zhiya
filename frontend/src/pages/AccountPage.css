@@ -187,12 +187,17 @@ body[data-view="account"] .avatar-button,
     linear-gradient(115deg, #f8ead6, #fbf5e9 62%, #f6ebd6);
 }
 .family-space[data-account-section="growth"] .account-hero--books {
-  min-height: clamp(145px, 11vw, 168px);
+  min-height: clamp(104px, 8vw, 136px);
   background:
     url("/assets/account-growth-books.webp") right 7% bottom / auto 96% no-repeat,
     url("/assets/account-meadow.webp") right bottom -20px / min(58%, 680px) auto no-repeat,
     linear-gradient(115deg, #f8ead6, #fbf5e9 62%, #f6ebd6);
 }
+.family-space[data-account-section="growth"] .account-hero h1 {
+  display: flex; align-items: center; gap: clamp(10px, 1.3vw, 17px); margin-bottom: 6px;
+}
+.family-space[data-account-section="growth"] .account-hero h1 svg { width: 1.18em; height: 1.18em; color: #719745; }
+.family-space[data-account-section="growth"] .account-hero h1::after { content: none; }
 .family-space .account-hero--books .account-hero-copy { width: min(65%, 42rem); }
 .family-space .account-hero-copy { width: min(65%, 38rem); }
 .family-space .account-hero h1 {
@@ -463,10 +468,7 @@ body[data-view="account"] .avatar-button,
   display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 7px; background: #e8eddc;
 }
 .family-growth-history .account-card-head { justify-content: space-between; flex-wrap: wrap; }
-.family-growth-history .family-history-note { display: flex; align-items: center; gap: 7px; margin: 0; }
-.family-history-note svg { width: 17px; height: 17px; flex: none; }
-.family-history-scroll { overflow-x: auto; }
-.family-history-table { width: 100%; min-width: 695px; border-collapse: separate; border-spacing: 0; font-size: .89rem; text-align: start; }
+.family-history-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .89rem; text-align: start; }
 .family-history-table th { padding: 9px 10px; text-align: start; background: #e9eddf; color: var(--family-ink); white-space: nowrap; }
 .family-history-table th:first-child { border-radius: 10px 0 0 10px; }
 .family-history-table th:last-child { border-radius: 0 10px 10px 0; }

@@ -127,7 +127,7 @@ const state = reactive({
   readingCreationRecovery: null,
   profileDeleteBusyId: null,
   sessionDeleteBusyId: null,
-  pendingDeletionChecks: { profile: new Set(), session: new Set() },
+  pendingDeletionChecks: { profile: new Set(), session: new Map() },
   childMode: null,
   readingSyncRequired: false,
   sessions: [],
@@ -1337,12 +1337,12 @@ function applySessionRemoval(sessionId) {
   if (wasLoading || state.nextSessionsPage) void loadSessions()
 }
 
-function markSessionDelete(id, pending) {
+function markSessionDelete(id, pending, profileId) {
   const ids = state.pendingDeletionChecks.session
-  if (pending) ids.add(id)
+  if (pending) ids.set(id, profileId)
   else ids.delete(id)
   if (state.auth.account && ids.size) {
-    sessionStorage.setItem(PENDING_SESSION_DELETES, JSON.stringify({ account: state.auth.account, ids: [...ids] }))
+    sessionStorage.setItem(PENDING_SESSION_DELETES, JSON.stringify({ account: state.auth.account, ids: [...ids.keys()], profiles: Object.fromEntries(ids) }))
   } else {
     sessionStorage.removeItem(PENDING_SESSION_DELETES)
   }
@@ -1352,10 +1352,10 @@ function restorePendingSessionDeletes() {
   const saved = sessionStorage.getItem(PENDING_SESSION_DELETES)
   if (!saved) return
   try {
-    const { account, ids } = JSON.parse(saved)
+    const { account, ids, profiles } = JSON.parse(saved)
     if (account && account === state.auth.account && Array.isArray(ids)) {
       for (const id of ids) {
-        if (Number.isSafeInteger(id) && id > 0) state.pendingDeletionChecks.session.add(id)
+        if (Number.isSafeInteger(id) && id > 0) state.pendingDeletionChecks.session.set(id, profiles?.[id])
       }
       return
     }
@@ -1395,10 +1395,10 @@ async function checkDeletion(type, id) {
   return 'absent'
 }
 
-function handleDeleteError(error, type, id, epoch) {
+function handleDeleteError(error, type, id, epoch, profileId) {
   if (epoch !== authEpoch) return false
   if (error.code !== 'REQUEST_OUTCOME_UNKNOWN' && error.status !== 404) throw error
-  if (type === 'session') markSessionDelete(id, true)
+  if (type === 'session') markSessionDelete(id, true, profileId)
   else state.pendingDeletionChecks.profile.add(id)
   return 'unconfirmed'
 }
@@ -1422,7 +1422,7 @@ async function removeProfile(profileId) {
   }
 }
 
-async function removeReadingSession(sessionId, confirmedUnlisted = false) {
+async function removeReadingSession(sessionId, confirmedUnlisted = false, profileId) {
   if (state.sessionDeleteBusyId !== null) return false
   if (state.pendingDeletionChecks.session.has(sessionId) && !confirmedUnlisted) return 'unconfirmed'
   const epoch = authEpoch
@@ -1432,7 +1432,7 @@ async function removeReadingSession(sessionId, confirmedUnlisted = false) {
     await deleteReadingSession(sessionId)
   } catch (error) {
     alreadyAbsent = error.status === 404 && error.code === 'RESOURCE_NOT_FOUND'
-    if (!alreadyAbsent) return handleDeleteError(error, 'session', sessionId, epoch)
+    if (!alreadyAbsent) return handleDeleteError(error, 'session', sessionId, epoch, profileId)
   } finally {
     if (epoch === authEpoch) state.sessionDeleteBusyId = null
   }
@@ -2297,7 +2297,7 @@ async function handleRoute() {
     if (route.previewVersionId || state.auth.authenticated) await loadReaderRoute()
   } else if (route.name === 'child') {
     if (state.auth.status === 'child' && !state.childMode) await restoreChildMode(route.sessionId)
-  } else if (route.name === 'account' && ['growth', 'overview', 'shelf'].includes(route.section)) {
+  } else if (route.name === 'account' && ['overview', 'shelf'].includes(route.section)) {
     await loadSessions()
   }
 }

@@ -1,5 +1,6 @@
 """Guardian reading history grouped across editions, in the same authorization snapshot."""
 import sqlite3
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -39,7 +40,7 @@ VISIBLE = """WITH visible AS (
     LEFT JOIN reading_reports r ON r.session_id=s.id
     WHERE p.guardian_id=:owner AND """ + SESSION_ACCESS.replace("?", ":owner") + """
       AND (:profile IS NULL OR s.profile_id=:profile) AND (:status IS NULL OR s.status=:status)
-      AND (:book IS NULL OR v.storybook_id=:book)
+      AND (:book IS NULL OR v.storybook_id=:book) AND instr(lower(v.title),lower(:query))>0
 )"""
 
 
@@ -62,15 +63,49 @@ def summary(db, params):
     return totals
 
 
-def list_books(db, params):
+def growth_summary(db, params):
+    now = int(time.time() * 1000)
+    activity = dict(db.execute(VISIBLE + """
+        SELECT COUNT(DISTINCT storybook_id) FILTER (WHERE page_count>0) AS readBooks,
+               COUNT(*) FILTER (WHERE status='FINISHED' AND ended_at BETWEEN :week AND :now) AS finishedLast7Days,
+               COUNT(*) FILTER (WHERE COALESCE(started_at,last_at) BETWEEN :month AND :now) AS readingLast30Days,
+               MAX(last_at) AS lastReadAt
+        FROM visible WHERE status<>'CREATED' AND (page_count>0 OR started_at IS NOT NULL)
+        """, params | {"now": now, "week": now-7*86400000, "month": now-30*86400000}).fetchone())
+    if activity["lastReadAt"] is not None:
+        activity["lastReadAt"] = iso_utc(activity["lastReadAt"])
+    hour = db.execute(VISIBLE + """
+        SELECT CAST(strftime('%H',started_at/1000,'unixepoch','+8 hours') AS INTEGER)/2*2 AS hour
+        FROM visible WHERE started_at IS NOT NULL AND status<>'CREATED'
+        GROUP BY hour HAVING COUNT(*)>=2 ORDER BY COUNT(*) DESC,hour LIMIT 1
+        """, params).fetchone()
+    activity["commonStartHour"] = hour["hour"] if hour else None
+    activity["statusCounts"] = {row["status"]: row["count"] for row in db.execute(
+        VISIBLE + " SELECT status,COUNT(*) AS count FROM visible GROUP BY status", params
+    )}
+    top = list_books(db, params | {"limit": 3, "offset": 0}, ranking=True)
+    add_covers(db, top)
+    activity["topBooks"] = top
+    return activity
+
+
+def list_books(db, params, *, ranking=False):
+    order = "read_count DESC," if ranking else ""
+    eligible = " AND read_count>0" if ranking else ""
     rows = db.execute(VISIBLE + """, ranked AS (
         SELECT *, COUNT(*) OVER (PARTITION BY storybook_id) session_count,
                SUM(page_count) OVER (PARTITION BY storybook_id) total_pages,
+               COUNT(*) FILTER (WHERE status='FINISHED') OVER (PARTITION BY storybook_id) finished_count,
+               COUNT(*) FILTER (WHERE status='IN_PROGRESS') OVER (PARTITION BY storybook_id) in_progress_count,
+               COUNT(*) FILTER (WHERE status<>'CREATED' AND (page_count>0 OR started_at IS NOT NULL))
+                   OVER (PARTITION BY storybook_id) read_count,
                ROW_NUMBER() OVER (PARTITION BY storybook_id ORDER BY last_at DESC,id DESC) recent
         FROM visible)
-        SELECT * FROM ranked WHERE recent=1
-        ORDER BY last_at DESC,storybook_id DESC LIMIT :limit OFFSET :offset""", params)
-    return [book_identity(row) | {"sessionCount": row["session_count"], "pageCount": row["total_pages"]}
+        SELECT * FROM ranked WHERE recent=1""" + eligible + " ORDER BY " + order +
+        "last_at DESC,storybook_id DESC LIMIT :limit OFFSET :offset", params)
+    return [book_identity(row) | {"sessionCount": row["session_count"], "pageCount": row["total_pages"],
+                                 "finishedCount": row["finished_count"], "inProgressCount": row["in_progress_count"],
+                                 "readCount": row["read_count"]}
             for row in rows]
 
 
@@ -105,9 +140,10 @@ def add_covers(db, items):
         item["coverRef"] = covers[item["storyVersionId"]]
 
 
-def list_sessions(db, params):
-    rows = db.execute(VISIBLE + """ SELECT * FROM visible
-        ORDER BY last_at DESC,id DESC LIMIT :limit OFFSET :offset""", params)
+def list_sessions(db, params, *, oldest_first=False):
+    direction = "ASC" if oldest_first else "DESC"
+    rows = db.execute(VISIBLE + f""" SELECT * FROM visible
+        ORDER BY last_at {direction},id {direction} LIMIT :limit OFFSET :offset""", params)
     return [book_identity(row) | {"readingSessionId": row["id"], "childProfileId": row["profile_id"],
             "mode": row["mode"], "status": row["status"], "pageCount": row["page_count"],
             "reportStatus": row["report_status"], "summary": row["summary"],
@@ -115,7 +151,7 @@ def list_sessions(db, params):
             "endedAt": iso_utc(row["ended_at"]) if row["ended_at"] is not None else None} for row in rows]
 
 
-def history(request, response, filters, book=None):
+def history(request, response, filters, book=None, *, timeline=False, query="", oldest_first=False, growth=False):
     try:
         with authorized_db(request, guardian_only=True) as (db, principal, failure):
             if failure:
@@ -125,14 +161,17 @@ def history(request, response, filters, book=None):
                 "SELECT 1 FROM child_profiles WHERE id=? AND guardian_id=?", (filters.profile, owner)
             ).fetchone():
                 return error(request, 404, "RESOURCE_NOT_FOUND", "档案不可用")
-            params = {"owner": owner, "profile": filters.profile, "status": filters.status, "book": book,
+            params = {"owner": owner, "profile": filters.profile, "status": filters.status, "book": book, "query": query,
                       "limit": filters.size+1, "offset": (filters.page-1)*filters.size}
-            rows = list_books(db, params) if book is None else list_sessions(db, params)
+            is_book_list = book is None and not timeline
+            rows = list_books(db, params) if is_book_list else list_sessions(db, params, oldest_first=oldest_first)
             data = {"items": rows[:filters.size], "hasMore": len(rows)>filters.size,
                     "page": filters.page, "pageSize": filters.size}
             add_covers(db, data["items"])
-            if book is None and filters.page == 1:
+            if is_book_list and filters.page == 1:
                 data["summary"] = summary(db, params)
+                if growth:
+                    data["summary"].update(growth_summary(db, params))
             response.headers["Cache-Control"] = "private, no-store"
             return {"data": data, "requestId": request.state.request_id}
     except sqlite3.Error:
@@ -140,8 +179,14 @@ def history(request, response, filters, book=None):
 
 
 @router.get("/books")
-def grouped_books(request: Request, response: Response, filters: Annotated[HistoryFilters, Depends()]):
-    return history(request, response, filters)
+def grouped_books(request: Request, response: Response, filters: Annotated[HistoryFilters, Depends()], growth: bool = False):
+    return history(request, response, filters, growth=growth)
+
+
+@router.get("/sessions")
+def chronologic_sessions(request: Request, response: Response, filters: Annotated[HistoryFilters, Depends()],
+                         query: str = Query("", max_length=120), order: Literal["asc", "desc"] = "desc"):
+    return history(request, response, filters, timeline=True, query=query.strip(), oldest_first=order == "asc")
 
 
 @router.get("/books/{storybook_id}/sessions")

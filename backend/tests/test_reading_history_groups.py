@@ -1,9 +1,11 @@
 import sqlite3
+import time
 from contextlib import closing
 
 from reading_fixtures import enter_child_mode, env, started_session
 
 URL = "/api/v1/reading-history/books"
+SESSIONS = "/api/v1/reading-history/sessions"
 
 
 def test_history_groups_versions_before_paging_and_keeps_each_session(started_session, env):
@@ -60,8 +62,56 @@ def test_history_groups_versions_before_paging_and_keeps_each_session(started_se
     assert [row["storybookId"] for row in filtered["items"]] == [2]
     assert filtered["summary"]["sessions"] == 1
     assert first.get(f"{URL}/1/sessions", params={"childProfileId": second_profile}).json()["data"]["items"] == []
+    timeline = first.get(SESSIONS, params={"childProfileId": profile, "pageSize": 1})
+    assert timeline.headers["Cache-Control"] == "private, no-store"
+    assert timeline.json()["data"]["hasMore"]
+    assert timeline.json()["data"]["items"][0]["readingSessionId"] == detail_id
+    oldest = first.get(SESSIONS, params={"childProfileId": profile, "pageSize": 1, "order": "asc"}).json()["data"]
+    next_oldest = first.get(SESSIONS, params={"childProfileId": profile, "pageSize": 1, "order": "asc", "page": 2}).json()["data"]
+    assert oldest["items"][0]["readingSessionId"] < next_oldest["items"][0]["readingSessionId"]
+    matches = first.get(SESSIONS, params={"query": " 新版本 ", "status": "FINISHED"}).json()["data"]
+    assert [row["readingSessionId"] for row in matches["items"]] == [detail_id]
+    assert not matches["hasMore"]
+    assert first.get(SESSIONS, params={"query": "新版本", "childProfileId": second_profile}).json()["data"]["items"] == []
     assert other.get(URL, params={"childProfileId":profile}).status_code == 404
+    assert other.get(SESSIONS, params={"childProfileId": profile}).status_code == 404
     assert other.get(f"{URL}/1/sessions").json()["data"]["items"] == []
     enter_child_mode(first, 12)
     assert first.get(URL).status_code == 403
+    assert first.get(SESSIONS).status_code == 403
     assert first.get(f"{URL}/1/sessions").status_code == 403
+
+
+def test_growth_summary_counts_all_selected_records_and_refreshes_after_delete(started_session, env):
+    first, headers, path, sid = started_session
+    _, other, _ = env
+    yesterday = (int(time.time()) // 86400 * 86400 - 86400 + 12 * 3600) * 1000
+    with closing(sqlite3.connect(path)) as db, db:
+        profile, = db.execute("SELECT profile_id FROM reading_sessions WHERE id=?", (sid,)).fetchone()
+        db.execute("UPDATE reading_sessions SET created_at=?, started_at=? WHERE id=?", (yesterday, yesterday, sid))
+        db.execute("UPDATE story_versions SET title=(SELECT title FROM story_versions WHERE id=11) WHERE id=21")
+        db.execute("UPDATE story_versions SET status='PUBLISHED' WHERE id=42")
+        deleted = db.execute("""INSERT INTO reading_sessions(profile_id,version_id,mode,status,current_page_no,
+            visited_pages_json,created_at,started_at,ended_at,end_reason)
+            VALUES (?,21,'PARENT_CHILD','FINISHED',1,'[1]',?,?,?,'USER_FINISH')""",
+            (profile, yesterday, yesterday + 60000, yesterday + 120000)).lastrowid
+        db.execute("""INSERT INTO reading_sessions(profile_id,version_id,mode,status,created_at)
+            VALUES (?,42,'PARENT_CHILD','CREATED',?)""", (profile, yesterday))
+    params = {"growth": "true", "childProfileId": profile, "pageSize": 1}
+    data = first.get(URL, params=params).json()["data"]
+    assert len(data["items"]) == 1 and data["hasMore"]
+    totals = data["summary"]
+    assert (totals["sessions"], totals["books"], totals["readBooks"], totals["pages"], totals["finished"]) == (3, 3, 2, 2, 1)
+    assert (totals["finishedLast7Days"], totals["readingLast30Days"], totals["commonStartHour"]) == (1, 2, 20)
+    assert totals["statusCounts"] == {"CREATED": 1, "FINISHED": 1, "IN_PROGRESS": 1}
+    assert {book["storybookId"] for book in totals["topBooks"]} == {1, 2}
+    assert len({book["title"] for book in totals["topBooks"]}) == 1
+    assert first.get(URL, params=params | {"page": 2}).json()["data"].get("summary") is None
+    assert other.get(URL, params=params).status_code == 404
+    assert other.get(URL, params={"growth": "true"}).json()["data"]["summary"]["topBooks"] == []
+    response = first.delete(f"/api/v1/reading-sessions/{deleted}", headers=headers)
+    assert response.is_success, response.text
+    after = first.get(URL, params=params).json()["data"]["summary"]
+    assert (after["sessions"], after["readBooks"], after["pages"], after["finishedLast7Days"]) == (2, 1, 1, 0)
+    assert after["commonStartHour"] is None
+    assert first.get(f"{URL}/2/sessions", params={"childProfileId": profile}).json()["data"]["items"] == []
