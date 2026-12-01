@@ -1,0 +1,419 @@
+#include "media_pre.h"
+#include "h12_fixture.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { PAGE1, PAGE2, COVER, THUMB, OTHER_VERSION };
+enum { FRAME_BYTES = 400 * 300 * 2 };
+
+typedef enum {
+    NORMAL, HTTP_ERROR, REDIRECT, WRONG_TYPE, UNKNOWN_LENGTH, HUGE_BODY, SHORT_BODY, EXTRA_BYTES,
+    BAD_SOI, OVERSIZE_SOF, WRONG_SOF, PROGRESSIVE, NO_EOI, BROKEN_SCAN, READ_ERROR, INTERRUPT, EXPIRE, SWITCH_AFTER_DECODE,
+} fault_t;
+
+typedef struct {
+    media_pre_t *media;
+    fault_t fault;
+    uint64_t now;
+    unsigned locked, wakes, queries, fail_at, allocations;
+    size_t psram, workspace, psram_peak, workspace_peak;
+    uint8_t *bundle;
+    unsigned seen[8];
+} test_t;
+
+typedef union {
+    struct { size_t size; media_pre_heap_t heap; } allocation;
+    max_align_t align;
+} block_t;
+
+static uint64_t now_ms(void *context)
+{
+    test_t *test = context;
+    assert(!test->locked);
+    return test->now;
+}
+
+static void lock(void *context)
+{
+    test_t *test = context;
+    assert(!test->locked++);
+}
+
+static void unlock(void *context)
+{
+    test_t *test = context;
+    assert(test->locked-- == 1);
+}
+
+static void wake(void *context)
+{
+    test_t *test = context;
+    assert(!test->locked);
+    ++test->wakes;
+}
+
+static void *allocate(void *context, size_t size, media_pre_heap_t heap)
+{
+    test_t *test = context;
+    assert(!test->locked);
+    if (++test->allocations == test->fail_at) {
+        return NULL;
+    }
+    block_t *block = malloc(sizeof(*block) + size);
+    assert(block);
+    block->allocation.size = size;
+    block->allocation.heap = heap;
+    size_t *current = heap == MEDIA_PRE_PSRAM ? &test->psram : &test->workspace;
+    size_t *peak = heap == MEDIA_PRE_PSRAM ? &test->psram_peak : &test->workspace_peak;
+    *current += size;
+    if (*current > *peak) {
+        *peak = *current;
+    }
+    memset(block + 1, 0xa5, size);
+    return block + 1;
+}
+
+static media_pre_status_t show(test_t *test, unsigned asset, uint16_t width, uint16_t height)
+{
+    return media_pre_show(test->media, &fixture_assets[asset].key, width, height);
+}
+
+static void release(void *context, void *ptr)
+{
+    test_t *test = context;
+    assert(!test->locked);
+    block_t *block = (block_t *)ptr - 1;
+    const size_t size = block->allocation.size;
+    size_t *current = block->allocation.heap == MEDIA_PRE_PSRAM ? &test->psram : &test->workspace;
+    assert(*current >= size);
+    *current -= size;
+    free(block);
+    if (test->fault == SWITCH_AFTER_DECODE && size == fixture_slices[PAGE1].length) {
+        /* Turn from the UI after decode has produced pixels but before publication. */
+        test->fault = NORMAL;
+        assert(show(test, PAGE2, 400, 300).state == MEDIA_PRE_LOADING);
+    }
+}
+
+static size_t header_marker(const uint8_t *jpeg, size_t size, uint8_t wanted)
+{
+    for (size_t i = 2; i + 4 < size;) {
+        assert(jpeg[i] == 0xff);
+        if (jpeg[i + 1] == wanted) {
+            return i;
+        }
+        i += 2 + jpeg[i + 2] * 256u + jpeg[i + 3];
+    }
+    assert(false);
+    return 0;
+}
+
+static media_pre_error_t fetch(void *context, const media_pre_asset_t *asset, const media_pre_sink_t *sink)
+{
+    test_t *test = context;
+    assert(!test->locked && test->queries < sizeof(test->seen) / sizeof(test->seen[0]));
+    const size_t index = asset - fixture_assets;
+    assert(index <= OTHER_VERSION);
+    test->seen[test->queries++] = (unsigned)index;
+    uint32_t remaining = 0;
+    assert(sink->check(sink->context, &remaining) == MEDIA_PRE_OK);
+    assert(remaining && remaining <= MEDIA_PRE_TIMEOUT_MS);
+
+    uint8_t jpeg[MEDIA_PRE_JPEG_LIMIT];
+    size_t length = fixture_slices[index].length;
+    memcpy(jpeg, test->bundle + fixture_slices[index].offset, length);
+    unsigned status = 200;
+    const char *type = "image/jpeg";
+    size_t declared = length;
+    switch (test->fault) {
+    case HTTP_ERROR: status = 404; break;
+    case REDIRECT: status = 302; break;
+    case WRONG_TYPE: type = "image/webp"; break;
+    case UNKNOWN_LENGTH: declared = 0; break;
+    case HUGE_BODY: declared = sizeof(jpeg) + 1; break;
+    case SHORT_BODY: --length; break;
+    case EXTRA_BYTES: --declared; break;
+    case BAD_SOI: jpeg[0] = 0; break;
+    case OVERSIZE_SOF: jpeg[header_marker(jpeg, length, 0xc0) + 7] = 0xff; break;
+    case WRONG_SOF: --jpeg[header_marker(jpeg, length, 0xc0) + 8]; break;
+    case PROGRESSIVE: jpeg[header_marker(jpeg, length, 0xc0) + 1] = 0xc2; break;
+    case NO_EOI: --length; --declared; break;
+    case BROKEN_SCAN: {
+        const size_t scan = header_marker(jpeg, length, 0xda);
+        length = declared = scan + 20;
+        memset(jpeg + scan + 14, 0, 4);
+        jpeg[length - 2] = 0xff;
+        jpeg[length - 1] = 0xd9;
+        break;
+    }
+    default: break;
+    }
+    if (!sink->begin(sink->context, status, type, declared)) {
+        return MEDIA_PRE_IO;
+    }
+    if (test->fault == EXPIRE) {
+        test->now += remaining;
+        assert(sink->check(sink->context, NULL) == MEDIA_PRE_TIMEOUT);
+        return MEDIA_PRE_TIMEOUT;
+    }
+    for (size_t i = 0; i < length;) {
+        size_t chunk = length - i > 503 ? 503 : length - i;
+        if (!sink->write(sink->context, jpeg + i, chunk)) {
+            return MEDIA_PRE_IO;
+        }
+        if (test->fault == READ_ERROR) {
+            return MEDIA_PRE_IO;
+        }
+        if (test->fault == INTERRUPT) {
+            media_pre_clear(test->media);
+            assert(sink->check(sink->context, NULL) == MEDIA_PRE_CANCELED);
+            assert(!sink->write(sink->context, jpeg + i, chunk));
+            return MEDIA_PRE_OK;
+        }
+        i += chunk;
+    }
+    return MEDIA_PRE_OK;
+}
+
+static void start(test_t *test, uint8_t *bundle, unsigned slots)
+{
+    *test = (test_t){.bundle = bundle};
+    const media_pre_config_t config = {
+        .allowlist = fixture_assets, .asset_count = sizeof(fixture_assets) / sizeof(fixture_assets[0]),
+        .slots = slots, .context = test, .now_ms = now_ms, .lock = lock, .unlock = unlock,
+        .wake = wake, .allocate = allocate, .release = release, .fetch = fetch,
+    };
+    test->media = media_pre_create(&config);
+    assert(test->media);
+}
+
+static void drain(test_t *test)
+{
+    while (media_pre_worker_step(test->media)) {
+    }
+}
+
+static void finish(test_t *test)
+{
+    assert(media_pre_destroy(test->media));
+    assert(!test->workspace && !test->psram);
+    assert(test->workspace_peak <= MEDIA_PRE_JPEG_WORK_BYTES);
+    assert(test->psram_peak <= 2 * FRAME_BYTES + MEDIA_PRE_JPEG_LIMIT);
+}
+
+static media_pre_image_t acquire(test_t *test, unsigned width, unsigned height)
+{
+    media_pre_image_t image = {0};
+    assert(media_pre_status(test->media).state == MEDIA_PRE_READY);
+    assert(media_pre_acquire(test->media, &image));
+    assert(image.width == width && image.height == height && image.pixels && image.lease);
+    return image;
+}
+
+static void rendering(uint8_t *bundle)
+{
+    test_t test;
+    start(&test, bundle, 2);
+    assert(media_pre_show(test.media, NULL, 0, 0).state == MEDIA_PRE_PLACEHOLDER);
+    assert(test.wakes == 1);
+    media_pre_key_t wrong = fixture_assets[PAGE1].key;
+    wrong.mock_asset_id = 999;
+    assert(media_pre_show(test.media, &wrong, 400, 300).error == MEDIA_PRE_NOT_ALLOWED);
+    wrong = fixture_assets[COVER].key;
+    wrong.role = MEDIA_PRE_PAGE;
+    assert(media_pre_show(test.media, &wrong, 400, 300).error == MEDIA_PRE_NOT_ALLOWED);
+    assert(!media_pre_worker_step(test.media) && !test.queries);
+
+    assert(show(&test, PAGE1, 800, 480).state == MEDIA_PRE_LOADING);
+    assert(!test.queries && !test.psram);
+    drain(&test);
+    media_pre_image_t full = acquire(&test, 400, 300);
+    assert(!media_pre_destroy(test.media));
+    assert(show(&test, PAGE1, 177, 132).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    media_pre_image_t scaled = acquire(&test, 176, 132);
+    for (unsigned y = 0; y < scaled.height; ++y) {
+        for (unsigned x = 0; x < scaled.width; ++x) {
+            assert(scaled.pixels[y * scaled.width + x] ==
+                   full.pixels[(y * 300 / scaled.height) * 400 + x * 400 / scaled.width]);
+        }
+    }
+    media_pre_release(test.media, &full);
+    media_pre_release(test.media, &scaled);
+
+    assert(show(&test, COVER, 240, 168).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    media_pre_image_t cover = acquire(&test, 224, 168);
+    media_pre_release(test.media, &cover);
+
+    assert(show(&test, THUMB, 176, 132).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    media_pre_image_t thumb = acquire(&test, 175, 132);
+    media_pre_release(test.media, &thumb);
+    assert(test.queries == 4);
+    finish(&test);
+    puts("PASS mock allowlist, placeholder, real JPEG, RGB565, and contain targets");
+}
+
+static void cache_and_leases(uint8_t *bundle)
+{
+    test_t test;
+    start(&test, bundle, 2);
+    assert(show(&test, PAGE1, 400, 300).state == MEDIA_PRE_LOADING);
+    assert(!media_pre_prefetch_next(test.media, &fixture_assets[OTHER_VERSION].key, 400, 300));
+    assert(media_pre_prefetch_next(test.media, &fixture_assets[PAGE2].key, 400, 300));
+    drain(&test);
+    assert(test.queries == 2 && test.seen[0] == PAGE1 && test.seen[1] == PAGE2);
+    assert(test.psram == 2 * FRAME_BYTES);
+    assert(test.psram_peak == 2 * FRAME_BYTES + fixture_slices[PAGE2].length);
+    media_pre_image_t old = acquire(&test, 400, 300);
+    const uint16_t first_pixel = old.pixels[0];
+
+    assert(show(&test, PAGE2, 400, 300).state == MEDIA_PRE_READY);
+    assert(!media_pre_acquire(test.media, &old));
+    media_pre_image_t next = acquire(&test, 400, 300);
+    const uint16_t next_pixel = next.pixels[0];
+    assert(show(&test, OTHER_VERSION, 400, 300).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    assert(media_pre_status(test.media).error == MEDIA_PRE_NO_MEMORY);
+    assert(old.pixels[0] == first_pixel && test.queries == 2);
+    media_pre_release(test.media, &old);
+    assert(!old.lease && !old.pixels);
+
+    assert(show(&test, OTHER_VERSION, 400, 300).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    assert(test.seen[2] == OTHER_VERSION && next.pixels[0] == next_pixel);
+    media_pre_image_t current = acquire(&test, 400, 300);
+    assert(memcmp(next.pixels, current.pixels, FRAME_BYTES));
+
+    media_pre_clear(test.media);
+    drain(&test);
+    assert(media_pre_status(test.media).state == MEDIA_PRE_PLACEHOLDER);
+    assert(test.psram == 2 * FRAME_BYTES);
+    media_pre_release(test.media, &next);
+    media_pre_release(test.media, &current);
+    drain(&test);
+    assert(!test.psram);
+    assert(show(&test, PAGE1, 400, 300).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    assert(test.queries == 4 && test.seen[3] == PAGE1);
+    finish(&test);
+
+    start(&test, bundle, 1);
+    show(&test, PAGE1, 400, 300);
+    assert(!media_pre_prefetch_next(test.media, &fixture_assets[PAGE2].key, 400, 300));
+    drain(&test);
+    assert(test.queries == 1 && test.psram_peak == FRAME_BYTES + fixture_slices[PAGE1].length);
+    finish(&test);
+
+    start(&test, bundle, 2);
+    show(&test, PAGE1, 400, 300);
+    drain(&test);
+    test.fault = HTTP_ERROR;
+    assert(media_pre_prefetch_next(test.media, &fixture_assets[PAGE2].key, 400, 300));
+    drain(&test);
+    assert(test.queries == 2 && test.psram == FRAME_BYTES);
+    current = acquire(&test, 400, 300);
+    media_pre_release(test.media, &current);
+    finish(&test);
+    puts("PASS current-first queue, prefetch hit/failure, eviction, cross-version, pinned budget, and clear");
+}
+
+static void failed_images(uint8_t *bundle)
+{
+    const struct { fault_t fault; media_pre_error_t error; } cases[] = {
+        {HTTP_ERROR, MEDIA_PRE_HTTP}, {REDIRECT, MEDIA_PRE_HTTP}, {WRONG_TYPE, MEDIA_PRE_TYPE},
+        {UNKNOWN_LENGTH, MEDIA_PRE_LENGTH}, {HUGE_BODY, MEDIA_PRE_LIMIT}, {SHORT_BODY, MEDIA_PRE_LENGTH},
+        {EXTRA_BYTES, MEDIA_PRE_LENGTH}, {BAD_SOI, MEDIA_PRE_JPEG}, {OVERSIZE_SOF, MEDIA_PRE_LIMIT},
+        {WRONG_SOF, MEDIA_PRE_JPEG}, {PROGRESSIVE, MEDIA_PRE_JPEG}, {NO_EOI, MEDIA_PRE_JPEG},
+        {BROKEN_SCAN, MEDIA_PRE_JPEG}, {READ_ERROR, MEDIA_PRE_IO}, {EXPIRE, MEDIA_PRE_TIMEOUT},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        test_t test;
+        start(&test, bundle, 1);
+        test.fault = cases[i].fault;
+        show(&test, PAGE1, 400, 300);
+        drain(&test);
+        const media_pre_status_t state = media_pre_status(test.media);
+        if (state.state != MEDIA_PRE_FAILED || state.error != cases[i].error) {
+            fprintf(stderr, "fault=%d state=%d error=%d expected=%d\n",
+                    test.fault, state.state, state.error, cases[i].error);
+            abort();
+        }
+        media_pre_image_t image = {0};
+        assert(!media_pre_acquire(test.media, &image));
+        assert(test.queries == 1 && !test.psram && !test.workspace);
+        if (test.fault == BROKEN_SCAN) {
+            assert(test.workspace_peak == MEDIA_PRE_JPEG_WORK_BYTES);
+        } else {
+            assert(!test.workspace_peak);
+        }
+        finish(&test);
+    }
+
+    for (unsigned failure = 1; failure <= 3; ++failure) {
+        test_t test;
+        start(&test, bundle, 1);
+        test.fail_at = failure;
+        show(&test, PAGE1, 400, 300);
+        drain(&test);
+        assert(media_pre_status(test.media).error == MEDIA_PRE_NO_MEMORY);
+        assert(!test.psram && !test.workspace);
+        assert(show(&test, PAGE1, 400, 300).state == MEDIA_PRE_LOADING);
+        drain(&test);
+        assert(media_pre_status(test.media).state == MEDIA_PRE_READY);
+        finish(&test);
+    }
+    puts("PASS HTTP status, content type, lengths, unsupported/corrupt JPEG, decoder error, timeout, and OOM");
+}
+
+static void canceled_images(uint8_t *bundle)
+{
+    test_t test;
+    start(&test, bundle, 2);
+    show(&test, PAGE1, 400, 300);
+    media_pre_clear(test.media);
+    drain(&test);
+    assert(!test.queries);
+
+    show(&test, PAGE1, 400, 300);
+    test.fault = INTERRUPT;
+    drain(&test);
+    assert(media_pre_status(test.media).state == MEDIA_PRE_PLACEHOLDER);
+    assert(test.queries == 1 && !test.psram);
+
+    test.fault = SWITCH_AFTER_DECODE;
+    show(&test, PAGE1, 400, 300);
+    assert(media_pre_worker_step(test.media));
+    assert(media_pre_status(test.media).state == MEDIA_PRE_LOADING && !test.psram);
+    drain(&test);
+    assert(test.seen[2] == PAGE2 && media_pre_status(test.media).state == MEDIA_PRE_READY);
+    assert(test.psram == FRAME_BYTES);
+
+    show(&test, PAGE1, 400, 300);
+    test.now += MEDIA_PRE_TIMEOUT_MS;
+    assert(media_pre_status(test.media).error == MEDIA_PRE_TIMEOUT);
+    drain(&test);
+    assert(test.queries == 3 && !test.psram);
+    finish(&test);
+    puts("PASS queued cancellation, stream cancellation, late decoded result, and queued deadline");
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
+    FILE *file = fopen(argv[1], "rb");
+    size_t size = fixture_slices[OTHER_VERSION].offset + fixture_slices[OTHER_VERSION].length;
+    uint8_t *bundle = malloc(size);
+    assert(file && bundle && fread(bundle, 1, size, file) == size && fgetc(file) == EOF);
+    fclose(file);
+    rendering(bundle);
+    cache_and_leases(bundle);
+    failed_images(bundle);
+    canceled_images(bundle);
+    free(bundle);
+    return 0;
+}
