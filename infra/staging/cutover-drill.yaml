@@ -1,0 +1,23 @@
+services:
+  backend:
+    image: ${ZHIYA_API_IMAGE:?}
+    environment:
+      ZHIYA_DB_PATH: /var/lib/zhiya/zhiya.sqlite3
+    command: [sh, -ec, "python /app/database/init_db.py && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    volumes:
+      - sqlite-data:/var/lib/zhiya
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 30
+  web:
+    image: ${ZHIYA_WEB_IMAGE:?}
+    ports:
+      - "127.0.0.1:${DRILL_PORT:?}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls:/data
+volumes:
+  sqlite-data: {}
+  tls: {}
