@@ -1,5 +1,8 @@
 import asyncio
 import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -87,7 +90,16 @@ def test_cause_requires_the_same_relation_in_page_text(page, answer, grounded):
     assert signals.supports_page_reply is grounded
 
 
-def test_model_receives_only_bounded_signals_and_cannot_endorse_unsupported_cause():
+@pytest.fixture
+def empty_knowledge_db(tmp_path, monkeypatch):
+    path = tmp_path / "healthy-empty.sqlite3"
+    monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
+    schema = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(schema.read_text(encoding="utf-8"))
+
+
+def test_model_receives_only_bounded_signals_and_cannot_endorse_unsupported_cause(empty_knowledge_db):
     answer = "它先把伞撑起来，然后放下了，因为QZ_PRIVATE_CAUSE"
     model = AsyncMock()
     model.generate.return_value = ModelGenerateResult(
@@ -138,7 +150,7 @@ def test_complex_chinese_claims_preserve_action_scope_without_endorsing_guesses(
         assert "这一页也写到" not in reading_agent.reply_to_child_answer(page, answer)
 
 
-def test_reply_templates_vary_by_age_without_adding_story_facts_or_questions():
+def test_reply_templates_vary_by_age_without_adding_story_facts_or_questions(empty_knowledge_db):
     model = AsyncMock()
     model.generate.return_value = ModelGenerateResult(
         success=True, text='{"answerCategory":"RELEVANT","followup":0}',
