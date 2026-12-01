@@ -236,6 +236,7 @@ def ensure_startup_recovered() -> bool:
                     occurred_at INTEGER NOT NULL,
                     outcome TEXT NOT NULL CHECK (outcome = 'SUCCESS')
                 ) STRICT""")
+                db.execute("CREATE INDEX IF NOT EXISTS idx_admin_audit_request ON admin_audit_events(request_id)")
                 now = int(time.time() * 1000)
                 db.execute(
                     """UPDATE reading_reports SET status = 'READY', updated_at = ? WHERE status = 'PENDING'

@@ -223,8 +223,9 @@ def audit_events(request: Request, page: Page = 1, pageSize: PageSize = 20,
     def read(db, _admin_id):
         if not table_exists(db, "admin_audit_events"):
             return {"status": "NOT_CONNECTED", "items": [], "page": page, "pageSize": pageSize}
-        rows = db.execute(f"""SELECT {AUDIT_FIELDS} FROM admin_audit_events
-                           WHERE (?='' OR request_id=?) ORDER BY id DESC LIMIT ? OFFSET ?""",
-                          (request_id, request_id, pageSize, offset(page, pageSize)))
+        where = "WHERE request_id=?" if request_id else ""
+        filters = (request_id,) if request_id else ()
+        rows = db.execute(f"""SELECT {AUDIT_FIELDS} FROM admin_audit_events {where}
+                           ORDER BY id DESC LIMIT ? OFFSET ?""", (*filters, pageSize, offset(page, pageSize)))
         return page_data(rows, page, pageSize)
     return admin_request(request, read)

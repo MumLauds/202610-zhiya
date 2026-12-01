@@ -42,6 +42,8 @@
 
 ## 数据库升级与审计
 
+按 Request ID 精确查询时使用 `idx_admin_audit_request` 索引。新库初始化和已有库启动恢复都会安装该索引。无筛选时沿用审计事件 ID 倒序分页。
+
 - `database/schema.sql` 和现有后端启动恢复事务添加 `admin_audit_events`，使用 `CREATE TABLE IF NOT EXISTS`。重复启动安全。无需重导入业务数据。
 - 管理写操作在原事务中一并记下管理员 ID、操作、资源类型和 ID、请求 ID、时间和成功状态。失败回滚、幂等重放和业务写入分开处理。失败的尝试仍只有原有 HTTP 元数据日志。
 - 回退应用代码时保留新增表和审计数据。发布前可在备份隔离库运行 `python database/init_db.py` 并检查外键。启动和初始化都不会回填旧审计记录。

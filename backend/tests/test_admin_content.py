@@ -108,6 +108,8 @@ def test_console_reads_only_allowed_metadata_and_audits_committed_operations(edi
     assert [event["action"] for event in events] == ["CREATE_DRAFT", "VERIFY"]
     assert {event["requestId"] for event in events} == {created.json()["requestId"], consent.json()["requestId"]}
     assert all(event["outcome"] == "SUCCESS" for event in events)
+    matches = admin.get(ADMIN + "/audit-events", params={"requestId": created.json()["requestId"]})
+    assert matches.json()["data"]["items"] == [events[0]]
 
 
 def test_library_index_survives_missing_media_but_detail_remains_strict(editorial, monkeypatch):
@@ -322,3 +324,6 @@ def test_old_database_gains_receipts_and_audit_without_losing_existing_knowledge
         assert reply.status_code == 200 and reply.json()["data"]["versionNumber"] == 2
         events = admin.get(ADMIN + "/audit-events").json()["data"]["items"]
         assert len(events) == 1 and events[0]["requestId"] == reply.json()["requestId"]
+        with closing(sqlite3.connect(path)) as db:
+            indexed = db.execute("PRAGMA index_info(idx_admin_audit_request)").fetchall()
+            assert [column[2] for column in indexed] == ["request_id"]
