@@ -29,6 +29,7 @@ from app.services.image_generation import (
     image_generation_settings,
 )
 from app.services.reading_agent import contains_sensitive_story_content
+from app.services.guardian_deletion import next_id
 from app.services.story_media import (
     GENERATED_PAGE_LICENSE,
     TEMPLATE_PAGE_LICENSE,
@@ -417,8 +418,8 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
     generated_images = illustration["status"] == "AI_GENERATED"
     if source is None:
         book_id = db.execute(
-            "INSERT INTO storybooks (owner_guardian_id, source_type, created_at) VALUES (?, 'ORIGINAL', ?)",
-            (owner, now),
+            "INSERT INTO storybooks (id, owner_guardian_id, source_type, created_at) VALUES (?, ?, 'ORIGINAL', ?)",
+            (next_id(db, "storybooks"), owner, now),
         ).lastrowid
         number = 1
         age_band = payload.ageBand
@@ -452,11 +453,11 @@ def save_draft(db, request, payload, owner, source, carried_pages, total, decisi
     page_media = dict(enumerate(carried_images + new_images, start=1))
     version_id = db.execute(
         """INSERT INTO story_versions
-           (storybook_id, version_no, title, topics_json, age_min, age_max, license_note, status, created_at,
+           (id, storybook_id, version_no, title, topics_json, age_min, age_max, license_note, status, created_at,
             branching, source_version_id, source_session_id, source_revision, source_page_no, resume_page_no,
             source_visited_pages_json, approved_page_media_json)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING_REVIEW', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (book_id, number, draft.title, json.dumps([payload.catalog_topic], ensure_ascii=False), *AGES[age_band], license_note,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_REVIEW', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (next_id(db, "story_versions"), book_id, number, draft.title, json.dumps([payload.catalog_topic], ensure_ascii=False), *AGES[age_band], license_note,
          now, int(payload.branching), *snapshot, json.dumps(page_media, ensure_ascii=False)),
     ).lastrowid
     pages = []

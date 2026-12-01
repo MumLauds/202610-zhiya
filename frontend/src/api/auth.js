@@ -27,6 +27,13 @@ export function logout() {
   return apiRequest('/auth/sessions/current', { method: 'DELETE' })
 }
 
+export function deleteGuardianAccount(password, expectedAccountId) {
+  return apiRequest('/auth/account-deletion', {
+    method: 'POST',
+    body: { password, expectedAccountId, confirmation: 'DELETE_MY_FAMILY' },
+  })
+}
+
 export async function parentUnlock(account, password) {
   const result = await apiRequest('/auth/parent-unlocks', {
     method: 'POST',

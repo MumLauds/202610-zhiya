@@ -14,6 +14,7 @@ from app.api.v1.auth import authorized_db, error, no_store_response
 from app.api.v1.storybooks import AGES, MAX_ID, AgeBand, admin_story_object
 from app.errors import ServiceError
 from app.services.reading_agent import SENSITIVE
+from app.services.guardian_deletion import next_id
 from app.services.story_media import (
     MediaDependencyError, SEED_COVER_SOURCE_REF, cover_ref_from_manifest, freeze_approval_page_media, pin_version_media,
 )
@@ -194,14 +195,15 @@ def create_story(payload: LibraryDraft, request: Request):
         now = int(time.time() * 1000)
         book = payload.storybookId
         if book is None:
-            book = db.execute("INSERT INTO storybooks(source_type,created_at) VALUES('LIBRARY',?)", (now,)).lastrowid
+            book = db.execute("INSERT INTO storybooks(id,source_type,created_at) VALUES(?,'LIBRARY',?)",
+                              (next_id(db, "storybooks"), now)).lastrowid
         elif not db.execute("SELECT id FROM storybooks WHERE id=? AND source_type='LIBRARY'", (book,)).fetchone():
             raise ServiceError("RESOURCE_NOT_FOUND", "资料库绘本不存在", 404)
         number, = db.execute("SELECT coalesce(max(version_no),0)+1 FROM story_versions WHERE storybook_id=?", (book,)).fetchone()
         low, high = AGES[payload.ageBand]
-        version = db.execute("""INSERT INTO story_versions(storybook_id,version_no,title,topics_json,age_min,age_max,
-            license_note,status,created_at,branching) VALUES(?,?,?,?,?,?,?,'DRAFT',?,?)""",
-            (book, number, payload.title, json.dumps(payload.topics, ensure_ascii=False), low, high, payload.licenseNote,
+        version = db.execute("""INSERT INTO story_versions(id,storybook_id,version_no,title,topics_json,age_min,age_max,
+            license_note,status,created_at,branching) VALUES(?,?,?,?,?,?,?,?,'DRAFT',?,?)""",
+            (next_id(db, "story_versions"), book, number, payload.title, json.dumps(payload.topics, ensure_ascii=False), low, high, payload.licenseNote,
              now, int(bool(payload.branches)))).lastrowid
         db.executemany("""INSERT INTO story_pages(version_id,page_no,body_text,image_ref,default_next_page_number)
                        VALUES(?,?,?,?,?)""", [(version, p.pageNumber, p.text, p.imageRef, p.defaultNextPageNumber) for p in payload.pages])

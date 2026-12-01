@@ -5,6 +5,7 @@ import AccountReadingCard from '../components/AccountReadingCard.vue'
 import ProfileAvatar from '../components/ProfileAvatar.vue'
 import ProfileAvatarDialog from '../components/ProfileAvatarDialog.vue'
 import YayaConsentPanel from '../components/YayaConsentPanel.vue'
+import GuardianDeletionPanel from '../components/GuardianDeletionPanel.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
 import { getStoryVersion } from '../api/storybooks'
@@ -47,7 +48,7 @@ const props = defineProps({
   reloadAccountDataAction: { type: Function, default: async () => false },
 })
 
-const emit = defineEmits(['navigate', 'detail', 'select-profile', 'sign-out', 'reload-sessions', 'more-sessions', 'reload-books', 'more-books', 'reload-recommendations'])
+const emit = defineEmits(['navigate', 'detail', 'select-profile', 'sign-out', 'account-deleted', 'reload-sessions', 'more-sessions', 'reload-books', 'more-books', 'reload-recommendations'])
 const editing = ref(false)
 const focusProfileGoal = ref(false)
 const avatarTarget = ref(null)
@@ -786,6 +787,8 @@ async function confirmDelete() {
               <button class="danger" type="button" :disabled="auth.status === 'signing-out'" @click="emit('sign-out')">
                 <AccountIcon name="logout" />{{ auth.status === 'signing-out' ? '正在退出…' : '退出登录' }}
               </button>
+              <GuardianDeletionPanel v-if="auth.role === 'GUARDIAN' && auth.accountId" :key="auth.accountId"
+                                    :account-id="auth.accountId" @deleted="emit('account-deleted')" />
             </section>
           </div>
         </template>

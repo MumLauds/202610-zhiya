@@ -279,6 +279,7 @@ onBeforeUnmount(() => {
       @more-books="zhiyaActions.loadMoreBooks()"
       @reload-recommendations="zhiyaActions.loadRecommendations()"
       @sign-out="zhiyaActions.signOut"
+      @account-deleted="zhiyaActions.refreshIdentity"
     />
     <AdminPage
       v-else-if="state.route.name === 'admin' && state.auth.role === 'ADMIN'"
