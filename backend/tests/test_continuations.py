@@ -94,8 +94,9 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, ca
         outbound.append(outgoing)
         story = {"title": "海边的花", "pages": pages}
         if illustrated:
-            story.update(imageScenes=["夕阳下飞翔的海鸟", "沙滩上的粉花", "海獭俯身观察花朵",
-                                      "远处的弯月"][:len(pages)], imageCast=[[] for _ in pages])
+            story.update(imageScenes=["夕阳下飞翔的海鸟", "沙滩上的粉花", "小海獭俯身观察花朵",
+                                      "远处的弯月"][:len(pages)], imageCharacters={"小海獭": "浅棕色绒毛"},
+                         imageCast=[[], [], ["小海獭"], []][:len(pages)])
         if issue == "page_count":
             story["pages"] = pages[:-1]
         elif issue == "choice_count":
@@ -120,11 +121,15 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, ca
                                        include_illustrations=illustrated)
 
     with caplog.at_level("INFO", logger="zhiya.model"):
-        if issue:
+        if issue and issue != "cast_reference":
             with pytest.raises(ValueError):
                 asyncio.run(run())
         else:
-            assert asyncio.run(run()).pages == pages
+            draft = asyncio.run(run())
+            assert draft.pages == pages
+            assert draft._illustration_role_issue == (
+                "UNDEFINED_OR_DUPLICATE_CAST" if issue == "cast_reference" else None
+            )
     assert len(outbound) == 1 and outbound[0]["max_tokens"] == (1536 if illustrated else 512)
     assert ("imageScenes" in outbound[0]["messages"][0]["content"]) is illustrated
     info = json.loads(next(record.args[0] for record in caplog.records
@@ -138,8 +143,8 @@ def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, ca
     assert info["image_cast_count_match"] is ((issue != "missing_art") if illustrated else None)
     assert info["image_cast_reference_valid"] is ((issue != "cast_reference") if illustrated else None)
     assert info["content_safety_passed"] is (issue != "safety")
-    if illustrated and issue in (None, "copied_page", "copied_prefix"):
-        assert info["image_scene_copies_page"] is (issue is not None)
+    if illustrated and issue in (None, "cast_reference", "copied_page", "copied_prefix"):
+        assert info["image_scene_copies_page"] is (issue in ("copied_page", "copied_prefix"))
     else:
         assert info["image_scene_copies_page"] is None
     assert "请说出你的家庭住址" not in caplog.text
@@ -162,8 +167,11 @@ def test_workshop_contract_includes_live_operations_and_free_creation_example():
     assert free.creativeBrief and free.tone and free.length
 
 
-@pytest.mark.parametrize("role_count", [1, 2, 3, 4, 5, 8])
-def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog, role_count):
+@pytest.mark.parametrize("role_count, role_kind", [
+    (1, "ordinary"), (2, "ordinary"), (3, "ordinary"), (4, "ordinary"), (5, "ordinary"), (8, "ordinary"),
+    (2, "family_only"), (3, "custom_name"),
+])
+def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog, role_count, role_kind):
     from io import BytesIO
     from PIL import Image
 
@@ -176,6 +184,11 @@ def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog
     parent, other, db_path, _ = cont_env
     headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
     names = ["小兔", "小熊", "小狐狸", "小松鼠", "小鹿", "小刺猬", "小猫", "小狗"][:role_count]
+    if role_kind == "family_only":
+        names = ["兔妈妈", "兔爸爸"]
+    elif role_kind == "custom_name":
+        names[-1] = "露露"
+    selected = ["家人"] if role_kind == "family_only" else names
     appearances = dict(zip(names, ["白毛、蓝围巾", "棕毛、红背带裤", "橙毛、绿挎包", "棕毛、黄帽",
                                    "浅褐、白斑", "灰背、红雨靴", "橘毛、铜铃", "白毛、绿领巾"]))
     casts = [[names[0]] for _ in range(4)]
@@ -184,6 +197,8 @@ def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog
     pages = [f"{'和'.join(cast)}{action}" for cast, action in zip(
         casts, ("踩着落叶去找灯笼。", "沿着小溪把地图铺开。", "举起长树枝把灯笼取下来。", "提起灯笼一起回家。"), strict=True,
     )]
+    if role_count == 3:
+        pages[0] += f"{names[-1]}还在溪边等他们。"
     scenes = [f"{'、'.join(cast)}在{detail}" for cast, detail in zip(
         casts, ("金色落叶间弯腰，右前方是路标", "溪边巨石左侧展开地图", "矮树旁伸长树枝，灯笼挂在枝梢",
                 "木门前举着亮灯笼"), strict=True,
@@ -198,7 +213,7 @@ def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog
     def text_provider(request):
         body = json.loads(request.content)
         illustrated = "imageScenes" in body["messages"][0]["content"]
-        assert all(name in body["messages"][1]["content"] for name in names)
+        assert all(name in body["messages"][1]["content"] for name in selected)
         assert body["max_tokens"] == (1536 if illustrated else 512)
         text_calls.append(illustrated)
         draft = {"title": "森林的灯笼", "pages": pages, "choices": []}
@@ -233,7 +248,7 @@ def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog
             return pin_generated_illustrations([image_bytes] * len(pages))
 
         monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", image_provider)
-        payload = {"ageBand": "AGE_4_5", "topic": "互助", "characters": names, "scene": "森林",
+        payload = {"ageBand": "AGE_4_5", "topic": "互助", "characters": selected, "scene": "森林",
                    "branching": False, "generateIllustrations": state != "off", "clientRequestId": f"matrix-{state}"}
         response = parent.post("/api/v1/story-generations", headers=headers, json=payload)
         assert response.status_code == 201, response.text
@@ -254,7 +269,8 @@ def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog
                                      if record.msg == "model_response_diagnostic %s"))
         assert diagnostic["request_id"] == response.headers["x-request-id"]
         assert diagnostic["provider_request_id"] == "req-matrix-fixture"
-        assert diagnostic["requested_character_count"] == role_count
+        assert diagnostic["requested_character_count"] == len(selected)
+        assert diagnostic.get("illustration_issue") is None
         assert diagnostic["finish_reason"] == "stop" and diagnostic["page_count_match"]
         assert diagnostic["json_parse_valid"] and diagnostic["generated_text_valid"] and diagnostic["content_safety_passed"]
         assert diagnostic["image_scene_count_match"] is (True if configured else None)
@@ -268,7 +284,10 @@ def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog
 
 @pytest.mark.parametrize("case, issue", [
     ("alias", "STORY_CAST_MISMATCH"), ("custom_role_alias", "STORY_CAST_MISMATCH"),
-    ("missing_profile", "SCENE_CAST_MISMATCH"),
+    ("missing_profile", "MISSING_CHARACTER_PROFILE"),
+    ("missing_appearances", "MISSING_CHARACTER_APPEARANCE"),
+    ("missing_story_role", "MISSING_STORY_ROLE"),
+    ("undefined_cast", "UNDEFINED_OR_DUPLICATE_CAST"),
     ("crowded", "SCENE_CAST_MISMATCH"), ("wrong_page", "PAGE_CAST_MISMATCH"),
     ("species_change", "SPECIES_MISMATCH"),
     ("duplicate_profile", "DUPLICATE_CHARACTER"),
@@ -300,7 +319,17 @@ def test_multicharacter_mapping_errors_keep_valid_story_without_image_calls(cont
                 cast[0] = "兔兔"
     elif case == "missing_profile":
         draft["imageCharacters"].pop("小狐狸")
+        draft["imageScenes"][2] = "灯笼挂在树梢，树洞里漏进金光"
         draft["imageCast"][2] = []
+    elif case == "missing_appearances":
+        draft["imageScenes"][2] = "灯笼挂在树梢，树洞里漏进金光"
+        draft["imageCast"][2] = []
+    elif case == "missing_story_role":
+        pages[2] = "树梢的灯笼亮了起来。"
+        draft["imageScenes"][2] = "灯笼挂在树梢，树洞里漏进金光"
+        draft["imageCast"][2] = []
+    elif case == "undefined_cast":
+        draft["imageCharacters"].pop("小狐狸")
     elif case == "crowded":
         draft["imageCast"][0].extend(["小熊", "小狐狸"])
     elif case == "wrong_page":
@@ -746,10 +775,14 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key")
     monkeypatch.setenv("ZHIYA_MEDIA_ROOT", str(tmp_path))
     title = "森林里的朋友"
-    original_pages = ["兔子到森林散步。", "兔子遇见了松鼠。", "兔子和松鼠一起找松果。", "他们带着松果回家。"]
-    continued_pages = ["兔子和松鼠读了一本书。", "他们约好明天再见。"]
-    original_scenes = ["林间小径上的兔子", "树根旁相遇的兔子与松鼠", "松树下拾取松果", "兔子和松鼠提篮走向家门"]
-    continued_scenes = ["树荫下两只动物翻开绘本", "傍晚的小径上兔子和松鼠挥手道别"]
+    original_pages = ["小兔到森林散步。", "小兔遇见了熊妈妈，熊妈妈送给她一本书。", "小兔跟熊妈妈一起找松果。", "小兔带着松果回家。"]
+    continued_pages = ["小兔翻开那本书读了起来。", "小兔把书签夹在喜欢的那一页。"]
+    original_scenes = ["林间小径上的小兔", "树根旁小兔接过熊妈妈手里的书", "松树下小兔与熊妈妈各捧一枚松果",
+                       "小兔提篮走向家门"]
+    continued_scenes = ["树荫下小兔捧着打开的绘本", "桌旁小兔把一片叶子放进书里"]
+    appearances = {"小兔": "奶白色长耳", "熊妈妈": "棕色绒毛、蓝围裙"}
+    original_cast = [["小兔"], ["小兔", "熊妈妈"], ["小兔", "熊妈妈"], ["小兔"]]
+    continued_cast = [["小兔"], ["小兔"]]
     model_calls = []
     image_calls = []
     png_batches = []
@@ -766,12 +799,17 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
             context = json.loads(request.context_text)
             model_calls.append(context["newPageCount"])
             assert "imageScenes" in request.system_prompt
-            assert context["characters"] == ["小兔", "家人"]
+            assert context["characters"] == ["小兔", "熊妈妈"]
             assert "“家人”表示亲属关系" in request.system_prompt
             assert "只画本页明确出场的角色" in request.system_prompt
-            pages, scenes = (continued_pages, continued_scenes) if context["previousPages"] else (original_pages, original_scenes)
+            if context["previousPages"]:
+                pages, scenes, casts = continued_pages, continued_scenes, continued_cast
+                profiles = {"小兔": appearances["小兔"]}
+            else:
+                pages, scenes, casts = original_pages, original_scenes, original_cast
+                profiles = appearances
             return ModelGenerateResult(success=True, text=json.dumps({"title": title, "pages": pages, "imageScenes": scenes,
-                "imageCharacters": {"小兔": "奶白色长耳"}, "imageCast": [["小兔"]] * len(scenes)}))
+                "imageCharacters": profiles, "imageCast": casts}))
 
     async def generate_images(settings, scenes, **brief):
         batch = png_batches[len(image_calls)]
@@ -781,11 +819,11 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
     monkeypatch.setattr(client.app.state, "model_adapter", StoryModel())
     monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", generate_images)
     generations = "/api/v1/story-generations"
-    payload = {"topic": "互助", "characters": ["小兔", "家人"], "scene": "森林", "branching": False,
+    payload = {"topic": "互助", "characters": ["小兔", "熊妈妈"], "scene": "森林", "branching": False,
                "generateIllustrations": True}
     expected_brief = {key: payload[key] for key in ("topic", "scene")}
-    original_brief = {**expected_brief, "page_casts": [{"小兔": "奶白色长耳"}] * len(original_scenes)}
-    continued_brief = {**expected_brief, "page_casts": [{"小兔": "奶白色长耳"}] * len(continued_scenes)}
+    original_brief = {**expected_brief, "page_casts": [{name: appearances[name] for name in cast} for cast in original_cast]}
+    continued_brief = {**expected_brief, "page_casts": [{name: appearances[name] for name in cast} for cast in continued_cast]}
     original = {**payload, "ageBand": "AGE_4_5", "clientRequestId": "ai-original"}
     generated = client.post(generations, headers=headers, json=original)
     assert generated.status_code == 201, generated.text
@@ -872,13 +910,15 @@ def test_generated_cover_matches_the_first_illustration_before_and_after_approva
         async def generate(self, request):
             draft = {
                 "title": "森林里的朋友",
-                "pages": ["下雨了。", "兔子遇见了松鼠。", "他们一起找松果。", "他们带着松果回家。"],
+                "pages": ["下雨了。", "小兔子遇见了松鼠。", "他们一起找松果。", "他们带着松果回家。"],
             }
             assert ("imageScenes" in request.system_prompt) == generate_illustrations
             assert request.max_output_token_budget == (1024 if generate_illustrations else None)
             if generate_illustrations:
-                draft["imageScenes"] = ["下雨了以后的林间小径", "树根旁相遇", "树下捡松果", "提着松果走向家门"]
-                draft["imageCast"] = [[], [], [], []]
+                draft["imageScenes"] = ["下雨了以后的林间小径", "小兔子在树根旁望向摇动的树枝",
+                                        "树下捡松果", "提着松果走向家门"]
+                draft["imageCharacters"] = {"小兔子": "雪白短毛、红雨靴"}
+                draft["imageCast"] = [[], ["小兔子"], [], []]
             return ModelGenerateResult(success=True, text=json.dumps(draft))
 
     async def generate_images(settings, pages, **brief):
@@ -928,7 +968,7 @@ def test_ai_illustration_fallback_preserves_story_and_replays(cont_env, monkeypa
     monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate" if configured else "")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key" if configured else "")
     calls = []
-    pages = ["兔子到森林散步。", "它见到了松鼠。", "它们一同玩耍。", "它们回家了。"]
+    pages = ["小兔子到森林散步。", "它见到了松鼠。", "它们一同玩耍。", "它们回家了。"]
 
     class StoryModel:
         async def generate(self, request):
@@ -936,8 +976,9 @@ def test_ai_illustration_fallback_preserves_story_and_replays(cont_env, monkeypa
             draft = {"title": "森林里的朋友", "pages": pages}
             assert ("imageScenes" in request.system_prompt) is configured
             if configured:
-                draft["imageScenes"] = ["林间小径上的兔子", "树根旁相遇", "树下玩耍", "两只动物走向家门"]
-                draft["imageCast"] = [[], [], [], []]
+                draft["imageScenes"] = ["林间小径上的小兔子", "树根旁相遇", "树下玩耍", "两只动物走向家门"]
+                draft["imageCharacters"] = {"小兔子": "奶白色长耳"}
+                draft["imageCast"] = [["小兔子"], [], [], []]
             return ModelGenerateResult(success=True, text=json.dumps(draft))
 
     async def generate_images(settings, pages, **brief):
@@ -1156,7 +1197,9 @@ def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, mo
     image_provider = AsyncMock(side_effect=ImageGenerationError("provider unavailable"))
     monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", image_provider)
     if configured:
-        draft_text.update(imageScenes=["树下的小兔", "穿过树林的小兔", "门边的小兔"], imageCast=[[], [], []])
+        draft_text["pages"][0] = "小兔来到岔路口。"
+        draft_text.update(imageScenes=["树下的小兔", "穿过树林的小兔", "门边的小兔"],
+                          imageCharacters={"小兔": "奶白色长耳"}, imageCast=[["小兔"]] * 3)
     model.generate.return_value = ModelGenerateResult(success=True, text=json.dumps(draft_text))
     monkeypatch.setattr(client.app.state, "model_adapter", model)
     session = client.post("/api/v1/reading-sessions", headers=headers, json={

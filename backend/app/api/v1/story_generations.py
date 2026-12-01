@@ -208,20 +208,32 @@ def _illustration_role_issue(
             named_species[1].removesuffix("子") != described_species[1].removesuffix("子")
         ):
             return "SPECIES_MISMATCH"
-    roles = set(draft.imageCharacters) | {name for name in selected_roles if name != "家人"}
-    if len(roles) < 2:
+    required_roles = set(selected_roles) - {"家人"}
+    roles = set(draft.imageCharacters) | required_roles
+    if not roles:
         return None
-    names_in_scene = re.compile("|".join(map(re.escape, sorted(roles, key=lambda name: (-len(name), name)))))
-    narrative_roles = {name for page in [*previous_pages, *draft.pages] for name in names_in_scene.findall(page)}
-    if any(name not in narrative_roles for cast in draft.imageCast for name in cast):
+    role_names = re.compile("|".join(map(re.escape, sorted(roles, key=lambda name: (-len(name), name)))))
+    page_roles = [set(role_names.findall(page)) for page in draft.pages]
+    new_roles = set().union(*page_roles)
+    previous_roles = {name for page in previous_pages for name in role_names.findall(page)}
+    story_roles = new_roles | previous_roles
+    cast_roles = {name for cast in draft.imageCast for name in cast}
+    if not cast_roles <= story_roles:
         return "STORY_CAST_MISMATCH"
-    if any(set(names_in_scene.findall(scene)) != set(cast)
+    if any(set(role_names.findall(scene)) != set(cast)
            for scene, cast in zip(draft.imageScenes, draft.imageCast, strict=True)):
         return "SCENE_CAST_MISMATCH"
-    for page, cast in zip(draft.pages, draft.imageCast, strict=True):
-        named_roles = set(names_in_scene.findall(page))
+    for named_roles, cast in zip(page_roles, draft.imageCast, strict=True):
         if named_roles and not named_roles.issuperset(cast):
             return "PAGE_CAST_MISMATCH"
+    if not required_roles <= story_roles:
+        return "MISSING_STORY_ROLE"
+    # The carried pages already have artwork. Only new appearances need new profiles and casts.
+    required_new_roles = required_roles & new_roles
+    if not required_new_roles <= draft.imageCharacters.keys():
+        return "MISSING_CHARACTER_PROFILE"
+    if not required_new_roles <= cast_roles:
+        return "MISSING_CHARACTER_APPEARANCE"
     return None
 
 
@@ -335,6 +347,8 @@ async def generate_text(request, payload, source, carried_pages, total, decision
             '动作、相对位置和关键道具。只画本页明确出场的角色。正文中自然写出画中角色的原称呼。'
             '在 imageCharacters 以正文的原称呼为唯一键，每位出镜角色只写一次物种、毛色、服饰和特征道具，保留用户设定。'
             'imageCast 逐页列出 imageScenes 中实际在场的同一批角色，只使用档案中的原称呼，每个角色只列一次。'
+            '明确选中的具体角色在故事中都有行动；在新增正文出场的每位所选角色，至少有一页进入插画名单。'
+            '只在续写前文出场的角色不必再次出镜。'
             '图案、玩具和只被提及的角色不写入 imageCast，画面道具不用角色原称呼，无角色的页面写空数组。'
             '动物保持动物外形。角色独处时写明独自，服饰和道具随剧情明确变化。'
             '不要复述正文，不写标题、对白、旁白、标签或分镜。'
@@ -383,17 +397,17 @@ async def generate_text(request, payload, source, carried_pages, total, decision
         ):
             diagnostics["illustration_issue"] = "INVALID_STRUCTURE"
             raise ValueError("illustration scenes do not match the new pages")
-        if include_illustrations and not matches["image_cast_reference_valid"]:
-            diagnostics["illustration_issue"] = "UNDEFINED_OR_DUPLICATE_CAST"
-            raise ValueError("illustration cast references do not match the character profiles")
         if include_illustrations:
             diagnostics["image_scene_copies_page"] = _contains_copied_page(
                 draft.imageScenes, [*draft.pages, *context["previousPages"]])
             if diagnostics["image_scene_copies_page"]:
                 raise ValueError("illustration scenes do not match the new pages")
-            draft._illustration_role_issue = _illustration_role_issue(
-                draft, raw_json, payload.characters or [], context["previousPages"],
-            )
+            if matches["image_cast_reference_valid"]:
+                draft._illustration_role_issue = _illustration_role_issue(
+                    draft, raw_json, payload.characters or [], context["previousPages"],
+                )
+            else:
+                draft._illustration_role_issue = "UNDEFINED_OR_DUPLICATE_CAST"
             diagnostics["illustration_issue"] = draft._illustration_role_issue
     return draft
 
