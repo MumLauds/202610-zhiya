@@ -19,6 +19,43 @@ from mock_lab import LabServer, issue_credentials
 
 
 class MediaLabTest(unittest.TestCase):
+    def test_targeted_partial_body(self):
+        _, routes, _ = catalog(ROOT)
+        first = next(path for path in routes if path.split("/")[-3] == "1")
+        second = next(path for path in routes if path.split("/")[-3] == "2")
+        with tempfile.TemporaryDirectory() as temp:
+            ca, cert, key = issue_credentials(Path(temp) / "tls", "h12.test", "127.0.0.1")
+            with self.assertRaises(ValueError):
+                LabServer("127.0.0.1", 0, cert, key, h12_media=True, h12_fault_page=1)
+            with self.assertRaises(ValueError):
+                LabServer("127.0.0.1", 0, cert, key, h12_media=True,
+                          h12_fault="H12_SLOW_BODY", h12_fault_page=2**32 - 1)
+            with LabServer("127.0.0.1", 0, cert, key, h12_media=True,
+                           h12_fault="H12_SLOW_BODY", h12_fault_page=1) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                context = ssl.create_default_context(cafile=str(ca))
+                old = http.client.HTTPSConnection("127.0.0.1", server.server_port, context=context, timeout=5)
+                new = http.client.HTTPSConnection("127.0.0.1", server.server_port, context=context, timeout=5)
+                try:
+                    old.request("GET", first)
+                    response = old.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(int(response.getheader("Content-Length")), len(routes[first]))
+                    split = min(1024, len(routes[first]) - 1)
+                    self.assertEqual(response.read(split), routes[first][:split])
+                    response.close()
+                    old.close()  # Abandon the old partially delivered request.
+                    new.request("GET", second)
+                    response = new.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.read(), routes[second])
+                finally:
+                    old.close()
+                    new.close()
+                    server.shutdown()
+                    thread.join()
+
     def test_catalog_and_tls_routes(self):
         header, routes, _ = catalog(ROOT)
         self.assertTrue(routes)

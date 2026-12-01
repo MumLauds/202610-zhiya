@@ -4,6 +4,7 @@
 #include "demo_resource_gate.h"
 #include "h12_https_assets.h"
 
+#include <inttypes.h>
 #include <stdatomic.h>
 #include <string.h>
 
@@ -206,10 +207,14 @@ void product_media_owner_step(void)
     }
     /* One step per H08 queue check: no second transport task, no prefetch.
      * Reserve through TLS destruction, decode and retired buffer reclamation. */
+    const uint64_t start = now_ms(NULL);
     const bool worked = media_pre_worker_step(media);
+    const uint64_t elapsed = now_ms(NULL) - start;
     demo_resource_release(DEMO_RESOURCE_NETWORK);
     product_media_decode_release();
     if (worked) {
-        ESP_LOGI("h12_mock", "owner stack_free=%u B", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+        ESP_LOGI("h12_mock", "owner step_ms=%" PRIu64 " stack_free=%u B",
+                 elapsed, (unsigned)uxTaskGetStackHighWaterMark(NULL));
+        (void)elapsed; /* Host test log macro may discard arguments. */
     }
 }

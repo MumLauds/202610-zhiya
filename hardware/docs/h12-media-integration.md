@@ -56,3 +56,10 @@ python hardware/tests/media/test_media.py --lvgl <LVGL目录>
 ### 已执行的有限主机证据
 
 2026-12-01：在 ChatGPT Linux 容器按 GitHub 文件内容恢复 `demo_resource_gate.h`、`demo_resource_gate.c`、`resource_gate_test.c`，git hash-object 分别与 PR HEAD a8cbc49 的 blob 2f3e5572909f4761fde50f307643f417b0f21d5b、cc73484b301d3bc4536eb78f98cb323c49210ea9、f327eec005f32bca06cb19f856acc2ea8ffbc9f1 完全一致。gcc -std=c11 -Wall -Wextra -Werror 编译并运行，输出 PASS resource gate single owner, fail-fast contention, wrong-owner release and recovery。此为单线程门状态机测试，不代表多任务时序、TLS、完整主机回归或实板验证。容器 git ls-remote 因 GitHub DNS 无法解析失败，完整工程需本地执行。
+
+## 自审 P1 修正
+
+- 每次显式 join 在收完 SSID/密码后、调用 start_network / device_wifi_join 前尝试 NETWORK 资源门，忙时拒绝；退出时释放门并沿用凭据清零路径。覆盖同步 Wi-Fi/任务初始化，不声称覆盖后续异步 DHCP/SNTP 或后台自动重连。使用者仍应先 join 并等待 SYNCED，再进行录音。旧默认模式不受影响。
+- [H12 NET] 记录白名单版本/页/素材 ID、H08 status/cause、HTTP、已接收/声明字节、elapsed_ms、剩余预算、attempts、SDK/TLS/证书 flags、sink error。status/cause 为 device_status_t 数字，media_error 为 media_pre_error_t 数字，0 表示 OK；证书 flags 为 0 不单独证明证书有效。H12 owner step_ms 是完整 worker step 耗时（含回收、网络、解码），UI ready 延迟包含排队；不是单独 decode_ms，不记录 URL/正文/凭据。H08 某些前置拒绝的 elapsed_ms=0。
+- --h12-fault-page N 将 CLI 故障限定为白名单中指定内页。--h12-media --h12-fault H12_SLOW_BODY --h12-fault-page 1 先发 1024 B（或不足时小于整图），打印 partial 标记再等待 2 s。第 2 页仍正常。主机新增中断旧 TLS 响应、读取下一页完整字节的测试；设备端需在 partial 标记后翻页、检查旧页取消日志与第 2 页图，等待旧服务端延迟结束确认无旧图覆盖。若 TLS 在 partial 前已超时，本次不能判定流中取消 PASS，应调整测试环境并重试，不放宽 1500 ms。无需压力测试。
+- P2 解码锁范围及单槽延迟回收暂保留，待实板数据后决定是否优化。

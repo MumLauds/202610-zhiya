@@ -267,9 +267,22 @@ static void join(void)
     if (read_line(ssid, sizeof(ssid))) {
         fputs("\nPassword (hidden, blank for open AP): ", stdout);
         if (read_line(password, sizeof(password))) {
-            esp_err_t err = start_network();
-            if (err == ESP_OK) { err = device_wifi_join(ssid, password); }
-            printf("\n[H08] join=%s\n", esp_err_to_name(err));
+#ifdef ZHIYA_H12_MOCK_MEDIA
+            /* Reserve only after input, not while waiting for the user.
+             * Cover synchronous driver/owner allocation on every explicit join. */
+            if (!demo_resource_try(DEMO_RESOURCE_NETWORK)) {
+                puts("[H08] resources busy; release audio or finish request, then retry join");
+            } else {
+#endif
+                esp_err_t err = start_network();
+                if (err == ESP_OK) { err = device_wifi_join(ssid, password); }
+#ifdef ZHIYA_H12_MOCK_MEDIA
+                demo_resource_release(DEMO_RESOURCE_NETWORK);
+#endif
+                printf("\n[H08] join=%s\n", esp_err_to_name(err));
+#ifdef ZHIYA_H12_MOCK_MEDIA
+            }
+#endif
         }
     }
     mbedtls_platform_zeroize(ssid, sizeof(ssid));

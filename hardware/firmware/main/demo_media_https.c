@@ -143,7 +143,19 @@ media_pre_error_t demo_media_https_fetch(const demo_media_https_t *config,
         .stream_headers = headers,
     };
     const device_result_t result = device_request(&request, NULL, 0, canceled, &stream);
-    if (!check(&stream, NULL)) {
+    const bool current = check(&stream, NULL);
+    /* Numeric status/cause are device_status_t; media_error is media_pre_error_t.
+     * Do not log the URL, response content, credentials or TLS certificate. */
+    printf("[H12 NET] version=%" PRIu64 " page=%" PRIu32 " asset=%" PRIu32
+           " status=%d cause=%d http=%u bytes=%zu received=%zu declared=%zu"
+           " elapsed_ms=%" PRIu32 " budget_ms=%" PRIu32 " attempts=%u"
+           " sdk=%d tls=%d cert_flags=0x%x media_error=%d\n",
+           key->story_version_id, key->page_number, key->mock_asset_id,
+           (int)result.status, (int)result.cause, result.http_status, result.body_size,
+           stream.received, stream.length, result.elapsed_ms, request.timeout_ms,
+           result.attempts, result.sdk_error, result.tls_error, (unsigned)result.tls_flags,
+           (int)stream.error);
+    if (!current) {
         return stream.error;
     }
     if (result.status != DEVICE_OK) {
