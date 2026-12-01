@@ -63,6 +63,7 @@ const previewAnswer = ref('')
 const voiceState = ref('idle')
 const voiceError = ref('')
 const childAnswerDraft = ref(null)
+const selectedIntent = ref(null)
 let recorder = null
 let recordingStream = null
 let submitRecording = false
@@ -184,9 +185,17 @@ const narrationKey = computed(() => props.authenticated && !props.loading && !pr
   && currentPage.value?.pageNumber === props.session.currentPage
   ? `${props.session.readingSessionId}:${currentPage.value.pageNumber}` : '')
 const canSubmitFeedback = computed(() => mediaAllowed.value && Boolean(currentQuestion.value) && !quietAnswer.value && !questionSkipped.value && !questionBlocked.value)
-const canAnswer = computed(() => mediaAllowed.value && !questionSkipped.value && !questionBlocked.value)
+const canCompose = computed(() => mediaAllowed.value && !questionBlocked.value && (!questionSkipped.value || showParentFollowup.value))
 const recordingBusy = computed(() => ['starting', 'recording', 'processing'].includes(voiceState.value))
 const inlineAnswer = computed(() => childAnswerDraft.value?.text ?? '')
+const composerIntent = computed({
+  get() {
+    if (!showParentFollowup.value) return 'answer'
+    if (questionSkipped.value) return 'ask'
+    return selectedIntent.value ?? (/[？?]$/.test(inlineAnswer.value.trimEnd()) ? 'ask' : 'answer')
+  },
+  set(intent) { selectedIntent.value = intent },
+})
 const canNarratePage = computed(() => mediaAllowed.value && !recordingBusy.value)
 const narrationSelected = computed(() => isPageNarration.value && ['loading', 'playing'].includes(audioStatus.value))
 const canPlayStoryAnswer = computed(() => storyAnswer.value && storyAnswer.value.revision === props.session.revision
@@ -522,7 +531,7 @@ async function toggleRecording() {
     recorder?.stop()
     return
   }
-  if (!canAnswer.value) return
+  if (!canCompose.value) return
   if (props.session?.preview || !props.authenticated) {
     voiceState.value = 'unavailable'
     voiceError.value = '当前是本地预览模式。登录并创建后端阅读会话后才能上传录音。'
@@ -594,12 +603,12 @@ async function toggleRecording() {
 }
 
 function setInlineAnswer(event) {
-  if (!canAnswer.value || recordingBusy.value) return
+  if (!canCompose.value || recordingBusy.value) return
   childAnswerDraft.value = { text: event.target.value, source: childAnswerDraft.value?.source ?? 'typed' }
 }
 
 function recordInlineAnswer() {
-  if (!canAnswer.value) return
+  if (!canCompose.value) return
   if (voiceState.value !== 'recording') stopNarration()
   void toggleRecording()
 }
@@ -636,13 +645,13 @@ async function chooseStoryBranch(branch) {
 
 async function submitInlineAnswer() {
   const text = inlineAnswer.value.trim()
-  if (!text || !canAnswer.value || recordingBusy.value) return
+  if (!text || !canCompose.value || recordingBusy.value) return
   if (props.session?.preview) {
     previewAnswer.value = text
     closeVoice()
     return
   }
-  await submitReadingTurn(text, showParentFollowup.value && /[？?]$/.test(text))
+  await submitReadingTurn(text, composerIntent.value === 'ask')
 }
 
 async function retryReadingTurn() {
@@ -668,6 +677,7 @@ async function submitReadingTurn(text, isStoryQuestion) {
     if (pendingAnswerView.value !== submission || answerViewKey.value !== submission.view) return
     if (saved) {
       childAnswerDraft.value = null
+      selectedIntent.value = null
     } else if (!props.syncRequired) {
       voiceError.value = isStoryQuestion ? '提问尚未确认保存，请核对进度后重试。' : '回答尚未确认保存，请检查页面提示后重试。'
     }
@@ -768,6 +778,7 @@ watch(() => props.session?.revision, () => {
 })
 watch([answerViewKey, () => props.loading, () => props.authenticated, () => props.accountId], () => {
   clearPendingAnswer()
+  selectedIntent.value = null
   voiceError.value = ''
 })
 watch([() => currentQuestion.value?.interactionEventId, questionSkipped, questionBlocked], () => {
@@ -884,7 +895,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             </div>
             <ReaderConversation :events="conversationEvents" :visit-key="answerViewKey" :opening-id="highlightedOpening" />
           </div>
-          <p v-if="questionSkipped" class="question-saved" role="status">这一页的提问已跳过，可以继续翻页。</p>
+          <p v-if="questionSkipped" class="question-saved" role="status">这一页的提问已跳过，{{ showParentFollowup ? '你仍可以向芽芽提问或继续翻页。' : '可以继续翻页。' }}</p>
           <p v-else-if="questionBlocked && !latestGuidanceEvent.outputText" class="question-saved" role="status">这个问题先请家长和孩子一起聊一聊。</p>
           <p v-else-if="guidanceLoading && !currentQuestion" class="question-saved" role="status">芽芽正在想……</p>
           <p v-if="guidanceError" class="question-error" role="alert">{{ guidanceError }}</p>
@@ -894,8 +905,14 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           <button v-if="retryableAnswer && !retryableAnswer.question" class="text-button question-retry" type="button" :disabled="!mediaAllowed || recordingBusy" @click="retryReadingTurn">再试一次</button>
           <button v-if="(session.preview && previewAnswer) || (authenticated && canPlayYayaReply(savedAnswer, session.revision, events.at(-1)?.interactionEventId))" class="text-button" type="button" :disabled="!canNarratePage" @click="playNarration(savedAnswer?.interactionEventId, true)">播放芽芽的回应</button>
           <form class="reader-answer" @submit.prevent="submitInlineAnswer">
+            <label v-if="showParentFollowup" class="reader-answer-state">发送方式
+              <select v-model="composerIntent" :disabled="!canCompose || recordingBusy || questionSkipped">
+                <option value="answer" :disabled="questionSkipped">分享想法</option>
+                <option value="ask">向芽芽提问</option>
+              </select>
+            </label>
             <div class="reader-answer-input">
-              <button class="mic-button" type="button" :class="{ recording: voiceState === 'recording' }" :disabled="!canAnswer || guidanceLoading || voiceState === 'starting' || voiceState === 'processing'" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" @click="recordInlineAnswer">
+              <button class="mic-button" type="button" :class="{ recording: voiceState === 'recording' }" :disabled="!canCompose || guidanceLoading || voiceState === 'starting' || voiceState === 'processing'" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" @click="recordInlineAnswer">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                   <rect v-if="voiceState === 'recording'" x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>
                   <template v-else>
@@ -904,8 +921,8 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
                   </template>
                 </svg>
               </button>
-              <textarea aria-label="输入孩子的回答" :value="inlineAnswer" placeholder="说说你的想法，或者问问芽芽……" maxlength="200" rows="1" :disabled="!canAnswer || recordingBusy" @input="setInlineAnswer"></textarea>
-              <button class="primary reader-submit-answer" type="submit" :disabled="!canAnswer || recordingBusy || !inlineAnswer.trim()">
+              <textarea :aria-label="questionSkipped && showParentFollowup ? '输入孩子的问题' : '输入孩子的回答'" :value="inlineAnswer" :placeholder="questionSkipped ? '想问芽芽什么？' : '说说你的想法，或者问问芽芽……'" maxlength="200" rows="1" :disabled="!canCompose || recordingBusy" @input="setInlineAnswer"></textarea>
+              <button class="primary reader-submit-answer" type="submit" :disabled="!canCompose || recordingBusy || !inlineAnswer.trim()">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
                 {{ interactionBusy ? '正在保存…' : '告诉芽芽' }}
               </button>
@@ -942,7 +959,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
               :key="branch.branchId"
               class="secondary"
               type="button"
-              :disabled="!mediaAllowed || interactionBusy || guidanceLoading"
+              :disabled="!mediaAllowed || interactionBusy"
               @click="chooseStoryBranch(branch)"
             >
               {{ branch.choiceLabel }}

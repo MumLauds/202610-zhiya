@@ -1193,6 +1193,30 @@ describe('guided reading interactions', () => {
     expect(audios.at(-1).play).toHaveBeenCalledOnce()
   })
 
+  it('sends a reviewed voice question without punctuation and resets the intent after success', async () => {
+    const askQuestion = vi.fn().mockResolvedValue(true)
+    const submitAnswer = vi.fn().mockResolvedValue(true)
+    transcribe.mockResolvedValueOnce({ text: '小兔为什么要走', reliable: true })
+    render({ askQuestion, submitAnswer })
+    await startRecording()
+    await wrapper.get('.mic-button').trigger('click')
+    await flushPromises()
+    const form = wrapper.get('.reader-answer')
+    expect(form.get('textarea').element.value).toBe('小兔为什么要走')
+    await form.get('select').setValue('ask')
+    expect(askQuestion).not.toHaveBeenCalled()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(askQuestion).toHaveBeenCalledExactlyOnceWith('小兔为什么要走')
+    expect(submitAnswer).not.toHaveBeenCalled()
+    expect(form.get('select').element.value).toBe('answer')
+    await form.get('textarea').setValue('也许是去找朋友？')
+    await form.get('select').setValue('answer')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(submitAnswer).toHaveBeenCalledExactlyOnceWith('也许是去找朋友？')
+  })
+
   it('requests an initial question once when a confirmed page has no recoverable prompt', async () => {
     const requestGuidance = vi.fn().mockResolvedValue(true)
     render({ events: [], requestGuidance })
@@ -1219,6 +1243,20 @@ describe('guided reading interactions', () => {
     expect(button('下一页').element.disabled).toBe(false)
     expect(requestGuidance).toHaveBeenCalledExactlyOnceWith('INITIAL')
     pending.resolve(false)
+  })
+
+  it('allows a branch choice while the automatic opener is pending', async () => {
+    const opening = deferred()
+    const chooseBranch = vi.fn().mockResolvedValue(true)
+    render({ events: [], chooseBranch, requestGuidance: () => opening.promise,
+      book: { ...book, branches: [{ branchId: 501, fromPageNumber: 1, nextPageNumber: 3,
+        choiceLabel: '跟着小船走', reviewStatus: 'APPROVED' }] } })
+    await flushPromises()
+    expect(button('跟着小船走').element.disabled).toBe(false)
+    await button('跟着小船走').trigger('click')
+    expect(chooseBranch).toHaveBeenCalledExactlyOnceWith(501)
+    opening.resolve(false)
+    await flushPromises()
   })
 
   it('restores a saved question and submits understanding feedback for a new prompt', async () => {
@@ -1253,8 +1291,10 @@ describe('guided reading interactions', () => {
 
   it('restores skipped prompts and does not silently generate another one', async () => {
     const requestGuidance = vi.fn().mockResolvedValue(true)
+    const askQuestion = vi.fn().mockResolvedValue(true)
+    const submitAnswer = vi.fn()
     render({
-      requestGuidance,
+      requestGuidance, askQuestion, submitAnswer,
       events: [
         questionEvent,
         { interactionEventId: 11, eventType: 'FEEDBACK', pageNumber: 1, feedback: 'SKIPPED', strategyType: 'SKIP', outputText: '' },
@@ -1263,7 +1303,15 @@ describe('guided reading interactions', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('这一页的提问已跳过')
     expect(button('已理解')).toBeUndefined()
-    expect(wrapper.get('.reader-answer textarea').element.disabled).toBe(true)
+    const form = wrapper.get('.reader-answer')
+    expect(form.get('textarea').element.disabled).toBe(false)
+    expect(form.get('select').element.value).toBe('ask')
+    expect(form.find('option[value="answer"]:enabled').exists()).toBe(false)
+    await form.get('textarea').setValue('小兔为什么要走')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(askQuestion).toHaveBeenCalledExactlyOnceWith('小兔为什么要走')
+    expect(submitAnswer).not.toHaveBeenCalled()
     expect(requestGuidance).not.toHaveBeenCalled()
   })
 

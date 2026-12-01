@@ -28,7 +28,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 TITLE = "松鼠的纸风车"
 REPLY = "小熊戴着蓝色帽子。"
-TRANSCRIPT = "松鼠把什么放进信箱了？"
+TRANSCRIPT = "松鼠把什么放进信箱了"
 VERSION = 901_000
 ORIGINAL_VERSION = VERSION + 1
 ACCOUNT = {"account": "gate-one-browser", "password": "synthetic-browser-login"}
@@ -156,6 +156,7 @@ def browser_checks(origin, client, profile, voice, wires):
             assert reply.status_code == status, (mode, reply.status_code)
         assert len(wires) == before and reply.json()["data"]["text"] == TRANSCRIPT
         page.get_by_label("输入孩子的回答").fill(reply.json()["data"]["text"])
+        page.get_by_role("combobox", name="发送方式").select_option("ask")
         with page.expect_response(is_write(route + "/questions")) as spoken_question:
             page.get_by_role("button", name="告诉芽芽", exact=True).click()
         require_receipt(spoken_question.value, "RESPOND")
