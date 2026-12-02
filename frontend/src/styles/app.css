@@ -1005,7 +1005,6 @@
       width: max-content;
       max-width: calc(100% - 24px);
       overflow-x: auto;
-      scrollbar-width: thin;
       left: 50%;
       bottom: 0;
       z-index: 6;

@@ -1,3 +1,5 @@
+@import './scrollbars.css';
+
 :root {
   --paper: #fffdf8;
   --radius-md: 18px;
@@ -7,6 +9,17 @@
   --font-story: "Noto Serif SC", "Songti SC", STSong, SimSun, serif;
   --focus-ring: #365846;
   --focus-offset: 3px;
+}
+
+:where(:root) {
+  --scrollbar-track: #ede7da;
+  --scrollbar-reading-track: #eee1cf;
+  --scrollbar-thumb: #73866b;
+  --scrollbar-thumb-hover: #657f5d;
+  --scrollbar-thumb-active: #526d4b;
+  --scrollbar-size: 8px;
+  --scrollbar-compact-size: 6px;
+  --scrollbar-radius: 999px;
 }
 
 button, input, textarea, select { font: inherit; }

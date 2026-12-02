@@ -61,8 +61,6 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
   overflow-x: hidden;
   overflow-y: auto;
   list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: #b9c4af transparent;
   overflow-anchor: none;
 }
 .reader-conversation:empty { display: none; }
