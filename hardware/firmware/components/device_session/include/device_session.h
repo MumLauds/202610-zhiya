@@ -85,6 +85,9 @@ typedef struct {
     uint64_t expires_utc_ms;
 } h11_claim_reply_t;
 
+/* Consumes and erases mutable claim JSON. */
+bool h11_decode_claim(char *body, size_t size, h11_claim_reply_t *out);
+
 enum {
     H11_CLEAR_PRIVATE = 1 << 0, H11_CANCEL_MEDIA = 1 << 1, H11_STOP_AUDIO = 1 << 2,
     H11_CANCEL_REQUEST = 1 << 3, H11_SHOW_SNAPSHOT = 1 << 4,
