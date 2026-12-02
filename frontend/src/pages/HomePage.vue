@@ -91,7 +91,7 @@ function chooseShelf(book) {
         <div class="home-actions">
           <button class="primary" type="button" @click="emit('navigate', 'library')">去绘本馆 →</button>
           <button v-if="!auth.authenticated" class="secondary" type="button" @click="emit('navigate', 'auth')">登录账号</button>
-          <button v-if="books.length > 1" class="secondary home-rotation-toggle" type="button" @click="rotationPaused = !rotationPaused">
+          <button v-if="books.length > 1" class="secondary home-rotation-toggle" type="button" :aria-pressed="rotationPaused" @click="rotationPaused = !rotationPaused">
             {{ rotationPaused ? '继续自动轮播' : '暂停自动轮播' }}
           </button>
         </div>
@@ -106,12 +106,17 @@ function chooseShelf(book) {
       </div>
       <article v-if="selected" class="home-info-card" @mouseenter="hoveringBooks = true" @mouseleave="hoveringBooks = false">
         <span class="pill">{{ bookStatusLabel(selected.status) }} · 亲子共读</span>
-        <h2>{{ selected.title }}</h2>
-        <p class="author">{{ selected.author }}</p>
-        <div class="book-meta">
-          <span>{{ selected.ageLabel }}</span>
-          <span>{{ selected.pageCount }} 页</span>
-          <span>{{ selected.topics.slice(0, 2).join(' · ') }}</span>
+        <div class="home-feature-book">
+          <img :src="selected.cover" alt="" width="84" height="108">
+          <div>
+            <h2>{{ selected.title }}</h2>
+            <p class="author">{{ selected.author }}</p>
+            <div class="book-meta">
+              <span>{{ selected.ageLabel }}</span>
+              <span>{{ selected.pageCount }} 页</span>
+              <span v-if="selected.topics.length">{{ selected.topics.slice(0, 2).join(' · ') }}</span>
+            </div>
+          </div>
         </div>
         <p class="summary">{{ selected.summary }}</p>
         <div class="card-actions">
@@ -140,6 +145,7 @@ function chooseShelf(book) {
               :class="['previous', 'featured', 'one', 'two', 'three'][index]"
               type="button"
               :aria-label="book ? `查看《${book.title}》` : '暂无绘本'"
+              :aria-current="index === 1 ? 'true' : undefined"
               @click="book && chooseShelf(book)"
             >
               <img v-if="book" :loading="book.id === selected?.id ? 'eager' : 'lazy'" :src="book.cover" :alt="`${book.title}封面`">

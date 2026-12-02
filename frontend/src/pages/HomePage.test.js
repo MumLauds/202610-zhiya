@@ -117,15 +117,19 @@ describe('home featured book', () => {
     const title = wrapper.get('.home-info-card h2')
     try {
       expect(toggle.text()).toBe('暂停自动轮播')
+      expect(toggle.attributes('aria-pressed')).toBe('false')
       await toggle.trigger('focusin')
       await toggle.trigger('click')
       await vi.advanceTimersByTimeAsync(7200)
       expect(toggle.text()).toBe('继续自动轮播')
+      expect(toggle.attributes('aria-pressed')).toBe('true')
       expect(title.text()).toBe('第一本')
 
       await toggle.trigger('click')
       await vi.advanceTimersByTimeAsync(3600)
       expect(title.text()).toBe('第二本')
+      expect(wrapper.get('.home-feature-book img').attributes('src')).toBe('/two.png')
+      expect(wrapper.get('.shelf-showcase-book[aria-current="true"]').attributes('aria-label')).toBe('查看《第二本》')
 
       await wrapper.setProps({ selectedBookId: 'book-2' })
       expect(toggle.text()).toBe('继续自动轮播')
