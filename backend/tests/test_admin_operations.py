@@ -11,7 +11,37 @@ from app.config import Settings
 from app.db import operational_events as operations
 from app.model_gateway import ModelGateway
 
-from test_admin_content import ADMIN, editorial
+from test_admin_content import ADMIN, auth, editorial
+
+
+def test_illustration_probe_requires_consent_and_persists_a_single_reservation(editorial, monkeypatch):
+    from app.services import illustration_probe
+
+    admin, parent, path, _ = editorial
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "synthetic-probe-key")
+    monkeypatch.setenv("IMAGE_API_URL", "https://workspace.cn-beijing.maas.aliyuncs.com/image")
+    probe = ADMIN + "/illustration-probe"
+    health = "/api/v1/health?includeIllustration=true"
+    calls = []
+    async def synthetic_probe(settings):
+        calls.append(settings.model)
+        return "AVAILABLE" if len(calls) == 1 else "UNAVAILABLE"
+    monkeypatch.setattr(illustration_probe, "run_probe", synthetic_probe)
+    assert admin.get(health).json()["data"]["illustration"]["status"] == "CONFIGURED"
+    assert parent.post(probe, headers=auth(parent), json={"confirmCharge": True}).status_code == 403
+    assert admin.post(probe, json={"confirmCharge": True}).status_code == 403
+    assert admin.post(probe, headers=auth(admin), json={"confirmCharge": False}).status_code == 422
+    assert calls == []
+    assert admin.post(probe, headers=auth(admin), json={"confirmCharge": True}).json()["data"]["status"] == "AVAILABLE"
+    assert admin.get(health).json()["data"]["illustration"]["status"] == "AVAILABLE"
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "rotated-synthetic-key")
+    assert admin.get(health).json()["data"]["illustration"]["status"] == "CONFIGURED"
+    assert admin.post(probe, headers=auth(admin), json={"confirmCharge": True}).status_code == 429
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE illustration_probe SET started_at=0")
+    assert admin.post(probe, headers=auth(admin), json={"confirmCharge": True}).json()["data"]["status"] == "UNAVAILABLE"
+    assert admin.get(health).json()["data"]["illustration"]["status"] == "UNAVAILABLE"
+    assert len(calls) == 2
 
 
 def test_diagnostics_wait_for_a_short_worker_checkpoint(editorial):

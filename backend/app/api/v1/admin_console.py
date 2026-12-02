@@ -1,13 +1,20 @@
 """Read-only administrator views over operational, identity and authorization metadata."""
+import asyncio
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
 import re
+import sqlite3
 import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, Request
+from pydantic import StrictBool
 
-from app.api.v1.admin import admin_request, record_admin_event
+from app.api.v1.admin import EditorialInput, admin_request, record_admin_event
+from app.api.v1.auth import authorized_db, error, no_store_response
+from app.db.connection import connect
+from app.services import illustration_probe
 from app.api.v1.storybooks import MAX_ID, AgeBand
 from app.config import WORKSHOP_TEXT_TIMEOUT_SECONDS
 from app.db import yaya_agent as ledger
@@ -41,7 +48,7 @@ def model_label(name):
     return name if name and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", name) else None
 
 
-def service_configuration(request):
+def service_configuration(request, db):
     state = request.app.state
     model = getattr(state, "model_settings", None)
     yaya = state.yaya_agent.settings
@@ -62,7 +69,7 @@ def service_configuration(request):
            "timeoutSeconds": WORKSHOP_TEXT_TIMEOUT_SECONDS, "availability": "NOT_CHECKED"}
           for name, illustrated in (("原创绘本文本（纯文本）", False), ("原创绘本文本（含插画）", True))],
         {"name": "AI 插画 / Qwen Image", "type": "IMAGE", "configured": image is not None,
-         "model": model_label(image.model) if image else None, "availability": "NOT_CHECKED"},
+         "model": model_label(image.model) if image else None, "availability": illustration_probe.latest_status(db, image)},
         {"name": "语音识别 / ASR", "type": "ASR", "configured": speech.asr_configured,
          "model": model_label(speech.asr_model), "timeoutSeconds": speech.timeout_seconds, "availability": "NOT_CHECKED"},
         {"name": "语音合成 / TTS", "type": "TTS", "configured": speech.tts_configured,
@@ -73,6 +80,36 @@ def service_configuration(request):
 
 AUDIT_FIELDS = """id,admin_id AS adminId,action,resource_type AS resourceType,resource_id AS resourceId,
                   request_id AS requestId,occurred_at AS occurredAt,outcome"""
+
+
+class IllustrationProbeInput(EditorialInput):
+    confirmCharge: StrictBool
+
+
+@router.post("/illustration-probe")
+def probe_illustration(request: Request, payload: IllustrationProbeInput):
+    try:
+        with authorized_db(request, write=True, allow_admin=True) as (db, principal, failure):
+            if failure:
+                return failure
+            if principal.role != "ADMIN":
+                return error(request, 403, "FORBIDDEN", "仅限内容管理员")
+            if not payload.confirmCharge:
+                return error(request, 422, "VALIDATION_ERROR", "请确认本次单张图片调用可能产生费用")
+            settings = image_generation_settings()
+            if settings is None:
+                return no_store_response(request, {"status": "NOT_CONFIGURED"})
+            started = int(time.time())
+            if not illustration_probe.reserve(db, settings, started):
+                return error(request, 429, "RATE_LIMITED", "每小时最多探测一次")
+            record_admin_event(db, request, principal.guardian_id, "PROBE_ILLUSTRATION", "IMAGE_SERVICE", 0)
+        status = asyncio.run(illustration_probe.run_probe(settings))
+        with closing(connect()) as db, db:
+            db.execute("UPDATE illustration_probe SET status=? WHERE id=1 AND started_at=? AND config_hash=?",
+                       (status, started, illustration_probe.config_hash(settings)))
+        return no_store_response(request, {"status": status})
+    except sqlite3.Error:
+        return error(request, 503, "DEPENDENCY_UNAVAILABLE", "图片探测回执暂不可用")
 
 
 @router.get("/workshop-diagnostics")
@@ -143,7 +180,7 @@ def overview(request: Request, days: Literal["7", "30"] = "7"):
             f"SELECT {AUDIT_FIELDS} FROM admin_audit_events ORDER BY id DESC LIMIT 6"
         )] if table_exists(db, "admin_audit_events") else None
         return {"counts": dict(counts), "readingTrend": trend, "timezone": "UTC",
-                "services": service_configuration(request), "recentActivity": recent}
+                "services": service_configuration(request, db), "recentActivity": recent}
     return admin_request(request, read)
 
 
@@ -235,7 +272,7 @@ def inspect_consent(request: Request, profile_id: Identifier):
 
 @router.get("/agents")
 def agents(request: Request):
-    return admin_request(request, lambda _db, _admin_id: {"services": service_configuration(request),
+    return admin_request(request, lambda db, _admin_id: {"services": service_configuration(request, db),
                          "diagnostics": "AVAILABLE" if table_exists(_db, "operational_events") else "NOT_CONNECTED",
                          "providerUsage": "OBSERVED_ONLY"})
 
@@ -265,7 +302,7 @@ def system_health(request: Request):
         except MediaDependencyError:
             media_status = "UNAVAILABLE"
         return {"api": "AVAILABLE", "database": "AVAILABLE", "media": media_status,
-                "services": service_configuration(request),
+                "services": service_configuration(request, db),
                 "events": "AVAILABLE" if table_exists(db, "operational_events") else "NOT_CONNECTED"}
     return admin_request(request, read)
 

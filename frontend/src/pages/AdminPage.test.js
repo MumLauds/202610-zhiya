@@ -44,6 +44,25 @@ it.each([['11-1', '11-1'], ['11-bad', '—']])('displays the deployment receipt 
   view.unmount()
 })
 
+it('sends one paid illustration probe only after the administrator confirms', async () => {
+  vi.spyOn(adminApi, 'readAdmin').mockResolvedValue({ services: [
+    { type: 'IMAGE', name: 'AI 插画', configured: true, availability: 'CONFIGURED' },
+  ] })
+  const probe = vi.spyOn(adminApi, 'probeIllustration').mockResolvedValue({ data: { status: 'AVAILABLE' } })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const view = mount(AdminReadPanel, { props: { section: 'agent' } })
+  await flushPromises()
+  const button = view.findAll('button').find(item => item.text() === '探测一张图片')
+  await button.trigger('click')
+  expect(probe).not.toHaveBeenCalled()
+  confirm.mockReturnValue(true)
+  await button.trigger('click')
+  await flushPromises()
+  expect(probe).toHaveBeenCalledTimes(1)
+  expect(view.get('[role="status"]').text()).toBe('检查通过')
+  view.unmount()
+})
+
 it('shows the draft preview and withdraws the selected retired edition', async () => {
   const draft = { storyVersionId: 2, storybookId: 1, versionNumber: 2, status: 'DRAFT',
     title: '纸船', pages: [{ pageNumber: 1, text: '小船', imageRef: 'asset-2-page-1' }] }

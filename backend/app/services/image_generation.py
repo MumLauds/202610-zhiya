@@ -179,6 +179,7 @@ async def generate_story_illustrations(
                 raise ImageGenerationError("IMAGE_DECODE_FAILED") from None
             except (MediaDependencyError, OSError):
                 # Retry the local save with the same bytes. Never repeat the provider POST.
+                measures[0]["decoded"] = True
                 assets = await run_in_threadpool(pin_generated_illustrations, data)
             measures[0]["decoded"] = True
     except ExceptionGroup as group:

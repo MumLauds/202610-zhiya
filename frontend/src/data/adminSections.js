@@ -14,6 +14,7 @@ export const adminStatuses = {
   WITHDRAWN: '已撤回', CHECK_FAILED: '检查未通过', APPROVED: '已审核',
   ACTIVE: '已授权', EXPIRED: '已过期', REVIEW_REQUIRED: '需要复核', NOT_GRANTED: '未授权',
   AVAILABLE: '检查通过', UNAVAILABLE: '不可用', NOT_CHECKED: '尚未检测',
+  CONFIGURED: '尚无近期探测', NOT_CONFIGURED: '配置缺失',
   NOT_CONNECTED: '暂未接入', UNKNOWN: '无法确认', SUCCESS: '成功',
 }
 

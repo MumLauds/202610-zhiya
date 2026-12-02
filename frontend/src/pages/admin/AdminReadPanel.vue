@@ -4,6 +4,7 @@ import { vModalFocus } from '../../components/modalFocus'
 import { adminAges, adminDate, adminStatuses } from '../../data/adminSections'
 import { useAdminResource } from './useAdminResource'
 import WorkshopDiagnostics from './WorkshopDiagnostics.vue'
+import { probeIllustration } from '../../api/admin'
 
 const props = defineProps({ section: { type: String, required: true } })
 const tab = ref({ users: 'users', agent: 'agents', system: 'system/health' }[props.section] || 'consents')
@@ -66,6 +67,23 @@ onMounted(async () => {
   ])
 })
 onUnmounted(() => checks.abort())
+
+const probing = ref(false)
+const probeMessage = ref('')
+async function checkIllustration() {
+  if (probing.value || !window.confirm('将向图片供应商发送一次生成请求，可能产生一张图片的费用。继续吗？')) return
+  probing.value = true
+  probeMessage.value = ''
+  try {
+    const result = await probeIllustration()
+    probeMessage.value = adminStatuses[result.data.status]
+    await reload()
+  } catch (err) {
+    probeMessage.value = err.message || '未能取得探测结果'
+  } finally {
+    probing.value = false
+  }
+}
 
 function changeTab(value) {
   tab.value = value
@@ -176,10 +194,14 @@ function format(field, value) {
               <tbody><tr v-for="service in data.services" :key="service.name">
                 <th scope="row">{{ service.name }}</th><td>{{ service.configured ? '已配置' : '配置缺失' }}</td>
                 <td>{{ service.model || '—' }}</td><td>{{ service.mode || '—' }}</td><td>{{ service.maxTokens ?? '—' }}</td>
-                <td>{{ service.timeoutSeconds ?? '—' }}</td><td>{{ service.concurrency ?? '—' }}</td><td>{{ adminStatuses[service.availability] }}</td>
+                <td>{{ service.timeoutSeconds ?? '—' }}</td><td>{{ service.concurrency ?? '—' }}</td><td>{{ adminStatuses[service.availability] }}
+                  <button v-if="service.type === 'IMAGE' && service.configured" class="secondary" type="button"
+                    :disabled="probing" @click="checkIllustration">{{ probing ? '正在探测…' : '探测一张图片' }}</button>
+                </td>
               </tr></tbody>
             </table>
           </div>
+          <p v-if="probeMessage" role="status">{{ probeMessage }}</p>
         </section>
         <section v-else-if="tab === 'operations/metrics'" class="management-panel">
           <h2>最近七天已记录的调用</h2>

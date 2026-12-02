@@ -2577,7 +2577,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "默认只返回健康状态。includeIllustration=true 时返回 data.illustration.status（AVAILABLE 或 NOT_CONFIGURED）及已知生图型号 model，响应不缓存。仅校验配置，无供应商探测，不返回密钥、URL 或数据库连接详情。",
+      "constraints": "includeIllustration=true 返回 NOT_CONFIGURED、CONFIGURED 或一小时内同一配置的实际探测结果 AVAILABLE / UNAVAILABLE。已知型号通过 model 返回。普通查询不调用供应商，响应不缓存。管理员显式 POST /api/v1/admin/illustration-probe 需要 CSRF 和 confirmCharge=true，每小时全库最多一张。",
       "interfaceId": "API-032",
       "uniqueKey": "GET /api/v1/health"
     }

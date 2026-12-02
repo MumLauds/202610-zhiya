@@ -221,7 +221,9 @@ API-025 在 TEMPLATE 模式下选择覆盖整个请求年龄段的授权模板�
 
 API-025 和 API-025c 接受 `illustrationMode`（AI、TEMPLATE、NONE）。仅 TEMPLATE 为新增页使用审核过的模板，NONE 只生成新增正文。旧调用方的 `generateIllustrations: true` 映射 AI，false 或省略映射 TEMPLATE。同义的新旧参数复用同一个请求摘要，冲突参数返回 422。续写前文配图沿用已冻结的内容。
 
-创作工坊可通过 `GET /api/v1/health?includeIllustration=true` 读取 `data.illustration.status`。`AVAILABLE` 表示配置校验通过，已知的 Qwen 生图型号通过 `model` 返回。配置缺失或无效时返回 `NOT_CONFIGURED`。能力查询只读取配置，不调用供应商，响应禁用缓存。
+创作工坊通过 `GET /api/v1/health?includeIllustration=true` 读取 `data.illustration.status`。配置无效为 `NOT_CONFIGURED`，配置完整且无近期探测结果为 `CONFIGURED`。同一配置最近一小时内实际生成、下载并成功解码为 `AVAILABLE`，探测失败为 `UNAVAILABLE`。普通查询不产生供应商调用，响应禁用缓存，已知 Qwen 生图型号可通过 `model` 读取。
+
+内容管理员可显式提交 `POST /api/v1/admin/illustration-probe`，须携带现有管理员会话、CSRF 令牌及 JSON `{"confirmCharge":true}`。每次最多请求一张合成场景图片，可能收费。响应体的 `data.status` 为探测结果。全库每小时仅允许发起一次，重复调用返回 429，重启后继续计数。探测不保存图片或创建绘本。
 
 API-025 的 `data.illustration` 记录新增页配图模式与结果。选择 AI 后，失败或结果未知的页返回 `imageRef: null`，`illustration.status=INCOMPLETE`，并附 `missingPageNumbers` 和原因。合格的正文、成功的 AI 插画与已冻结的续写前文均保留。API-026 对缺图的 AI 草稿返回 409 `ILLUSTRATIONS_INCOMPLETE`。历史回执可能含 `FALLBACK` 或缺少插画字段。
 

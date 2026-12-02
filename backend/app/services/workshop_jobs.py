@@ -257,7 +257,12 @@ def metadata_reason(issue):
         return issue
     if issue.startswith("MISSING_"):
         return "ILLUSTRATION_ROLE_MISSING"
-    return "ILLUSTRATION_CAST_MISMATCH"
+    if issue in ("SCENE_EMPTY", "SCENE_COUNT_MISMATCH"):
+        return "ILLUSTRATION_SCENE_MISSING"
+    if "CAST" in issue or issue in ("SPECIES_MISMATCH", "CHARACTER_PROFILE_DUPLICATE", "CHARACTER_PROFILE_MISSING",
+                                   "DUPLICATE_CHARACTER"):
+        return "ILLUSTRATION_CAST_MISMATCH"
+    return "ILLUSTRATION_METADATA_INVALID"
 
 
 def image_storage_receipt(diagnostics, asset, reason):
@@ -320,9 +325,9 @@ def finish_page_repair(db, row, result, reason, diagnostic):
         prompt_tokens=CASE WHEN prompt_tokens+? <= 1000000 THEN prompt_tokens+? END,
         completion_tokens=CASE WHEN completion_tokens+? <= 1000000 THEN completion_tokens+? END WHERE id=?""",
                (token_counts[0], token_counts[0], token_counts[1], token_counts[1], row["id"]))
+    material = specs.get(str(number), {})
     if result:
-        scene, cast = result
-        material = specs[str(number)]
+        scene, cast = result["scene"], result["cast"]
         item.pop("metadataIssue", None)
         item.update(status="PENDING", metadataChecks={"scene": None, "cast": None, "profile": None})
         if row["retry_page"]:
@@ -331,8 +336,14 @@ def finish_page_repair(db, row, result, reason, diagnostic):
         else:
             draft = stories.GeneratedText.model_validate_json(row["draft_json"])
             draft.imageScenes[index], draft.imageCast[index] = scene, cast
+            if result["body"] is not None:
+                draft.pages[index] = result["body"]
+                draft.imageCharacters.update(result["profiles"])
             db.execute("UPDATE workshop_generation_jobs SET draft_json=? WHERE id=?", (draft.model_dump_json(), row["id"]))
             del specs[str(number)]
+    elif material.get("context", {}).get("missingRoles"):
+        # A manual redraw of a saved review version must never rewrite its text.
+        del specs[str(number)]
     db.execute("""UPDATE workshop_generation_jobs SET page_results_json=?,retry_specs_json=?,dispatched=0
                   WHERE id=?""", (json.dumps(results), json.dumps(specs), row["id"]))
     if result:

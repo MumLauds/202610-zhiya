@@ -695,20 +695,22 @@ def ensure_generation_illustrations_readable(images: list[dict | None]) -> None:
         raise MediaDependencyError("Pinned template illustration is unavailable")
 
 
+def generated_image_type(data: bytes) -> str:
+    try:
+        with Image.open(BytesIO(data), formats=IMAGE_FORMATS) as image:
+            if max(image.size) > 2048 or getattr(image, "is_animated", False):
+                raise GeneratedImageDecodeError("Unexpected generated image dimensions or frames")
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise GeneratedImageDecodeError("Generated image could not be decoded") from None
+    media_type = verify_and_detect_image(data)
+    if media_type is None:
+        raise GeneratedImageDecodeError("Generated image could not be decoded")
+    return media_type
+
+
 def pin_generated_illustrations(images: list[bytes]) -> list[dict]:
     """Validate generated files and bind their bytes with the existing private media store."""
-    verified = []
-    for data in images:
-        try:
-            with Image.open(BytesIO(data), formats=IMAGE_FORMATS) as image:
-                if max(image.size) > 2048 or getattr(image, "is_animated", False):
-                    raise GeneratedImageDecodeError("Unexpected generated image dimensions or frames")
-        except (OSError, ValueError, Image.DecompressionBombError):
-            raise GeneratedImageDecodeError("Generated image could not be decoded") from None
-        media_type = verify_and_detect_image(data)
-        if media_type is None:
-            raise GeneratedImageDecodeError("Generated image could not be decoded")
-        verified.append((data, media_type))
+    verified = [(data, generated_image_type(data)) for data in images]
     store = _pin_store_root()
     result = []
     try:

@@ -34,6 +34,10 @@ export function listAdminStoryVersions({ page = 1, pageSize = 50, ...filters } =
   return readAdmin('story-versions', { page, pageSize, ...filters })
 }
 
+export function probeIllustration() {
+  return apiRequest('/admin/illustration-probe', { method: 'POST', body: { confirmCharge: true } })
+}
+
 export async function createAdminStory(payload) {
   return writeAdmin('/admin/storybooks', 'POST', payload)
 }

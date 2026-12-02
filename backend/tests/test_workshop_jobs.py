@@ -155,6 +155,56 @@ def submit(first, key, *, illustrations=False, expected_status=202):
     return response.json()["data"]["jobId"]
 
 
+@pytest.mark.parametrize("valid", [True, False])
+def test_missing_selected_role_keeps_pages_and_gets_one_additive_repair(manual_worker, cont_env, monkeypatch, valid):
+    from app.api.v1 import story_generations as stories
+    from app.schemas.agent import ModelGenerateResult
+    from app.services import story_media, workshop_jobs as jobs
+
+    parent, _, path, _ = cont_env
+    pages = ["小兔提起篮子。", "小熊听到水声。", "小兔走过木桥。", "小熊找到蓝布。"]
+    scenes = ["小兔在门边伸爪", "桥头小熊侧耳", "桥上小兔提灯", "石头边小熊挥爪"]
+    book = {"title": "蓝篮子", "pages": pages, "imageCharacters": {"小兔": "白兔", "小熊": "棕熊"},
+            "imageCast": [["小兔"], ["小熊"], ["小兔"], ["小熊"]], "imageScenes": scenes}
+    calls = []
+    async def text(req):
+        calls.append(req.user_input)
+        if len(calls) == 1:
+            return ModelGenerateResult(success=True, text=json.dumps(book))
+        assert json.loads(req.context_text)["missingRoles"] == ["小狐狸"]
+        data = {"actions": {"小狐狸": "递来装蓝布的篮子" if valid else "在场"}, "newProfiles": {"小狐狸": "狐狸穿红衫"},
+                "imageScene": "小熊与小狐狸在桥边蓝篮子的两侧伸手", "imageCast": ["小熊", "小狐狸"]}
+        return ModelGenerateResult(success=True, text=json.dumps(data))
+
+    drawings = []
+    async def draw(_settings, descriptions, **kwargs):
+        drawings.extend(descriptions)
+        png = BytesIO()
+        Image.new("RGB", (4, 4), "blue").save(png, format="PNG")
+        return story_media.pin_generated_illustrations([png.getvalue()])
+
+    monkeypatch.setattr(stories, "image_generation_settings", lambda: object())
+    monkeypatch.setattr(parent.app.state.model_adapter, "generate", text)
+    monkeypatch.setattr(stories, "generate_story_illustrations", draw)
+    body = {"ageBand": "AGE_4_5", "topic": "友谊", "characters": ["小兔", "小熊", "小狐狸"], "scene": "森林",
+            "branching": False, "illustrationMode": "AI", "clientRequestId": "missing-role"}
+    response = parent.post("/api/v1/story-generation-jobs", json=body, headers={"X-CSRF-Token": parent.cookies["zhiya_csrf"]})
+    assert response.status_code == 202
+    job = response.json()["data"]["jobId"]
+    while asyncio.run(jobs.run_one(app)):
+        pass
+    receipt = parent.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
+    with closing(sqlite3.connect(path)) as db:
+        trace = json.loads(db.execute("SELECT page_results_json FROM workshop_generation_jobs WHERE id=?", (job,)).fetchone()[0])
+    assert len(calls) == 2 and trace[-1]["repairAttempts"] == 1
+    assert drawings[:3] == scenes[:3] and len(drawings) == (4 if valid else 3)
+    assert [p["text"] for p in receipt["result"]["pages"]] == pages[:3] + [
+        pages[-1] + "小狐狸递来装蓝布的篮子。" if valid else pages[-1]]
+    assert receipt["result"]["illustration"]["status"] == ("AI_GENERATED" if valid else "INCOMPLETE")
+    if not valid:
+        assert not receipt["pages"][-1]["retryable"] and not trace[-1]["providerDispatched"]
+
+
 def test_partial_images_and_late_worker_never_repeat_charge(manual_worker, cont_env, monkeypatch):
     from app.api.v1 import story_generations as stories
     from app.services import workshop_jobs as jobs

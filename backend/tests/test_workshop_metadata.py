@@ -5,6 +5,15 @@ import pytest
 
 from app.api.v1.story_generations import StoryCore
 from app.services.workshop_metadata import validate_draft_metadata
+from app.services.workshop_jobs import metadata_reason
+
+
+@pytest.mark.parametrize(("issue", "reason"), [
+    ("SCENE_TOO_LONG", "ILLUSTRATION_METADATA_INVALID"), ("SCENE_EMPTY", "ILLUSTRATION_SCENE_MISSING"),
+    ("SCENE_CAST_MISMATCH", "ILLUSTRATION_CAST_MISMATCH"), ("DUPLICATE_CHARACTER", "ILLUSTRATION_CAST_MISMATCH"),
+])
+def test_legacy_metadata_reason_keeps_the_fault_dimension(issue, reason):
+    assert metadata_reason(issue) == reason
 
 
 @pytest.mark.parametrize(("field", "value", "issues"), [

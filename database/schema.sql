@@ -281,6 +281,11 @@ CREATE TABLE IF NOT EXISTS admin_write_receipts (
     PRIMARY KEY (admin_id, request_key)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS illustration_probe (
+    id INTEGER PRIMARY KEY CHECK (id=1), config_hash TEXT NOT NULL, started_at INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('CONFIGURED','AVAILABLE','UNAVAILABLE'))
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS admin_audit_events (
     id INTEGER PRIMARY KEY,
     admin_id INTEGER NOT NULL,

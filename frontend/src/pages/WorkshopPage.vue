@@ -95,6 +95,8 @@ const illustrationHint = computed(() => {
   if (fields.value.illustrationMode === 'NONE') return '只生成新页正文。'
   if (illustrationCapability.value === 'CHECKING') return '正在检查 AI 插画服务状态。'
   if (illustrationCapability.value === 'NOT_CONFIGURED') return 'AI 插画服务尚未配置。可保存正文，插画页将留空。'
+  if (illustrationCapability.value === 'CONFIGURED') return 'AI 插画服务已配置，尚无近期探测结果。'
+  if (illustrationCapability.value === 'UNAVAILABLE') return '最近一次 AI 插画服务探测失败。'
   if (illustrationCapability.value !== 'AVAILABLE') return '暂时无法确认 AI 插画服务状态。'
   return '选择本次怎样配图。'
 })

@@ -38,15 +38,18 @@ def test_health_checks_database_readiness(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("configured", [False, True])
-def test_illustration_capability_reports_configuration_only(monkeypatch, configured):
-    monkeypatch.setattr("app.api.v1.health.is_ready", lambda: True)
+def test_illustration_capability_reports_configuration_only(monkeypatch, tmp_path, configured):
+    path = tmp_path / "health.sqlite3"
+    monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(SCHEMA.read_text(encoding="utf-8"))
     monkeypatch.setenv("IMAGE_MODEL", "qwen-image-2.1-turbo")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "isolated-test-key" if configured else "")
     monkeypatch.setenv("IMAGE_API_URL", "")
     monkeypatch.setenv("TTS_API_URL", "https://workspace.cn-beijing.maas.aliyuncs.com/voice")
     response = client.get("/api/v1/health?includeIllustration=true")
     assert response.status_code == 200
-    expected = {"status": "AVAILABLE", "model": "qwen-image-2.1-turbo"} if configured else {"status": "NOT_CONFIGURED"}
+    expected = {"status": "CONFIGURED", "model": "qwen-image-2.1-turbo"} if configured else {"status": "NOT_CONFIGURED"}
     assert response.json()["data"] == {"status": "ok", "illustration": expected}
     assert response.headers["Cache-Control"] == "no-store"
     assert "isolated-test-key" not in response.text and "maas.aliyuncs.com" not in response.text
@@ -67,7 +70,7 @@ def test_voice_routes_fail_closed_without_business_authentication():
         "/api/v1/admin/consents", "/api/v1/admin/consents/{profile_id}",
         "/api/v1/admin/agents", "/api/v1/admin/agents/usage", "/api/v1/admin/system/health", "/api/v1/admin/audit-events",
         "/api/v1/admin/diagnostics", "/api/v1/admin/operations/metrics", "/api/v1/admin/system/receipts",
-        "/api/v1/admin/workshop-diagnostics",
+        "/api/v1/admin/workshop-diagnostics", "/api/v1/admin/illustration-probe",
         "/api/v1/story-versions/{version_id}/approvals", "/api/v1/recommendations",
         "/api/v1/story-generations", "/api/v1/story-generations/{version_id}",
         "/api/v1/story-generation-jobs", "/api/v1/story-generation-jobs/{job_id}",

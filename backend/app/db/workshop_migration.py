@@ -33,6 +33,10 @@ RETRY_INDEX = """CREATE INDEX IF NOT EXISTS idx_workshop_jobs_retry ON workshop_
 
 
 def migrate_workshop_jobs(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS illustration_probe (
+        id INTEGER PRIMARY KEY CHECK (id=1), config_hash TEXT NOT NULL, started_at INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('CONFIGURED','AVAILABLE','UNAVAILABLE'))
+    ) STRICT""")
     db.execute(TABLE)
     columns = {row[1] for row in db.execute("PRAGMA table_info(workshop_generation_jobs)")}
     for name, definition in (
