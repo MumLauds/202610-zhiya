@@ -20,7 +20,7 @@ typedef struct {
     device_status_t failure;
     device_stream_cb stream;
     device_stream_headers_cb stream_headers;
-    bool seen_transfer_encoding, seen_content_encoding;
+    bool seen_transfer_encoding, seen_content_encoding, contract, no_store, nosniff;
     void *stream_context;
 } device_http_t;
 

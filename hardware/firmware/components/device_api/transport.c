@@ -118,6 +118,49 @@ static bool lan_ipv4(const char *address)
     return (v >> 24) == 10 || (v >> 20) == 0xac1 || (v >> 16) == 0xc0a8;
 }
 
+static bool b64url_segment(const char *text, size_t min, size_t max)
+{
+    if (!text) { return false; }
+    size_t n = 0;
+    for (; n <= max && text[n]; ++n) {
+        const unsigned char c = text[n];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            return false;
+        }
+    }
+    return n >= min && n <= max;
+}
+
+static bool contract_allowed(const device_request_t *r, const device_url_t *url)
+{
+    const char *const media = "/api/v1/devices/me/media/";
+    if (!url->tls || !lan_ipv4(url->host) || !r->demo_ca || r->mock_scenario ||
+        r->deadline_ms <= 0 || r->timeout_ms > 3000 ||
+        (r->method == DEVICE_GET && r->body_size)) {
+        return false;
+    }
+    if (!strcmp(url->path, "/api/v1/devices/pairings/claim")) {
+        return r->method == DEVICE_POST && r->kind == DEVICE_JSON_RESPONSE && !r->bearer;
+    }
+    if (!b64url_segment(r->bearer, 43, 43) || !strchr("AEIMQUYcgkosw048", r->bearer[42])) {
+        return false;
+    }
+    if (r->kind == DEVICE_JSON_RESPONSE) {
+        return (r->method == DEVICE_GET && !strcmp(url->path, "/api/v1/devices/me/assignment")) ||
+               (r->method == DEVICE_POST && !strcmp(url->path, "/api/v1/devices/me/events"));
+    }
+    return r->method == DEVICE_GET && r->stream_headers && r->stream_limit <= 64 * 1024 &&
+           !strncmp(url->path, media, strlen(media)) &&
+           b64url_segment(url->path + strlen(media), 1, DEVICE_REF_MAX);
+}
+
+static void wipe(void *data, size_t size)
+{
+    volatile unsigned char *bytes = data;
+    while (size--) { *bytes++ = 0; }
+}
+
 static void tls_error(esp_tls_t *tls, device_result_t *result)
 {
     esp_tls_error_handle_t handle;
@@ -212,7 +255,10 @@ static device_status_t exchange(esp_tls_t *tls, const device_url_t *url, const d
                                  const timing_t *timing, device_http_t *http)
 {
     char headers[768];
-    char content[96] = "", scenario[80] = "";
+    char content[96] = "", scenario[80] = "", auth[72] = "";
+    if (request->bearer) {
+        snprintf(auth, sizeof(auth), "Authorization: Bearer %s\r\n", request->bearer);
+    }
     if (request->method == DEVICE_POST) {
         snprintf(content, sizeof(content), "Content-Type: application/json\r\nContent-Length: %u\r\n",
                  (unsigned)request->body_size);
@@ -221,11 +267,13 @@ static device_status_t exchange(esp_tls_t *tls, const device_url_t *url, const d
         snprintf(scenario, sizeof(scenario), "X-Mock-Error: %s\r\n", request->mock_scenario);
     }
     const int bytes = snprintf(headers, sizeof(headers),
-        "%s %s HTTP/1.1\r\nHost: %s:%u\r\nConnection: close\r\nAccept: %s\r\n%s%s\r\n",
+        "%s %s HTTP/1.1\r\nHost: %s:%u\r\nConnection: close\r\nAccept: %s\r\n%s%s%s\r\n",
         request->method == DEVICE_POST ? "POST" : "GET", url->path, url->host, url->port,
-        http->stream_mode ? "*/*" : "application/json", content, scenario);
-    if (bytes < 0 || (size_t)bytes >= sizeof(headers)) { return DEVICE_LIMIT; }
-    device_status_t status = send_bytes(tls, url, timing, headers, (size_t)bytes, http->result);
+        http->stream_mode ? "*/*" : "application/json", content, scenario, auth);
+    if (request->bearer) { wipe(auth, sizeof(auth)); }
+    device_status_t status = bytes < 0 || (size_t)bytes >= sizeof(headers) ? DEVICE_LIMIT :
+                             send_bytes(tls, url, timing, headers, (size_t)bytes, http->result);
+    if (request->bearer) { wipe(headers, sizeof(headers)); }
     if (status == DEVICE_OK && request->method == DEVICE_POST) {
         status = send_bytes(tls, url, timing, request->body, request->body_size, http->result);
     }
@@ -244,10 +292,12 @@ static device_status_t exchange(esp_tls_t *tls, const device_url_t *url, const d
             status = DEVICE_READ;
         }
     }
+    if (request->mode == DEVICE_ISOLATED_HTTPS) { wipe(block, sizeof(block)); }
     if (status == DEVICE_OK) { status = check(timing); }
     if (status != DEVICE_OK) { return status; }
     const device_status_t parsed = device_http_result(http);
     status = check(timing);
+    if (status != DEVICE_OK) { http->result->contract_complete = false; }
     return status == DEVICE_OK ? parsed : status;
 }
 
@@ -262,7 +312,7 @@ device_result_t device_request(const device_request_t *request, char *buffer, si
 {
     device_result_t result = {.status = DEVICE_INVALID};
     device_url_t url;
-    if (!request || (unsigned)request->mode > DEVICE_FORMAL_HTTPS ||
+    if (!request || (unsigned)request->mode > DEVICE_ISOLATED_HTTPS ||
         (unsigned)request->method > DEVICE_POST || (unsigned)request->kind > DEVICE_STREAM_RESPONSE ||
         !device_url(request->url, request->mode, &url) ||
         request->timeout_ms == 0 || request->timeout_ms > REQUEST_MAX_MS ||
@@ -273,6 +323,11 @@ device_result_t device_request(const device_request_t *request, char *buffer, si
                                            request->body_size > DEVICE_WRITE_MAX)) ||
         (request->mock_scenario && !device_header_token(request->mock_scenario, 48)) ||
         ((request->demo_ca != NULL) != (request->demo_ca_size != 0))) {
+        return result;
+    }
+    if (request->mode == DEVICE_ISOLATED_HTTPS) {
+        if (!contract_allowed(request, &url)) { return result; }
+    } else if (request->bearer || request->deadline_ms) {
         return result;
     }
     if (request->mode == DEVICE_FORMAL_HTTPS &&
@@ -286,7 +341,10 @@ device_result_t device_request(const device_request_t *request, char *buffer, si
         return result;
     }
     const int64_t start = now_ms();
-    const timing_t timing = {.deadline = start + request->timeout_ms, .cancel = cancel, .context = context};
+    const int64_t relative = start + request->timeout_ms;
+    const timing_t timing = {.deadline = request->deadline_ms && request->deadline_ms < relative ?
+                                         request->deadline_ms : relative,
+                             .cancel = cancel, .context = context};
     for (unsigned attempt = 1;; ++attempt) {
         result = (device_result_t){.attempts = attempt, .status = check(&timing)};
         dns_answer_t dns = {0};

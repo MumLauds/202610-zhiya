@@ -6,6 +6,9 @@
 #include "reader_ui.h"
 #ifdef ZHIYA_COMBINED_MODE
 #include "h08_diagnostics.h"
+#ifdef ZHIYA_H11_ONLINE
+#include "h11_online.h"
+#endif
 #ifdef ZHIYA_PRODUCT_UI
 #include "demo_audio.h"
 #endif
@@ -35,6 +38,11 @@ void app_main(void)
 #ifdef ZHIYA_PRODUCT_UI
     if (!demo_audio_start()) {
         ESP_LOGW("zhiya_boot", "Product audio owner unavailable");
+    }
+#endif
+#ifdef ZHIYA_H11_ONLINE
+    if (!h11_online_start()) {
+        ESP_LOGW("zhiya_boot", "H11 isolated mode unavailable");
     }
 #endif
     h08_diagnostics_run();

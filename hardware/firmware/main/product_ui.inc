@@ -7,6 +7,26 @@ static uint32_t product_context;
 static bool status_dirty, voice_submit_failed;
 static scene_t settings_from;
 static const char product_retry[] = "请重试";
+#ifdef ZHIYA_H11_ONLINE
+static h11_online_view_t online_display;
+static lv_obj_t *online_next;
+
+static bool online_display_changed(void)
+{
+    h11_online_view_t current;
+    h11_online_view(&current);
+    const bool changed = current.state != online_display.state ||
+                         current.visible != online_display.visible ||
+                         current.generation != online_display.generation ||
+                         current.revision != online_display.revision;
+    if (!changed && online_next && current.writable != online_display.writable) {
+        lv_obj_set_state(online_next, LV_STATE_DISABLED, !current.writable);
+        online_display.writable = current.writable;
+    }
+    h11_wipe(&current, sizeof(current));
+    return changed;
+}
+#endif
 
 static void status_bar(const char *title)
 {
@@ -194,8 +214,55 @@ static void product_shelf(void)
     }
 }
 
+#ifdef ZHIYA_H11_ONLINE
+static void product_online(void)
+{
+    status_bar("在线阅读");
+    lv_obj_t *content = card(24, 123, 752, 268, PAPER);
+    if (online_display.visible) {
+        lv_obj_t *page = product_label(screen, "", 24, 77, 752, 38, FOREST, NULL);
+        lv_label_set_text_fmt(page, "第 %" PRIu64 " 页", online_display.page);
+        product_label(screen, "图片不可用", 550, 77, 226, 38, 0x61685C, NULL);
+        if (content) {
+            lv_obj_add_flag(content, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scroll_dir(content, LV_DIR_VER);
+            lv_obj_t *text = product_label(content, "", 20, 15, 702, LV_SIZE_CONTENT, INK, &h06_reader_font);
+            if (text) {
+                lv_label_set_long_mode(text, LV_LABEL_LONG_WRAP);
+                lv_label_set_text_static(text, online_display.text);
+            }
+        }
+        online_next = button("下一页", 600, 410, 176, NEXT_ONLINE, online_display.writable, true);
+    } else if (online_display.state == H11_WAIT_PARENT || online_display.state == H11_CLAIMING) {
+        product_label(screen, "家长绑定", 24, 77, 752, 38, FOREST, NULL);
+        product_label(screen, online_display.public_pair, 48, 155, 704, 115, INK, NULL);
+        product_label(screen, online_display.state == H11_CLAIMING ? "网络连接中" : "请家长通过串口输入配对码",
+                      48, 290, 704, 52, FOREST, NULL);
+    } else {
+        const bool retry = online_display.state == H11_REVOKED || online_display.state == H11_EXPIRED ||
+                           online_display.state == H11_UNPAIRED;
+        const char *message = "网络连接中";
+        switch (online_display.state) {
+        case H11_UNPAIRED: message = "请家长连接 Wi-Fi 或重试绑定"; break;
+        case H11_AUTHORIZED: message = "已绑定"; break;
+        case H11_EXPIRED: message = "请重试绑定"; break;
+        case H11_REVOKED: message = "绑定已结束"; break;
+        default: break;
+        }
+        product_label(screen, message, 48, 180, 704, 52, FOREST, NULL);
+        if (retry) {
+            button("重试", 600, 410, 176, REPAIR_ONLINE, true, false);
+        }
+    }
+    button("返回首页", 24, 410, 170, BACK, true, false);
+}
+#endif
+
 static void product_draw(void)
 {
+#ifdef ZHIYA_H11_ONLINE
+    online_next = NULL;
+#endif
     product_network_label = product_volume_label = NULL;
     product_quieter = product_louder = NULL;
     voice_layer = voice_status = voice_record = voice_replay = voice_record_label = NULL;
@@ -242,6 +309,9 @@ static void product_draw(void)
         product_network_label = product_label(screen, "", 514, 319, 244, 38, 0x61685C, NULL);
         button("我的绘本", 24, 410, 166, OPEN_SHELF, true, false);
         button("设备状态", 204, 410, 166, OPEN_SETTINGS, true, false);
+#ifdef ZHIYA_H11_ONLINE
+        button("在线阅读", 382, 410, 142, OPEN_ONLINE, h11_online_available(), false);
+#endif
         button(page ? "继续阅读" : "开始阅读", 536, 410, 240, RESUME, book != NULL, true);
         break;
     }
@@ -331,6 +401,11 @@ static void product_draw(void)
                       166, 223, 444, 104, 0x61685C, NULL);
         button("返回", 128, 410, 150, BACK, true, false);
         break;
+#ifdef ZHIYA_H11_ONLINE
+    case ONLINE:
+        product_online();
+        break;
+#endif
     }
     product_poll();
 }

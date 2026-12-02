@@ -41,6 +41,17 @@ class ModeTest(unittest.TestCase):
                      "-DZHIYA_PRODUCT_UI=ON", "-DZHIYA_H12_MOCK_MEDIA=ON",
                      "-DZHIYA_H08_DEMO_CA=test.pem", "-DZHIYA_CONFIGURED_H12_MOCK_MEDIA=OFF")
 
+    def test_h11_requires_explicit_isolated_configuration(self):
+        option = ("-DZHIYA_H11_ONLINE=ON",)
+        product = ("-DZHIYA_MODE=DEMO_COMBINED", "-DZHIYA_PRODUCT_UI=ON", "-DZHIYA_H08_DEMO_CA=test.pem")
+        self.rejects("H11 requires product UI and a public test CA", *option)
+        self.rejects("H11 requires product UI and a public test CA",
+                     *option, *product, "-DZHIYA_H12_MOCK_MEDIA=ON")
+        for url in ("http://192.168.1.2", "https://203.0.113.2", "https://192.168.1.2/extra"):
+            with self.subTest(url=url):
+                self.rejects("H11 requires a fixed private IPv4 HTTPS origin",
+                             *option, *product, f"-DZHIYA_H11_LAB_ORIGIN={url}")
+
     def test_unknown_mode(self):
         self.rejects("Unknown ZHIYA_MODE", "-DZHIYA_MODE=H99")
 

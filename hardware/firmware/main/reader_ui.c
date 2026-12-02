@@ -4,6 +4,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifdef ZHIYA_H11_ONLINE
+#include <string.h>
+#include "h11_online.h"
+#endif
 #include "esp_log.h"
 #include "reader_core.h"
 #include "reader_media.h"
@@ -29,12 +33,18 @@ typedef enum {
 #ifdef ZHIYA_PRODUCT_UI
     SETTINGS, BINDING,
 #endif
+#ifdef ZHIYA_H11_ONLINE
+    ONLINE,
+#endif
 } scene_t;
 typedef enum { NO_ACTION, ENTER, OPEN_SHELF, BACK, FIRST_BOOK, SECOND_BOOK, SHELF_PREV, SHELF_NEXT,
                START, READ_AGAIN, PREVIOUS, NEXT, TEXT_PREV, TEXT_NEXT, ASK_FINISH, KEEP_READING, FINISH,
 #ifdef ZHIYA_PRODUCT_UI
                OPEN_SETTINGS, OPEN_BINDING, RESUME, COMPLETE, OPEN_VOICE, CLOSE_VOICE,
                RECORD_TOGGLE, REPLAY, QUIETER, LOUDER,
+#endif
+#ifdef ZHIYA_H11_ONLINE
+               OPEN_ONLINE, NEXT_ONLINE, REPAIR_ONLINE,
 #endif
 } action_t;
 enum {
@@ -328,6 +338,12 @@ static void render(void)
     product_media_clear(); /* Invalidate in-flight results before detaching the previous scene. */
 #endif
     lv_obj_clean(screen);
+#ifdef ZHIYA_H11_ONLINE
+    h11_wipe(&online_display, sizeof(online_display));
+    if (scene == ONLINE) {
+        h11_online_view(&online_display);
+    }
+#endif
     body.label = body.prev = body.next = NULL;
     body.count = 0;
     for (unsigned slot = 0; slot < READER_MEDIA_SLOTS; ++slot) {
@@ -470,6 +486,12 @@ static void handle(action_t action)
     case OPEN_SHELF: if (scene == HOME) { scene = SHELF; break; } return;
     case BACK:
 #ifdef ZHIYA_PRODUCT_UI
+#ifdef ZHIYA_H11_ONLINE
+        if (scene == ONLINE) {
+            h11_online_leave();
+            scene = HOME;
+        } else
+#endif
         if (scene == SETTINGS) {
             scene = settings_from;
         } else if (scene == BINDING) {
@@ -488,6 +510,20 @@ static void handle(action_t action)
             return;
         }
         break;
+#ifdef ZHIYA_H11_ONLINE
+    case OPEN_ONLINE:
+        if (scene != HOME || !h11_online_available()) { return; }
+        h11_online_enter();
+        scene = ONLINE;
+        break;
+    case NEXT_ONLINE:
+        if (scene == ONLINE) { h11_online_next(online_display.generation, online_display.revision); }
+        return;
+    case REPAIR_ONLINE:
+        if (scene != ONLINE || online_display.visible) { return; }
+        h11_online_enter();
+        break;
+#endif
     case FIRST_BOOK:
     case SECOND_BOOK: {
         const size_t index = shelf_page * 2 + (action == SECOND_BOOK);
@@ -698,6 +734,11 @@ static void tick(lv_timer_t *timer)
     if (action) {
         handle(action);
     }
+#ifdef ZHIYA_H11_ONLINE
+    if (scene == ONLINE && online_display_changed()) {
+        render();
+    }
+#endif
     reader_media_result_t result;
     if (reader_media_receive(&result)) {
         accept_media(&result);

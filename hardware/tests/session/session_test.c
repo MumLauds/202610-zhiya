@@ -197,6 +197,21 @@ static void dto_boundary(void)
     assert(!h11_decode_assignment(wire, strlen(wire), &a));
 }
 
+static void claim_wire(void)
+{
+    h11_claim_reply_t claim;
+    char valid[] = "{\"data\":{\"deviceId\":\"" DEVICE "\",\"accessToken\":\"" TOKEN
+                   "\",\"expiresAt\":\"" EXPIRES "\"},\"requestId\":\"demo\"}";
+    assert(h11_decode_claim(valid, sizeof(valid) - 1, &claim));
+    assert(!strcmp(claim.device_id, DEVICE) && !strcmp(claim.access_token, TOKEN) &&
+           claim.expires_utc_ms == UTC + 900000);
+    assert(zeroed(valid, sizeof(valid)));
+    char invalid[] = "{\"data\":{\"deviceId\":\"" DEVICE "\",\"accessToken\":\"" TOKEN
+                     "\",\"expiresAt\":\"" EXPIRES "\",\"extra\":1},\"requestId\":\"demo\"}";
+    assert(!h11_decode_claim(invalid, sizeof(invalid) - 1, &claim));
+    assert(zeroed(invalid, sizeof(invalid)) && zeroed(&claim, sizeof(claim)));
+}
+
 static h11_response_t error(unsigned status, const char *code, bool retry, const char *header)
 {
     static char body[256];
@@ -602,6 +617,7 @@ int main(void)
     const struct { const char *name; void (*run)(void); } tests[] = {
         {"pairing, commitment, zeroization and stale claim", pairing},
         {"strict assignment wire and limits", dto_boundary},
+        {"exact claim wire and transient zeroization", claim_wire},
         {"HTTP status and error wire", status_codes},
         {"Web revision, stale/conflicting replies, pinned session/version", sync_and_scope},
         {"independent cutoff, expiry and no late renewal", deadlines},

@@ -15,6 +15,7 @@ static dns_mode_t dns_mode;
 static io_mode_t io_mode;
 static const char *expected_host;
 static const unsigned char *expected_ca;
+static const char *expected_auth;
 static char wire[512];
 static char body[DEVICE_BODY_MAX + 1];
 
@@ -118,6 +119,13 @@ int esp_tls_conn_destroy(esp_tls_t *tls) { ++socket_closes; free(tls); return 0;
 ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *bytes, size_t size)
 {
     assert(tls && bytes && size);
+    if (!writes && expected_auth) {
+        char request[512];
+        assert(size < sizeof(request));
+        memcpy(request, bytes, size);
+        request[size] = 0;
+        assert(strstr(request, expected_auth) && !strstr(request, "Cookie:"));
+    }
     ++writes;
     return (ssize_t)size;
 }
@@ -160,6 +168,7 @@ static void reset(void)
     io_mode = IO_OK;
     expected_host = "mock.test";
     expected_ca = NULL;
+    expected_auth = NULL;
     response(200, "{\"data\":{},\"requestId\":\"transport\"}");
 }
 
@@ -329,12 +338,81 @@ static void streamed_response(void)
     puts("PASS streamed request owns callback lifecycle, cancellation and zero retries");
 }
 
+static void isolated_contract(void)
+{
+    reset();
+    const unsigned char pem[] = "fixture CA";
+    const char synthetic_bearer[] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    device_request_t request = {
+        .url = "https://192.168.2.5/api/v1/devices/me/assignment",
+        .mode = DEVICE_ISOLATED_HTTPS, .method = DEVICE_GET, .kind = DEVICE_JSON_RESPONSE,
+        .bearer = synthetic_bearer, .demo_ca = pem, .demo_ca_size = sizeof(pem),
+        .timeout_ms = 3000, .deadline_ms = 2999,
+    };
+    expected_host = "192.168.2.5";
+    expected_ca = pem;
+    expected_auth = "Authorization: Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\r\n";
+    /* Backend bearer/error bodies are handed to H11's endpoint-specific parser. */
+    strcpy(wire, "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n"
+                 "Cache-Control: private, no-store\r\nRetry-After: 429496729600\r\n"
+                 "Content-Length: 2\r\n\r\n{}");
+    device_result_t result = perform(&request);
+    assert(result.contract_complete && result.http_status == 429 && result.has_retry_after &&
+           result.retry_after_seconds == UINT32_MAX && result.attempts == 1);
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}");
+    assert(!perform(&request).contract_complete);
+    strcpy(wire, "HTTP/1.1 302 Redirect\r\nContent-Type: application/json\r\n"
+                 "Cache-Control: private, no-store\r\nContent-Length: 2\r\n\r\n{}");
+    assert(!perform(&request).contract_complete);
+    strcpy(wire, "HTTP/1.1 429 Failed\r\nContent-Type: application/json\r\n"
+                 "Cache-Control: private, no-store\r\nRetry-After: 4.5\r\nContent-Length: 2\r\n\r\n{}");
+    assert(!perform(&request).contract_complete);
+    request.url = "https://192.168.2.5/api/v1/devices/me/assignment?unexpected=1";
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.url = "http://192.168.2.5/api/v1/devices/me/assignment";
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.url = "https://203.0.113.1/api/v1/devices/me/assignment";
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.url = "https://192.168.2.5/api/v1/devices/pairings/claim";
+    request.method = DEVICE_POST;
+    request.body = "{}";
+    request.body_size = 2;
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.bearer = NULL;
+    clock_ms = 1;
+    request.deadline_ms = clock_ms;
+    result = perform(&request);
+    assert(result.status == DEVICE_TIMEOUT && !result.contract_complete && plain_opens == 0);
+    request = (device_request_t){
+        .url = "https://192.168.2.5/api/v1/devices/me/media/visit_1",
+        .mode = DEVICE_ISOLATED_HTTPS, .method = DEVICE_GET, .kind = DEVICE_STREAM_RESPONSE,
+        .bearer = synthetic_bearer, .demo_ca = pem, .demo_ca_size = sizeof(pem),
+        .stream = accept_bytes, .stream_headers = accept_image, .stream_limit = 65536,
+        .timeout_ms = 3000, .deadline_ms = 2999,
+    };
+    stream_header_calls = stream_body_calls = 0;
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
+                 "Cache-Control: private, no-store\r\nContent-Length: 3\r\n\r\nabc");
+    assert(perform(&request).status == DEVICE_HTTP_PROTOCOL && !stream_header_calls && !stream_body_calls);
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
+                 "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\n"
+                 "Content-Length: 3\r\n\r\nabc");
+    assert(perform(&request).status == DEVICE_OK && stream_body_calls == 1);
+    request.url = "https://192.168.2.5/api/v1/devices/me/media/https%3a";
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.url = "https://192.168.2.5/api/v1/devices/me/media/visit_1";
+    request.stream_limit = 65537;
+    assert(perform(&request).status == DEVICE_INVALID);
+    puts("PASS H11 isolated allowlist, TLS, bearer scope, HTTP headers and deadline");
+}
+
 int main(void)
 {
     timeout_and_resolve();
     tls_and_deadline();
     disconnect_reconnect_and_retries();
     streamed_response();
+    isolated_contract();
     vQueueDelete(dns_requests);
     vQueueDelete(dns_answers);
     return 0;

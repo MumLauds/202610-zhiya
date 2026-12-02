@@ -96,14 +96,18 @@ static int fail(device_http_t *http, device_status_t status)
     return -1;
 }
 
-static void read_retry_after(device_result_t *result, const char *value, size_t size)
+static void read_retry_after(device_result_t *result, const char *value, size_t size, bool contract)
 {
     uint32_t seconds = 0;
     for (size_t i = 0; i < size; ++i) {
         if (value[i] < '0' || value[i] > '9') { return; }
         const unsigned digit = (unsigned)(value[i] - '0');
-        if (seconds > (UINT32_MAX - digit) / 10) { return; }
-        seconds = seconds * 10 + digit;
+        if (seconds > (UINT32_MAX - digit) / 10) {
+            if (!contract) { return; }
+            seconds = UINT32_MAX;
+        } else {
+            seconds = seconds * 10 + digit;
+        }
     }
     if (size) {
         result->has_retry_after = true;
@@ -135,7 +139,18 @@ static int save_header(device_http_t *http)
     } else if (http->stream_headers && strcmp(http->field, "transfer-encoding") == 0) {
         /* The opt-in media gate requires unambiguous fixed-length framing. */
         http->seen_transfer_encoding = true;
-    } else if (http->stream_headers && strcmp(http->field, "content-encoding") == 0) {
+    } else if (http->contract && strcmp(http->field, "cache-control") == 0) {
+        if (http->no_store || size != sizeof("private, no-store") - 1 ||
+            !same_ascii(value, "private, no-store", size)) {
+            return fail(http, DEVICE_HTTP_PROTOCOL);
+        }
+        http->no_store = true;
+    } else if (http->contract && http->stream_mode && strcmp(http->field, "x-content-type-options") == 0) {
+        if (http->nosniff || size != sizeof("nosniff") - 1 || !same_ascii(value, "nosniff", size)) {
+            return fail(http, DEVICE_HTTP_PROTOCOL);
+        }
+        http->nosniff = true;
+    } else if ((http->stream_headers || http->contract) && strcmp(http->field, "content-encoding") == 0) {
         if (http->seen_content_encoding || size != sizeof("identity") - 1 ||
             !same_ascii(value, "identity", size)) {
             return fail(http, DEVICE_HTTP_PROTOCOL);
@@ -154,7 +169,10 @@ static int save_header(device_http_t *http)
             return fail(http, DEVICE_HTTP_PROTOCOL);
         }
         http->seen_retry_after = true;
-        read_retry_after(http->result, value, size);
+        read_retry_after(http->result, value, size, http->contract);
+        if (http->contract && (!http->result->has_retry_after || *value < '1' || *value > '9')) {
+            return fail(http, DEVICE_HTTP_PROTOCOL);
+        }
     }
     http->field_size = http->value_size = 0;
     http->writing_value = false;
@@ -214,7 +232,11 @@ static int headers_cb(http_parser *parser)
     if (save_header(http)) {
         return -1;
     }
-    if (parser->status_code < 200 || parser->upgrade) {
+    if (parser->status_code < 200 || parser->upgrade ||
+        (http->contract && (!http->no_store || (parser->status_code >= 300 && parser->status_code < 400) ||
+                            (http->stream_mode && parser->status_code == 200 && (!http->nosniff ||
+                             strlen(http->result->content_type) != sizeof("image/jpeg") - 1 ||
+                             !same_ascii(http->result->content_type, "image/jpeg", sizeof("image/jpeg") - 1)))))) {
         return fail(http, DEVICE_HTTP_PROTOCOL);
     }
     if (parser->nread > HEADER_BYTES_MAX) {
@@ -277,6 +299,7 @@ void device_http_init(device_http_t *http, device_result_t *result, char *body, 
                       const device_request_t *request)
 {
     *http = (device_http_t){.result = result, .body = body, .limit = capacity,
+                            .contract = request->mode == DEVICE_ISOLATED_HTTPS,
                             .stream_mode = request->kind == DEVICE_STREAM_RESPONSE,
                             .stream = request->stream, .stream_context = request->stream_context,
                             .stream_headers = request->kind == DEVICE_STREAM_RESPONSE ? request->stream_headers : NULL};
@@ -316,7 +339,13 @@ device_status_t device_http_result(device_http_t *http)
     }
     http->body[http->result->body_size] = 0;
     if (!json_type(http->result->content_type)) {
-        return success ? DEVICE_CONTENT_TYPE : DEVICE_HTTP_STATUS;
+        return http->contract || success ? DEVICE_CONTENT_TYPE : DEVICE_HTTP_STATUS;
+    }
+    /* The isolated caller validates the exact DTO. In particular a claim token
+     * must not be copied into the generic diagnostic JSON tree. */
+    if (http->contract) {
+        http->result->contract_complete = true;
+        return success ? DEVICE_OK : DEVICE_HTTP_STATUS;
     }
     if (!device_decode_envelope(http->body, http->result->body_size, success, http->result)) {
         return success ? DEVICE_JSON : DEVICE_HTTP_STATUS;
@@ -366,7 +395,8 @@ device_status_t device_gate(bool canceled, bool online, int64_t now, int64_t dea
 bool device_retry_get(const device_result_t *result, const device_request_t *request,
                       int64_t now, int64_t deadline)
 {
-    return request->method == DEVICE_GET && request->kind == DEVICE_JSON_RESPONSE && result->attempts < 2 &&
+    return request->mode != DEVICE_ISOLATED_HTTPS &&
+           request->method == DEVICE_GET && request->kind == DEVICE_JSON_RESPONSE && result->attempts < 2 &&
            now + DEVICE_RETRY_DELAY_MS < deadline &&
            (result->status == DEVICE_DNS || result->status == DEVICE_CONNECT ||
             result->status == DEVICE_READ || (result->status == DEVICE_UNAVAILABLE && result->retryable));
