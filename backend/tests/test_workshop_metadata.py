@@ -33,3 +33,12 @@ def test_metadata_is_local_to_new_pages(field, value, issues):
     assert result.pages == core.pages
     assert result._illustration_page_issues == issues
     assert all(i in issues for i in result._repair_specs)
+
+
+def test_repair_cannot_introduce_an_ambiguous_profile_from_another_page():
+    core = StoryCore(title="相遇", pages=["小兔在门边等。", "河面漾起波纹。"])
+    raw = '{"imageCharacters":{"小兔":"白兔","小兔":"灰兔"},"imageCast":[["小兔"],[]],"imageScenes":["门外小兔伸爪",""]}'
+    draft = validate_draft_metadata(raw, json.loads(raw), core, ["小兔"], [])
+    assert draft._illustration_page_issues == {0: "CHARACTER_PROFILE_DUPLICATE", 1: "SCENE_EMPTY"}
+    assert "小兔" not in draft._repair_specs[1]["context"]["profiles"]
+    assert "小兔" not in draft._repair_specs[1]["rules"]["defined"]

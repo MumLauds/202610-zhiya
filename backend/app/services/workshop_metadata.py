@@ -111,6 +111,8 @@ def validate_draft_metadata(raw, data, core, selected, previous):
             if key in seen:
                 invalid_profiles[name] = invalid_profiles[seen[key]] = "CHARACTER_PROFILE_DUPLICATE"
             seen[key] = name
+    for name in invalid_profiles:
+        draft.imageCharacters.pop(name, None)
     roles = set(selected) - {"家人"}
     names = sorted(set(draft.imageCharacters) | roles | invalid_profiles.keys())
     pages = previous + core.pages
