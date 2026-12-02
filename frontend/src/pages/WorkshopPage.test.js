@@ -147,6 +147,8 @@ describe('original story workshop', () => {
       expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: '', page: 1 }))
       const filters = wrapper.findAll('.creation-filters button')
       expect(filters.map(button => button.text())).toEqual(['全部', '待审核', '已完成'])
+      expect(wrapper.find('.creations-pages').exists()).toBe(false)
+      await wrapper.get('.creation-expand').trigger('click')
       await wrapper.findAll('.creations-pages button')[1].trigger('click')
       await flushPromises()
       expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: '', page: 2 }))
@@ -171,7 +173,7 @@ describe('original story workshop', () => {
   it('opens on the home panel and returns there from the quick settings without generating', async () => {
     const wrapper = render()
     expect(wrapper.get('.studio-home-intro h1').text()).toBe('创作工坊')
-    expect(wrapper.get('img.studio-home-art').attributes('src')).toBe('/assets/story-studio-intro.webp')
+    expect(wrapper.get('img.studio-home-art').attributes('src')).toBe('/assets/atelier-desk.webp')
     expect(wrapper.find('.workshop-form').exists()).toBe(false)
     await wrapper.get('.quick-entry').trigger('click')
     expect(wrapper.get('.studio-flow-header h1').text()).toBe('快速创作')

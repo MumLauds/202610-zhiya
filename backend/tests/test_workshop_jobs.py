@@ -116,7 +116,11 @@ def test_job_resumes_at_saved_text_and_replays_one_draft(manual_worker, cont_env
     assert first.post("/api/v1/story-generation-jobs", headers=headers,
                       json={**spec, "topic": "海边"}).status_code == 409
     assert second.get(f"/api/v1/story-generation-jobs/{job}").status_code == 404
-    assert first.get("/api/v1/story-generation-jobs").json()["data"]["items"][0]["jobId"] == job
+    listing = first.get("/api/v1/story-generation-jobs").json()["data"]
+    assert listing["total"] == 1
+    item = listing["items"][0]
+    assert item["jobId"] == job and item["startedAt"] > 0 and item["completedAt"] is None
+    assert second.get("/api/v1/story-generation-jobs").json()["data"]["total"] == 0
     asyncio.run(jobs.run_one(app))
     assert first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]["phase"] == "FINALIZE"
     original_save = stories.save_draft

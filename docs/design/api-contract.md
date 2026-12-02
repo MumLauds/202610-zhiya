@@ -84,7 +84,7 @@
 
 异步接口与 API-025 共用创作参数、摘要和幂等命名空间。新作业或进行中的重复提交返回 202，已结束作业返回 200。相同请求键对应不同参数时返回 409。旧同步接口继续提供原有响应。跨接口重放以前已完成的同步请求会返回原草稿。
 
-列表每页 12 项，返回 `items` 和 `hasMore`。每项包含 `jobId`、`sourceReadingSessionId`、`status`、`phase`、`completedImages`、`newPageCount` 和 `usage`。执行状态为 RUNNING、SUCCEEDED、FAILED 或 UNKNOWN。阶段为 TEXT、IMAGE、FINALIZE 或 DONE。详情在成功时附带经当前归属校验的 `result`，失败或结果未知时附带 `httpStatus` 和安全的 `error` 对象。读其他家庭的详情返回 404。费用和 Token 没有供应商证据时为 null。流程、迁移和故障恢复见[创作工坊持久化任务](workshop-generation-jobs.md)。
+列表每页 12 项，返回 `items`、`hasMore` 和当前家长的任务总数 `total`。列表项附带执行开始和结束的 Unix 毫秒时间戳 `startedAt`、`completedAt`（进行中为空），以及已有业务错误提示 `errorMessage`（无错误时为空）。每项包含 `jobId`、`sourceReadingSessionId`、`status`、`phase`、`completedImages`、`newPageCount` 和 `usage`。执行状态为 RUNNING、SUCCEEDED、FAILED 或 UNKNOWN。阶段为 TEXT、IMAGE、FINALIZE 或 DONE。详情在成功时附带经当前归属校验的 `result`，失败或结果未知时附带 `httpStatus` 和安全的 `error` 对象。读其他家庭的详情返回 404。费用和 Token 没有供应商证据时为 null。流程、迁移和故障恢复见[创作工坊持久化任务](workshop-generation-jobs.md)。
 
 ## G04 最小业务接口评审稿
 

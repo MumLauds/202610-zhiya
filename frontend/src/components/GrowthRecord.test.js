@@ -60,7 +60,7 @@ it('shows profile topic counts and measured goal days, including zero days meeti
   expect(overview).toContain('主题分布（会话次数）')
   expect(overview).toContain('自然 7 次')
   expect(overview).toContain('互助 3 次')
-  expect(overview).toContain('4 个有完整起止记录的阅读日中，0 天的会话时长达到当前每日分钟目标')
+  expect(overview).toContain('每日目标达标0 / 4 个完整记录日')
 })
 
 it('keeps overview above independently filtered sessions and jumps to a collapsed book by stable ID', async () => {
