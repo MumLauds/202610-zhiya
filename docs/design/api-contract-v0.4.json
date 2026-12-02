@@ -5,6 +5,13 @@
   "note": "所有示例为格式数据，不是真实模型输出、凭证或测试结果。",
   "common": {
     "authentication": "会话 Cookie zhiya_session 使用 Secure、HttpOnly 和 SameSite=Lax。受保护的写请求须在 X-CSRF-Token 中提交可读 Cookie zhiya_csrf 的值。进入儿童模式时，在同一事务内吊销当前设备的家长 auth_sessions、签发 child_grants 及版本范围并绑定会话。恢复家长权限时重新验证账号密码，撤销儿童授权并签发全新家长凭证。",
+    "readingTurn": {
+      "appliesTo": ["API-013", "API-015 ANSWER", "API-016"],
+      "scope": "家长亲子共读",
+      "requestAlternative": {"segments": [{"type": "text", "text": "我也有点害怕"}, {"type": "sticker", "sticker_code": "hug", "sameMessage": true}]},
+      "limits": "与 inputText 互斥，最多两个文字段和一个表情段。含表情标签和分隔符的文本投影最多 200 字。",
+      "receipt": "家长回执与历史可含 segments、芽芽可选 sticker_code。脱敏或拦截时省略原始消息段。"
+    },
     "adminWrites": {
       "appliesTo": ["API-027", "API-028", "API-030", "API-031"],
       "header": "可选 Idempotency-Key，1～64 个可见 ASCII 字符；同一管理员的结果未确认时沿用同键和原请求。",

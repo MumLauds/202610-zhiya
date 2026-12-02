@@ -42,6 +42,17 @@ const recoveredPageTwo = {
 
 let wrapper
 
+async function submitAfterWindow(form) {
+  // Existing receipt and voice assertions run after the child has had time to add a second message.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    await form.trigger('submit')
+    await vi.advanceTimersByTimeAsync(2000)
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
@@ -222,7 +233,7 @@ describe('ReaderView session recovery and interaction', () => {
     await clickButton('关闭')
     expect(draft.element.value).toBe('我看到了小熊。')
     expect(api.addEvent).not.toHaveBeenCalled()
-    await wrapper.get('.mobile-reader-composer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.mobile-reader-composer'))
     await flushPromises()
     expect(api.addEvent).toHaveBeenCalledExactlyOnceWith(42, expect.objectContaining({ inputText: '我看到了小熊。' }))
     expect(draft.element.value).toBe('')

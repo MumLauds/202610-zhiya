@@ -4,6 +4,8 @@ import InteractionCard from './InteractionCard.vue'
 import DevicePairingPanel from '../../src/components/DevicePairingPanel.vue'
 import { devicePairingUiEnabled } from '../../src/api/devicePairing'
 import { latestArrivalIsDevice } from '../../src/data/devicePairing'
+import ReadingStickerPicker from '../../src/components/ReadingStickerPicker.vue'
+import { useChildTurn } from '../../src/composables/useChildTurn'
 import ReaderConversation from '../../src/components/ReaderConversation.vue'
 import '../../src/styles/readerComposer.css'
 import YayaAvatar from '../../src/components/YayaAvatar.vue'
@@ -52,6 +54,7 @@ const recording = ref(false)
 const asking = ref(false)
 const lastAnswerText = ref('')
 const answerDraft = ref('')
+const inlineIntent = ref('answer')
 const questionDraft = ref('')
 const submittingQuestion = ref(false)
 const replyProgress = useYayaReplyProgress()
@@ -153,7 +156,7 @@ const nextPageNumber = computed(() => {
 const isLastPage = computed(() => !reviewing.value && !branchChoices.value.length && nextPageNumber.value == null)
 const isFinished = computed(() => session.state.session?.status === 'FINISHED')
 const pending = computed(() => session.state.pending || Boolean(pendingFeedback.value) || session.loading.value)
-const navigationPending = computed(() => foregroundBusy.value || (pending.value && pendingFeedback.value !== 'INITIAL'))
+const navigationPending = computed(() => collecting.value || foregroundBusy.value || (pending.value && pendingFeedback.value !== 'INITIAL'))
 const canSkip = computed(() => !foregroundBusy.value && !session.state.syncRequired && (pendingFeedback.value === 'INITIAL' ||
   (!pending.value && interactionResult.value?.strategyType !== 'SKIP' && interactionResult.value?.feedback !== 'SKIPPED')))
 const revision = computed(() => session.state.session?.revision ?? 0)
@@ -182,6 +185,16 @@ watch([currentPageNumber, reviewing, parentVisitIndex], () => {
 watch(() => session.state.events, () => restorePageQuestion())
 const activePageKey = computed(() => props.mode === 'live' && !childAuthorizationExpired.value && !reviewing.value && !session.state.syncRequired
   && session.state.session?.status === 'IN_PROGRESS' ? `${sessionId.value}:${currentPageNumber.value}:${parentVisitIndex.value ?? ''}` : '')
+const { segments: queuedSegments, collecting, sending, failed: turnFailed, error: turnError,
+  queue, send: retryQueued, clear: discardQueued } = useChildTurn(
+  () => `${activePageKey.value}:${isParentReading.value}`, (value, question) => submitAnswerText(value, question, true),
+)
+function sendInline(sticker = null) {
+  const text = answerDraft.value.trim()
+  if (!canShare.value || (!text && !sticker)) return
+  if (props.mode !== 'live') return submitAnswerText(text, false)
+  if (queue(text, sticker, inlineIntent.value === 'ask')) answerDraft.value = ''
+}
 const textCanPlay = computed(() => !navigationPending.value && !showAnswerDialog.value
   && (activePageKey.value || (props.mode === 'demo' && pageAudioSrc.value)))
 watch(activePageKey, (key) => {
@@ -274,6 +287,7 @@ function resetInteractionForPage() {
   interactionResult.value = null
   pendingFeedback.value = null
   lastAnswerText.value = ''
+  inlineIntent.value = 'answer'
   answerDraft.value = ''
   questionDraft.value = ''
   showAnswerDialog.value = false
@@ -377,7 +391,7 @@ async function finishReading() {
 
 async function submitFeedback(feedback, { background = false } = {}) {
   if (!session.state.session || reviewing.value || session.state.syncRequired) return
-  if (feedback === 'SKIPPED' ? !canSkip.value : pending.value) return
+  if (collecting.value || (feedback === 'SKIPPED' ? !canSkip.value : pending.value)) return
   pendingFeedback.value = feedback
   const page = currentPageNumber.value
   const generation = ++requestGeneration
@@ -424,10 +438,10 @@ async function selectChildAnswer(text) {
   await submitAnswerText(text, false)
 }
 
-async function submitAnswerText(text, question) {
+async function submitAnswerText(text, question, queued = false) {
   if (pending.value || reviewing.value || session.state.syncRequired || checkChildAuthorization()) return
   const draft = question ? questionDraft : answerDraft
-  if (!isChildMode.value) draft.value = text
+  if (!queued && !isChildMode.value && typeof text === 'string') draft.value = text
   const generation = requestGeneration
   const isCurrent = () => active && generation === requestGeneration
   if (isParentReading.value) {
@@ -442,8 +456,10 @@ async function submitAnswerText(text, question) {
       if (!isParentReading.value) lastAnswerText.value = text
     }
     if (!isCurrent()) return
-    draft.value = ''
+    if (!queued) draft.value = ''
+    if (queued) inlineIntent.value = 'answer'
     showAnswerDialog.value = false
+    return true
   } catch {
     // Keep a rejected draft on this visit; uncertain writes must use the original receipt.
     if (isCurrent() && (session.state.syncRequired || session.notice.value)) showAnswerDialog.value = false
@@ -709,7 +725,7 @@ function exitReading() {
           <template v-if="isParentReading" #avatar>
             <YayaAvatar class="mobile-chat-yaya" :media="answerAudio.playingElement.value || pagePlayer?.playingElement" :thinking="pending" :listening="recording" />
           </template>
-          <ReaderConversation v-if="isParentReading" :events="currentPageEvents" :visit-key="activePageKey" />
+          <ReaderConversation v-if="isParentReading" :pending="queuedSegments" :events="currentPageEvents" :visit-key="activePageKey" />
           <p v-else-if="confirmedAnswerText" class="answer-confirmation">
             <strong>{{ isChildMode ? '已提交回答：' : previousAnswer ? '上一轮回答：' : '家长确认文本：' }}</strong>{{ confirmedAnswerText }}
           </p>
@@ -723,20 +739,28 @@ function exitReading() {
             <p v-if="answerStatus && (!replyProgressMessage || submittingQuestion)" class="answer-confirmation" role="status">{{ answerStatus }}</p>
             <p v-if="storyAnswer && describeYayaReceipt(storyAnswer.agentReceipt)" class="answer-confirmation">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
             <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="button button-ghost" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">播放芽芽的回答</button>
-            <form class="mobile-reader-composer" @submit.prevent="canShare && answerDraft.trim() && submitAnswerText(answerDraft.trim(), false)">
-              <button type="button" class="button button-soft" :disabled="!canShare" aria-label="录音或编辑回答" @click="openAnswerDialog()">
+            <label v-if="mode === 'live'" class="mobile-turn-intent">发送方式
+              <select v-model="inlineIntent" :disabled="!canShare || collecting">
+                <option value="answer">分享想法</option><option value="ask">向芽芽提问</option>
+              </select>
+            </label>
+            <ReadingStickerPicker v-if="mode === 'live'" :disabled="!canShare || sending || turnFailed" @select="sendInline" />
+            <p v-if="turnError" role="alert">{{ turnError }}</p>
+            <div v-if="turnFailed"><button type="button" @click="retryQueued">重新发送</button> <button type="button" @click="discardQueued">取消发送</button></div>
+            <form class="mobile-reader-composer" @submit.prevent="sendInline()">
+              <button type="button" class="button button-soft" :disabled="!canShare || collecting" aria-label="录音或编辑回答" @click="openAnswerDialog()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                   <rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor" stroke="none"/>
                   <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/>
                 </svg>
               </button>
               <textarea v-model="answerDraft" class="reader-composer-text" rows="2" maxlength="200" aria-label="输入孩子的回答" placeholder="说说你的想法……" :disabled="!canShare"></textarea>
-              <button type="submit" class="button button-primary" :disabled="!canShare || !answerDraft.trim()">告诉芽芽</button>
+              <button type="submit" class="button button-primary" :disabled="!canShare || sending || turnFailed || !answerDraft.trim()">告诉芽芽</button>
             </form>
           </div>
           <button v-if="retryableTurn" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
           <template v-if="isParentReading" #actions>
-            <button class="button button-ghost" type="button" :disabled="pending || session.state.syncRequired" @click="openAnswerDialog(true)">问问芽芽</button>
+            <button class="button button-ghost" type="button" :disabled="collecting || pending || session.state.syncRequired" @click="openAnswerDialog(true)">问问芽芽</button>
             <details v-if="questionReady && !quietAnswer" class="mobile-reader-feedback">
               <summary>阅读反馈</summary>
               <button class="button button-ghost" type="button" :disabled="pending" @click="submitFeedback('UNDERSTOOD')">已听懂</button>

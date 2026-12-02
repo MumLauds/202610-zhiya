@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Path, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from app.api.v1.auth import authorized_db, error
@@ -20,6 +20,7 @@ from app.api.v1.reading_sessions import (
     owned_session, parent_visit_questions, parent_visit_turns, record_session_event, replay_session_event, request_digest,
 )
 from app.schemas.agent import AgentResult
+from app.schemas.reading_turn import ReadingInput
 from app.db import yaya_agent as yaya_db
 from app.services import yaya_agent as yaya
 from app.services.reading_agent import (
@@ -43,15 +44,12 @@ class GuidanceRequest(PageRequest):
     feedback: Literal["INITIAL", "UNDERSTOOD", "NOT_UNDERSTOOD", "SKIPPED"]
 
 
-class QuestionRequest(PageRequest):
-    inputText: str = Field(min_length=1, max_length=200)
-
-    @field_validator("inputText")
-    @classmethod
-    def confirmed_text(cls, value: str) -> str:
-        if not value.strip():
+class QuestionRequest(PageRequest, ReadingInput):
+    @model_validator(mode="after")
+    def confirmed_question(self):
+        if not self.turn_text:
             raise ValueError("请提交已确认的问题")
-        return value.strip()
+        return self
 
 
 def matches_page(session, payload: PageRequest) -> bool:
@@ -60,7 +58,7 @@ def matches_page(session, payload: PageRequest) -> bool:
             and session["revision"] == payload.expectedRevision)
 
 
-def save_event(db, request, session, payload, digest, result: AgentResult, now, receipt=None):
+def save_event(db, request, session, payload, digest, result: AgentResult, now, receipt=None, sticker_code=None):
     revision = session["revision"] + 1
     ask = isinstance(payload, QuestionRequest)
     feedback = None if ask or payload.feedback == "INITIAL" else payload.feedback
@@ -72,8 +70,9 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
             feedback, input_text, output_text, strategy_type, result_status, revision_after, created_at)
            VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (session["id"], session["version_id"], payload.clientEventId, digest, payload.pageNumber,
-         event_type, feedback, payload.inputText if ask and result.status != "BLOCKED"
-         and not (receipt or {}).get("inputRedacted") else None,
+         event_type, feedback, payload.turn_text if ask and result.status != "BLOCKED"
+         and not (receipt or {}).get("inputRedacted")
+         and not (payload.segments and yaya.segments_redacted(payload, receipt)) else None,
          result.outputText, result.strategyType, status, revision, now),
     )
     event_id = cursor.lastrowid
@@ -81,6 +80,10 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
                 "requestId": request.state.request_id}
     if receipt is not None:
         response["data"]["agentReceipt"] = receipt
+    if ask and payload.segments and result.status != "BLOCKED" and not yaya.segments_redacted(payload, receipt):
+        response["data"]["segments"] = [s.model_dump(exclude_none=True) for s in payload.segments]
+    if sticker_code:
+        response["data"]["sticker_code"] = sticker_code
     if not ask and session["mode"] == "CHILD_SOLO" and result.status != "BLOCKED" and result.outputText:
         response["data"]["answerOptions"] = list(CHILD_SHORT_ANSWERS)
     db.execute("UPDATE interaction_events SET response_json = ? WHERE id = ?",
@@ -92,7 +95,7 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
 
 
 def finish_guidance(request, session_id, payload, digest, token, result: AgentResult | None, receipt=None,
-                    consent_generation=None):
+                    consent_generation=None, sticker_code=None):
     with authorized_db(request, write=True) as (db, principal, failure):
         session = None if failure else owned_session(db, session_id, principal)
         if not failure:
@@ -127,7 +130,7 @@ def finish_guidance(request, session_id, payload, digest, token, result: AgentRe
         if failure:
             return failure
 
-        response = save_event(db, request, session, payload, digest, result, now, receipt)
+        response = save_event(db, request, session, payload, digest, result, now, receipt, sticker_code)
         yaya_db.bind_event_consent(db, response["data"]["interactionEventId"], consent_generation)
         db.execute("UPDATE request_executions SET response_body = ? WHERE id = ?",
                    (json.dumps(response, ensure_ascii=False), execution["id"]))
@@ -147,11 +150,12 @@ async def ask_question(payload: QuestionRequest, request: Request, session_id: i
 async def process_question_or_guidance(payload: GuidanceRequest | QuestionRequest, request: Request, session_id: int):
     ask = isinstance(payload, QuestionRequest)
     endpoint = "questions" if ask else "guidance"
-    digest = request_digest(f"/api/v1/reading-sessions/{session_id}/{endpoint}", payload.model_dump())
+    digest = request_digest(f"/api/v1/reading-sessions/{session_id}/{endpoint}", payload.model_dump(exclude_none=True))
     key = payload.clientEventId
     model = getattr(request.app.state, "model_adapter", None)
     page_image = None
     new_context = None
+    sticker_code = None
     receipt = None
     try:
         with authorized_db(request, write=True) as (db, principal, failure):
@@ -160,7 +164,9 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
             session = owned_session(db, session_id, principal)
             if session is None:
                 return error(request, 404, "RESOURCE_NOT_FOUND", "会话不可用")
-            if ask and principal.role == "CHILD" and payload.inputText not in CHILD_QUESTIONS:
+            if ask and payload.segments and (principal.role != "GUARDIAN" or session["mode"] != "PARENT_CHILD"):
+                return error(request, 422, "VALIDATION_ERROR", "请使用当前共读模式的问题选项")
+            if ask and principal.role == "CHILD" and payload.turn_text not in CHILD_QUESTIONS:
                 return error(request, 422, "VALIDATION_ERROR", "请使用本页提供的短问题")
             replay = replay_session_event(db, request, session_id, key, digest, principal)
             if replay is not None:
@@ -170,6 +176,8 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
                 return fail_session_event(db, request, owner, session_id, key, digest, 409,
                                           "SESSION_CONFLICT", "当前状态或页面不允许此操作")
             new_agent = yaya_db.pinned(db, session_id)
+            if ask and payload.segments and not new_agent and yaya.segments_redacted(payload, None):
+                return error(request, 422, "VALIDATION_ERROR", "请换一种说法，只聊绘本里的内容")
             previous_question = confirmed_answer = ""
             parent_guidance = not ask and principal.role == "GUARDIAN" and session["mode"] == "PARENT_CHILD"
             arrival_id = current_page_arrival_id(db, session) if parent_guidance else 0
@@ -229,7 +237,9 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
                 return JSONResponse(status_code=201, content=response)
             if new_agent:
                 visit = current_page_arrival_id(db, session)
-                new_context = request.app.state.yaya_agent.reading_context(db, session, payload.inputText, visit, ())
+                question = current_parent_question(db, session, arrival_id=visit) if payload.segments else None
+                new_context = request.app.state.yaya_agent.reading_context(
+                    db, session, payload.turn_text, visit, (), active_question=question, segments=payload.segments)
                 new_guardian = principal.role == "GUARDIAN"
             if (not new_agent and principal.role == "GUARDIAN" and session["mode"] == "PARENT_CHILD"
                     and getattr(model, "supports_page_images", False) is True
@@ -275,6 +285,7 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
                     yaya.Outcome(quotes[0], decision="LOCAL") if quotes else yaya.fallback("DEPENDENCY_UNAVAILABLE"))
             if new_guardian:
                 receipt = outcome.public(input_redacted=new_context.input_projection.redacted)
+                sticker_code = outcome.sticker_code
             result = yaya.question_result(outcome)
         else:
             result = await legacy_guidance(model, ask, payload, context, page_image, session, previous_question,
@@ -297,7 +308,7 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
     for _ in range(2):
         try:
             return await run_in_threadpool(finish_guidance, request, session_id, payload, digest, token,
-                                           result, receipt, consent_generation)
+                                           result, receipt, consent_generation, sticker_code)
         except sqlite3.Error:
             continue
     return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法保存引导结果，请先查询会话", retryable=True)
@@ -316,7 +327,7 @@ async def legacy_guidance(model, ask, payload, context, page_image, session, pre
             if len(data) <= MAX_MODEL_IMAGE_BYTES and media_type in ("image/png", "image/jpeg", "image/webp"):
                 context_args["page_image_url"] = f"data:{media_type};base64,{b64encode(data).decode('ascii')}"
     if ask:
-        return await answer_question(model, input_text=payload.inputText, **context_args)
+        return await answer_question(model, input_text=payload.turn_text, **context_args)
     return await run_agent(model, feedback=payload.feedback,
                                  previous_question=previous_question, child_mode=session["mode"] == "CHILD_SOLO",
                                  confirmed_answer=confirmed_answer, earlier_pages=earlier_pages,

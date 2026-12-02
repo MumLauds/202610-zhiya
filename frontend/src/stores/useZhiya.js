@@ -1,3 +1,4 @@
+import { readingInput } from '../data/readingStickers'
 import { readDeviceSyncedSession } from '../api/devicePairing'
 import { computed, reactive, readonly } from 'vue'
 import { ApiError, createClientEventId, describeApiError, readCsrfCookie } from '../api/client'
@@ -1932,6 +1933,8 @@ function appendReadingInteraction(operation, result) {
       pageNumber: operation.payload.pageNumber,
       inputText: result.agentReceipt?.inputRedacted || result.agentReceipt?.reason === 'SAFETY_BLOCK'
         ? undefined : operation.payload.inputText,
+      ...(result.segments ? { segments: result.segments } : {}),
+      ...(result.sticker_code ? { sticker_code: result.sticker_code } : {}),
       replyText: result.replyText,
       ...(result.agentReceipt ? { agentReceipt: result.agentReceipt } : {}),
       ...(result.followupQuestion ? { followupQuestion: result.followupQuestion } : {}),
@@ -2053,7 +2056,7 @@ async function writeReading(operation) {
           // Only the automatic question won. Reapply the user's action to its confirmed revision.
           state.sessionBusy = false
           if (skip) return await requestGuidance('SKIPPED')
-          if (chat) return await submitReadingText(operation.payload.inputText, operation.kind)
+          if (chat) return await submitReadingText(operation.payload.segments ?? operation.payload.inputText, operation.kind)
           if (operation.kind === 'branch') return await chooseBranch(operation.payload.branchId)
           if (operation.kind === 'finish') return await completeReading()
           return await recordPageChange(operation.payload.pageNumber)
@@ -2177,10 +2180,10 @@ async function requestGuidance(feedback = 'INITIAL') {
 
 async function submitReadingText(inputText, kind) {
   const session = state.currentSession
-  const text = typeof inputText === 'string' ? inputText.trim() : ''
+  const input = readingInput(inputText)
   if (!session || session.preview || session.status !== 'IN_PROGRESS'
       || state.sessionBusy || state.readingSyncRequired
-      || !text || text.length > 200) {
+      || !input) {
     return false
   }
   return writeReading({
@@ -2189,7 +2192,7 @@ async function submitReadingText(inputText, kind) {
     payload: {
       ...(kind === 'answer' ? { eventType: 'ANSWER' } : {}),
       pageNumber: session.currentPage,
-      inputText: text,
+      ...input,
       expectedRevision: session.revision,
       clientEventId: createClientEventId(kind),
     },

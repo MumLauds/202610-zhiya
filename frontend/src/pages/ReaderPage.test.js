@@ -88,6 +88,17 @@ beforeEach(() => {
   synthesize.mockResolvedValue({ audioUrl: '/api/v1/media/audio-key' })
   transcribe.mockResolvedValue({ text: '识别的声音', reliable: true })
 })
+async function submitAfterWindow(form) {
+  // Existing receipt and voice assertions run after the child has had time to add a second message.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    await form.trigger('submit')
+    await vi.advanceTimersByTimeAsync(2000)
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 afterEach(() => { wrapper?.unmount(); wrapper = null; vi.unstubAllGlobals() })
 
 it('places page turns on the book and offers one answer entry with text and recording', async () => {
@@ -261,7 +272,7 @@ describe('parent transcript review', () => {
     const submitAnswer = vi.fn().mockReturnValueOnce(original.promise).mockReturnValueOnce(retry.promise)
     render({ submitAnswer })
     await wrapper.get('.reader-answer textarea').setValue('我想让雨伞飞起来。')
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     expect(button('再试一次')).toBeUndefined()
     await wrapper.setProps({ events: [questionEvent, {
       interactionEventId: 11, eventType: 'ANSWER', pageNumber: 1, inputText: '我想让雨伞飞起来。',
@@ -305,10 +316,10 @@ describe('parent transcript review', () => {
     render({ submitAnswer })
     const form = wrapper.get('.reader-answer')
     await form.get('textarea').setValue('雨伞')
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
     expect(button('正在保存').element.disabled).toBe(true)
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     expect(submitAnswer).toHaveBeenCalledExactlyOnceWith('雨伞')
     await wrapper.setProps({ events: [questionEvent, {
       eventType: 'ANSWER', pageNumber: 1, inputText: '雨伞', replyText: '我听到你的观察啦。',
@@ -324,7 +335,7 @@ describe('parent transcript review', () => {
     render({ submitAnswer: vi.fn(() => pending.promise) })
     const form = wrapper.get('.reader-answer')
     await form.get('textarea').setValue('雨伞')
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
     await wrapper.setProps({ session: { ...initialSession, currentPage: 3, visitedPageNumbers: [1, 3], revision: 2 } })
     pending.resolve(false)
@@ -339,7 +350,7 @@ describe('parent transcript review', () => {
     const nextPrompt = { ...questionEvent, interactionEventId: 13, pageNumber: 3, outputText: '这一页的伞是什么颜色？' }
     render({ events: [rolePrompt], submitAnswer: vi.fn(() => pending.promise) })
     await wrapper.get('.reader-answer textarea').setValue('猫猫')
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
 
     await wrapper.setProps({
@@ -372,7 +383,7 @@ describe('parent transcript review', () => {
     expect(transcribe).not.toHaveBeenCalled()
     expect(submitAnswer).not.toHaveBeenCalled()
     expect(synthesize).not.toHaveBeenCalled()
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     await flushPromises()
     expect(submitAnswer).toHaveBeenCalledExactlyOnceWith('小兔回家了。')
     expect(editor.element.value).toBe('')
@@ -387,7 +398,7 @@ describe('parent transcript review', () => {
     expect(button('告诉芽芽').element.disabled).toBe(true)
     await editor.setValue('  小兔在哪里？  ')
     expect(wrapper.props('askQuestion')).not.toHaveBeenCalled()
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     await flushPromises()
     expect(wrapper.props('askQuestion')).toHaveBeenCalledExactlyOnceWith('小兔在哪里？')
     expect(transcribe).toHaveBeenCalledTimes(1)
@@ -395,7 +406,7 @@ describe('parent transcript review', () => {
 
   it('allows submission without editing and clears a cancelled transcription', async () => {
     const form = await receiveUnconfirmedTranscript()
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     await flushPromises()
     expect(wrapper.props('askQuestion')).toHaveBeenCalledExactlyOnceWith('小免在哪里？')
     await startRecording()
@@ -441,7 +452,7 @@ describe('parent transcript review', () => {
     await startRecording()
     expect(form.get('[role="alert"]').text()).toContain('麦克风不可用')
     expect(form.get('textarea').element.value).toBe('仍可确认的文字')
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     await flushPromises()
     expect(wrapper.props('submitAnswer')).toHaveBeenCalledExactlyOnceWith('仍可确认的文字')
     expect(transcribe).toHaveBeenCalledTimes(1)
@@ -1196,7 +1207,7 @@ describe('guided reading interactions', () => {
     expect(button('问问芽芽')).toBeUndefined()
     await editor.setValue(' 谁拿着伞？ ')
     expect(askQuestion).not.toHaveBeenCalled()
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     await flushPromises()
     expect(askQuestion).toHaveBeenCalledWith('谁拿着伞？')
     expect(submitAnswer).not.toHaveBeenCalled()
@@ -1222,14 +1233,14 @@ describe('guided reading interactions', () => {
     expect(form.get('textarea').element.value).toBe('小兔为什么要走')
     await form.get('select').setValue('ask')
     expect(askQuestion).not.toHaveBeenCalled()
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     await flushPromises()
     expect(askQuestion).toHaveBeenCalledExactlyOnceWith('小兔为什么要走')
     expect(submitAnswer).not.toHaveBeenCalled()
     expect(form.get('select').element.value).toBe('answer')
     await form.get('textarea').setValue('也许是去找朋友？')
     await form.get('select').setValue('answer')
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     await flushPromises()
     expect(submitAnswer).toHaveBeenCalledExactlyOnceWith('也许是去找朋友？')
   })
@@ -1325,7 +1336,7 @@ describe('guided reading interactions', () => {
     expect(form.get('select').element.value).toBe('ask')
     expect(form.find('option[value="answer"]:enabled').exists()).toBe(false)
     await form.get('textarea').setValue('小兔为什么要走')
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     await flushPromises()
     expect(askQuestion).toHaveBeenCalledExactlyOnceWith('小兔为什么要走')
     expect(submitAnswer).not.toHaveBeenCalled()
@@ -1338,7 +1349,7 @@ describe('guided reading interactions', () => {
       const form = wrapper.get('.reader-answer')
     await form.get('textarea').setValue('  小兔在河边看云。 ')
     expect(submitAnswer).not.toHaveBeenCalled()
-    await form.trigger('submit')
+    await submitAfterWindow(form)
     await flushPromises()
     expect(submitAnswer).toHaveBeenCalledWith('小兔在河边看云。')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
@@ -1348,7 +1359,7 @@ describe('guided reading interactions', () => {
     const submitAnswer = vi.fn().mockResolvedValue(true)
     render({ submitAnswer })
     await wrapper.get('.reader-answer textarea').setValue('小兔躲在树后。')
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     await wrapper.setProps({
       events: [
         questionEvent,
@@ -1374,7 +1385,7 @@ describe('guided reading interactions', () => {
     render({ submitAnswer })
     const submit = async (text) => {
       await wrapper.get('.reader-answer textarea').setValue(text)
-      await wrapper.get('.reader-answer').trigger('submit')
+      await submitAfterWindow(wrapper.get('.reader-answer'))
     }
 
     await submit('第一场的回答')
@@ -1406,7 +1417,7 @@ describe('guided reading interactions', () => {
     const pending = deferred()
     render({ submitAnswer: vi.fn().mockReturnValueOnce(pending.promise) })
     await wrapper.get('.reader-answer textarea').setValue('旧回答')
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     await wrapper.setProps({ loading: true })
     await wrapper.setProps({ loading: false })
     expect(wrapper.find('.question-reply').exists()).toBe(false)
@@ -1423,7 +1434,7 @@ describe('guided reading interactions', () => {
     const submitAnswer = vi.fn().mockReturnValueOnce(pending.promise)
     render({ submitAnswer })
     await wrapper.get('.reader-answer textarea').setValue('上一次来时的回答')
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     expect(wrapper.get('.question-reply').text()).toContain('正在接收孩子的表达')
 
     await wrapper.setProps({
@@ -1499,7 +1510,7 @@ describe('conversation reply autoplay', () => {
 
   async function send(text) {
     await wrapper.get('.reader-answer textarea').setValue(text)
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     await flushPromises()
   }
 
@@ -1538,7 +1549,7 @@ describe('conversation reply autoplay', () => {
     await flushPromises()
     expect(wrapper.props('submitAnswer')).not.toHaveBeenCalled()
     expect(synthesize).not.toHaveBeenCalled()
-    await wrapper.get('.reader-answer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.reader-answer'))
     await flushPromises()
     expect(wrapper.props('submitAnswer')).toHaveBeenCalledExactlyOnceWith('识别的声音')
     expect(synthesize).toHaveBeenCalledExactlyOnceWith({ interactionEventId: 11, readReply: true }, expect.any(AbortSignal))
@@ -1589,7 +1600,7 @@ it('uses a saved follow-up as the current question and does not print it twice',
   expect(wrapper.text().split(answer.followupQuestion)).toHaveLength(2)
   expect(card.text()).toContain(questionEvent.outputText)
   await wrapper.get('.reader-answer textarea').setValue('草地。')
-  await wrapper.get('.reader-answer').trigger('submit')
+  await submitAfterWindow(wrapper.get('.reader-answer'))
   expect(wrapper.props('submitAnswer')).toHaveBeenCalledWith('草地。')
 })
 
@@ -1629,7 +1640,7 @@ it('keeps the real question after a saved answer without a follow-up and labels 
   })
   render({ events: priorEvents, submitAnswer })
   await wrapper.get('.reader-answer textarea').setValue(noFollowup.inputText)
-  await wrapper.get('.reader-answer').trigger('submit')
+  await submitAfterWindow(wrapper.get('.reader-answer'))
   await flushPromises()
 
   function expectRetainedQuestion() {
