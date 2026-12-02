@@ -28,6 +28,7 @@ class Test:
     needs: tuple[str, ...] = ()
     options: tuple[str, ...] = ()
     quick: bool = False
+    preview_books: int = 0
 
 
 TESTS = (
@@ -52,6 +53,10 @@ TESTS = (
     Test("boot", "integration", "tests/integration/test_boot.py", ("cc",), quick=True),
     Test("demo", "integration", "tests/integration/test_demo.py", ("cc",), quick=True),
     Test("product-audio", "integration", "tests/product_ui/test_audio_adapter.py", ("cc",)),
+    Test("product-preview-1", "integration", "tests/product_ui/build_preview.py",
+         ("cc", "lvgl", "PIL", "windows"), preview_books=1),
+    Test("product-preview-3", "integration", "tests/product_ui/build_preview.py",
+         ("cc", "lvgl", "PIL", "windows"), preview_books=3),
     Test("delivery-tools", "h14", "", quick=True),
 )
 
@@ -89,20 +94,20 @@ def layout_for_lvgl(lvgl, stack):
     return root
 
 
-def plan(test, args, available, layout):
+def plan(test, args, available, layout, stack):
     command = [sys.executable, "-B"]
     cwd = ROOT
     if test.name == "device-contract":
         cwd = args.h09_root or ROOT
         script = cwd / H09
         if not script.is_file():
-            return command + [str(script)], cwd, "Pass --h09-root for the approved H09 contract checkout"
+            return [command + [str(script)]], cwd, "Pass --h09-root for the approved H09 contract checkout"
     elif test.name == "delivery-tools":
         directory = ROOT / "hardware/tests/delivery"
         command += ["-m", "unittest", "discover", "-v", "-s", str(directory)]
         if not any(directory.glob("test_*.py")):
-            return command, cwd, "No delivery regressions are present"
-        return command, cwd, ""
+            return [command], cwd, "No delivery regressions are present"
+        return [command], cwd, ""
     else:
         if "layout" in test.needs and layout:
             cwd = layout
@@ -124,29 +129,53 @@ def plan(test, args, available, layout):
         missing.append("temporary LVGL layout")
     if not script.is_file():
         missing.append("test entry")
-    return command, cwd, f"Missing or incompatible: {', '.join(missing)}" if missing else ""
+    commands = [command]
+    if test.preview_books:
+        temp = Path(stack.enter_context(TemporaryDirectory(prefix="zhiya-preview-")))
+        assets, preview = temp / "assets", temp / "preview"
+        preparation = ROOT / "hardware/tools/prepare_product_ui.py"
+        commands.insert(0, [sys.executable, "-B", str(preparation),
+                            "--books", str(test.preview_books), "--out", str(assets)])
+        command.extend(("--lvgl", str(args.lvgl), "--assets", str(assets), "--out", str(preview),
+                        "--capture", str(preview / "screens"), "--jobs", str(args.jobs)))
+        if not preparation.is_file():
+            missing.append("preview asset preparation")
+    if "windows" in missing:
+        return commands, cwd, "Windows-only host preview"
+    return commands, cwd, f"Missing or incompatible: {', '.join(missing)}" if missing else ""
 
 
-def run(test, command, cwd, reason, out, timeout):
+def run(test, commands, cwd, reason, out, timeout):
     log = out / f"{test.name}.log"
     status = "BLOCKED"
     code = None
     started = monotonic()
+    steps = []
     if not reason:
         try:
             with log.open("wb") as stream:
-                result = subprocess.run(command, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT,
-                                        timeout=timeout, env={**os.environ, "PYTHONUTF8": "1"})
-            code = result.returncode
-            status = "PASS" if code == 0 else "FAIL"
+                for command in commands:
+                    step_start = monotonic()
+                    print(f"RUN     {test.name:20} {shlex.join(command)}", flush=True)
+                    stream.write(("$ " + shlex.join(command) + "\n").encode("utf-8"))
+                    stream.flush()
+                    result = subprocess.run(command, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT,
+                                            timeout=max(0.01, timeout - (step_start - started)),
+                                            env={**os.environ, "PYTHONUTF8": "1"})
+                    code = result.returncode
+                    steps.append(dict(command=command, exit_code=code,
+                                      elapsed_seconds=round(monotonic() - step_start, 3)))
+                    status = "PASS" if code == 0 else "FAIL"
+                    if code != 0:
+                        break
         except subprocess.TimeoutExpired:
-            status, reason = "FAIL", f"Exceeded host timeout of {timeout}s"
+            status, reason, code = "FAIL", f"Exceeded host timeout of {timeout}s", None
         except OSError as error:
-            reason = f"Could not start test: {error}"
-    if test.name == "delivery-tools" and reason == "No delivery regressions are present":
+            status, reason, code = "BLOCKED", f"Could not start test: {error}", None
+    if reason in {"No delivery regressions are present", "Windows-only host preview"}:
         status = "SKIP"
-    print(f"{status:7} {test.name:20} {shlex.join(command)}", flush=True)
-    return dict(name=test.name, module=test.module, status=status, command=command, cwd=str(cwd),
+    print(f"{status:7} {test.name:20} ({monotonic() - started:.2f}s)", flush=True)
+    return dict(name=test.name, module=test.module, status=status, commands=commands, steps=steps, cwd=str(cwd),
                 elapsed_seconds=round(monotonic() - started, 3), exit_code=code, reason=reason,
                 log=log.name if log.is_file() else None)
 
@@ -160,21 +189,24 @@ def commit_at(root):
     return git.stdout.strip() if git.returncode == 0 else None
 
 
-def report(out, args, results):
+def report(out, args, results, commit, h09_commit):
     counts = Counter(row["status"] for row in results)
     summary = {status: counts[status] for status in ("PASS", "FAIL", "SKIP", "BLOCKED")}
     (out / "test-report.json").write_text(json.dumps(dict(profile=args.profile, summary=summary,
-                                                          commit=commit_at(ROOT),
-                                                          h09_commit=commit_at(args.h09_root or ROOT)
+                                                          commit=commit,
+                                                          h09_commit=h09_commit
                                                           if any(row["name"] == "device-contract" and
                                                                  row["exit_code"] is not None for row in results) else None,
                                                           results=results), indent=2) + "\n", encoding="utf-8")
-    lines = ["# Hardware host regression", "", ", ".join(f"{name} {count}" for name, count in summary.items()),
+    lines = ["# Hardware host regression", "", f"Source commit {commit or 'unknown'}", "",
+             ", ".join(f"{name} {count}" for name, count in summary.items()),
              "", "| Entry | Status | Seconds | Exit | Command | Evidence |",
              "| --- | --- | ---: | ---: | --- | --- |"]
     for row in results:
-        command = shlex.join(row["command"]).replace("|", r"\|").replace(chr(96), "&#96;")
-        evidence = f"[log]({row['log']})" if row["log"] else row["reason"].replace("|", r"\|")
+        command = "<br>".join(shlex.join(argv).replace("|", r"\|").replace(chr(96), "&#96;")
+                              for argv in row["commands"])
+        evidence = " ".join(value for value in (f"[log]({row['log']})" if row["log"] else "",
+                                                 row["reason"].replace("|", r"\|")) if value)
         code = row["exit_code"] if row["exit_code"] is not None else "—"
         lines.append(f"| {row['name']} | {row['status']} | {row['elapsed_seconds']} | {code} | "
                      f"<code>{command}</code> | {evidence} |")
@@ -225,7 +257,7 @@ def main():
     args.module_cc = overrides
     args.out.mkdir(parents=True, exist_ok=False)
     available = {
-        "cmake": bool(shutil.which(args.cmake)),
+        "cmake": bool(shutil.which(args.cmake)), "windows": os.name == "nt",
         "PIL": importlib.util.find_spec("PIL") is not None,
         "cryptography": importlib.util.find_spec("cryptography") is not None,
         "lvgl": lvgl_ready(args.lvgl),
@@ -234,6 +266,8 @@ def main():
                                            "components/mbedtls/mbedtls/library/sha256.c",
                                            "components/mbedtls/mbedtls/library/platform_util.c")),
     }
+    commit = commit_at(ROOT)
+    h09_commit = commit_at(args.h09_root or ROOT) if any(test.module == "h09" for test in tests) else None
     with ExitStack() as stack:
         layout = None
         if available["lvgl"] and any("layout" in test.needs and
@@ -242,8 +276,8 @@ def main():
                 layout = layout_for_lvgl(args.lvgl, stack)
             except OSError as error:
                 print(f"Temporary LVGL layout unavailable: {error}", file=sys.stderr)
-        results = [run(test, *plan(test, args, available, layout), args.out, args.timeout) for test in tests]
-    return report(args.out, args, results)
+        results = [run(test, *plan(test, args, available, layout, stack), args.out, args.timeout) for test in tests]
+    return report(args.out, args, results, commit, h09_commit)
 
 
 if __name__ == "__main__":
