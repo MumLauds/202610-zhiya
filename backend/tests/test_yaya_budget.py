@@ -83,7 +83,12 @@ def test_provider_reserves_then_settles_from_usage(usage_db, fault, expected_rea
         assert response_format["json_schema"]["strict"] is True
         schema = response_format["json_schema"]["schema"]
         assert schema["additionalProperties"] is False
-        assert set(schema["properties"]) == {"reply", "next_action", "followup_question"}
+        assert set(schema["properties"]) == {"reply", "next_action", "followup_question", "sticker_code"}
+        assert set(schema["properties"]["sticker_code"]["enum"]) == {
+            None, "neutral_gentle", "happy_smile", "laugh_happy", "wink_playful", "encourage_smile",
+            "thinking_soft", "surprised_soft", "comfort_gentle", "worried_soft", "sad_soft",
+            "excited_shine", "hug_comfort",
+        }
         assert set(schema["required"]) == {"reply", "next_action"}
         assert schema["if"]["properties"]["next_action"] == {"const": "ASK_FOLLOWUP"}
         assert schema["then"] == {"required": ["followup_question"]}
