@@ -395,8 +395,7 @@ body {
 .mobile-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; padding-inline: 2px; }
 .mobile-section-heading h2 { margin: 0; font-size: 1.2rem; }
 .mobile-section-heading > span { color: var(--ink-soft); font-size: .68rem; }
-.phone-book-row { display: flex; gap: .7rem; overflow-x: auto; padding: 1px 1px 8px; scroll-snap-type: x mandatory; scrollbar-width: none; }
-.phone-book-row::-webkit-scrollbar { display: none; }
+.phone-book-row { display: flex; gap: .7rem; overflow-x: auto; padding: 1px 1px 8px; scroll-snap-type: x mandatory; }
 .phone-book-card { flex: 0 0 126px; padding: 0; overflow: hidden; text-align: left; background: #f1eee6; border: 2px solid transparent; border-radius: 18px; cursor: pointer; scroll-snap-align: start; }
 .phone-book-card.selected { border-color: var(--leaf); }
 .phone-book-card img { display: block; width: 100%; height: 88px; object-fit: cover; }
@@ -444,10 +443,7 @@ body {
     aspect-ratio: 9 / 19.5;
     overflow-x: hidden;
     overflow-y: auto;
-    scrollbar-width: none;
   }
-  .library-shell::-webkit-scrollbar,
-  .reader-view::-webkit-scrollbar { display: none; }
 }
 @media (max-width: 520px) {
   body { align-items: stretch; min-height: 100dvh; }
@@ -465,8 +461,7 @@ body {
 /* app-nav-start */
 .library-shell { display: flex; flex-direction: column; }
 .app-header { flex: 0 0 auto; }
-.mobile-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 18px; scrollbar-width: none; }
-.mobile-main::-webkit-scrollbar { display: none; }
+.mobile-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 18px; }
 .app-brand { padding: 0; background: none; border: 0; cursor: pointer; }
 .app-header-actions { display: flex; align-items: center; gap: .35rem; }
 .icon-action, .avatar-button, .mode-mini { border: 1px solid var(--line); cursor: pointer; }
@@ -483,8 +478,7 @@ body {
 .inner-page-head > span { color: var(--ink-soft); font-size: .67rem; }
 .search-box { display: flex; align-items: center; gap: .55rem; min-height: 45px; padding: 0 .85rem; color: var(--ink-soft); background: #f0f3ec; border: 1px solid rgba(47, 106, 74, .1); border-radius: 15px; }
 .search-box input { width: 100%; min-width: 0; padding: 0; color: var(--ink); background: transparent; border: 0; outline: 0; font-size: .8rem; }
-.filter-row { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
-.filter-row::-webkit-scrollbar { display: none; }
+.filter-row { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: 2px; }
 .filter-row button { flex: 0 0 auto; padding: .4rem .66rem; color: var(--ink-soft); background: #f2f0e9; border: 1px solid transparent; border-radius: 999px; font-size: .66rem; white-space: nowrap; cursor: pointer; }
 .filter-row button.active { color: #fff; background: var(--leaf); }
 .filter-row.secondary button { background: #edf3ea; }
@@ -540,8 +534,7 @@ body {
 .detail-topbar { position: sticky; top: 0; z-index: 12; display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: .65rem; padding: 12px 14px; background: rgba(246, 241, 229, .92); backdrop-filter: blur(16px); }
 .detail-topbar > span:nth-child(2) { font-size: .78rem; font-weight: 800; }
 .demo-data-tag { padding: .25rem .48rem; color: #8a672f; background: #f5e4bd; border-radius: 999px; font-size: .58rem; }
-.detail-scroll { flex: 1 1 auto; overflow-y: auto; padding: 4px 20px 116px; scrollbar-width: none; }
-.detail-scroll::-webkit-scrollbar { display: none; }
+.detail-scroll { flex: 1 1 auto; overflow-y: auto; padding: 4px 20px 116px; }
 .detail-cover-wrap { display: grid; place-items: center; padding: 22px 0 18px; }
 .detail-cover-wrap img { width: 178px; max-width: 56%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; box-shadow: 0 16px 28px rgba(49, 56, 42, .2); }
 .detail-title-block { text-align: center; }
@@ -604,8 +597,7 @@ body {
 .recent-section { padding: 18px 2px 2px; border-top: 1px solid rgba(44, 78, 57, .08); }
 .compact-head { margin-bottom: .6rem; }
 .compact-head h1 { font-size: 1.7rem; }
-.recent-grid { display: flex; gap: .7rem; overflow-x: auto; padding-bottom: 7px; scrollbar-width: none; }
-.recent-grid::-webkit-scrollbar { display: none; }
+.recent-grid { display: flex; gap: .7rem; overflow-x: auto; padding-bottom: 7px; }
 .recent-book { flex: 0 0 96px; padding: 0; text-align: left; background: transparent; border: 0; cursor: pointer; }
 .recent-book img { display: block; width: 96px; height: 78px; object-fit: cover; border-radius: 13px; }
 .recent-book > span { display: block; padding-top: .32rem; }
