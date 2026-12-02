@@ -111,3 +111,6 @@ npm --prefix frontend run check
 ├── knowledge-base_v2.5/  # 绘本、知识条目与封面
 └── prototype/            # 原型入口与静态后台源码
 ```
+
+
+2026-12-02 H12-PRE2 补测：慢 body 超时及恢复、404 缺图及恢复 PASS；正常网络显示期间未再观察到闪烁；录放、资源互斥和离线恢复为负责人现场反馈 PASS（详细串口未提供）。主动流中取消 PARTIAL，最终内存采样未提供，长期压力 SKIP。详见 [补充验收](hardware/docs/h12-media-integration.md)，正式联调仍未开放。

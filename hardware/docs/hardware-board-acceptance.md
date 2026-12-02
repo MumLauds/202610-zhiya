@@ -259,3 +259,22 @@ H12-PRE PASS first=1 missing=1 cancel_in_flight=1 second=1 released=1 psram=1 la
 - 产品化 UI [PR #125](https://github.com/MumLauds/202610-zhiya/pull/125) · [界面规格与验收](product-ui.md)
 - H12-PRE [PR #124](https://github.com/MumLauds/202610-zhiya/pull/124) · [有界媒体预开发与诊断](h12-media-predevelopment.md)
 - H12-PRE2 [PR #136](https://github.com/MumLauds/202610-zhiya/pull/136) · [Mock HTTPS 媒体接入与验收](h12-media-integration.md)
+
+
+## 2026-12-02 补充实板验收与收尾判断（固件 a3e0bf0）
+
+重新插板后启动 ELF 前缀 `39227257d`，H01/H02、Wi-Fi、SNTP 正常（RSSI -45 dBm）。未重新烧录。正常 HTTPS 成功复测期间负责人确认无闪烁或错位；历史异常保留，根因未定，不修改 LCD 驱动。
+
+| 场景 | 实测 | 结论 |
+|---|---|---|
+| 第1页 4 s 慢 body（两次） | HTTP 200，received=1024/declared=23734，elapsed=2984 ms，budget=2974/2975 ms，status=11，media_error=3；UI state=3 error=3 | 超时退出 PASS，不是期限内主动取消 |
+| 慢故障后第2/3页 | 完整 24803/33827 B，ready 1831/1981/1861 ms | PASS |
+| 第4/5/6页 | 完整 32375/31840/33842 B，ready 1861/1661/2241 ms | PASS |
+| 第1页缺图 | HTTP 404，status=19，bytes=0，elapsed=1305 ms，UI state=3 error=6 | PASS |
+| 缺图后第2页 | HTTP 200，24803 B 完整，ready 1791 ms | PASS |
+| 快速切页 | 第5/4/2页 status=11、media_error=4、http=0，之后第1页404及第2页成功 | 普通取消与恢复有证据；部分正文后主动取消仍 PARTIAL |
+| 录放、资源互斥、释放后网络恢复、media off 后本地图 | 负责人对整组操作反馈“都正常”，未提交逐条串口结果 | 现场反馈 PASS；RESOURCE/attempts=0 等详细断言未独立核验 |
+
+新一轮成功页覆盖第2–6页；第1页仍无新版正常网络成功独立日志（故障测试有意失败）。网络 owner 栈余量 2796 B；联网初始 PSRAM free/min/largest 7616520/7616280/7602176 B，internal 83155/48988/31744 B，DMA 75367/41200/31744 B，sys_evt low water 1604 B。最终请求结束后的 status 未提供，不证明长期内存趋势。长期压力 SKIP。
+
+轻量课程验收结论：核心 Mock 功能通过，建议在负责人接受主动流中取消证据不足、现场反馈级音频互斥及历史显示异常未定根因等残余风险后合并；不宣称全矩阵通过。正式媒体授权及在线阅读仍 BLOCKED_BY_BACKEND/H11。固件证据仅对应 a3e0bf0；后续文档提交不改变固件。保持 Draft，未合并。
