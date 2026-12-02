@@ -516,6 +516,8 @@ body[data-view="account"] .avatar-button,
 @media (max-width: 660px) {
   body[data-view="account"] .header-inner { gap: 8px; }
   body[data-view="account"] .top-nav { overflow: visible; justify-content: space-between; }
+  body[data-view="account"] .top-nav .nav-button { flex: 1; justify-content: center; padding-inline: 2px; gap: 3px; font-size: clamp(.65rem, 2.9vw, .78rem); }
+  body[data-view="account"] .top-nav .nav-icon { width: 12px; height: 12px; }
 
   .family-space { padding-block: 12px 24px; }
   .family-space .account-layout, .family-space .account-content { gap: 12px; }
@@ -563,4 +565,7 @@ body[data-view="account"] .avatar-button,
 }
 @media (max-width: 500px) {
   .family-space .account-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 365px) {
+  body[data-view="account"] .top-nav .nav-icon { display: none; }
 }
