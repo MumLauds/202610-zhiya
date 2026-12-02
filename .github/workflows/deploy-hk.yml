@@ -144,7 +144,13 @@ jobs:
       - name: Run Yaya Chrome acceptance with synthetic providers
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
-        run: python infra/staging/gate1_local_browser.py --output "${RUNNER_TEMP}/yaya-browser.json"
+        run: python infra/staging/gate1_local_browser.py --output "${RUNNER_TEMP}/yaya-browser.json" --screenshots "${RUNNER_TEMP}/yaya-views"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yaya-loading-poses
+          path: ${{ runner.temp }}/yaya-views/loading-*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Check static and editable text in Chrome caret browsing
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
