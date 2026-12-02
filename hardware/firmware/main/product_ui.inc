@@ -236,7 +236,7 @@ static void product_online(void)
     } else if (online_display.state == H11_WAIT_PARENT || online_display.state == H11_CLAIMING) {
         product_label(screen, "家长绑定", 24, 77, 752, 38, FOREST, NULL);
         product_label(screen, online_display.public_pair, 48, 155, 704, 115, INK, NULL);
-        product_label(screen, online_display.state == H11_CLAIMING ? "网络连接中" : "请家长通过串口输入配对码",
+        product_label(screen, online_display.state == H11_CLAIMING ? "网络连接中" : "请家长通过串口完成绑定",
                       48, 290, 704, 52, FOREST, NULL);
     } else {
         const bool retry = online_display.state == H11_REVOKED || online_display.state == H11_EXPIRED ||
