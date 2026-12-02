@@ -22,6 +22,7 @@ class ValidationTests(unittest.TestCase):
             (["infra/hk/deploy.sh"], {"deploy", "staging"}),
             (["infra/hk/Web.Dockerfile"], {"deploy", "staging", "frontend", "browser"}),
             (["infra/staging/gate1_local_browser.py"], {"frontend", "browser"}),
+            (["infra/staging/static_caret_browser.py"], {"frontend", "browser"}),
             (["infra/staging/seed.py"], {"deploy", "staging", "frontend", "browser"}),
             (["infra/staging/dialogue_cases.py"], {"backend", "deploy", "staging"}),
             (["infra/staging/natural_conversation_probe.py"], {"backend", "deploy", "staging"}),

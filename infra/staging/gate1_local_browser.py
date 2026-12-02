@@ -312,7 +312,7 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
     return result
 
 
-def launch(certificate_tool, screenshots=None):
+def launch(certificate_tool, screenshots=None, *, checks=None):
     with tempfile.TemporaryDirectory(prefix="gate1-synthetic-") as temp:
         path = Path(temp)
         db_path = path / "staging.sqlite3"
@@ -392,7 +392,7 @@ def launch(certificate_tool, screenshots=None):
                         model_input_profiles=frozenset({(guardian, profile)}), ledger_secret="isolated-" * 5)
                     app.state.yaya_agent = YayaAgent(settings, gateway)
                     app.state.voice_gateway = voice
-                    result = browser_checks(origin, client, profile, voice, wires, screenshots)
+                    result = (checks or browser_checks)(origin, client, profile, voice, wires, screenshots)
             finally:
                 server.should_exit = True
                 worker.join(timeout=10)

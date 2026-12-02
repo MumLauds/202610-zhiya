@@ -9,7 +9,12 @@
   --font-story: "Noto Serif SC", "Songti SC", STSong, SimSun, serif;
   --focus-ring: #365846;
   --focus-offset: 3px;
+  /* Caret browsing also reaches text in dialogs teleported outside #app. */
+  caret-color: transparent;
 }
+
+:where(:read-write) { caret-color: auto; }
+:where([contenteditable="false" i]) { caret-color: transparent; }
 
 /* Lock the page behind modal dialogs and keep modal scrolling local. */
 :root:has([role="dialog"][aria-modal="true"], dialog:modal) { overflow: hidden; }

@@ -145,6 +145,15 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
         run: python infra/staging/gate1_local_browser.py --output "${RUNNER_TEMP}/yaya-browser.json"
+      - name: Check static and editable text in Chrome caret browsing
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
+        run: python infra/staging/static_caret_browser.py --screenshots "${RUNNER_TEMP}/caret-screenshots"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrome-caret-screenshots
+          path: ${{ runner.temp }}/caret-screenshots/
+          retention-days: 7
 
   validate:
     # The ECS gate and any required status checks consume this exact job name.

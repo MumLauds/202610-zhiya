@@ -33,7 +33,7 @@ def select(paths):
             "backend/tests/", "database/tests/", "qa/p6/co_reading_eval/",
         )):
             selected.add("backend")
-        elif path == "infra/staging/gate1_local_browser.py":
+        elif path in {"infra/staging/gate1_local_browser.py", "infra/staging/static_caret_browser.py"}:
             selected.update(("frontend", "browser"))
         elif path.startswith(("infra/hk/", "infra/staging/")):
             selected.update(("deploy", "staging"))

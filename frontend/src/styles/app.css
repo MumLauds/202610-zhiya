@@ -362,8 +362,6 @@
       align-self: center;
       transform: translateY(12px);
     }
-    /* Caret browsing can paint a cursor in static text even when it is not focused. */
-    .home-copy > :is(h1, p) { caret-color: transparent; }
     .home-copy h1 {
       margin: 0;
       max-width: 440px;
