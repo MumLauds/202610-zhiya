@@ -72,3 +72,6 @@ H06/H07 核心实板验收与 H08 入网、HTTP、栈修复及 HTTPS 结果见 [
 H02 的“知芽”标题使用 Noto Sans SC 600 的两个字形，36 px / 4 bpp，已用 `lv_font_conv 1.5.3` 转为固件内置数据。构建只编译生成的 C 文件。字形来源为 [Google Fonts Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC)，许可证为 [SIL OFL 1.1](firmware/main/OFL-NotoSansSC.txt)。
 
 产品化离线演示模式及可复验主机预览见 [知芽 4.3C 产品 UI](docs/product-ui.md)。
+
+
+2026-12-02 H12-PRE2 补测：慢 body 超时及恢复、404 缺图及恢复 PASS；正常网络显示期间未再观察到闪烁；录放、资源互斥和离线恢复为负责人现场反馈 PASS（详细串口未提供）。主动流中取消 PARTIAL，最终内存采样未提供，长期压力 SKIP。详见 [补充验收](docs/h12-media-integration.md)，正式联调仍未开放。

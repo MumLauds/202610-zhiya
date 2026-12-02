@@ -108,6 +108,7 @@ typedef struct {
     h11_crypto_t crypto;
     h11_state_t state;
     uint64_t generation, sequence, last_tick, next_poll, visible_until;
+    uint64_t assignment_retry_at, page_retry_at;
     uint64_t token_mono_end, token_utc_end;
     uint64_t fixed_session, fixed_book, fixed_version, fixed_version_number, revision;
     uint8_t secret[H11_SECRET_BYTES], snapshot_hash[H11_SECRET_BYTES];
