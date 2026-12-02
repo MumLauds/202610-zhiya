@@ -29,7 +29,13 @@
   --scrollbar-size: var(--scrollbar-compact-size);
 }
 
+:root:has(.modal-backdrop, .answer-dialog, dialog:modal) { overflow: hidden; }
+
+:where(.modal-card, .answer-dialog, dialog:modal) { overscroll-behavior: contain; }
+
 @media (hover: hover) and (pointer: fine) {
+  :root { scrollbar-gutter: stable; }
+
   /* Keep the platform controls in high contrast, even in engines without this media feature. */
   @media not all and (forced-colors: active) {
     :where(*) {
