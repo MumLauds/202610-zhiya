@@ -37,11 +37,20 @@ python -B hardware/tools/analyze-serial.py $SerialLog --out "$Work/serial-report
 
 ## 本轮验证记录
 
-- 宿主全量 21 个入口 PASS，FAIL、SKIP、BLOCKED 各 0。包含 145 次 Python unittest 执行、H09 75 个 HTTP 样例与 15 个负向控制、H11 14 个 C 场景组和其他 C 回归、40 张封面及 104 张内页资产核验。GCC 16.2.0 运行一般宿主，H11 单项使用 GCC 4.9.2。另验证 H09 缺依赖时返回 BLOCKED 与退出码 2。
+- 宿主全量在提交 `9018284de7917763a3063aa738fd5b7aafb84be1` 执行，23 个入口 PASS，FAIL、SKIP、BLOCKED 各 0。包含产品 UI 单本及三本的 Windows LVGL 预览断言。同时执行 145 次 Python unittest 执行、H09 75 个 HTTP 样例与 15 个负向控制、H11 14 个 C 场景组和其他 C 回归、40 张封面及 104 张内页资产核验。GCC 16.2.0 运行一般宿主，H11 单项使用 GCC 4.9.2。另验证 H09 缺依赖时返回 BLOCKED 与退出码 2。
 - Windows 环境检查 12 项 PASS。串口 CLI 使用合成样例验证，报告中记录 H12 慢 body 的媒体超时及 transport 状态，业务和物理屏幕为 NOT_RUN。
 - `H11_PRE` 的构建源 `248cb33b11019be12d7c023d5624432c4d5b4356`，应用 235,616 B，收据与复制后的 7 个文件核验通过。
 - 独立 `H11_INT` 的构建源为 #150 `282f3b71b6b90d70905a426758d40b42a75186af`，应用 1,775,872 B，收据与复制后的 9 个文件核验通过。基线执行 `H11_INT` 预检会拒绝并且不创建构建目录。候选只使用构建用公有测试 CA，实板及后端为 NOT_RUN。
-- `DEMO_PRODUCT_UI` 首轮配置完成，Xtensa GCC 14.2.0 在 ESP-IDF 的 `esp_lcd_panel_rgb.c:722` 发生编译器内部错误，构建日志保留。产品和 H12 Mock 各自独立重建验证。
+- `DEMO_PRODUCT_UI` 首轮配置完成，Xtensa GCC 14.2.0 在 ESP-IDF 的 `esp_lcd_panel_rgb.c:722` 发生编译器内部错误，构建日志保留。产品重建和独立 H12 Mock 构建均通过。两者分别核对组件、sdkconfig、4 MiB factory、bootloader 和 app 镜像。
+
+| 模式 | 实际构建源 | BIN 字节 | BIN SHA-256 | 复制后校验 |
+| --- | --- | ---: | --- | --- |
+| `DEMO_PRODUCT_UI` | `4a830f372a7cde7916b58053a8ee3ef5f069cb49` | 1,758,720 | `ea173b815624d3c19ce55c3346a06337455e884ed9c1c0c5e6484ebcf093169e` | PASS，9 文件 |
+| `DEMO_H12_MEDIA` | `4a830f372a7cde7916b58053a8ee3ef5f069cb49` | 1,767,552 | `3247761d0a04bab6bf2eed70a5b757d76205d811287d9b15c4390210169ea786` | PASS，9 文件 |
+| `H11_PRE` | `248cb33b11019be12d7c023d5624432c4d5b4356` | 235,616 | `c508b8f7c205ce0f0b2dbf014880ce016336019ab85812ebab849a6325e494ed` | PASS，7 文件 |
+| `H11_INT` | `282f3b71b6b90d70905a426758d40b42a75186af`（#150） | 1,775,872 | `aef11a2139ae9e22e32a60c08923b112e6938a4fc93e59904fd9bb15390ea40d` | PASS，9 文件 |
+
+四个包均在同一台电脑复制到不同目录后验证。实际跨电脑复现、烧录、实板与后端联调留待负责人执行。
 
 ## H00–H14 验收矩阵
 
@@ -53,7 +62,7 @@ python -B hardware/tools/analyze-serial.py $SerialLog --out "$Work/serial-report
 | H01 | N16R8 启动与 USB 串口 | PASS，集成启动桩 | 历史 PASS | 历史冷启动 PASS | NOT_RUN | 不适用 | 不适用 |
 | H02 | 800×480、GT911、LVGL | PASS | 历史 PASS | 历史 PASS | NOT_RUN | 不适用 | 不适用 |
 | H03 | 本地封面及内页资源 | PASS，40 封面、104 内页 | 随阅读模式 | 随历史 H06 | NOT_RUN | 不适用 | 不适用 |
-| H04 | 交互设计、原型与产品 UI | 触控及阅读核心 PASS | 见构建记录 | 历史主路径 PASS | NOT_RUN | 不适用 | 不适用 |
+| H04 | 交互设计、原型与产品 UI | 触控及阅读核心 PASS | 产品 PASS | 历史主路径 PASS | NOT_RUN | 不适用 | 不适用 |
 | H05 | 本机 Mock 合同 | PASS | 不适用 | NOT_RUN | NOT_RUN | 不适用（本机 Mock PASS） | 不适用 |
 | H06 | 单本、三本离线阅读 | PASS，含 LVGL 与组合 hook | 历史 PASS | 历史核心 PASS | NOT_RUN | 不适用 | 不适用 |
 | H07 | 本地录放、取消与资源回收 | PASS | 历史 PASS | 近距离核心 PASS，正常距离待复验 | NOT_RUN | 不适用 | 不适用 |
@@ -61,9 +70,9 @@ python -B hardware/tools/analyze-serial.py $SerialLog --out "$Work/serial-report
 | H09 | A 阶段设备合同 | 批准树校验 PASS | 不适用 | NOT_RUN | NOT_RUN | 不适用 | BLOCKED |
 | H10 | 后端 A 阶段，B 阶段待审批 | 本轮 NOT_RUN | 不适用 | NOT_RUN | NOT_RUN | 见 #150 历史合成库证据 | BLOCKED |
 | H11 | PRE 诊断，INT 在独立候选 | PRE 14 场景 PASS | PRE PASS，INT 见候选证据 | 诊断与物理屏幕结果分开 | NOT_RUN | #150 历史回环 PASS，本轮 NOT_RUN | BLOCKED |
-| H12 | PRE2 Mock 媒体 | PASS | 见构建记录 | 核心 PASS，部分 body 后主动取消 PARTIAL | NOT_RUN | 正式媒体 NOT_RUN | BLOCKED |
+| H12 | PRE2 Mock 媒体 | PASS | Mock PASS | 核心 PASS，部分 body 后主动取消 PARTIAL | NOT_RUN | 正式媒体 NOT_RUN | BLOCKED |
 | H13 | PRE 状态机、音频与资源所有权 | PASS | 无固件入口 | NOT_RUN | NOT_RUN | BLOCKED | BLOCKED |
-| H14 | 工具、报告与交接 | PASS | 见构建记录 | 不适用 | NOT_RUN | NOT_RUN | BLOCKED |
+| H14 | 工具、报告与交接 | PASS | 4 组构建与复制校验 PASS | 不适用 | NOT_RUN | NOT_RUN | BLOCKED |
 
 历史详情见 [阶段实板验收](hardware-board-acceptance.md)、[H12 Mock 归档](h12-media-integration.md)、[H13 关口](h13-voice-predevelopment.md)、[发布审查](h14-release-review.md) 和 [#150 独立审查](h14-pr150-review.md)。
 
