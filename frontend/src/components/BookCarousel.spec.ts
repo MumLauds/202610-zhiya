@@ -61,3 +61,27 @@ it('changes selection for horizontal touch and arrow keys while vertical scrolli
   expect(wrapper.emitted('select')).toEqual([['3'], ['2']])
   expect(wrapper.emitted('start')).toBeUndefined()
 })
+
+it('moves keyboard focus with the selected cover or dot, and lets a fresh tap open the book after a swipe', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const books = ['1', '2', '3'].map(id => ({ id, title: id }))
+  wrapper = mount(BookCarousel, { attachTo: document.body, props: { books, selectedId: '1',
+    onSelect: (id: string) => wrapper.setProps({ selectedId: id }) } })
+  const wheel = wrapper.get('.book-wheel')
+  for (const selector of ['.wheel-book', '.carousel-dot']) {
+    const current = wrapper.get<HTMLButtonElement>(selector + '[aria-current="true"]')
+    current.element.focus()
+    await current.trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(wrapper.get(selector + '[aria-current="true"]').element)
+  }
+  await wheel.trigger('touchstart', { touches: [{ clientX: 100, clientY: 50 }] })
+  await wheel.trigger('touchend', { changedTouches: [{ clientX: 30, clientY: 50 }] })
+  const center = wheel.get('[aria-current="true"]')
+  await center.trigger('click', { detail: 1 })
+  expect(wrapper.emitted('start')).toBeUndefined()
+  await center.trigger('touchstart', { touches: [{ clientX: 45, clientY: 50 }] })
+  await center.trigger('touchend', { changedTouches: [{ clientX: 45, clientY: 50 }] })
+  await center.trigger('click', { detail: 1 })
+  expect(wrapper.emitted('start')).toEqual([[books[0]]])
+})

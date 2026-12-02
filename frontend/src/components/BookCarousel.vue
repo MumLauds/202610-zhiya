@@ -124,7 +124,17 @@ function move(step) {
   choose(props.books[next])
 }
 
+async function moveWithKeyboard(step, event) {
+  if (opening.value || props.starting) return
+  const controls = event.target.closest('.wheel-book') ? wheel.value :
+    event.target.closest('.carousel-dot') ? dots.value : null
+  move(step)
+  await nextTick()
+  controls?.querySelector('[aria-current="true"]')?.focus({ preventScroll: true })
+}
+
 function beginSwipe(event) {
+  ignoreClickUntil = 0
   touchStart = event.touches.length === 1 ? event.touches[0] : null
 }
 
@@ -145,7 +155,8 @@ function suppressSwipeClick(event) {
 </script>
 
 <template>
-  <section class="library-stage" aria-label="绘本轮播" @keydown.left.prevent="move(-1)" @keydown.right.prevent="move(1)">
+  <section class="library-stage" aria-label="绘本轮播"
+    @keydown.left.exact.prevent="moveWithKeyboard(-1, $event)" @keydown.right.exact.prevent="moveWithKeyboard(1, $event)">
     <div class="book-wheel-panel">
       <div ref="wheel" class="book-wheel" :style="{ '--wheel-open-duration': `${openingDuration}ms` }"
         @touchstart.passive="beginSwipe" @touchend.passive="endSwipe" @touchcancel="touchStart = null" @click.capture="suppressSwipeClick">
