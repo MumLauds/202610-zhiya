@@ -124,11 +124,14 @@ def report_context(db, session, visited, ended_at):
         elif kind == "ANSWER" and result == "SUCCESS" and (input_text or "").strip() and not answer_is_unsafe(input_text):
             description = f"孩子回答了第 {page} 页的共读问题。"
             facts["interactions"] += 1
-        elif kind == "ASK":
-            description = f"孩子在第 {page} 页提出了一个问题。"
+            # ANSWER stores the emitted follow-up in output_text, separately from the reply.
+            if output_text and output_text.strip():
+                facts["yayaQuestions"] += 1
+                asked.append(_question_key(output_text))
+        elif kind == "ASK" and (input_text or "").strip():
+            description = f"共读时在第 {page} 页提出了一个问题。"
             facts["interactions"] += 1
-            if input_text:
-                asked.append(_question_key(input_text))
+            asked.append(_question_key(input_text))
         elif kind == "BRANCH_CHOSEN":
             if branch_target not in visits:
                 continue

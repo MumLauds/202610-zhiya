@@ -146,6 +146,8 @@ API-024 处理图片时，`thumbnail` 和 `reading` 分别尝试生成最长边�
 
 API-013 和 API-019 在原有 `summary`、`activities`、`status` 上补充可选 `report.details`。新报告的 `details.source` 为 `AI` 或 `FACTS`，`facts` 提供实际阅读路径、开始与结束时间、会话起止时长及有效互动数。正文包括 `storyRecap`、`readingMoments`、`observations`、`nextConversation` 和 `familyActivity`。历史小结可省略 `details`，原有权限边界适用于新字段。只读查询 `API-013` 可刷新，刷新不会再次发起模型调用。
 
+`facts.yayaQuestions` 包含芽芽在有效作答后发出的追问。未保留提问正文的 `ASK` 事件不计入有效互动，也不作为观察依据。生成 `summary` 和 `readingMoments` 时，只有通过安全检查的回答可作为原话引用。
+
 持久化沿用 `reading_reports`，新增可空 `details_json`，启动时在写锁内幂等补列，旧记录可直接读取。删除会话和档案时原清理流程随报告一起清除新字段。模型输出不可用时保留 `FACTS` 快照，有本地作答摘要时保留现有 READY 兼容行为，其余为 FAILED。页面明确显示事实型小结状态。
 
 ```mermaid

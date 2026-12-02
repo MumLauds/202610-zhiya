@@ -23,7 +23,7 @@ from app.db.continuation_migration import migrate_continuations
 from app.db.device_migration import migrate_devices
 from app.db.workshop_migration import migrate_workshop_jobs
 from app.services.device_auth import DeviceConfig, reconcile_device_gate
-from app.services.reading_agent import matching_answer_excerpt, page_clauses
+from app.services.reading_agent import answer_is_unsafe, matching_answer_excerpt, page_clauses
 from app.services.reading_report_content import ReportContext, SUMMARY_SELECTION_PROMPT, report_context, selected_content
 
 logger = logging.getLogger("zhiya.reports")
@@ -65,7 +65,7 @@ def answer_based_report(db: sqlite3.Connection, session, visited_pages: list[int
             ORDER BY e.id DESC LIMIT 1""",
         (session["id"], session["version_id"], *pages),
     ).fetchone()
-    if answer is None:
+    if answer is None or answer_is_unsafe(answer["input_text"]):
         return None
 
     page = answer["page_no"]

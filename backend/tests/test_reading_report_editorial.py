@@ -7,7 +7,7 @@ from contextlib import closing
 import pytest
 
 from app.services.reading_report_content import report_context, selected_content
-from app.services.reading_reports import fact_summary, validated_summary
+from app.services.reading_reports import answer_based_report, fact_summary, validated_summary
 
 STORIES = [
     ("小兔借伞", "小兔在门口撑起蓝伞。", "好朋友并排走过水洼。", "伞尖上的雨滴停了。", "ACT"),
@@ -95,3 +95,28 @@ def test_editorial_comparison_has_only_visited_story_and_owned_evidence(story, s
     else:
         assert [item["evidenceEventId"] for item in new["observations"]] == [13, 14]
     assert selected_content(json.dumps(choice | {"momentEventId": 99}), context) is None
+
+
+def test_report_counts_saved_followups_and_does_not_quote_filtered_answers():
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.executescript("""
+            CREATE TABLE story_versions(id, storybook_id, title);
+            CREATE TABLE story_pages(version_id, page_no, body_text);
+            CREATE TABLE story_branches(id, version_id, next_page_no);
+            CREATE TABLE child_profiles(id, age_band);
+            CREATE TABLE interaction_events(id, session_id, version_id, page_no, event_type, input_text,
+                                            output_text, result_status, branch_id);
+            INSERT INTO story_versions VALUES (1,1,'雨伞');
+            INSERT INTO story_pages VALUES (1,1,'小兔在门口撑起蓝伞。');
+            INSERT INTO interaction_events VALUES (1,1,1,1,'ANSWER','小兔在门口','接下来你希望发生什么？','SUCCESS',NULL);
+            INSERT INTO interaction_events VALUES (2,1,1,1,'ASK',NULL,'请家长来帮忙。','FALLBACK',NULL);
+        """)
+        session = {"id": 1, "version_id": 1, "profile_id": 1, "mode": "PARENT_CHILD", "started_at": 1000}
+        content = report_context(db, session, [1], 2000)
+        assert content.facts["yayaQuestions"] == 1
+        assert all("接下来你希望发生什么" not in item["question"] for item in content.questions)
+        assert content.facts["interactions"] == 1
+        assert 2 not in content.events
+        db.execute("UPDATE interaction_events SET input_text='我的密码是123456' WHERE id=1")
+        assert answer_based_report(db, session, [1]) is None
