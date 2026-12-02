@@ -9,6 +9,9 @@
 #include "board_4_3c.h"
 #include "board_4_3c_io.h"
 #include "board_audio.h"
+#ifdef ZHIYA_H12_MOCK_MEDIA
+#include "demo_resource_gate.h"
+#endif
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
@@ -73,6 +76,11 @@ static esp_err_t release_audio(bool *started)
     }
     const esp_err_t err = board_audio_release();
     *started = false;
+#ifdef ZHIYA_H12_MOCK_MEDIA
+    /* board_audio_release joins the worker and deletes its queues even if
+     * hardware teardown reports an error. Release the reservation only then. */
+    demo_resource_release(DEMO_RESOURCE_AUDIO);
+#endif
     if (err != ESP_OK) {
         const esp_err_t amp = board_4_3c_set_audio_amp(false);
         printf("[DEMO audio] forced PA off=%s\n", esp_err_to_name(amp));
@@ -87,8 +95,18 @@ static esp_err_t apply(operation_t operation, bool *started)
             const board_audio_status_t status = board_audio_status();
             return status.state == BOARD_AUDIO_ERROR ? board_audio_retry() : ESP_OK;
         }
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        if (!demo_resource_try(DEMO_RESOURCE_AUDIO)) {
+            return ESP_ERR_INVALID_STATE;
+        }
+#endif
         const esp_err_t err = board_audio_init();
         *started = err == ESP_OK;
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        if (!*started) {
+            demo_resource_release(DEMO_RESOURCE_AUDIO);
+        }
+#endif
         return err;
     }
     if (operation == AUDIO_RELEASE) {

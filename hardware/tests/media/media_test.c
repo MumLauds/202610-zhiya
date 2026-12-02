@@ -18,6 +18,7 @@ typedef struct {
     media_pre_t *media;
     fault_t fault;
     uint64_t now, publish_at_ms;
+    uint32_t timeout_ms, last_remaining;
     bool sample_on_publish, advance_on_lock, probe_running_prefetch;
     unsigned locked, wakes, queries, fail_at, allocations;
     size_t psram, workspace, psram_peak, workspace_peak;
@@ -105,7 +106,7 @@ static void release(void *context, void *ptr)
     *current -= size;
     free(block);
     if (test->publish_at_ms && size == fixture_slices[test->seen[test->queries - 1]].length) {
-        test->now = MEDIA_PRE_TIMEOUT_MS - 1;
+        test->now = test->timeout_ms - 1;
         test->sample_on_publish = true;
     }
     if (test->fault == SWITCH_AFTER_DECODE && size == fixture_slices[PAGE1].length) {
@@ -143,7 +144,8 @@ static media_pre_error_t fetch(void *context, const media_pre_asset_t *asset, co
     }
     uint32_t remaining = 0;
     assert(sink->check(sink->context, &remaining) == MEDIA_PRE_OK);
-    assert(remaining && remaining <= MEDIA_PRE_TIMEOUT_MS);
+    assert(remaining && remaining <= test->timeout_ms);
+    test->last_remaining = remaining;
 
     uint8_t jpeg[MEDIA_PRE_JPEG_LIMIT];
     size_t length = fixture_slices[index].length;
@@ -201,16 +203,21 @@ static media_pre_error_t fetch(void *context, const media_pre_asset_t *asset, co
     return MEDIA_PRE_OK;
 }
 
-static void start(test_t *test, uint8_t *bundle, unsigned slots)
+static media_pre_t *start_with_timeout(test_t *test, uint8_t *bundle, unsigned slots, uint32_t timeout)
 {
-    *test = (test_t){.bundle = bundle};
+    *test = (test_t){.bundle = bundle, .timeout_ms = timeout ? timeout : MEDIA_PRE_TIMEOUT_MS};
     const media_pre_config_t config = {
         .allowlist = fixture_assets, .asset_count = sizeof(fixture_assets) / sizeof(fixture_assets[0]),
         .slots = slots, .context = test, .now_ms = now_ms, .lock = lock, .unlock = unlock,
-        .wake = wake, .allocate = allocate, .release = release, .fetch = fetch,
+        .wake = wake, .allocate = allocate, .release = release, .fetch = fetch, .timeout_ms = timeout,
     };
     test->media = media_pre_create(&config);
-    assert(test->media);
+    return test->media;
+}
+
+static void start(test_t *test, uint8_t *bundle, unsigned slots)
+{
+    assert(start_with_timeout(test, bundle, slots, 0));
 }
 
 static void drain(test_t *test)
@@ -491,6 +498,64 @@ static void publication_deadline(uint8_t *bundle)
     puts("PASS current deadline at 1499/1500/1501 ms and no late prefetch cache hit");
 }
 
+static void configured_deadline(uint8_t *bundle)
+{
+    test_t test;
+    assert(!start_with_timeout(&test, bundle, 1, MEDIA_PRE_MAX_TIMEOUT_MS + 1));
+    assert(!start_with_timeout(&test, bundle, 1, UINT32_MAX));
+
+    for (unsigned at = 2999; at <= 3001; ++at) {
+        assert(start_with_timeout(&test, bundle, 1, 3000));
+        assert(show(&test, PAGE1, 400, 300).state == MEDIA_PRE_LOADING);
+        test.now = 1600;
+        assert(media_pre_status(test.media).state == MEDIA_PRE_LOADING);
+        test.publish_at_ms = at;
+        drain(&test);
+        assert(test.last_remaining == 1400 && test.queries == 1);
+        media_pre_image_t image = {0};
+        assert(media_pre_acquire(test.media, &image) == (at < 3000));
+        if (image.lease) {
+            media_pre_release(test.media, &image);
+        } else {
+            assert(media_pre_status(test.media).error == MEDIA_PRE_TIMEOUT && !test.psram);
+        }
+        finish(&test);
+    }
+
+    assert(start_with_timeout(&test, bundle, 1, 3000));
+    show(&test, PAGE1, 400, 300);
+    test.now = 2999;
+    assert(media_pre_status(test.media).state == MEDIA_PRE_LOADING);
+    test.now = 3000;
+    assert(media_pre_status(test.media).error == MEDIA_PRE_TIMEOUT);
+    drain(&test);
+    assert(!test.queries && !test.psram);
+    finish(&test);
+
+    assert(start_with_timeout(&test, bundle, 1, 3000));
+    show(&test, PAGE1, 400, 300);
+    test.now = 1700;
+    test.fault = EXPIRE;
+    drain(&test);
+    assert(test.last_remaining == 1300 && media_pre_status(test.media).error == MEDIA_PRE_TIMEOUT);
+    assert(test.queries == 1 && !test.psram);
+    finish(&test);
+
+    assert(start_with_timeout(&test, bundle, 1, 3000));
+    show(&test, PAGE1, 400, 300);
+    test.now = 1700;
+    test.fault = INTERRUPT;
+    drain(&test);
+    assert(test.queries == 1 && !test.psram && media_pre_status(test.media).state == MEDIA_PRE_PLACEHOLDER);
+    test.fault = NORMAL;
+    show(&test, PAGE2, 400, 300);
+    drain(&test);
+    assert(test.last_remaining == 3000 && test.queries == 2 && test.seen[1] == PAGE2);
+    assert(media_pre_status(test.media).state == MEDIA_PRE_READY);
+    finish(&test);
+    puts("PASS bounded custom 3000 ms queue, stream, publication, cancel and next-generation deadline");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -504,6 +569,7 @@ int main(int argc, char **argv)
     failed_images(bundle);
     canceled_images(bundle);
     publication_deadline(bundle);
+    configured_deadline(bundle);
     free(bundle);
     return 0;
 }

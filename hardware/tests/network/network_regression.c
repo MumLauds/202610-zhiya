@@ -62,6 +62,98 @@ static void http_framing(void)
     puts("PASS HTTP chunk fragmentation, close-delimited body, truncation, limits, MIME, and redirects");
 }
 
+typedef struct {
+    unsigned headers, chunks;
+    size_t bytes;
+    uint64_t length;
+    char mime[96];
+    device_status_t reject;
+} stream_probe_t;
+
+static device_status_t probe_headers(unsigned status, const char *mime, uint64_t length, void *context)
+{
+    stream_probe_t *probe = context;
+    assert(status >= 200 && status < 300 && !probe->headers && !probe->chunks);
+    ++probe->headers;
+    probe->length = length;
+    snprintf(probe->mime, sizeof(probe->mime), "%s", mime);
+    if (probe->reject) { return probe->reject; }
+    if (status != 200) { return DEVICE_HTTP_STATUS; }
+    if (strcmp(mime, "image/jpeg")) { return DEVICE_CONTENT_TYPE; }
+    return length ? DEVICE_OK : DEVICE_HTTP_PROTOCOL;
+}
+
+static bool probe_body(const void *bytes, size_t size, void *context)
+{
+    stream_probe_t *probe = context;
+    assert(probe->headers == 1 && bytes && size);
+    ++probe->chunks;
+    probe->bytes += size;
+    return true;
+}
+
+static device_status_t probe_wire(const char *response, size_t piece, stream_probe_t *probe)
+{
+    const device_request_t request = {
+        .kind = DEVICE_STREAM_RESPONSE, .stream_limit = 65536,
+        .stream = probe_body, .stream_headers = probe_headers, .stream_context = probe,
+    };
+    device_result_t result = {0};
+    device_http_t http;
+    device_http_init(&http, &result, NULL, 0, &request);
+    const size_t total = strlen(response);
+    for (size_t at = 0; at < total && result.status == DEVICE_OK; at += piece) {
+        size_t count = piece < total - at ? piece : total - at;
+        result.status = device_http_feed(&http, response + at, count);
+    }
+    if (result.status == DEVICE_OK && !http.complete) {
+        result.status = device_http_feed(&http, "", 0);
+    }
+    return result.status == DEVICE_OK ? device_http_result(&http) : result.status;
+}
+
+static void stream_headers(void)
+{
+    const char good[] = "HTTP/1.1 200 OK\r\nContent-Type: Image/JPEG \t\r\n"
+                        "Content-Length: 3\r\nContent-Encoding: Identity\r\n\r\nabc";
+    for (size_t piece = 1; piece <= sizeof(good); ++piece) {
+        stream_probe_t probe = {0};
+        assert(probe_wire(good, piece, &probe) == DEVICE_OK);
+        assert(probe.headers == 1 && probe.bytes == 3 && probe.length == 3);
+        assert(strcmp(probe.mime, "image/jpeg") == 0);
+    }
+    stream_probe_t rejected = {.reject = DEVICE_CANCELED};
+    assert(probe_wire(good, sizeof(good), &rejected) == DEVICE_CANCELED);
+    assert(rejected.headers == 1 && !rejected.chunks);
+    const struct {
+        const char *wire;
+        device_status_t status;
+        unsigned headers;
+    } cases[] = {
+        {"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 3\r\n\r\nabc", DEVICE_CONTENT_TYPE, 1},
+        {"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg; x=y\r\nContent-Length: 3\r\n\r\nabc", DEVICE_CONTENT_TYPE, 1},
+        {"HTTP/1.1 206 Partial\r\nContent-Type: image/jpeg\r\nContent-Length: 3\r\n\r\nabc", DEVICE_HTTP_STATUS, 1},
+        {"HTTP/1.1 302 Found\r\nContent-Type: image/jpeg\r\nContent-Length: 3\r\n\r\nabc", DEVICE_HTTP_STATUS, 0},
+        {"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 3\r\n\r\nabc", DEVICE_CONTENT_TYPE, 0},
+        {"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 65537\r\n\r\n", DEVICE_LIMIT, 0},
+        {"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 0\r\n\r\n", DEVICE_HTTP_PROTOCOL, 1},
+        {"HTTP/1.0 200 OK\r\nContent-Type: image/jpeg\r\n\r\nabc", DEVICE_HTTP_PROTOCOL, 1},
+        {"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n", DEVICE_HTTP_PROTOCOL, 0},
+        {"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Encoding: gzip\r\nContent-Length: 3\r\n\r\nabc", DEVICE_HTTP_PROTOCOL, 0},
+        {"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Type: image/jpeg\r\nContent-Length: 3\r\n\r\nabc", DEVICE_HTTP_PROTOCOL, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        stream_probe_t probe = {0};
+        assert(probe_wire(cases[i].wire, strlen(cases[i].wire), &probe) == cases[i].status);
+        assert(probe.headers == cases[i].headers && !probe.chunks);
+    }
+    stream_probe_t short_body = {0};
+    assert(probe_wire("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\n\r\nabc",
+                      1, &short_body) == DEVICE_HTTP_PROTOCOL);
+    assert(short_body.headers == 1 && short_body.bytes == 3);
+    puts("PASS opt-in stream headers precede body, normalize MIME, reject bad framing and gate allocation");
+}
+
 static void dto_fields(void)
 {
     const char template[] = "{\"requestId\":\"ok\",\"data\":{\"page\":1,\"pageSize\":1,\"unknown\":0.25,\"items\":["
@@ -174,6 +266,7 @@ int main(int argc, char **argv)
 {
     if (argc == 1) {
         http_framing();
+        stream_headers();
         dto_fields();
         detail_graph();
         write_outcomes();

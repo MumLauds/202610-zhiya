@@ -7,6 +7,9 @@
 #include "esp_log.h"
 #include "reader_core.h"
 #include "reader_media.h"
+#ifdef ZHIYA_H12_MOCK_MEDIA
+#include "product_media.h"
+#endif
 #ifdef ZHIYA_COMBINED_MODE
 #include "demo_audio.h"
 #endif
@@ -44,6 +47,10 @@ typedef struct {
     lv_obj_t *caption;
     lv_image_dsc_t image;
     uint16_t *pixels;
+#ifdef ZHIYA_H12_MOCK_MEDIA
+    media_pre_image_t lease;
+    bool network_picture, network_done;
+#endif
 } picture_t;
 
 static lv_obj_t *screen;
@@ -246,6 +253,18 @@ static void picture(unsigned slot, reader_asset_t asset, int x, int y, int width
         lv_label_set_text(target->caption, asset.size ? "图片加载中" : "图片暂不可用");
         lv_obj_center(target->caption);
     }
+#ifdef ZHIYA_H12_MOCK_MEDIA
+    if (scene == READING && slot == 0 && product_media_enabled()) {
+        const reader_page_t *page = reader_current(&session);
+        target->network_picture = true;
+        if (target->caption) {
+            lv_label_set_text(target->caption, "图片加载中");
+            lv_obj_center(target->caption);
+        }
+        product_media_show(selected->version_id, page->number, (uint16_t)width, (uint16_t)height);
+        return; /* No concurrent Flash request or silent fallback in Mock network mode. */
+    }
+#endif
     if (asset.width <= width && asset.height <= height) {
         request.assets[slot] = asset;
     }
@@ -305,6 +324,9 @@ static void render(void)
 {
     render_tick = lv_tick_get();
     touch.target = NULL;
+#ifdef ZHIYA_H12_MOCK_MEDIA
+    product_media_clear(); /* Invalidate in-flight results before detaching the previous scene. */
+#endif
     lv_obj_clean(screen);
     body.label = body.prev = body.next = NULL;
     body.count = 0;
@@ -313,6 +335,12 @@ static void render(void)
             lv_image_cache_drop(&pictures[slot].image);
             free(pictures[slot].pixels);
         }
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        if (pictures[slot].lease.lease) {
+            lv_image_cache_drop(&pictures[slot].image);
+            product_media_release(&pictures[slot].lease);
+        }
+#endif
         pictures[slot] = (picture_t){0};
     }
     if (++generation == 0) {
@@ -617,6 +645,48 @@ static void accept_media(reader_media_result_t *result)
     }
 }
 
+#ifdef ZHIYA_H12_MOCK_MEDIA
+static void accept_network_media(void)
+{
+    picture_t *target = &pictures[0];
+    if (!target->network_picture || target->network_done || !target->frame) {
+        return;
+    }
+    const media_pre_status_t status = product_media_status();
+    if (status.state == MEDIA_PRE_LOADING) {
+        return;
+    }
+    target->network_done = true;
+    if (status.state == MEDIA_PRE_READY && product_media_acquire(&target->lease)) {
+        lv_obj_t *image = lv_image_create(target->frame);
+        if (image) {
+            const media_pre_image_t *view = &target->lease;
+            target->image = (lv_image_dsc_t){
+                .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
+                           .w = view->width, .h = view->height, .stride = view->width * 2},
+                .data_size = (uint32_t)view->width * view->height * 2,
+                .data = (const uint8_t *)view->pixels,
+            };
+            lv_image_set_src(image, &target->image);
+            lv_obj_center(image);
+            if (target->caption) {
+                lv_obj_add_flag(target->caption, LV_OBJ_FLAG_HIDDEN);
+            }
+            ESP_LOGI(TAG, "H12 Mock page=%" PRIu32 " ready in %" PRIu32 " ms",
+                     reader_current(&session)->number, lv_tick_elaps(render_tick));
+            return;
+        }
+        product_media_release(&target->lease);
+    }
+    if (target->caption) {
+        lv_label_set_text(target->caption, "图片暂不可用");
+        lv_obj_center(target->caption);
+    }
+    ESP_LOGW(TAG, "H12 Mock page=%" PRIu32 " state=%d error=%d",
+             reader_current(&session)->number, (int)status.state, (int)status.error);
+}
+#endif
+
 static void tick(lv_timer_t *timer)
 {
     (void)timer;
@@ -632,6 +702,9 @@ static void tick(lv_timer_t *timer)
     if (reader_media_receive(&result)) {
         accept_media(&result);
     }
+#ifdef ZHIYA_H12_MOCK_MEDIA
+    accept_network_media();
+#endif
 #ifdef ZHIYA_PRODUCT_UI
     product_poll();
 #endif

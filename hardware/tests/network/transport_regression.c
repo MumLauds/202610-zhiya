@@ -265,11 +265,76 @@ static void disconnect_reconnect_and_retries(void)
     puts("PASS disconnect preserves write ambiguity, recovered link serves new reads, late cancel discards data, reads retry once");
 }
 
+static unsigned stream_header_calls, stream_body_calls;
+
+static device_status_t accept_image(unsigned status, const char *mime, uint64_t length, void *context)
+{
+    (void)context;
+    assert(status == 200 && strcmp(mime, "image/jpeg") == 0 && length == 3);
+    assert(!stream_body_calls);
+    ++stream_header_calls;
+    return DEVICE_OK;
+}
+
+static bool accept_bytes(const void *bytes, size_t size, void *context)
+{
+    (void)context;
+    assert(bytes && size && stream_header_calls == 1);
+    ++stream_body_calls;
+    return true;
+}
+
+static void streamed_response(void)
+{
+    reset();
+    stream_header_calls = stream_body_calls = 0;
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: IMAGE/JPEG\r\nContent-Length: 3\r\n\r\nabc");
+    device_request_t request = {
+        .url = "https://192.168.2.5/image", .mode = DEVICE_DEMO_HTTPS,
+        .method = DEVICE_GET, .kind = DEVICE_STREAM_RESPONSE, .timeout_ms = 1500,
+        .stream = accept_bytes, .stream_headers = accept_image, .stream_limit = 65536,
+    };
+    expected_host = "192.168.2.5";
+    device_result_t result = device_request(&request, NULL, 0, canceled, NULL);
+    assert(result.status == DEVICE_OK && result.attempts == 1 && result.body_size == 3);
+    assert(stream_header_calls == 1 && stream_body_calls == 1 && socket_closes == 1);
+    stream_header_calls = stream_body_calls = 0;
+    piece = 1;
+    read_delay = 5;
+    cancel_at = clock_ms + 10;
+    result = device_request(&request, NULL, 0, canceled, NULL);
+    assert(result.status == DEVICE_CANCELED && result.attempts == 1 && socket_closes == 2);
+    assert(!stream_header_calls && !stream_body_calls);
+
+    /* First read includes headers and one byte, then cancel before feeding the
+     * remaining two bytes. Neither stream callback may run again after return. */
+    stream_header_calls = stream_body_calls = 0;
+    piece = (size_t)(strstr(wire, "\r\n\r\n") - wire) + 5;
+    read_delay = 5;
+    cancel_at = clock_ms + 10;
+    result = device_request(&request, NULL, 0, canceled, NULL);
+    assert(result.status == DEVICE_CANCELED && result.attempts == 1 && socket_closes == 3);
+    assert(stream_header_calls == 1 && stream_body_calls == 1 && result.body_size == 1);
+
+    stream_header_calls = stream_body_calls = 0;
+    piece = sizeof(wire);
+    read_delay = 0;
+    cancel_at = -1;
+    result = device_request(&request, NULL, 0, canceled, NULL);
+    assert(result.status == DEVICE_OK && result.body_size == 3 && result.attempts == 1);
+    assert(stream_header_calls == 1 && stream_body_calls == 1 && socket_closes == 4);
+    request.kind = DEVICE_JSON_RESPONSE;
+    result = perform(&request);
+    assert(result.status == DEVICE_INVALID && socket_closes == 4);
+    puts("PASS streamed request owns callback lifecycle, cancellation and zero retries");
+}
+
 int main(void)
 {
     timeout_and_resolve();
     tls_and_deadline();
     disconnect_reconnect_and_retries();
+    streamed_response();
     vQueueDelete(dns_requests);
     vQueueDelete(dns_answers);
     return 0;
