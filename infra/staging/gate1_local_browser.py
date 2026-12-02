@@ -24,6 +24,7 @@ import httpx
 import uvicorn
 from fastapi.staticfiles import StaticFiles
 from playwright.sync_api import expect, sync_playwright
+from scrollbar_checks import check_native_scrolling
 
 ROOT = Path(__file__).resolve().parents[2]
 TITLE = "松鼠的纸风车"
@@ -85,7 +86,8 @@ def require_receipt(response, action):
 def browser_checks(origin, client, profile, voice, wires, screenshots=None):
     result = {"desktop": [], "mobile": [], "voice": [], "browser_response_ms_local": []}
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome", args=["--disable-background-networking"])
+        browser = playwright.chromium.launch(channel="chrome", args=["--disable-background-networking"],
+                                             ignore_default_args=["--hide-scrollbars"])
         desktop = browser.new_context(ignore_https_errors=True, locale="zh-CN")
         page = desktop.new_page()
         page.set_default_timeout(9000)
@@ -284,6 +286,9 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
         expect(opener).to_be_focused()
         expect(root).to_have_css("overflow-y", original_overflow)
         result["mobile"].append("small_screen_consent_notice_focus_and_first_paragraph")
+        check_native_scrolling(browser, origin)
+        result["desktop"].append("hidden_scrollbars_native_wheel_keyboard_and_modal_lock")
+        result["mobile"].append("hidden_scroll_indicators_with_native_touch")
         result["browser"] = {"engine": "Chromium", "version": browser.version, "mobile": "viewport emulation"}
         browser.close()
     return result

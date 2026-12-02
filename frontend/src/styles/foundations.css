@@ -11,16 +11,10 @@
   --focus-offset: 3px;
 }
 
-:where(:root) {
-  --scrollbar-track: #ede7da;
-  --scrollbar-reading-track: #eee1cf;
-  --scrollbar-thumb: #73866b;
-  --scrollbar-thumb-hover: #657f5d;
-  --scrollbar-thumb-active: #526d4b;
-  --scrollbar-size: 8px;
-  --scrollbar-compact-size: 6px;
-  --scrollbar-radius: 999px;
-}
+/* Lock the page behind modal dialogs and keep modal scrolling local. */
+:root:has([role="dialog"][aria-modal="true"], dialog:modal) { overflow: hidden; }
+
+:where(.modal-card, .answer-dialog, dialog:modal) { overscroll-behavior: contain; }
 
 button, input, textarea, select { font: inherit; }
 
