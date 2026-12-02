@@ -466,12 +466,19 @@ async function startLive({ versionId, restoreId = null } = {}) {
       }
       versionId = initialSnapshot.session.storyVersionId
       if (initialSnapshot.session.status === 'FINISHED') {
-        if (isCurrent()) {
-          readerConfig.value = {
-            mode: 'live', initialSnapshot, sessionApi,
-            book: historyBook(initialSnapshot.session) ?? { title: '共读绘本' },
+        if (!isCurrent()) return
+        const cachedBook = historyBook(initialSnapshot.session)
+        const savedTitle = initialSnapshot.report?.details?.facts?.storyTitle
+        readerConfig.value = {
+          mode: 'live', initialSnapshot, sessionApi,
+          book: cachedBook ?? { title: savedTitle || '共读绘本' },
+        }
+        rememberReadingRoute(restoreId)
+        if (!cachedBook && savedTitle) {
+          const book = await new LiveBooksApi(placeholder, request).get(versionId).catch(() => null)
+          if (book && isCurrent() && readerConfig.value?.initialSnapshot?.session.readingSessionId === restoreId) {
+            readerConfig.value.book = book
           }
-          rememberReadingRoute(restoreId)
         }
         return
       }

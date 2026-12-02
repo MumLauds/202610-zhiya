@@ -586,13 +586,15 @@ describe('mobile live mode', () => {
 
   it('refreshes a pending history report until its activity is ready using only the same session GET', async () => {
     const finished = { ...session(73, 700), status: 'FINISHED' }
-    const pending = { status: 'PENDING', summary: '本次共读访问了一页。', activities: [] }
+    const pending = { status: 'PENDING', summary: '本次共读访问了一页。', activities: [],
+      details: { source: 'FACTS', facts: { storyTitle: '纸船旅行' } } }
     const activity = { name: '画出纸船', materials: ['纸', '彩笔'], steps: ['找出纸船停靠的地方。', '一起画出那处场景。'] }
     const ready = { status: 'READY', summary: '已生成最终小结。', activities: [activity] }
     let latest = pending
     login('guardian-a')
     const fetch = mountApp(async (path) => {
       if (path === '/api/v1/reading-sessions/73') return json({ session: finished, events: [], report: latest })
+      if (path === '/api/v1/story-versions/700') return json({ ...story, storyVersionId: 700, title: '纸船旅行', author: '纸船团队' })
       if (path === '/api/v1/reading-sessions?page=1&pageSize=20') return json({ items: [finished] })
       return json({ items: [] })
     })
@@ -602,6 +604,7 @@ describe('mobile live mode', () => {
     fetch.mockClear()
     await wrapper.get('.record-card button').trigger('click')
     await flushPromises()
+    expect(wrapper.get('.reading-report-book').text()).toContain('纸船团队')
 
     const refresh = () => wrapper.get('.summary-panel').findAll('button').find(button => button.text() === '刷新小结')
     expect(refresh()).toBeDefined()
@@ -618,6 +621,7 @@ describe('mobile live mode', () => {
     expect(refresh()).toBeUndefined()
     expect(fetch.mock.calls.map(([path, options]) => [options.method, path])).toEqual([
       ['GET', '/api/v1/reading-sessions/73'],
+      ['GET', '/api/v1/story-versions/700'],
       ['GET', '/api/v1/reading-sessions/73'],
       ['GET', '/api/v1/reading-sessions/73'],
     ])

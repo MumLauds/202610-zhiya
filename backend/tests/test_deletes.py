@@ -305,11 +305,15 @@ def test_stale_report_task_does_not_overwrite_reused_session_id(env, monkeypatch
                              json={"reason": "USER_FINISH", "expectedRevision": 1, "clientEventId": "end-2"})
             try:
                 assert g2_started.wait(5)
+                pending_before_stale = second.get(f"/api/v1/reading-sessions/{sid2}").json()["data"]["report"]
             finally:
                 g1_release.set()
             assert f1.result(timeout=10).status_code == 200
 
             pending_view = second.get(f"/api/v1/reading-sessions/{sid2}").json()["data"]["report"]
+            assert pending_view == pending_before_stale
+            pending_details = pending_view.pop("details")
+            assert pending_details["source"] == "FACTS" and pending_details["facts"]["visitedPageNumbers"] == [1]
             assert pending_view == {
                 "readingSessionId": sid2,
                 "summary": "本次共读阅读了第 1 页。",
@@ -322,6 +326,7 @@ def test_stale_report_task_does_not_overwrite_reused_session_id(env, monkeypatch
         assert f2.result(timeout=10).status_code == 200
 
     final_view = second.get(f"/api/v1/reading-sessions/{sid2}").json()["data"]["report"]
+    assert final_view.pop("details") == pending_details
     activity, = final_view.pop("activities")
     assert activity["name"] == "一起演一演"
     assert activity["materials"] == ["本次共读的绘本"] and "第 1 页" in activity["steps"][0]
