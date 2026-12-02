@@ -25,6 +25,7 @@ import uvicorn
 from fastapi.staticfiles import StaticFiles
 from playwright.sync_api import expect, sync_playwright
 from scrollbar_checks import check_native_scrolling
+from loading_checks import check_loading_states
 
 ROOT = Path(__file__).resolve().parents[2]
 TITLE = "松鼠的纸风车"
@@ -307,6 +308,9 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
         check_native_scrolling(browser, origin, desktop.storage_state())
         result["desktop"].append("hidden_scrollbars_native_wheel_keyboard_and_modal_lock")
         result["mobile"].append("hidden_scroll_indicators_with_native_touch")
+        check_loading_states(desktop, phone, origin, VERSION, TITLE, screenshots)
+        result["desktop"].append("four_yaya_poses_and_book_ready")
+        result["mobile"].append("reduced_motion_and_book_loading_failure")
         result["browser"] = {"engine": "Chromium", "version": browser.version, "mobile": "viewport emulation"}
         browser.close()
     return result
@@ -408,7 +412,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--openssl", default="openssl")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--screenshots", type=Path, help="Directory for the two synthetic reading views")
+    parser.add_argument("--screenshots", type=Path, help="Directory for the reading views and four desktop/mobile loading poses")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)

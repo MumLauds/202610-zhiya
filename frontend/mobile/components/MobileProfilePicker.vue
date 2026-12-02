@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../src/components/YayaLoading.vue'
 defineProps({
   profiles: { type: Array, required: true }, selectedId: Number, pending: Boolean, error: String, disabled: Boolean,
   label: { type: String, default: '儿童档案' },
@@ -7,7 +8,7 @@ defineEmits(['select', 'retry'])
 </script>
 
 <template>
-  <p v-if="pending" role="status">正在读取儿童档案…</p>
+  <YayaLoading v-if="pending" label="正在读取儿童档案…" />
   <div v-else-if="error" role="alert">{{ error }} <button type="button" @click="$emit('retry')">重试</button></div>
   <label v-else-if="profiles.length" class="family-profile">{{ label }}
     <select :value="selectedId ?? ''" :disabled="disabled" @change="$emit('select', Number($event.target.value))">

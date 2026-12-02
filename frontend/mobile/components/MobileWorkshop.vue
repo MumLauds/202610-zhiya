@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../src/components/YayaLoading.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { mobileSignInUrl } from '../../src/data/mobileRoute'
 import WorkshopPage from '../../src/pages/WorkshopPage.vue'
@@ -75,7 +76,7 @@ function resetDraft() {
       @start-story="version => emit('start-story', version.storyVersionId)" @navigate="tab => emit('navigate', tab)">
       <template #reading-profile="context"><slot name="reading-profile" v-bind="context" /></template>
     </WorkshopPage>
-    <p v-else-if="status === 'checking'" role="status">正在打开创作工坊…</p>
+    <YayaLoading v-else-if="status === 'checking'" label="正在打开创作工坊…" />
     <section v-else-if="status === 'sign-in'" class="info-panel">
       <h1>创作工坊</h1>
       <p>请使用家长账号登录后创作绘本。</p>

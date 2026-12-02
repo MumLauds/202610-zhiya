@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../components/YayaLoading.vue'
 import GrowthRecord from '../components/GrowthRecord.vue'
 import { vModalFocus } from '../components/modalFocus'
 import AccountIcon from '../components/AccountIcon.vue'
@@ -490,7 +491,7 @@ async function confirmDelete() {
 
         <template v-if="section === 'children'">
           <p v-if="avatarMessage" class="family-avatar-message" role="status">{{ avatarMessage }}</p>
-          <p v-if="profilesLoading && !profiles.length" class="account-card" role="status">正在读取儿童档案…</p>
+          <YayaLoading v-if="profilesLoading && !profiles.length" class="account-card" label="正在读取儿童档案…" />
           <div v-else-if="profiles.length" class="child-grid">
             <article v-for="(profile, index) in profiles" :key="profile.childProfileId" class="account-card child-card"
                      :class="{ active: profile.childProfileId === activeProfile?.childProfileId }">
@@ -544,7 +545,7 @@ async function confirmDelete() {
             @open="openSession" @delete="askDeleteSession" />
           <section v-else class="account-card family-growth-history">
             <div class="account-card-head"><h2><AccountIcon name="calendar" />阅读足迹</h2></div>
-            <p v-if="profilesLoading" class="family-helper" role="status">正在读取儿童档案…</p>
+            <YayaLoading v-if="profilesLoading" class="family-helper" label="正在读取儿童档案…" />
             <p v-else class="family-helper">请选择儿童档案后查看成长记录。</p>
           </section>
           <div v-for="[id, profileId] in pendingSessionReminders" :key="id" class="account-data-error">
@@ -592,7 +593,7 @@ async function confirmDelete() {
               <span>推荐暂未更新。{{ recommendationsError }}</span>
               <button class="secondary" type="button" :disabled="recommendationsLoading" @click="emit('reload-recommendations')">重试推荐</button>
             </div>
-            <p v-else-if="loading || booksLoading || (group.title === '推荐绘本' && recommendationsLoading)" class="family-helper" role="status">正在读取…</p>
+            <YayaLoading v-else-if="loading || booksLoading || (group.title === '推荐绘本' && recommendationsLoading)" class="family-helper" label="正在读取…" />
             <p v-else class="family-helper">{{ shelfQuery ? '暂无匹配结果。' : group.title === '推荐绘本' && !activeProfile ? '选择儿童档案后查看绘本推荐。' : '这里还没有绘本。' }}</p>
           </section>
           <div v-if="moreSessions || moreBooks" class="family-action-row">
@@ -680,7 +681,7 @@ async function confirmDelete() {
                                 :action="isResumable(session) ? '继续阅读' : session.status === 'FINISHED' ? '查看小结' : undefined"
                                 @open="openSession(session)" />
           </div>
-          <p v-else-if="loading || (!totalsLoaded && !sessionsError)" class="family-helper" role="status">正在读取阅读记录…</p>
+          <YayaLoading v-else-if="loading || (!totalsLoaded && !sessionsError)" class="family-helper" label="正在读取阅读记录…" />
           <div v-else-if="!sessionsError" class="family-empty"><AccountIcon name="book" /><h3>还没有阅读记录</h3><p>一起打开一本绘本，开始亲子共读。</p>
             <button class="primary" type="button" @click="emit('navigate', 'library')">去绘本馆</button>
           </div>

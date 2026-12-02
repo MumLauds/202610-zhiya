@@ -67,6 +67,22 @@ describe('original story workshop', () => {
     vi.restoreAllMocks()
   })
 
+  it('keeps generation progress available after dismissing the overlay and clears the art on failure', async () => {
+    const active = { generationStatus: 'running', generationJob: { phase: 'IMAGE', pages: [{ pageNumber: 2, status: 'GENERATING' }] } }
+    const wrapper = render(active)
+    expect(wrapper.get('dialog[open]').text()).toContain('正在绘制第 2 页插画')
+    await wrapper.get('.yaya-loading__dismiss').trigger('click')
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+    expect(wrapper.get('.yaya-loading--book').text()).toContain('正在绘制第 2 页插画')
+    expect(wrapper.props('generateAction')).not.toHaveBeenCalled()
+    await wrapper.setProps({ workshop: workshop({ generationStatus: 'failed', generationError: '绘本生成服务暂不可用' }) })
+    expect(wrapper.find('.workshop-loading-state').exists()).toBe(false)
+    expect(wrapper.text()).toContain('绘本生成服务暂不可用')
+    await wrapper.setProps({ workshop: workshop(active) })
+    expect(wrapper.find('dialog[open]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('restores the submitted free form when returning during generation', () => {
     const pendingGeneration = { creationMode: 'FREE', ageBand: 'AGE_5_6', creativeBrief: '小海獭划船',
       tone: '温暖', length: 'STANDARD', branching: false, generateIllustrations: true }

@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../src/components/YayaLoading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import InteractionCard from './InteractionCard.vue'
 import DevicePairingPanel from '../../src/components/DevicePairingPanel.vue'
@@ -772,6 +773,7 @@ function exitReading() {
         <button v-if="canContinue" class="button button-ghost" type="button"
           :disabled="foregroundBusy || pending || session.state.syncRequired || reviewing"
           @click="emit('continue-story', session.state.session.readingSessionId)">续写这个故事</button>
+        <YayaLoading v-if="foregroundBusy" label="正在同步阅读进度…" />
         <nav class="page-navigation" aria-label="翻页">
           <button class="button button-ghost" type="button" :disabled="navigationPending || visitIndex <= 0" @click="goPrevious">上一页</button>
           <button v-if="!branchChoices.length" class="button button-primary" type="button" :disabled="navigationPending" @click="goNext">
@@ -782,10 +784,7 @@ function exitReading() {
     </main>
 
     <main v-else class="reader-empty">
-      <template v-if="session.loading.value">
-        <span class="loading-orbit" />
-        <p>正在建立阅读会话…</p>
-      </template>
+      <YayaLoading v-if="session.loading.value" mode="overlay" label="正在建立阅读会话…" />
       <section v-else class="reader-error-card">
         <span class="error-mark">!</span>
         <h1>{{ mode === 'live' ? '无法建立实机会话' : '无法建立演示会话' }}</h1>

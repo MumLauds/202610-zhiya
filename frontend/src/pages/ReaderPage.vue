@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../components/YayaLoading.vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { vModalFocus } from '../components/modalFocus'
 import DevicePairingPanel from '../components/DevicePairingPanel.vue'
@@ -809,15 +810,16 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
 
 <template>
   <main v-if="loading" class="reader-page page-width">
-    <div class="reader-loading"><div><div class="spinner" style="margin:0 auto 12px" /><p>正在恢复阅读会话…</p></div></div>
+    <YayaLoading mode="overlay" label="正在恢复阅读会话…" />
   </main>
   <main v-else-if="book && session" class="reader-page page-width reader-page--storybook">
     <div class="reader-heading">
       <div>
         <button class="text-button" type="button" @click="leaveReader">← 返回绘本详情</button>
         <h1>{{ book.title }}</h1>
-        <p v-if="session.preview || syncRequired || turnBusy || rereading" role="status">
-          {{ session.preview ? '本地预览' : syncRequired ? '进度待确认' : turnBusy ? '正在同步进度' : `回看已读页，服务端进度为第 ${session.currentPage} 页` }}
+        <YayaLoading v-if="turnBusy && !syncRequired && !completionOpen" label="正在同步阅读进度…" />
+        <p v-else-if="session.preview || syncRequired || rereading" role="status">
+          {{ session.preview ? '本地预览' : syncRequired ? '进度待确认' : `回看已读页，服务端进度为第 ${session.currentPage} 页` }}
         </p>
         <p v-if="rereading && session.status === 'IN_PROGRESS'">回看期间仅阅读文字和插图；返回当前进度后可继续朗读与录音。</p>
         <button v-if="syncRequired" class="secondary" type="button" :disabled="turnBusy" @click="refreshProgress">确认并同步进度</button>
