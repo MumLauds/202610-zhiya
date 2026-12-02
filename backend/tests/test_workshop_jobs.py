@@ -307,12 +307,13 @@ def test_late_provider_result_does_not_recreate_erased_job_trace(manual_worker, 
     assert replacement["status"] == "RUNNING" and replacement["usage"]["textAttempts"] == 0
 
 
-def test_restart_keeps_each_finished_illustration_and_pinned_media(manual_worker, cont_env, monkeypatch):
+@pytest.mark.parametrize("legacy_checkpoint", [False, True])
+def test_restart_keeps_each_finished_illustration_and_pinned_media(manual_worker, cont_env, monkeypatch, legacy_checkpoint):
     from app.api.v1 import story_generations as stories
     from app.services import workshop_jobs as jobs
     from app.services.story_media import pin_generated_illustrations
 
-    first, _, _, _ = cont_env
+    first, _, path, _ = cont_env
     monkeypatch.setattr(stories, "image_generation_settings", lambda: object())
     calls = []
     scenes = ["木桥", "沙滩", "浪花", "山坡"]
@@ -336,11 +337,52 @@ def test_restart_keeps_each_finished_illustration_and_pinned_media(manual_worker
         asyncio.run(jobs.run_one(app))
         progress = first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
         assert progress["completedImages"] == completed and calls == scenes[:completed]
+    if legacy_checkpoint:
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE workshop_generation_jobs SET page_results_json='[]' WHERE id=?", (job,))
     asyncio.run(jobs.run_one(app))
-    result = first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]["result"]
+    receipt = first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
+    assert len(receipt["pages"]) == 4
+    assert all(item["status"] == "SUCCEEDED" and not item.get("reason") for item in receipt["pages"])
+    result = receipt["result"]
     assert result["illustration"] == {"mode": "AI", "status": "AI_GENERATED"}
     assert all(page["imageSource"] == "AI_GENERATED" for page in result["pages"])
     assert len({first.get("/api/v1/media/" + page["imageRef"]).content for page in result["pages"]}) == 4
+
+
+def test_failed_redraw_preserves_a_legacy_drafts_template(manual_worker, cont_env, monkeypatch):
+    from app.api.v1 import story_generations as stories
+    from app.services import workshop_jobs as jobs
+
+    first, _, path, _ = cont_env
+    async def text(*args, **kwargs):
+        return stories.GeneratedText(title="风筝", pages=["出门。", "风起。", "抬头。", "回家。"])
+
+    monkeypatch.setattr(stories, "generate_text", text)
+    job = submit(first, "historical-fallback")
+    while asyncio.run(jobs.run_one(app)):
+        pass
+    url = f"/api/v1/story-generation-jobs/{job}"
+    with closing(sqlite3.connect(path)) as db, db:
+        saved = json.loads(db.execute("SELECT response_body FROM request_executions WHERE id=?", (job,)).fetchone()[0])
+        draft = saved["data"]
+        fallback = {"status": "FALLBACK", "reason": "IMAGE_RATE_LIMITED", "fallbackPageNumbers": [1, 2, 3, 4]}
+        draft["illustration"] = fallback
+        pages = [{"pageNumber": n, "status": "FALLBACK", "reason": "IMAGE_RATE_LIMITED", "retryable": True}
+                 for n in fallback["fallbackPageNumbers"]]
+        db.execute("UPDATE request_executions SET response_body=? WHERE id=?", (json.dumps(saved), job))
+        db.execute("UPDATE workshop_generation_jobs SET art_mode='AI',page_results_json=?,retry_specs_json=? WHERE id=?",
+                   (json.dumps(pages), json.dumps({str(n): {} for n in range(1, 5)}), job))
+    monkeypatch.setattr(stories, "image_generation_settings", lambda: None)
+    headers = {"X-CSRF-Token": first.cookies["zhiya_csrf"]}
+    assert first.post(url + "/pages/1/retry", headers=headers).status_code == 202
+    assert asyncio.run(jobs.run_one(app))
+    receipt = first.get(url).json()["data"]
+    page = receipt["pages"][0]
+    assert page["status"] == "FALLBACK" and not page["retryable"]
+    assert receipt["result"]["illustration"] == fallback
+    assert receipt["result"]["pages"][0]["imageRef"] == draft["pages"][0]["imageRef"]
+    assert first.get("/api/v1/media/" + draft["pages"][0]["imageRef"]).status_code == 200
 
 
 @pytest.mark.parametrize("cause", ["imageScenes", "imageCast", "cast_reference", "provider"])

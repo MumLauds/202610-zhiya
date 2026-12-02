@@ -155,9 +155,11 @@ def finalize(db, row, request, spec, source, carried):
     if mode == "AI":
         for index in range(row["new_page_count"]):
             if index >= len(outcomes):
-                outcomes.append({"pageNumber": page_number(row, index),
-                                 "status": "SUCCEEDED" if index < row["completed_images"] else "FAILED",
-                                 "reason": "IMAGE_NOT_CONFIGURED" if row["art_mode"] == "NOT_CONFIGURED" else "IMAGE_PROVIDER_ERROR"})
+                page = {"pageNumber": page_number(row, index), "status": "SUCCEEDED"}
+                if index >= len(images) or not images[index] or not images[index]["rawRef"].startswith("generated:"):
+                    page.update(status="FAILED", reason="IMAGE_NOT_CONFIGURED" if row["art_mode"] == "NOT_CONFIGURED"
+                                else "IMAGE_PROVIDER_ERROR")
+                outcomes.append(page)
             elif outcomes[index]["status"] == "FALLBACK":
                 outcomes[index]["status"] = "FAILED"
         db.execute("UPDATE workshop_generation_jobs SET page_results_json=? WHERE id=?", (json.dumps(outcomes), row["id"]))
@@ -322,9 +324,14 @@ def finish_retry(db, row, asset, reason, *, unknown=False, diagnostics=None):
     result = next(item for item in results if item["pageNumber"] == page_no)
     result["initialReason"] = result.get("reason")
     result["retry"] = {"reason": reason, "diagnostic": image_storage_receipt(diagnostics, asset, reason)}
-    result.update(status="SUCCEEDED" if asset else "UNKNOWN" if unknown else "FAILED", reason=reason, retryable=False)
     saved = json.loads(row["response_body"])
     data = saved["data"]
+    status = "UNKNOWN" if unknown else "FAILED"
+    if asset:
+        status = "SUCCEEDED"
+    elif page_no in data["illustration"].get("fallbackPageNumbers", []):
+        status = "FALLBACK"
+    result.update(status=status, reason=reason, retryable=False)
     if asset:
         version_id = version["id"]
         manifest = json.loads(version["approved_page_media_json"])

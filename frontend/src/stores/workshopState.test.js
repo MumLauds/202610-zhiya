@@ -176,6 +176,22 @@ describe('workshop state and API sequencing', () => {
     expect(state.workshop.generationStatus).toBe('review')
   })
 
+  it('keeps the active continuation editable after redrawing its draft', async () => {
+    books.getStoryVersion.mockResolvedValue({ ...draft, status: 'APPROVED_PRIVATE' })
+    await open('workshop/continue/55')
+    const original = { ...draft, continuation: { sourceReadingSessionId: 55, sourceRevision: 4, resumePageNumber: 3 } }
+    storyWorkshop.generateStory.mockResolvedValue(original)
+    expect(await actions.generateWorkshopDraft(form)).toBe(true)
+    const refreshed = { ...original, illustrationReviewToken: 'updated' }
+    expect(actions.restoreWorkshopDraft(refreshed)).toBe(true)
+    expect(state.workshop.draft).toEqual(refreshed)
+    expect(actions.resetWorkshopDraft()).toBe(true)
+    expect(state.workshop.draft).toBeNull()
+    expect(state.workshop.continuation.session.readingSessionId).toBe(55)
+    expect(await actions.generateWorkshopDraft(form)).toBe(true)
+    expect(storyWorkshop.generateStory.mock.lastCall[0]).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: 4 })
+  })
+
   it.each([true, false])('resets a reopened continuation through its source session (readable: %s)', async (readable) => {
     await open()
     const restored = { ...draft, continuation: { sourceReadingSessionId: 55, sourceRevision: 2, resumePageNumber: 3 } }

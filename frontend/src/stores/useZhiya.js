@@ -760,6 +760,11 @@ function restoreWorkshopDraft(draft) {
   const workshop = state.workshop
   if (!hasGuardianSession() || draft.status !== 'PENDING_REVIEW' || workshop.pendingGeneration
       || workshop.approvalBusy || workshop.switchBusy) return false
+  if (workshop.generationStatus === 'review' && workshop.draft?.storyVersionId === draft.storyVersionId) {
+    workshop.draft = draft
+    workshop.generationError = ''
+    return true
+  }
   state.workshop = { ...emptyWorkshopState(), draft, generationStatus: 'review', reviewFromList: true }
   return true
 }
