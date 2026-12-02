@@ -165,7 +165,7 @@ onBeforeUnmount(() => controller?.abort())
           <span>总会话 <b>{{ book.sessionCount }}</b> 次</span>
           <span>已完成 <b>{{ book.finishedCount }}</b> 次</span>
           <span>阅读中 <b>{{ book.inProgressCount }}</b> 次</span>
-          <span class="book-last-read">最近阅读 <time :datetime="book.lastReadAt">{{ historyTime(book.lastReadAt) }}</time></span>
+          <span class="book-last-read">最近会话活动 <time :datetime="book.lastReadAt">{{ historyTime(book.lastReadAt) }}</time></span>
         </span>
         <AccountIcon name="chevron" :class="{ 'book-expanded': expanded.get(book.storybookId)?.open }" />
       </button>

@@ -19,6 +19,50 @@ const summary = {
 let wrapper
 afterEach(() => wrapper?.unmount())
 
+const mountHistory = async (books, sessions = [], overview = summary) => {
+  const request = async path => ({ data: path.includes('/books?')
+    ? { page: 1, hasMore: false, items: books, summary: overview }
+    : { page: 1, hasMore: false, items: sessions } })
+  wrapper = mount(GrowthRecord, { props: { activeProfileId: 7, request } })
+  await flushPromises()
+}
+
+it('labels a never-started book timestamp as session activity', async () => {
+  await mountHistory([{ ...recent, sessionCount: 1, finishedCount: 0, inProgressCount: 0, readCount: 0 }])
+  const group = wrapper.get('[data-storybook-id="12"] .book')
+  expect(group.text()).toContain('最近会话活动')
+  expect(group.get('time').attributes('datetime')).toBe(at)
+  expect(group.text()).not.toContain('最近阅读')
+})
+
+it('identifies each historical edition in the expanded book', async () => {
+  const editions = [
+    { ...row(20, 'FINISHED'), title: favorite.title, versionNumber: 2 },
+    { ...row(19, 'INTERRUPTED'), title: '狐狸和旧雨伞', storyVersionId: 87, versionNumber: 1 },
+  ]
+  await mountHistory([favorite], editions)
+  const group = wrapper.get('[data-storybook-id="1"]')
+  await group.get('.book').trigger('click')
+  await flushPromises()
+  const rows = group.findAll('tbody tr')
+  expect(rows).toHaveLength(2)
+  for (const [i, session] of editions.entries()) {
+    expect(rows[i].text()).toContain(session.title)
+    expect(rows[i].text()).toContain(`第 ${session.versionNumber} 版`)
+    expect(rows[i].text()).toContain(`#${session.readingSessionId}`)
+  }
+})
+
+it('shows profile topic counts and measured goal days, including zero days meeting the goal', async () => {
+  await mountHistory([], [], { ...summary, topics: [{ topic: '自然', sessions: 7 }, { topic: '互助', sessions: 3 }],
+    measuredGoalDays: 4, goalDaysMet: 0 })
+  const overview = wrapper.get('.growth-overview').text()
+  expect(overview).toContain('主题分布（会话次数）')
+  expect(overview).toContain('自然 7 次')
+  expect(overview).toContain('互助 3 次')
+  expect(overview).toContain('4 个有完整起止记录的阅读日中，0 天的会话时长达到当前每日分钟目标')
+})
+
 it('keeps overview above independently filtered sessions and jumps to a collapsed book by stable ID', async () => {
   const mainRows = [row(20, 'FINISHED'), row(19, 'IN_PROGRESS'), row(18, 'IN_PROGRESS', 'CHILD_SOLO'), row(17, 'INTERRUPTED')]
   const request = vi.fn(async path => {

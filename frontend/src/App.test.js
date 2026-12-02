@@ -1323,6 +1323,24 @@ it('finishes on an authoritative DELETE 404 even if the history refresh fails', 
   expect(deleteReadingSession).toHaveBeenCalledOnce()
 })
 
+it('reconciles a legacy account reminder after the session has disappeared', async () => {
+  localStorage.setItem('zhiya.account', 'parent-a')
+  sessionStorage.setItem('zhiya.pendingSessionDeletes', JSON.stringify({ account: 'parent-a', ids: [11] }))
+  listProfiles.mockResolvedValue([])
+  getDeletionStatus.mockResolvedValue(false)
+  await open('account/growth')
+  const reminder = wrapper.get('.account-data-error')
+  expect(reminder.text()).toContain('当前账号')
+  expect(reminder.text()).toContain('阅读记录 #11')
+  await reminder.get('button').trigger('click')
+  await wrapper.get('[role="dialog"] button.primary').trigger('click')
+  await flushPromises()
+  expect(getDeletionStatus.mock.calls).toEqual([[11]])
+  expect(deleteReadingSession).not.toHaveBeenCalled()
+  expect(wrapper.find('.account-data-error').exists()).toBe(false)
+  expect(sessionStorage.getItem('zhiya.pendingSessionDeletes')).toBeNull()
+})
+
 it('discards deletion reminders saved for a different guardian', async () => {
   sessionStorage.setItem('zhiya.pendingSessionDeletes', JSON.stringify({ account: 'parent-a', ids: [11] }))
   localStorage.setItem('zhiya.account', 'parent-b')

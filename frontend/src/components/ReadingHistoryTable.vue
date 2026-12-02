@@ -21,13 +21,14 @@ const emit = defineEmits(['sort', 'open', 'delete'])
           阅读时间 <AccountIcon name="arrowDown" :class="{ 'is-ascending': oldestFirst }" />
         </button>
       </th>
-      <th v-if="!grouped" scope="col">绘本信息</th>
+      <th scope="col">{{ grouped ? '绘本版本' : '绘本信息' }}</th>
       <th scope="col">会话编号</th><th scope="col">阅读页数</th><th scope="col">会话状态</th><th scope="col">操作</th>
     </tr></thead>
     <tbody role="rowgroup"><tr v-for="s in sessions" :key="s.readingSessionId" role="row">
       <td class="growth-time" role="cell"><time :datetime="s.lastReadAt">{{ historyTime(s.lastReadAt) }}</time></td>
-      <td v-if="!grouped" class="growth-book" role="cell">
-        <div class="family-history-book">
+      <td class="growth-book" role="cell">
+        <span v-if="grouped">{{ s.title }} · 第 {{ s.versionNumber }} 版</span>
+        <div v-else class="family-history-book">
           <img :src="s.coverRef ? mediaUrl(s.coverRef, 'thumbnail') : '/assets/image-placeholder.svg'" alt="" loading="lazy">
           <strong>{{ s.title }}</strong>
         </div>

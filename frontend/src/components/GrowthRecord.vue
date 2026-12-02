@@ -101,6 +101,7 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
           <li>最近一次阅读 <time :datetime="summary.lastReadAt">{{ historyTime(summary.lastReadAt) }}</time>。</li>
         </ul>
         <p v-else class="family-helper">继续阅读，积累更多阅读足迹后即可查看。</p>
+        <p v-if="summary.measuredGoalDays">{{ summary.measuredGoalDays }} 个有完整起止记录的阅读日中，{{ summary.goalDaysMet }} 天的会话时长达到当前每日分钟目标。</p>
       </section>
       <section class="account-card">
         <div class="account-card-head"><h2><AccountIcon name="bars" />会话分布</h2></div>
@@ -111,6 +112,7 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
             <span>{{ summary.sessions ? Math.round((summary.statusCounts[value] || 0) * 1000 / summary.sessions) / 10 : 0 }}%</span>
           </li>
         </ul>
+        <p v-if="summary.topics?.length">主题分布（会话次数） · {{ summary.topics.map(t => t.topic + ' ' + t.sessions + ' 次').join('、') }}</p>
       </section>
       <section class="account-card">
         <div class="account-card-head"><h2><AccountIcon name="book" />常读绘本</h2></div>

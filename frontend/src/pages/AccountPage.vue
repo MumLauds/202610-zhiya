@@ -224,10 +224,11 @@ const stats = computed(() => {
     ['当前档案', activeProfile.value ? '已选择' : profileAction.value, 'user'],
   ]
 })
-const scopedRecoveryIds = computed(() => {
+const pendingSessionReminders = computed(() => {
   const profileId = activeProfile.value?.childProfileId
-  if (!props.auth.authenticated || !profileId) return []
-  return [...(props.pendingDeletionChecks.session || [])].filter(([, owner]) => owner === profileId).map(([id]) => id)
+  if (!props.auth.authenticated) return []
+  // Reminders saved before profile scoping belong to the signed-in account.
+  return [...(props.pendingDeletionChecks.session || [])].filter(([, owner]) => owner == null || owner === profileId)
 })
 const profileDeletePending = computed(() => deleteBusy.value || props.pendingDeletionChecks.profile?.has(form.childProfileId))
 watch(() => props.profiles, profiles => {
@@ -551,10 +552,10 @@ async function confirmDelete() {
             <p v-if="profilesLoading" class="family-helper" role="status">正在读取儿童档案…</p>
             <p v-else class="family-helper">请选择儿童档案后查看成长记录。</p>
           </section>
-          <div v-for="id in scopedRecoveryIds" :key="id" class="account-data-error">
-            <span>阅读记录 #{{ id }} · 删除结果待确认</span>
+          <div v-for="[id, profileId] in pendingSessionReminders" :key="id" class="account-data-error">
+            <span>{{ profileId == null ? '当前账号 · ' : '' }}阅读记录 #{{ id }} · 删除结果待确认</span>
             <button class="secondary" type="button" :disabled="deleteBusy"
-              @click="askDeleteSession({ readingSessionId: id, childProfileId: activeProfile.childProfileId })">核对删除结果</button>
+              @click="askDeleteSession({ readingSessionId: id, childProfileId: profileId })">核对删除结果</button>
           </div>
         </template>
 
