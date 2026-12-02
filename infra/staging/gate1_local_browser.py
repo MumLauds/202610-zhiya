@@ -269,13 +269,20 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
         handset.set_viewport_size({"width": 320, "height": 568})
         handset.goto(f"{origin}/mobile.html#profile")
         opener = handset.locator('.yaya-consent [aria-haspopup="dialog"]')
+        expect(opener).to_be_visible()
+        root = handset.locator("html")
+        original_overflow = root.evaluate("el => getComputedStyle(el).overflowY")
         opener.click()
         consent_dialog = handset.get_by_role("dialog", name="芽芽智能共读授权说明")
+        expect(root).to_have_css("overflow-y", "hidden")
         expect(consent_dialog.get_by_role("heading", level=2)).to_be_focused()
         expect(consent_dialog.get_by_text("本授权仅适用于芽芽 2.0", exact=False)).to_be_in_viewport(ratio=1)
-        assert consent_dialog.locator(".consent-notice").evaluate("el => el.scrollTop") == 0
+        notice = consent_dialog.locator(".consent-notice")
+        assert notice.evaluate("el => el.scrollTop") == 0
+        assert notice.evaluate("el => { el.scrollTop = el.scrollHeight; return el.scrollTop > 0 }")
         handset.keyboard.press("Escape")
         expect(opener).to_be_focused()
+        expect(root).to_have_css("overflow-y", original_overflow)
         result["mobile"].append("small_screen_consent_notice_focus_and_first_paragraph")
         result["browser"] = {"engine": "Chromium", "version": browser.version, "mobile": "viewport emulation"}
         browser.close()

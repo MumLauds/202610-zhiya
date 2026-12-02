@@ -29,7 +29,7 @@
   --scrollbar-size: var(--scrollbar-compact-size);
 }
 
-:root:has(.modal-backdrop, .answer-dialog, dialog:modal) { overflow: hidden; }
+:root:has([role="dialog"][aria-modal="true"], dialog:modal) { overflow: hidden; }
 
 :where(.modal-card, .answer-dialog, dialog:modal) { overscroll-behavior: contain; }
 
