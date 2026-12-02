@@ -59,7 +59,7 @@ def inspect_line(raw):
         events.append(("idf", {"version": idf[1]}))
 
     if line.startswith(("[H08]", "[H11]")) or prefixed:
-        wifi = field(message, "wifi", "IP|STOPPED|CONNECTING|DHCP|BACKOFF|ONLINE|OFFLINE|IDLE")
+        wifi = field(message, "wifi", "IP|STOPPED|CONNECTING|DHCP|BACKOFF|ONLINE|OFFLINE|IDLE|UNCONFIGURED|DISCONNECTED|DRAINING|ERROR")
         if wifi:
             events.append(("wifi", {"state": wifi}))
         elif re.match(r"^got ip:", message):
