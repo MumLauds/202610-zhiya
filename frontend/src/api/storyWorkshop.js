@@ -28,6 +28,7 @@ export function generationProgress(job) {
   }
   if (job.phase === 'FINALIZE') return '正在整理绘本'
   if (job.phase === 'TEXT') return job.usage?.textAttempts ? '正在构思故事' : '已进入生成队列'
+  if (job.status === 'SUCCEEDED' && job.pages?.some(page => page.reason === 'MISSING_STORY_ROLE')) return '角色补写未完成 · 需要重新生成草稿'
   if (job.status === 'SUCCEEDED' && job.pages?.some(page => ['FAILED', 'UNKNOWN'].includes(page.status))) return '正文已保存 · 插画未完成'
   return { SUCCEEDED: job.reviewable ? '等待家长审核' : '草稿已生成', FAILED: '故事暂时没有生成成功', UNKNOWN: '文字生成结果未知' }[job.status]
 }
@@ -61,7 +62,7 @@ export const illustrationFailureLabel = {
   CHARACTER_PROFILE_MISSING: '缺少角色外观档案',
   CHARACTER_PROFILE_DUPLICATE: '同一角色有重复档案',
   SPECIES_MISMATCH: '角色物种与原设定不一致',
-  MISSING_STORY_ROLE: '所选角色缺少正文依据',
+  MISSING_STORY_ROLE: '所选角色未全部写入故事，请返回创作条件，重新生成草稿。',
   PAGE_CAST_MISMATCH: '出镜角色与本页剧情不一致',
   SCENE_CAST_MISMATCH: '画面描述与出镜名单不一致',
   ILLUSTRATION_METADATA_SCHEMA_INVALID: '插画描述或角色名单格式不完整',

@@ -39,6 +39,7 @@ def test_existing_database_upgrades_on_start_and_accepts_jobs(tmp_path, monkeypa
         db.executescript((Path(__file__).resolve().parents[2] / "database" / "schema.sql").read_text("utf-8"))
         schema = db.execute("SELECT name,sql FROM sqlite_schema WHERE tbl_name='workshop_generation_jobs' ORDER BY name").fetchall()
         db.execute("DROP TABLE workshop_generation_jobs")
+        db.execute("DROP TABLE illustration_probe")
         db.execute("INSERT INTO accounts VALUES(31,?,?,'GUARDIAN',1)", (credentials["account"], digest))
         db.execute("INSERT INTO storybooks VALUES(71,31,'ORIGINAL',1)")
     # Hold the first process before its first claim. The next lifespan uses the real worker.
@@ -49,6 +50,8 @@ def test_existing_database_upgrades_on_start_and_accepts_jobs(tmp_path, monkeypa
             assert client.post("/api/v1/auth/sessions", json=credentials).status_code == 201
             job = submit(client, "after-migration")
             assert submit(client, "after-migration") == job
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("INSERT INTO illustration_probe VALUES(1,'fixture',1,'AVAILABLE')")
 
     calls = []
 
@@ -74,6 +77,7 @@ def test_existing_database_upgrades_on_start_and_accepts_jobs(tmp_path, monkeypa
         assert db.execute("SELECT name,sql FROM sqlite_schema WHERE tbl_name='workshop_generation_jobs' ORDER BY name").fetchall() == schema
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert db.execute("SELECT id FROM workshop_generation_jobs").fetchall() == [(job,)]
+        assert db.execute("SELECT * FROM illustration_probe").fetchall() == [(1, "fixture", 1, "AVAILABLE")]
 
 
 def test_failed_queue_upgrade_rolls_back_and_health_can_retry(tmp_path, monkeypatch):
@@ -203,6 +207,106 @@ def test_missing_selected_role_keeps_pages_and_gets_one_additive_repair(manual_w
     assert receipt["result"]["illustration"]["status"] == ("AI_GENERATED" if valid else "INCOMPLETE")
     if not valid:
         assert not receipt["pages"][-1]["retryable"] and not trace[-1]["providerDispatched"]
+        assert receipt["pages"][-1]["reason"] == "MISSING_STORY_ROLE"
+        assert trace[-1]["repairReason"] == "ILLUSTRATION_METADATA_SCHEMA_INVALID"
+        assert parent.post(f"/api/v1/story-generation-jobs/{job}/pages/4/retry",
+                           headers={"X-CSRF-Token": parent.cookies["zhiya_csrf"]}).status_code == 409
+
+
+@pytest.mark.parametrize("complete_actions", [True, False], ids=["both-roles", "one-action-missing"])
+def test_branching_continuation_repairs_two_roles_only_at_the_shared_ending(
+    manual_worker, cont_env, monkeypatch, tmp_path, complete_actions,
+):
+    from app.api.v1 import story_generations as stories
+    from app.schemas.agent import ModelGenerateResult
+    from app.services import story_media, workshop_jobs as jobs
+
+    parent, _, path, profile = cont_env
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    monkeypatch.setenv("ZHIYA_MEDIA_ROOT", str(tmp_path))
+    prefix_images = []
+    with closing(sqlite3.connect(path)) as db, db:
+        for page, colour in enumerate(("green", "yellow"), 1):
+            file = tmp_path / f"prefix-{page}.png"
+            Image.new("RGB", (3, 3), colour).save(file)
+            prefix_images.append(file.read_bytes())
+            db.execute("UPDATE story_pages SET image_ref=? WHERE version_id=301 AND page_no=?", (file.name, page))
+    session = parent.post("/api/v1/reading-sessions", headers=headers, json={
+        "childProfileId": profile, "storyVersionId": 301, "mode": "PARENT_CHILD",
+    }).json()["data"]["readingSessionId"]
+    for page, event in enumerate(("STARTED", "PAGE_CHANGED"), 1):
+        assert parent.post(f"/api/v1/reading-sessions/{session}/events", headers=headers, json={
+            "eventType": event, "pageNumber": page, "expectedRevision": page - 1, "clientEventId": f"read-{page}",
+        }).status_code == 201
+    prefix_sql = "SELECT page_no,body_text,image_ref FROM story_pages WHERE version_id=? AND page_no<=2 ORDER BY page_no"
+    for number, original in enumerate(prefix_images, 1):
+        assert parent.get(f"/api/v1/media/asset-301-page-{number}").content == original
+    with closing(sqlite3.connect(path)) as db:
+        prefix = db.execute(prefix_sql, (301,)).fetchall()
+        source_version = db.execute("SELECT * FROM story_versions WHERE id=301").fetchone()
+
+    pages = ["小兔在桥头挑了一条小路。", "小兔绕过一片草丛。", "小兔把篮子放在门边。"]
+    scenes = ["石桥右侧小兔举起前爪", "树荫下小兔跨过石头", "木门前小兔俯身"]
+    ending_scene = "木门前小兔扶着篮子，小狐狸和小熊伸出前爪"
+    actions = {"小熊": "扶住木门", "小狐狸": "递来蓝布"}
+    calls, drawings = [], []
+    async def text(req):
+        context = json.loads(req.context_text)
+        calls.append(context)
+        if len(calls) == 1:
+            assert context["previousPages"] == [p[1] for p in prefix]
+            data = {"title": "木桥边的篮子", "pages": pages, "choices": ["绕过草丛", "直接回家"],
+                    "imageScenes": scenes, "imageCast": [["小兔"]] * 3, "imageCharacters": {"小兔": "白兔"}}
+        else:
+            assert context["page"] == pages[-1] and set(context["missingRoles"]) == actions.keys()
+            data = {"actions": actions if complete_actions else {"小狐狸": actions["小狐狸"]},
+                    "newProfiles": {"小熊": "棕熊", "小狐狸": "狐狸穿红衫"},
+                    "imageScene": ending_scene, "imageCast": ["小兔", "小熊", "小狐狸"]}
+        return ModelGenerateResult(success=True, text=json.dumps(data))
+
+    async def draw(settings, descriptions, **kwargs):
+        drawings.extend(descriptions)
+        image = BytesIO()
+        Image.new("RGB", (3, 3), "blue").save(image, format="PNG")
+        return story_media.pin_generated_illustrations([image.getvalue()])
+
+    monkeypatch.setattr(stories, "image_generation_settings", lambda: object())
+    monkeypatch.setattr(parent.app.state.model_adapter, "generate", text)
+    monkeypatch.setattr(stories, "generate_story_illustrations", draw)
+    response = parent.post("/api/v1/story-generation-jobs", headers=headers, json={
+        "sourceReadingSessionId": session, "expectedRevision": 2, "topic": "互助", "scene": "森林",
+        "characters": ["小兔", "小熊", "小狐狸"], "branching": True, "illustrationMode": "AI", "clientRequestId": "shared-end",
+    })
+    assert response.status_code == 202, response.text
+    job_url = f"/api/v1/story-generation-jobs/{response.json()['data']['jobId']}"
+    while asyncio.run(jobs.run_one(app)):
+        pass
+    receipt = parent.get(job_url).json()["data"]
+    book = receipt["result"]
+    version = book["storyVersionId"]
+    assert version != 301 and len(calls) == 2
+    assert [(b["fromPageNumber"], b["nextPageNumber"]) for b in book["branches"]] == [(3, 4), (3, 5)]
+    assert [p["defaultNextPageNumber"] for p in book["pages"]] == [2, 3, None, 5, None]
+    assert book["continuation"] == {"sourceReadingSessionId": session, "sourceStoryVersionId": 301, "sourceRevision": 2,
+                                    "sourcePageNumber": 2, "sourceVisitedPageNumbers": [1, 2], "resumePageNumber": 3}
+    assert [p["text"] for p in book["pages"][:-1]] == [p[1] for p in prefix] + pages[:-1]
+    assert book["pages"][-1]["text"] == pages[-1] + ("小熊扶住木门。小狐狸递来蓝布。" if complete_actions else "")
+    assert drawings == scenes[:-1] + ([ending_scene] if complete_actions else [])
+    assert [p["status"] for p in receipt["pages"]] == ["SUCCEEDED", "SUCCEEDED", "SUCCEEDED" if complete_actions else "FAILED"]
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM story_versions WHERE id=301").fetchone() == source_version
+        assert db.execute(prefix_sql, (301,)).fetchall() == db.execute(prefix_sql, (version,)).fetchall() == prefix
+    for number, original in enumerate(prefix_images, 1):
+        assert book["pages"][number - 1]["imageRef"] == f"asset-301-page-{number}"
+        for vid in (301, version):
+            image = parent.get(f"/api/v1/media/asset-{vid}-page-{number}")
+            assert image.status_code == 200 and image.content == original
+    if not complete_actions:
+        assert receipt["pages"][-1]["reason"] == "MISSING_STORY_ROLE" and not receipt["pages"][-1]["retryable"]
+        restored = parent.get(f"/api/v1/story-generations/{version}").json()["data"]
+        assert restored["illustrationPages"] == receipt["pages"]
+        assert book["illustration"]["reason"] == "MISSING_STORY_ROLE"
+        assert parent.post(job_url + "/pages/5/retry", headers=headers).status_code == 409
 
 
 def test_partial_images_and_late_worker_never_repeat_charge(manual_worker, cont_env, monkeypatch):

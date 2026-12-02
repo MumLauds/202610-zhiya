@@ -43,11 +43,22 @@ def transaction():
         yield db
 
 
+def public_page_reason(item):
+    if item.get("metadataIssue") == "MISSING_STORY_ROLE" and item.get("status") in ("FAILED", "UNKNOWN"):
+        return "MISSING_STORY_ROLE"
+    return item.get("reason")
+
+
 def public_pages(row):
     retry_open = bool(row["pending_review"]) and row["completed_at"] and millis() - row["completed_at"] < RETRY_WINDOW_MS
-    return [{**{key: item[key] for key in ("pageNumber", "status", "reason") if item.get(key) is not None},
-              "retryable": bool(retry_open and item.get("retryable") and not row["retry_page"])}
-             for item in json.loads(row["page_results_json"] or "[]")]
+    pages = []
+    for item in json.loads(row["page_results_json"] or "[]"):
+        page = {key: item[key] for key in ("pageNumber", "status") if item.get(key) is not None}
+        page["retryable"] = bool(retry_open and item.get("retryable") and not row["retry_page"])
+        if reason := public_page_reason(item):
+            page["reason"] = reason
+        pages.append(page)
+    return pages
 
 
 def summary(row):
@@ -198,7 +209,7 @@ def illustration_summary(mode, outcomes):
     if mode != "AI":
         return {"mode": mode, "status": mode}
     if failed:
-        return {"mode": "AI", "status": "INCOMPLETE", "reason": failed[0]["reason"],
+        return {"mode": "AI", "status": "INCOMPLETE", "reason": public_page_reason(failed[0]),
                 "missingPageNumbers": [item["pageNumber"] for item in failed]}
     return {"mode": "AI", "status": "AI_GENERATED"}
 

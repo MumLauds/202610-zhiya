@@ -239,6 +239,8 @@ API-026 只批准同一绘本的续写。源快照中相邻的两页必须由源
 
 异步工坊任务回执的 `pages` 提供新增页的最终页码、状态、失败原因和是否可重试。生成中的 AI 页依次可为 PENDING、GENERATING，完成后为 SUCCEEDED、FAILED 或 UNKNOWN。API-025f 成功受理返回 202，已受理的同页仍返回 202。跨家长访问或草稿已离开审核态时返回 404，无可用重试时返回 409。补画成功后 API-025b 和 API-025e 返回新的 `illustrationReviewToken`，API-026 要求提交该值以核对家长查看的插画版本。未改图的草稿仍可使用原审批请求。
 
+所选角色未能补入正文时，家长回执中该页返回 `reason=MISSING_STORY_ROLE`、`retryable=false`。家长返回创作条件后重新提交生成草稿。管理员诊断保留自动补写失败的具体原因。
+
 持久化创作任务对无效的新增页至多自动修复一次插画描述与出镜名单，合格正文和其他页的图片保留。可补救的元数据失败页与明确限流的图片请求可从同一草稿发起单页重画。新版 AI 任务在 API-026 提交完整的 `reviewedPageNumbers`，重画后的草稿还需最新的 `illustrationReviewToken`。字段检查、修复与恢复规则见[创作工坊持久化任务](workshop-generation-jobs.md)。
 
 管理员 `GET /api/v1/admin/workshop-diagnostics` 支持按 `requestId`、`jobId`、`storybookId`、`storyVersionId` 查询，使用现有管理员会话并记录读取审计。诊断只回传脱敏元数据和数值字段。

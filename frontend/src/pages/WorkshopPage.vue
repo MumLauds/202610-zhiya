@@ -104,8 +104,11 @@ const previewTopic = computed(() => isFree.value ? '自由创作' : form.topic)
 const displayedCharacters = computed(() => !studioVisible.value || customCharacterOpen.value
   ? [...new Set([...form.characters, ...characterOptions])] : form.characters)
 const draft = computed(() => props.workshop.draft)
+const needsNewDraft = computed(() => draft.value?.illustration?.reason === 'MISSING_STORY_ROLE'
+  || draft.value?.illustrationPages?.some(page => page.reason === 'MISSING_STORY_ROLE'))
 const illustrationResult = computed(() => {
   const illustration = draft.value?.illustration
+  if (needsNewDraft.value) return illustrationFailureLabel.MISSING_STORY_ROLE
   if (illustration?.status === 'AI_GENERATED') return '故事已经写好，专属插画也准备好了。来逐页看看吧。'
   if (illustration?.status === 'INCOMPLETE') return '故事正文已保存，专属插画还没有全部生成。'
   if (illustration?.reason === 'NOT_CONFIGURED') return '故事已经写好啦！AI 插画暂不可用，这次先用绘本模板插图完成。'
@@ -680,6 +683,7 @@ function branchTarget(branch) {
                   <div v-else class="missing-illustration">
                     <p v-if="redrawBusy === page.pageNumber" role="status">正在重新生成本页插画</p>
                     <p v-else-if="['PENDING', 'GENERATING'].includes(illustrationPages.get(page.pageNumber)?.status)" role="status">{{ illustrationPageLabel[illustrationPages.get(page.pageNumber).status] }}</p>
+                    <p v-else-if="illustrationPages.get(page.pageNumber)?.reason === 'MISSING_STORY_ROLE'">本页故事缺少所选角色的行动</p>
                     <p v-else-if="illustrationPages.get(page.pageNumber)?.reason">这一页的插画暂时没有生成成功</p>
                     <p v-else>这一页没有配图</p>
                     <small v-if="illustrationPages.get(page.pageNumber)?.reason">第 {{ page.pageNumber }} 页 ·
@@ -727,7 +731,8 @@ function branchTarget(branch) {
                   <input v-model="confirmedPages" :value="currentPage?.pageNumber" type="checkbox" :disabled="props.workshop.approvalBusy || incompleteArt">
                   <span>我已核对第 {{ currentPage?.pageNumber }} 页的正文、配图和剧情分支（{{ confirmedPages.length }}/{{ draft.pages.length }}）</span>
                 </label>
-                <p v-if="incompleteArt">AI 插画全部生成后，才可以完成审核。</p>
+                <p v-if="needsNewDraft">请重新生成草稿后再审核。</p>
+                <p v-else-if="incompleteArt">AI 插画全部生成后，才可以完成审核。</p>
                 <p v-if="props.workshop.generationError" class="workshop-error" role="alert">{{ props.workshop.generationError }}</p>
                 <button
                   class="primary"
@@ -772,7 +777,7 @@ function branchTarget(branch) {
               </section>
               <button v-if="!approvedVersion || !isContinuation" class="secondary draft-reset" type="button"
                 :disabled="props.workshop.approvalBusy" @click="resetDraft">
-                {{ approvedVersion ? '再创作一本' : '重新设置条件' }}
+                {{ approvedVersion ? '再创作一本' : needsNewDraft ? '返回创作条件' : '重新设置条件' }}
               </button>
             </aside>
           </div>

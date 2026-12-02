@@ -256,6 +256,23 @@ describe('original story workshop', () => {
     expect(wrapper.get('.approval-panel button').element.disabled).toBe(true)
   })
 
+  it.each([false, true])('returns to creation settings when missing roles need a new draft (embedded=%s)', async embedded => {
+    const resetAction = vi.fn(() => true)
+    const retryPage = vi.spyOn(workshopApi, 'retryGenerationPage')
+    const incomplete = { ...draft, jobId: 15, illustration: { mode: 'AI', status: 'INCOMPLETE' },
+      illustrationPages: [{ pageNumber: 2, status: 'FAILED', reason: 'MISSING_STORY_ROLE', retryable: false }],
+      pages: draft.pages.map(p => p.pageNumber === 2 ? { ...p, imageRef: null } : p) }
+    const wrapper = render({ draft: incomplete, generationStatus: 'review' }, { embedded, resetAction })
+    expect(wrapper.get('.draft-review .workshop-form-note').text()).toContain('重新生成草稿')
+    expect(wrapper.findAll('.review-page')[1].text()).toContain('重新生成草稿')
+    expect(wrapper.findAll('.review-page')[1].find('button').exists()).toBe(false)
+    expect(wrapper.get('.approval-panel button').element.disabled).toBe(true)
+    await wrapper.get('.draft-reset').trigger('click')
+    expect(resetAction).toHaveBeenCalledOnce()
+    expect(retryPage).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it.each([false, true])('redraws only the failed page and keeps its preview selected (embedded=%s)', async embedded => {
     const initial = { ...draft, jobId: 15, illustration: { mode: 'AI', status: 'INCOMPLETE', missingPageNumbers: [2] },
       illustrationPages: [{ pageNumber: 2, status: 'FAILED', reason: 'SCENE_EMPTY', retryable: true }],

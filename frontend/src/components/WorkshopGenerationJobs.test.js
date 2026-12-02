@@ -26,6 +26,19 @@ it('keeps history closed and preserves the newest summary while browsing older p
   wrapper.unmount()
 })
 
+it('shows that an incomplete role needs a new draft in both collapsed and expanded history', async () => {
+  const job = { jobId: 24, status: 'SUCCEEDED', phase: 'DONE',
+    pages: [{ pageNumber: 5, status: 'FAILED', reason: 'MISSING_STORY_ROLE', retryable: false }] }
+  listGenerationJobs.mockResolvedValueOnce({ items: [job], total: 1, hasMore: false })
+  const wrapper = mount(WorkshopGenerationJobs, { props: { accountId: 3 } })
+  await flushPromises()
+  expect(wrapper.get('.history-toggle').text()).toContain('需要重新生成草稿')
+  await wrapper.get('.history-toggle').trigger('click')
+  expect(wrapper.get('.page-detail').text()).toContain('重新生成草稿')
+  expect(wrapper.find('.page-detail button').exists()).toBe(false)
+  wrapper.unmount()
+})
+
 it('shows submission and completion times for each task as they become available', async () => {
   const submitted = Date.parse('2026-12-02T04:15:00Z')
   const completed = Date.parse('2026-12-02T04:28:00Z')
