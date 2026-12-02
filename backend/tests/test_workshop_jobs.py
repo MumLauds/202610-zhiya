@@ -213,7 +213,8 @@ def test_dispatched_text_and_revoked_session_do_not_call_provider(manual_worker,
         assert db.execute("SELECT text_attempts FROM workshop_generation_jobs WHERE id=?", (denied,)).fetchone() == (0,)
 
 
-def test_cancelled_text_worker_emits_original_trace_without_resending(manual_worker, cont_env, monkeypatch):
+@pytest.mark.parametrize("during_repair", [False, True])
+def test_cancelled_text_worker_emits_original_trace_without_resending(manual_worker, cont_env, monkeypatch, during_repair):
     from app.adapters.model import ModelAdapter
     from app.config import Settings
     from app.model_gateway import ModelGateway
@@ -232,6 +233,11 @@ def test_cancelled_text_worker_emits_original_trace_without_resending(manual_wor
 
         async def interrupted(request):
             attempts.append(1)
+            if during_repair and len(attempts) == 1:
+                draft = {"title": "小路", "pages": ["小兔出发。"] * 3}
+                return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+                    "role": "assistant", "content": json.dumps(draft)}}],
+                    "usage": {"prompt_tokens": 50, "completion_tokens": 60}})
             entered.set()
             await asyncio.Event().wait()
 
@@ -249,11 +255,16 @@ def test_cancelled_text_worker_emits_original_trace_without_resending(manual_wor
 
     asyncio.run(exercise())
     receipt = parent.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
-    assert attempts == [1] and receipt["status"] == "UNKNOWN"
+    assert len(attempts) == (2 if during_repair else 1) and receipt["status"] == "UNKNOWN"
     assert receipt["usage"]["unconfirmedCalls"] == 1 and receipt["usage"]["actualCost"] is None
     rows = admin.get("/api/v1/admin/diagnostics", params={"requestId": request_id}).json()["data"]["items"]
-    model, = [row for row in rows if row["service"] == "TEXT_MODEL"]
+    model, = [row for row in rows if row["service"] == "TEXT_MODEL" and row["outcome"] == "CANCELLED"]
     assert model["outcome"] == "CANCELLED" and model["promptTokens"] is None
+    if during_repair:
+        diagnostic = admin.get("/api/v1/admin/workshop-diagnostics", params={"jobId": job}).json()["data"]["items"][0]["text"]
+        assert diagnostic["actual_page_count"] == 3 and diagnostic["structure_issue"] == "PAGE_COUNT_MISMATCH"
+        assert diagnostic["terminal_reason"] == "TEXT_OUTCOME_UNKNOWN"
+        assert diagnostic["prompt_tokens"] == 50
 
 
 def test_late_provider_result_does_not_recreate_erased_job_trace(manual_worker, cont_env, monkeypatch):
@@ -558,10 +569,10 @@ def test_text_provider_failures_stop_before_illustrations(manual_worker, cont_en
     assert "result" not in receipt and receipt["usage"]["imageAttempts"] == 0
 
 
-@pytest.mark.parametrize(("mode", "enabled", "expected", "used_templates"), [
-    ("AI", False, "INCOMPLETE", False), ("TEMPLATE", False, "TEMPLATE", True), ("NONE", False, "NONE", False),
+@pytest.mark.parametrize(("mode", "expected", "used_templates"), [
+    ("AI", "INCOMPLETE", False), ("TEMPLATE", "TEMPLATE", True), ("NONE", "NONE", False),
 ])
-def test_illustration_mode_survives_unavailable_health(manual_worker, cont_env, monkeypatch, mode, enabled, expected, used_templates):
+def test_illustration_mode_survives_unavailable_health(manual_worker, cont_env, monkeypatch, mode, expected, used_templates):
     from app.api.v1 import story_generations as stories
     from app.schemas.agent import ModelGenerateResult
     from app.services import workshop_jobs as jobs

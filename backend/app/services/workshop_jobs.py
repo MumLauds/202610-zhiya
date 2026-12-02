@@ -378,7 +378,9 @@ def prepare(app, job, lease):
             if row["phase"] == "IMAGE":
                 record_page(db, row, reason="IMAGE_OUTCOME_UNKNOWN", unknown=True)
             else:
-                diagnostic = {"reason": "TEXT_OUTCOME_UNKNOWN"}
+                diagnostic = json.loads(row["text_diagnostics_json"] or "{}")
+                diagnostic["terminal_reason"] = "TEXT_OUTCOME_UNKNOWN"
+                diagnostic.setdefault("reason", "TEXT_OUTCOME_UNKNOWN")
                 db.execute("UPDATE workshop_generation_jobs SET text_diagnostics_json=? WHERE id=?",
                            (json.dumps(diagnostic), job))
                 settle(db, row, error(request, 504, "REQUEST_OUTCOME_UNKNOWN", "文字生成结果未知"), "UNKNOWN", unconfirmed=1)
@@ -454,7 +456,10 @@ def reserve_text_repair(job, lease, spec, request):
         _, _, failure = authorization(db, row, spec, request)
         if failure is not None:
             return False
-        db.execute("UPDATE workshop_generation_jobs SET text_attempts=2 WHERE id=?", (job,))
+        first = safe_text_diagnostic(request.state.workshop_usage)
+        db.execute("""UPDATE workshop_generation_jobs SET text_attempts=2,text_diagnostics_json=?,
+                      prompt_tokens=?,completion_tokens=? WHERE id=?""",
+                   (json.dumps(first), first.get("prompt_tokens"), first.get("completion_tokens"), job))
         return True
 
 

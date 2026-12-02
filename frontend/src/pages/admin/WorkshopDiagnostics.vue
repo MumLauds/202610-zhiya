@@ -16,7 +16,8 @@ const textFields = [
   ['expected_choice_count', '预期选项数'], ['actual_choice_count', '实际选项数'], ['choice_count_match', '选项数匹配'],
   ['duplicate_choices', '选项重复'], ['structure_issue', '具体结构问题'],
   ['total_page_count', '总页数'], ['carried_page_count', '已读前文页数'], ['decision_page', '剧情决策页'],
-  ['content_safety_passed', '内容安全校验'], ['reason', '文字失败原因'], ['illustration_issue', '插画元数据问题'],
+  ['content_safety_passed', '内容安全校验'], ['reason', '文字失败原因'], ['terminal_reason', '任务最终失败原因'],
+  ['illustration_issue', '插画元数据问题'],
 ]
 const imageFields = [
   ['model', '图片模型'], ['providerRequestId', '供应商请求 ID'], ['httpStatus', 'HTTP 状态'],

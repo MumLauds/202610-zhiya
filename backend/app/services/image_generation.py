@@ -143,7 +143,7 @@ async def generate_story_illustrations(
     settings: ImageSettings, illustration_scenes: list[str], *, page_casts: list[dict[str, str]], topic: str, scene: str,
     diagnostics: dict | None = None,
     allow_partial: bool = False,
-) -> list[dict]:
+) -> list[dict | ImageGenerationError]:
     if allow_partial:
         # The synchronous API already dispatches pages concurrently. Bound each independently.
         async def generate_one(description, cast):
