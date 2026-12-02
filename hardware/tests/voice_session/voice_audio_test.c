@@ -1,4 +1,6 @@
+#include "demo_resource_gate.h"
 #include "voice_multipart.h"
+#include "voice_session.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -323,6 +325,81 @@ static void multipart_abort(void)
     puts("PASS early abort, partial PCM read and stale multipart cursor");
 }
 
+static void mock_assignment(voice_session_t *session, uint64_t now, uint64_t serial)
+{
+    assert(demo_resource_try(DEMO_RESOURCE_NETWORK));
+    voice_scope_t scope = {
+        .generation = 1, .session = 1, .book = 1, .version = 1, .page = 1, .visit = 1,
+        .serial = serial, .until_ms = now + 8000, .caps = V_ASR,
+    };
+    assert(voice_snapshot(session, now, scope));
+    demo_resource_release(DEMO_RESOURCE_NETWORK);
+}
+
+static void mock_owner_deadline(void)
+{
+    voice_session_t session;
+    voice_buffer_t slot;
+    voice_multipart_t body;
+    fake_owner_t owner = {0};
+    voice_init(&session);
+    voice_buffer_init(&slot, &owner, allocate, release);
+    mock_assignment(&session, 0, 1);
+    (void)voice_actions(&session);
+
+    uint64_t capture, upload, query;
+    assert(demo_resource_try(DEMO_RESOURCE_AUDIO));
+    assert(!demo_resource_try(DEMO_RESOURCE_NETWORK));
+    assert(voice_press(&session, 100, 2100, &capture));
+    assert(voice_buffer_begin(&slot, capture, VOICE_BUFFER_RECORDING));
+    assert(voice_audio_ready(&session, 101, capture));
+    voice_release(&session, 1101);
+    assert(voice_buffer_freeze_recording(&slot, capture, pcm, MIN_PCM, 8000));
+    assert(!voice_buffer_borrow(&slot, capture, VOICE_BUFFER_RECORDING));
+    demo_resource_release(DEMO_RESOURCE_AUDIO);
+    assert(voice_buffer_publish(&slot, capture));
+    assert(voice_recorded(&session, 1102, capture, 8000));
+    assert(!voice_paid(&session, 1103, V_ASR, V_NO_QUESTION, "original", 4103, &upload));
+
+    mock_assignment(&session, 1200, 2);
+    assert(demo_resource_try(DEMO_RESOURCE_NETWORK) && !demo_resource_try(DEMO_RESOURCE_AUDIO));
+    assert(voice_paid(&session, 1201, V_ASR, V_NO_QUESTION, "original", 4201, &upload));
+    assert(voice_buffer_borrow(&slot, capture, VOICE_BUFFER_RECORDING));
+    assert(voice_multipart_init(&body, &slot, capture, boundary, fields));
+    uint8_t chunk[64];
+    size_t bytes;
+    assert(voice_multipart_read(&body, chunk, sizeof(chunk), &bytes) == VOICE_MULTIPART_DATA);
+    (void)voice_actions(&session);
+
+    /* Drive the coordinator clock while the mock network owner stays busy. */
+    voice_tick(&session, 4201);
+    assert(session.authorized && session.pending && session.state == V_UNKNOWN);
+    assert(!voice_ticket_current(&session, 4201, upload));
+    assert((voice_actions(&session) & V_CANCEL_IO) && voice_buffer_cancel(&slot, capture));
+    assert(voice_multipart_read(&body, chunk, sizeof(chunk), &bytes) == VOICE_MULTIPART_STOPPED && !bytes);
+    assert(!owner.releases);
+    voice_tick(&session, 9199);
+    assert(session.authorized && !demo_resource_try(DEMO_RESOURCE_AUDIO));
+    voice_tick(&session, 9200);
+    assert(!session.authorized && session.state == V_DISABLED && session.cleanup_ticket == upload);
+    assert(voice_actions(&session) & V_CLEAR);
+    assert(!voice_asr_result(&session, 9201, upload, true, V_WHO));
+
+    voice_buffer_erase(chunk, sizeof(chunk));
+    voice_buffer_erase(&body, sizeof(body));
+    assert(voice_buffer_end(&slot, capture) && owner.releases == 1);
+    demo_resource_release(DEMO_RESOURCE_NETWORK);
+    mock_assignment(&session, 9202, 3);
+    assert(!voice_query(&session, 9203, 10000, &query));
+    assert(voice_cleanup_done(&session, upload));
+    assert(!voice_paid(&session, 9204, V_ASR, V_NO_QUESTION, "different", 10000, &upload));
+    assert(voice_query(&session, 9205, 10000, &query));
+    assert(!strcmp(voice_query_key(&session, query), "original"));
+    voice_query_result(&session, 9206, query, false, 0);
+    assert(session.pending && session.state == V_UNKNOWN);
+    puts("PASS mock owner exclusion, independent cutoff, lease cleanup and read-only recovery");
+}
+
 static void emit(void)
 {
 #ifdef _WIN32
@@ -364,5 +441,6 @@ int main(int argc, char **argv)
     multipart_collision();
     multipart_chunks();
     multipart_abort();
+    mock_owner_deadline();
     return 0;
 }

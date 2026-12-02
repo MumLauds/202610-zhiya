@@ -208,4 +208,14 @@ python -B hardware/tests/voice_session/test_voice_audio.py
 python -B hardware/tests/audio/test_audio.py
 ```
 
-PRE-02 复验 11 组通过。PRE-03 有 9 组 C 场景和 1 组 Python 独立解析验证，H07 有 5 组通过。PRE-03 的 `--sanitize` 在本机 GCC 链接时缺少 ASan/UBSan 运行库，退出 1，未执行 sanitizer 测试。所有输入为合成数据。未注册 ESP-IDF 组件、网络端点或固件模式，实际音频与网络 owner、实板和 8 秒隐私截止仍待联调。
+PRE-02 复验 11 组通过。PRE-03 的 9 组 C 场景和 1 组 Python 独立解析验证通过，H07 有 5 组通过。PRE-03 的 `--sanitize` 在本机 GCC 链接时缺少 ASan/UBSan 运行库，退出 1，未执行 sanitizer 测试。本机未找到 Clang。所有输入为合成数据，实际音频与网络 owner、实板和 8 秒隐私截止仍待联调。
+
+## 13. 资源交接宿主验证与联调关口（2026-12-02）
+
+PRE-03 提交后新增 1 组宿主场景，总计 10 组 C 场景和 1 组 Python 解析验证。用实际 H12 资源门、H13 状态机和模拟 owner 验证短录音占用 AUDIO、冻结后释放、刷新 Assignment 后才能发起模拟 ASR。NETWORK 占用期间不能获取 AUDIO。模拟 owner 持续占门超过请求期限时，协调器时钟驱动 I/O 取消，停止读取并保留原键。最近成功 Assignment 发起后第 8000 ms 清掉授权，拒绝旧响应。消费者停止并擦除暂存后才确认释放，之后只有新 Assignment 和原键只读查询可以核对未知结果。
+
+本轮另用本机 CMake 3.30.2 运行 `python -B hardware/tests/integration/test_modes.py --cmake <本机 cmake>`，13 项通过，退出 0。在 H09 审批工作树 `e7a0597` 运行 `python -B hardware/tests/contract/device-draft/validate_examples.py`，校验 75 个 HTTP 样例及 15 个负向控制，退出 0。所有 H13 场景的真实网络请求和供应商调用均为 0。本轮未生成 H13 固件。
+
+**H13-INT-01 真接线仍 BLOCKED。** [H11-INT #150](https://github.com/MumLauds/202610-zhiya/pull/150) 的 `282f3b7` 已提供独立协调任务。`h11_link` 在该任务中更新授权，UI 还按单调时间判定可见性，H08 owner 独立处理隔离 HTTPS。H11 的物理屏幕截止、H07 停止及 #141 空正文兼容仍待验收。本轮资源门测试使用可控时钟，实际录放、TLS 和物理清除待验证。
+
+**H13-INT-02/03 仍 BLOCKED。** [H09 最终审批](https://github.com/MumLauds/202610-zhiya/pull/100#issuecomment-7311457518) 覆盖 A 阶段与能力隔离。H10-A #141 `3e4029d` 的设备 ASK/ASR/TTS 均投影为 `UNAVAILABLE`。ASK、ASR、TTS、受控音频 GET、付费收据、独立许可及数据出站和正式上限待 H10-B 审批。当前 Web 语音配置默认允许 20 秒供应商等待。设备单 owner 的 3 秒请求预算和 8 秒授权截止下，宿主演练结果为取消并按未知处理。如果未来隔离后端证实不能按时完成，应先评审释放 owner 的协议方案及持久收据语义，再推进设备付费操作。

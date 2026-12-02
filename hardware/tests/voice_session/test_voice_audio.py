@@ -37,7 +37,8 @@ def main():
     parser.add_argument("--sanitize", action="store_true")
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
-    components = here.parents[1] / "firmware/components"
+    firmware = here.parents[1] / "firmware"
+    components = firmware / "components"
     voice = components / "voice_session"
     audio = components / "board_audio"
     with tempfile.TemporaryDirectory(prefix="zhiya-voice-audio-") as work:
@@ -47,9 +48,11 @@ def main():
         flags = ["-O2"]
         if args.sanitize:
             flags = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+        includes = (build, voice / "include", audio, audio / "include", firmware / "main")
         subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", *flags,
-                        *(f"-I{path}" for path in (build, voice / "include", audio, audio / "include")),
+                        *(f"-I{path}" for path in includes),
                         str(voice / "voice_audio_buffer.c"), str(voice / "voice_multipart.c"),
+                        str(voice / "voice_session.c"), str(firmware / "main/demo_resource_gate.c"),
                         str(audio / "audio_pcm.c"), str(here / "voice_audio_test.c"),
                         "-o", str(exe), "-lm"], check=True)
         subprocess.run([str(exe)], check=True)
