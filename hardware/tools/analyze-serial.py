@@ -16,6 +16,7 @@ ERROR_NAMES = {
     "RESOURCE": "resource", "DEVICE_RESOURCE": "resource", "RESOURCE_BUSY": "resource",
 }
 H12_CODES = {"2": "resource", "10": "timeout", "11": "cancel"}
+H12_MEDIA_ERRORS = {"2": "resource", "3": "timeout", "4": "cancel"}
 RUNTIME_FAULTS = (
     ("guru_meditation", r"\bGuru Meditation Error\b"),
     ("watchdog", r"\b(?:task watchdog got triggered|interrupt wdt timeout|watchdog(?: timer)? (?:timeout|reset))\b"),
@@ -74,11 +75,13 @@ def inspect_line(raw):
     if prefixed or line.startswith(("[H08]", "[H11]", "[DEMO audio]")):
         for key, task in (("sys_evt_stack_low_water", "sys_evt"), ("owner_stack_free", "audio"),
                           ("stack_free", "jpeg" if message.startswith("JPEG worker") else
-                           "network" if line.startswith("[H08]") else "worker")):
+                           "audio" if message.startswith("Audio worker") else
+                           "network" if line.startswith("[H08]") else
+                           "media" if message.startswith("owner step_ms=") else "worker")):
             match = field(message, key)
             if match:
                 events.append(("stack", {"task": task, "free_bytes": int(match)}))
-        h11_stack = re.fullmatch(r"(?:\[H11\] )?(?:coordinator )?stack_low_water=(\d{1,10})(?: B)?", message)
+        h11_stack = re.fullmatch(r"(?:\[H11\] )?(?:coordinator stack low water|stack_low_water)=(\d{1,10})(?: B)?", message)
         if h11_stack:
             events.append(("stack", {"task": "h11", "free_bytes": int(h11_stack[1])}))
 
@@ -99,13 +102,24 @@ def inspect_line(raw):
             value = field(message, key)
             if value is not None:
                 info[key] = int(value)
+        fields = {key: field(message, key, "[A-Z0-9_]{1,35}") for key in ("status", "cause")}
+        classified = {}
+        if request[1] == "H12 NET":
+            media = field(message, "media_error")
+            info.update({key: int(value) for key, value in fields.items() if value and value.isascii() and value.isdigit()})
+            if media is not None:
+                info["media_error"] = int(media)
+            # A media deadline can cancel the transport. Report the media outcome
+            # and retain both transport fields on the underlying request row.
+            if media in H12_MEDIA_ERRORS:
+                classified[H12_MEDIA_ERRORS[media]] = "media_error"
+            else:
+                classified.update({H12_CODES[value]: key for key, value in fields.items() if value in H12_CODES})
+        else:
+            classified.update({ERROR_NAMES[value]: key for key, value in fields.items() if value in ERROR_NAMES})
         if "http" in info or "elapsed_ms" in info:
             events.append(("request", info))
-        for key in ("status", "cause"):
-            value = field(message, key, "[A-Z0-9_]{1,35}")
-            kind = H12_CODES.get(value) if request[1] == "H12 NET" else ERROR_NAMES.get(value)
-            if kind:
-                events.append((kind, {"source": request[1], "field": key}))
+        events.extend((kind, {"source": request[1], "field": key}) for kind, key in classified.items())
 
     for kind, pattern in RUNTIME_FAULTS:
         # Never copy panic text, task names, register values, or backtraces from the input.

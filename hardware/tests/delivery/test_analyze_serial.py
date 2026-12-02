@@ -38,19 +38,21 @@ class SerialEvidenceTest(unittest.TestCase):
     def test_timeout_cancel_and_resource_are_distinct(self):
         result = SERIAL["analyze"]([
             "[H12 NET] version=1 page=6 status=0 cause=0 http=200 elapsed_ms=2043",
-            "[H12 NET] version=1 page=6 status=11 cause=11 http=0 elapsed_ms=62",
-            "[H12 NET] version=1 page=6 status=10 cause=10 http=200 elapsed_ms=3000",
+            "[H12 NET] version=1 page=6 status=11 cause=11 http=0 elapsed_ms=62 media_error=4",
+            "[H12 NET] version=1 page=6 status=11 cause=11 http=200 elapsed_ms=2984 received=1024 media_error=3",
             "[H08] req=4 status=RESOURCE cause=RESOURCE http=0 elapsed_ms=0",
             "[H08] req=5 status=OUTCOME_UNKNOWN cause=CANCELED http=0 elapsed_ms=24",
             "I (510) panic: abort() was called",
         ])
-        self.assertEqual(result["observations"]["cancel"]["count"], 3)
-        self.assertEqual(result["observations"]["timeout"]["count"], 2)
-        self.assertEqual(result["observations"]["resource"]["count"], 2)
+        self.assertEqual(result["observations"]["cancel"]["count"], 2)
+        self.assertEqual(result["observations"]["timeout"]["count"], 1)
+        self.assertEqual(result["observations"]["resource"]["count"], 1)
         self.assertEqual(result["observations"]["panic"]["count"], 1)
         requests = [item for item in result["events"] if item["event"] == "request"]
         self.assertEqual([row["http"] for row in requests], [200, 0, 200, 0, 0])
         self.assertEqual(requests[0]["elapsed_ms"], 2043)
+        self.assertEqual(requests[2]["status"], 11)
+        self.assertEqual(requests[2]["media_error"], 3)
 
     def test_output_never_copies_unapproved_fields(self):
         source = [
