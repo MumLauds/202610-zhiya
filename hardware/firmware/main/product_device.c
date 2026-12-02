@@ -2,7 +2,7 @@
 
 #include "board_audio.h"
 #include "demo_audio.h"
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
 #include "demo_resource_gate.h"
 #endif
 #include "esp_log.h"
@@ -76,7 +76,7 @@ void product_audio_owner_command(product_command_t command, unsigned value, bool
             return;
         }
         if (!*started) {
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
             if (!demo_resource_try(DEMO_RESOURCE_AUDIO)) {
                 audio_result(ESP_ERR_INVALID_STATE);
                 /* Error is published by the owner's immediately following poll.
@@ -86,7 +86,7 @@ void product_audio_owner_command(product_command_t command, unsigned value, bool
 #endif
             audio_result(board_audio_init());
             *started = !command_failed;
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
             if (!*started) {
                 demo_resource_release(DEMO_RESOURCE_AUDIO);
             }
