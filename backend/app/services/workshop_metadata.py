@@ -27,6 +27,8 @@ REPAIR_PROMPT = (
     'imageScene 为非空单行中文，约40–60字、最多240字符。按场景、出镜角色原称呼、动作、相对位置、关键道具、环境组织。'
     '不要复制正文、标题、对白、标签、分镜或拼贴，不添加图中文字。imageCast 是不重复的角色名数组，最多8个；'
     '用提供的档案原名，保留物种、服饰和外观，物件不当作角色。无角色写 []。不要输出正文或角色档案。'
+    'profiles 的键是本页可选出镜名单；requiredCast 中的原名必须全部出现于名单与画面，'
+    '其他角色只可从 profiles 中选取。不要因相邻页中有某个角色就将其画入本页。'
 )
 
 
@@ -35,6 +37,17 @@ def names_in(text, names):
         return set()
     pattern = "|".join(re.escape(n) for n in sorted(names, key=lambda name: (-len(name), name)))
     return set(re.findall(pattern, text))
+
+
+def plain_animal(name):
+    # A coat colour can qualify a generic animal name, e.g. 小白兔 for 小兔.
+    return re.sub(r"^小(?:白|灰|黑|黄|棕|红|橙|花)(?=兔$|熊$|狐狸$|猫$)", "小", name)
+
+
+def species_mismatch(name, appearance):
+    named = re.fullmatch(rf"小?{stories._SPECIES}(?:妈妈|爸爸)?", plain_animal(name))
+    described = re.match(rf"(?:物种[：:]\s*)?(?:一只|一位|一个)?小?{stories._SPECIES}", appearance)
+    return named and described and named[1].removesuffix("子") != described[1].removesuffix("子")
 
 
 def check_page(scene, cast, rules, pages):
@@ -101,9 +114,7 @@ def validate_draft_metadata(raw, data, core, selected, previous):
             else:
                 global_issue = "ILLUSTRATION_METADATA_SCHEMA_INVALID"
             continue
-        named = re.fullmatch(rf"小?{stories._SPECIES}(?:妈妈|爸爸)?", name)
-        described = re.match(rf"(?:一只|一位|一个)?小?{stories._SPECIES}", appearance)
-        if named and described and named[1].removesuffix("子") != described[1].removesuffix("子"):
+        if species_mismatch(name, appearance):
             invalid_profiles[name] = "SPECIES_MISMATCH"
         else:
             draft.imageCharacters[name] = appearance
@@ -126,6 +137,11 @@ def validate_draft_metadata(raw, data, core, selected, previous):
     pages = previous + core.pages
     visible = [names_in(page, names) for page in core.pages]
     story_roles = set().union(*(names_in(page, names) for page in pages))
+    for role in roles - story_roles - profiles.keys():
+        variants = {name for name in profiles if plain_animal(name) == role}
+        if len(variants) == 1 and variants <= story_roles & draft.imageCharacters.keys() and not variants & roles:
+            roles.remove(role)
+            roles.update(variants)
     missing = sorted(roles - story_roles)
     raw_casts = data.get("imageCast")
     raw_scenes = data.get("imageScenes")
@@ -199,9 +215,7 @@ def repaired_ending(data, material):
         raise ValueError
     for name, appearance in profiles.items():
         appearance = SHORT.validate_python(appearance)
-        named = re.fullmatch(rf"小?{stories._SPECIES}(?:妈妈|爸爸)?", name)
-        described = re.match(rf"(?:一只|一位|一个)?小?{stories._SPECIES}", appearance)
-        if named and described and named[1].removesuffix("子") != described[1].removesuffix("子"):
+        if species_mismatch(name, appearance):
             raise ValueError
     lines = []
     for name in roles:
@@ -218,6 +232,22 @@ def repaired_ending(data, material):
                             "required": sorted(required)}
 
 
+def repair_context(material):
+    context = material["context"]
+    # Old checkpoints may contain the rejected cast/scene and neighbours that
+    # motivated it. Do not prime the provider with a role disallowed on this page.
+    if context.get("missingRoles"):
+        return context
+    profiles = context["profiles"]
+    names = material["rules"]["names"]
+    def grounded(text):
+        return not (names_in(text, names) - profiles.keys())
+    scene = context.get("originalScene")
+    return {**context, "originalCast": [n for n in context["originalCast"] if n in profiles],
+            "originalScene": scene if scene and grounded(scene) else None,
+            "adjacentPages": [p for p in context.get("adjacentPages", []) if grounded(p)]}
+
+
 async def repair(request, material, pages, diagnostic):
     adapter = getattr(request.app.state, "model_adapter", None)
     if adapter is None:
@@ -229,7 +259,7 @@ async def repair(request, material, pages, diagnostic):
             async with asyncio.timeout(stories.WORKSHOP_TEXT_TIMEOUT_SECONDS):
                 result = await adapter.generate(ModelGenerateRequest(
                     system_prompt=ROLE_REPAIR_PROMPT if role_repair else REPAIR_PROMPT,
-                    context_text=json.dumps(material["context"], ensure_ascii=False),
+                    context_text=json.dumps(repair_context(material), ensure_ascii=False),
                     user_input="补全结局中的角色行动及本页插画" if role_repair else "仅修复本页插画描述与名单",
                     timeout_seconds=stories.WORKSHOP_TEXT_TIMEOUT_SECONDS))
             if not result.success:

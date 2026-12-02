@@ -49,6 +49,25 @@ def test_admin_probe_requires_a_decodable_image_and_never_pins_it(monkeypatch, v
     assert calls == ["POST", "GET"]
 
 
+def test_download_transport_retry_reuses_the_same_generated_image(monkeypatch):
+    calls = []
+    def handler(request):
+        calls.append((request.method, request.url.path))
+        if request.method == "POST":
+            return provider_response([{"image": f"{RESULT_BASE}/one.png"}])
+        assert "authorization" not in request.headers
+        if len(calls) == 2:
+            raise httpx.ConnectError("transient test connection failure", request=request)
+        return httpx.Response(200, headers={"content-type": "image/png"}, content=b"sample")
+    mock_provider(monkeypatch, handler)
+    monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda images: images)
+    measures = {}
+    assert asyncio.run(image_generation.generate_story_illustrations(
+        SETTINGS, ["草地上的篮子"], page_casts=[{}], diagnostics=measures, **BRIEF)) == [b"sample"]
+    assert [method for method, _ in calls] == ["POST", "GET", "GET"] and calls[1] == calls[2]
+    assert measures["downloadAttempts"] == 2 and measures["downloadBytes"] == 6
+
+
 @pytest.mark.parametrize("model, supports_negative_prompt", [
     ("qwen-image-3.0", True),
     ("qwen-image-3.0-pro", True),

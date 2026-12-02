@@ -4,7 +4,7 @@ import json
 import pytest
 
 from app.api.v1.story_generations import StoryCore
-from app.services.workshop_metadata import validate_draft_metadata
+from app.services.workshop_metadata import repair_context, validate_draft_metadata
 from app.services.workshop_jobs import metadata_reason
 
 
@@ -51,3 +51,28 @@ def test_repair_cannot_introduce_an_ambiguous_profile_from_another_page():
     assert draft._illustration_page_issues == {0: "CHARACTER_PROFILE_DUPLICATE", 1: "SCENE_EMPTY"}
     assert "小兔" not in draft._repair_specs[1]["context"]["profiles"]
     assert "小兔" not in draft._repair_specs[1]["rules"]["defined"]
+
+
+def test_colour_qualified_role_must_be_unique_grounded_and_not_a_second_selection():
+    core = StoryCore(title="森林", pages=["小白兔捡起一片叶子。"])
+    data = {**core.model_dump(), "imageScenes": ["草坪右侧小白兔弯腰"], "imageCast": [["小白兔"]],
+            "imageCharacters": {"小白兔": "兔子穿绿背心"}}
+    def check(selected):
+        return validate_draft_metadata(json.dumps(data), data, core, selected, [])
+    assert check(["小兔"])._illustration_page_issues == {}
+    assert check(["小兔", "小白兔"])._illustration_page_issues == {0: "MISSING_STORY_ROLE"}
+    data["imageCharacters"]["小灰兔"] = "兔子穿红衣"
+    assert check(["小兔"])._illustration_page_issues == {0: "MISSING_STORY_ROLE"}
+    data["imageCharacters"]["小白兔"] = "物种：小熊"
+    assert check(["小白兔"])._illustration_page_issues == {0: "SPECIES_MISMATCH"}
+
+
+def test_repair_uses_only_grounded_hints_from_older_checkpoints():
+    material = {"context": {"page": "小狐狸看见了红苹果。", "profiles": {"小狐狸": "橙毛狐狸"},
+                            "originalScene": "小熊和小狐狸拿着苹果", "originalCast": ["小狐狸", "小熊"],
+                            "requiredCast": ["小狐狸"], "adjacentPages": ["小熊站在草地上。"]},
+                "rules": {"names": ["小狐狸", "小熊"]}}
+    prompt = repair_context(material)
+    assert prompt["page"] == material["context"]["page"] and prompt["requiredCast"] == ["小狐狸"]
+    assert prompt["originalScene"] is None and prompt["originalCast"] == ["小狐狸"] and prompt["adjacentPages"] == []
+    assert material["context"]["originalCast"] == ["小狐狸", "小熊"]

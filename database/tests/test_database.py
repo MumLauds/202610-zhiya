@@ -171,10 +171,15 @@ class DatabaseTests(unittest.TestCase):
                 "accounts", "auth_sessions", "child_profiles", "storybooks", "story_versions", "story_pages",
                 "story_branches", "child_grants", "child_grant_books", "reading_sessions", "interaction_events",
                 "reading_reports", "request_executions", "knowledge_items", "event_evidence",
-                "admin_write_receipts", "admin_audit_events", "workshop_generation_jobs",
+                "admin_write_receipts", "admin_audit_events", "workshop_generation_jobs", "illustration_probe",
                 "device_auth_state", "device_pairings", "device_pairing_issue_receipts",
                 "device_event_receipts", "device_event_origins", "device_pairing_rate_events",
             })
+            db.execute("INSERT INTO illustration_probe VALUES(1,'test',1,'CONFIGURED')")
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT INTO illustration_probe VALUES(2,'other',2,'AVAILABLE')")
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE illustration_probe SET status='OK'")
             job_links = {(row[2], row[3], row[6]) for row in db.execute("PRAGMA foreign_key_list(workshop_generation_jobs)")}
             self.assertEqual(job_links, {("request_executions", "id", "CASCADE"),
                                          ("auth_sessions", "guardian_session_id", "SET NULL")})

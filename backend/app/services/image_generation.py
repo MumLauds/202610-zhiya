@@ -119,23 +119,30 @@ async def _generate_page(client: httpx.AsyncClient, settings: ImageSettings, art
     measures["resultUrlValid"] = True
     started = perf_counter()
     try:
-        async with client.stream("GET", url) as image:
-            measures["downloadHttpStatus"] = image.status_code
-            image.raise_for_status()
-            content_type = image.headers.get("content-type", "").partition(";")[0].strip().lower()
-            if content_type not in ("image/png", "image/jpeg", "image/webp", "application/octet-stream"):
-                raise ImageGenerationError("IMAGE_DOWNLOAD_FAILED")
-            data = bytearray()
-            async for chunk in image.aiter_bytes(chunk_size=65536):
-                if len(data) + len(chunk) > MAX_IMAGE_BYTES:
-                    raise ImageGenerationError("IMAGE_DOWNLOAD_FAILED")
-                data.extend(chunk)
+        for attempt in (1, 2):
+            measures["downloadAttempts"] = attempt
+            try:
+                async with client.stream("GET", url) as image:
+                    measures["downloadHttpStatus"] = image.status_code
+                    image.raise_for_status()
+                    content_type = image.headers.get("content-type", "").partition(";")[0].strip().lower()
+                    if content_type not in ("image/png", "image/jpeg", "image/webp", "application/octet-stream"):
+                        raise ImageGenerationError("IMAGE_DOWNLOAD_FAILED")
+                    data = bytearray()
+                    async for chunk in image.aiter_bytes(chunk_size=65536):
+                        if len(data) + len(chunk) > MAX_IMAGE_BYTES:
+                            raise ImageGenerationError("IMAGE_DOWNLOAD_FAILED")
+                        data.extend(chunk)
+                measures["downloadBytes"] = len(data)
+                return bytes(data)
+            except httpx.TransportError:
+                # Only repeat the same uncredentialed GET, under the original deadline.
+                if attempt == 2:
+                    raise ImageGenerationError("IMAGE_DOWNLOAD_FAILED") from None
     except httpx.HTTPError:
         raise ImageGenerationError("IMAGE_DOWNLOAD_FAILED") from None
     finally:
         measures["downloadMs"] = int((perf_counter() - started) * 1000)
-    measures["downloadBytes"] = len(data)
-    return bytes(data)
 
 
 @observe_image("IMAGE_BATCH")
