@@ -20,7 +20,7 @@
 - **家庭创作与内容管理**　家长可以生成原创或续写草稿并审核自己的作品。内容管理员维护资料库绘本、绘本版本和带来源的领域知识。
 - **课程绘本**　新库首次导入后，书架上有 20 本团队原创绘本，共 104 页，供非商业课程学习与演示。《逃家小兔》及 20 条知识种子保留为草稿。[种子与许可说明](data/seed/README.md)
 
-软件可独立运行。可选硬件使用 Waveshare ESP32-S3-Touch-LCD-4.3C（SKU 33799，无外壳版），按独立样机验收。课程交付范围沿用选题报告，原“知构”项目的代码与功能不计入本项目成果。[硬件工程说明](hardware/README.md)
+软件可独立运行。可选硬件使用 Waveshare ESP32-S3-Touch-LCD-4.3C（SKU 33799，无外壳版），按独立样机验收。课程交付范围沿用选题报告，原“知构”项目的代码与功能不计入本项目成果。[硬件工程说明](hardware/README.md)。2026-12-02 完成 H12-PRE2 Mock HTTPS 媒体接入的核心链路实板复测；烧录启动、本地阅读、Wi-Fi/SNTP 和第 5/6 页正常 HTTPS 图片 **PASS**，更多 PARTIAL / NOT_TESTED 项与边界见 [H12 媒体接入](hardware/docs/h12-media-integration.md)。
 
 ## 技术与部署
 
@@ -111,3 +111,6 @@ npm --prefix frontend run check
 ├── knowledge-base_v2.5/  # 绘本、知识条目与封面
 └── prototype/            # 原型入口与静态后台源码
 ```
+
+
+2026-12-02 H12-PRE2 补测：慢 body 超时及恢复、404 缺图及恢复 PASS；正常网络显示期间未再观察到闪烁；录放、资源互斥和离线恢复为负责人现场反馈 PASS（详细串口未提供）。主动流中取消 PARTIAL，最终内存采样未提供，长期压力 SKIP。详见 [补充验收](hardware/docs/h12-media-integration.md)，正式联调仍未开放。
