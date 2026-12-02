@@ -102,9 +102,9 @@ function avatarSaved() {
 const sectionInfo = {
   overview: ['个人中心首页', '记录阅读足迹，陪伴孩子在故事中发现更大的世界。'],
   profile: ['个人资料', '查看家长信息与登录账号，安心管理家庭阅读空间。'],
-  children: ['儿童档案管理', '管理孩子的阅读信息、兴趣与阅读目标，并设置芽芽智能共读的授权。'],
+  children: ['儿童档案'],
   shelf: ['我的书架', '把读过的故事和想读的绘本收在一起。'],
-  growth: ['成长记录', '逐条管理家庭阅读记录，并按绘本查看阅读轨迹与会话完成情况。'],
+  growth: ['成长记录'],
   plan: ['阅读计划', '设定适合孩子的阅读目标，把共读写进每周的日程。'],
 }
 const shelfFilters = [
@@ -429,7 +429,7 @@ async function confirmDelete() {
           <button v-for="[key, label, icon] in accountSections" :key="key" class="account-nav-button" type="button"
                   :class="{ active: section === key }" :aria-current="section === key ? 'page' : undefined"
                   @click="emit('navigate', 'account/' + key)">
-            <AccountIcon class="account-nav-icon" :name="icon" />{{ label }}
+            <AccountIcon class="account-nav-icon" :name="icon" /><span>{{ label }}</span>
           </button>
         </nav>
         <div v-if="!['growth', 'children'].includes(section)" class="account-side-note">
@@ -450,7 +450,7 @@ async function confirmDelete() {
               <span aria-hidden="true">/</span><span>{{ sectionLabel }}</span>
             </div>
             <h1><AccountIcon v-if="section === 'growth'" name="trend" />{{ section === 'overview' ? (activeProfile?.nickname || '孩子') + '的阅读空间' : sectionInfo[section]?.[0] }}</h1>
-            <p class="family-hero-description">{{ sectionInfo[section]?.[1] }}</p>
+            <p v-if="!['growth', 'children'].includes(section)" class="family-hero-description">{{ sectionInfo[section]?.[1] }}</p>
             <div v-if="section === 'overview'" class="family-hero-actions">
               <button class="primary" type="button" @click="emit('navigate', 'account/children')">管理儿童档案 <AccountIcon name="chevron" /></button>
               <span v-if="activeProfile" class="family-current">
@@ -460,6 +460,10 @@ async function confirmDelete() {
             </div>
             <span v-else-if="section === 'shelf' && activeProfile" class="family-chip family-hero-chip">{{ activeProfile.nickname || '宝贝' }} · {{ ageLabels[activeProfile.ageBand] || '年龄段暂缺' }}</span>
           </div>
+          <button v-if="section === 'children'" class="primary" type="button"
+                  :disabled="!auth.authenticated || profilesLoading || Boolean(profilesError)" @click="openNew">
+            <AccountIcon name="plus" />新增档案
+          </button>
         </section>
 
         <div v-if="profilesError" class="account-data-error" role="alert">
@@ -485,12 +489,6 @@ async function confirmDelete() {
         <p v-if="moreSessions && section === 'overview'" class="family-helper">统计截至已加载的阅读记录。</p>
 
         <template v-if="section === 'children'">
-          <div class="family-profile-heading">
-            <h2><AccountIcon name="book" />我的儿童档案 <small v-if="!profilesLoading && !profilesError">（{{ profiles.length }} 个）</small></h2>
-            <button class="primary" type="button" :disabled="!auth.authenticated || profilesLoading || Boolean(profilesError)" @click="openNew">
-              <AccountIcon name="plus" />新增档案
-            </button>
-          </div>
           <p v-if="avatarMessage" class="family-avatar-message" role="status">{{ avatarMessage }}</p>
           <p v-if="profilesLoading && !profiles.length" class="account-card" role="status">正在读取儿童档案…</p>
           <div v-else-if="profiles.length" class="child-grid">
@@ -527,9 +525,10 @@ async function confirmDelete() {
                 <button v-if="saveChildAvatarAction" class="secondary" type="button" aria-haspopup="dialog"
                         :aria-label="'为' + (profile.nickname || '档案 #' + profile.childProfileId) + '更换头像'"
                         :disabled="deleteBusy || !!pendingDeletionChecks.profile?.has(profile.childProfileId)"
-                        @click="openAvatarEditor(profile.childProfileId)"><AccountIcon name="image" />换头像</button>
+                        @click="openAvatarEditor(profile.childProfileId)"><AccountIcon name="image" />更换头像</button>
                 <button v-if="profile.childProfileId !== activeProfile?.childProfileId" class="primary" type="button"
                         @click="emit('select-profile', profile.childProfileId)"><AccountIcon name="switch" />切换使用</button>
+                <button v-else class="secondary current-profile" type="button" disabled><AccountIcon name="check" />当前使用中</button>
                 <button class="danger" type="button" :disabled="deleteBusy || (saving && form.childProfileId === profile.childProfileId)" @click="askDeleteProfile(profile)"><AccountIcon name="trash" />删除档案</button>
               </div>
             </article>
@@ -537,10 +536,6 @@ async function confirmDelete() {
           <div v-else-if="!profilesError" class="account-card family-empty">
             <AccountIcon name="users" /><h2>还没有儿童档案</h2><p>添加一个档案，就可以记录孩子的阅读进度。</p>
           </div>
-          <aside class="account-card family-profile-note">
-            <h2><AccountIcon name="info" />儿童档案有什么用？</h2>
-            <p>记录每个孩子的年龄、阅读兴趣与每日目标，并分别管理芽芽智能共读授权。知芽会根据档案推荐适合孩子的绘本。</p>
-          </aside>
         </template>
 
         <template v-else-if="section === 'growth'">

@@ -94,14 +94,14 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
     <div v-if="summary" class="family-growth-panels">
       <section class="account-card family-growth-highlight">
         <div class="account-card-head"><h2><AccountIcon name="star" />阅读亮点</h2></div>
-        <ul v-if="summary.lastReadAt">
-          <li>近 7 天完成 <strong>{{ summary.finishedLast7Days }}</strong> 次阅读。</li>
-          <li>近 30 天阅读 <strong>{{ summary.readingLast30Days }}</strong> 次。</li>
-          <li v-if="hours">最常阅读的时间段是 <strong>{{ hours }}</strong>。</li>
-          <li>最近一次阅读 <time :datetime="summary.lastReadAt">{{ historyTime(summary.lastReadAt) }}</time>。</li>
-        </ul>
+        <dl v-if="summary.lastReadAt" class="growth-facts">
+          <div><dt>近 7 天完成</dt><dd>{{ summary.finishedLast7Days }} 次</dd></div>
+          <div><dt>近 30 天阅读</dt><dd>{{ summary.readingLast30Days }} 次</dd></div>
+          <div v-if="hours"><dt>常读时段</dt><dd>{{ hours }}</dd></div>
+          <div><dt>最近阅读</dt><dd><time :datetime="summary.lastReadAt">{{ historyTime(summary.lastReadAt) }}</time></dd></div>
+          <div v-if="summary.measuredGoalDays"><dt>每日目标达标</dt><dd>{{ summary.goalDaysMet }} / {{ summary.measuredGoalDays }} 个完整记录日</dd></div>
+        </dl>
         <p v-else class="family-helper">继续阅读，积累更多阅读足迹后即可查看。</p>
-        <p v-if="summary.measuredGoalDays">{{ summary.measuredGoalDays }} 个有完整起止记录的阅读日中，{{ summary.goalDaysMet }} 天的会话时长达到当前每日分钟目标。</p>
       </section>
       <section class="account-card">
         <div class="account-card-head"><h2><AccountIcon name="bars" />会话分布</h2></div>
@@ -112,9 +112,8 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
             <span>{{ summary.sessions ? Math.round((summary.statusCounts[value] || 0) * 1000 / summary.sessions) / 10 : 0 }}%</span>
           </li>
         </ul>
-        <p v-if="summary.topics?.length">主题分布（会话次数） · {{ summary.topics.map(t => t.topic + ' ' + t.sessions + ' 次').join('、') }}</p>
       </section>
-      <section class="account-card">
+      <section class="account-card growth-favorites">
         <div class="account-card-head"><h2><AccountIcon name="book" />常读绘本</h2></div>
         <ol v-if="summary.topBooks.length" class="family-ranked-books">
           <li v-for="(book, index) in summary.topBooks" :key="book.storybookId">
@@ -168,6 +167,14 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
 
 <style scoped>
 .growth-overview { display: grid; gap: .7rem; min-width: 0; }
+.growth-overview .stats-grid { gap: 0; padding-block: 10px; border-block: 1px solid var(--family-line); }
+.growth-overview .stat-card { min-height: 76px; padding: 10px 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.growth-overview .stat-card::before, .growth-overview .stat-card::after { content: none; }
+.growth-facts { display: grid; gap: .75rem; margin: 0; }
+.growth-facts > div { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .25rem .7rem; }
+.growth-facts dt { color: var(--family-muted); }
+.growth-facts dd { margin: 0; font-weight: 650; }
+.growth-favorites { grid-column: 1 / -1; }
 .growth-metric-value { display: flex; align-items: baseline; gap: .35rem; }
 .growth-rank { display: grid; grid-template-columns: 24px 46px minmax(0, 1fr) auto; gap: .55rem;
   align-items: center; width: 100%; padding: .22rem 0; border: 0; background: transparent; text-align: left; color: inherit; cursor: pointer; }
@@ -183,6 +190,10 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
   border-radius: .55rem; background: #fffcf7; color: inherit; font: inherit; }
 .growth-pagination { justify-content: flex-end; margin-top: .7rem; }
 .growth-filters > .growth-mobile-sort.secondary { display: none; }
+@media (min-width: 901px) {
+  .family-ranked-books { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0 20px; }
+  .family-ranked-books li + li { border-top: 0; }
+}
 @media (max-width: 900px) {
   .growth-overview .family-growth-panels { grid-template-columns: 1fr; }
   .growth-rank { min-height: 42px; }

@@ -857,10 +857,15 @@ def list_generation_jobs(request: Request, page: int = Query(default=1, ge=1, le
     with authorized_db(request, guardian_only=True) as (db, principal, failure):
         if failure:
             return failure
-        rows = db.execute(f"""SELECT {jobs.PUBLIC} {jobs.JOIN} WHERE e.owner_account_id=?
-                          ORDER BY j.id DESC LIMIT 13 OFFSET ?""", (principal.guardian_id, (page-1)*12)).fetchall()
-        return {"data": {"items": [jobs.summary(row) for row in rows[:12]], "hasMore": len(rows)>12},
-                "requestId": request.state.request_id}
+        total = db.execute(f"SELECT COUNT(*) {jobs.JOIN} WHERE e.owner_account_id=?",
+                           (principal.guardian_id,)).fetchone()[0]
+        rows = db.execute(f"""SELECT {jobs.PUBLIC},e.started_at,
+                                 json_extract(e.response_body,'$.error.message') AS error_message
+                              {jobs.JOIN} WHERE e.owner_account_id=?
+                              ORDER BY j.id DESC LIMIT 13 OFFSET ?""", (principal.guardian_id, (page-1)*12)).fetchall()
+        items = [{**jobs.summary(row), "startedAt": row["started_at"], "completedAt": row["completed_at"],
+                  "errorMessage": row["error_message"]} for row in rows[:12]]
+        return {"data": {"items": items, "hasMore": len(rows) > 12, "total": total}, "requestId": request.state.request_id}
 
 
 @router.get("/story-generation-jobs/{job_id}")
