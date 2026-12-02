@@ -1,12 +1,14 @@
 """Run the H11 contract against the H10-A isolated app over verified local HTTPS."""
 
 import argparse
+import asyncio
 from contextlib import contextmanager
 import ctypes
 import hashlib
 import ipaddress
 from pathlib import Path
 import re
+import secrets
 import shutil
 import socket
 import ssl
@@ -18,27 +20,42 @@ import time
 
 import httpx
 from pytest import MonkeyPatch
+from starlette.responses import JSONResponse
 import uvicorn
 
 
-def certificates(path, ip):
-    def openssl(*args):
-        result = subprocess.run(["openssl", *args], cwd=path, capture_output=True, text=True)
-        if result.returncode:
-            raise RuntimeError(f"OpenSSL {args[0]} failed: {result.stderr.strip()}")
+def openssl(path, *args):
+    result = subprocess.run(["openssl", *args], cwd=path, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f"OpenSSL {args[0]} failed: {result.stderr.strip()}")
 
+
+def ca_files(path, scratch, create=False):
+    ca, key = path / "ca.pem", path / "ca.key"
+    if create and not ca.exists() and not key.exists():
+        (scratch / "openssl.cnf").write_text("[req]\ndistinguished_name=cn\n[cn]\n", encoding="ascii")
+        openssl(scratch, "req", "-config", "openssl.cnf", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(key), "-out", str(ca), "-sha256", "-days", "14",
+                "-subj", "/CN=Zhiya H11 isolated test CA", "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+                "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+    if not ca.is_file() or not key.is_file():
+        raise ValueError("Prepare a complete lab CA in a private directory before starting HTTPS")
+    openssl(scratch, "x509", "-in", str(ca), "-noout", "-checkend", "172800")
+    return ca, key
+
+
+def certificates(path, ip, ca_dir=None):
+    ca, key = ca_files(ca_dir or path, path, create=ca_dir is None)
     (path / "openssl.cnf").write_text("[req]\ndistinguished_name=cn\n[cn]\n", encoding="ascii")
-    openssl("req", "-config", "openssl.cnf", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key",
-            "-out", "ca.pem", "-sha256", "-days", "2", "-subj", "/CN=Zhiya H11 isolated test CA",
-            "-addext", "basicConstraints=critical,CA:TRUE",
-            "-addext", "keyUsage=critical,keyCertSign,cRLSign")
-    openssl("req", "-config", "openssl.cnf", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out",
-            "leaf.csr", "-subj", "/CN=Zhiya H11 isolated test server")
+    openssl(path, "req", "-config", "openssl.cnf", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key",
+            "-out", "leaf.csr", "-subj", "/CN=Zhiya H11 isolated test server")
     (path / "extensions.conf").write_text(f"subjectAltName=IP:{ip}\nextendedKeyUsage=serverAuth\n",
                                          encoding="ascii")
-    openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key",
-            "-CAcreateserial", "-extfile", "extensions.conf", "-out", "leaf.pem",
+    openssl(path, "x509", "-req", "-in", "leaf.csr", "-CA", str(ca), "-CAkey", str(key),
+            "-set_serial", "0x" + secrets.token_hex(16), "-extfile", "extensions.conf", "-out", "leaf.pem",
             "-sha256", "-days", "2")
+    openssl(path, "verify", "-CAfile", str(ca), "-verify_ip", str(ip), "leaf.pem")
+    return ca
 
 
 @contextmanager
@@ -90,6 +107,8 @@ def exercise(browser, device, fixtures, firmware):
     first = assignment(1, 1)
     assert first["currentPage"] == first["revision"] == 1
     assert first["page"]["defaultNextPageNumber"] == 2
+    first_image = device.get(f.MEDIA + first["page"]["imageRef"], headers=headers)
+    assert first_image.status_code == 200
     accepted = f.assert_data(device.post(f.EVENTS, headers=headers, json=f.turn_body()), 201)
     # Act as if the device lost the success reply, then read the authoritative receipt.
     second = assignment(2, 2)
@@ -105,6 +124,11 @@ def exercise(browser, device, fixtures, firmware):
     assert image.status_code == 200 and image.headers["Content-Type"] == "image/jpeg"
     assert image.headers["Cache-Control"] == "private, no-store"
     assert image.headers["X-Content-Type-Options"] == "nosniff" and image.content[:2] == b"\xff\xd8"
+    assert int(image.headers["Content-Length"]) == len(image.content)
+    if firmware and hasattr(firmware, "h11_probe_jpeg"):
+        assert firmware.h11_probe_jpeg(first_image.content, len(first_image.content))
+        assert firmware.h11_probe_jpeg(image.content, len(image.content))
+        print("PASS firmware baseline JPEG decoder on two authorized TLS responses")
     f.assert_error(device.get(f.MEDIA + first["page"]["imageRef"], headers=headers),
                    404, "RESOURCE_NOT_FOUND")
     web_turn = browser.post("/api/v1/reading-sessions/1/events", headers=f.guardian_headers(),
@@ -112,14 +136,17 @@ def exercise(browser, device, fixtures, firmware):
     assert web_turn.status_code == 201
     third = assignment(3, 3)
     assert third["revision"] == third["currentPage"] == 3 and third["lastDeviceEvent"] == second["lastDeviceEvent"]
+    assert third["page"]["imageRef"] is None
     assert browser.delete(f"{f.PAIRINGS}/{issue['pairingId']}", headers=f.guardian_headers()).status_code == 204
     f.assert_error(device.get(f.ASSIGNMENT, headers=headers), 401, "AUTH_REQUIRED")
+    f.assert_error(device.get(f.MEDIA + second["page"]["imageRef"], headers=headers),
+                   401, "AUTH_REQUIRED")
     print("PASS H10-A TLS claim, Assignment, mutation, readback, replay, conflict, JPEG and revoke")
     if firmware:
         print("PASS firmware C decoder on live TLS claim and Assignment bodies")
 
 
-def pair_at_console(browser, f):
+def pair_at_console(browser, f, media_fault):
     public = input("Enter the public pairing string shown on the board: ").strip()
     parsed = re.fullmatch(
         r"ZYPAIR/1:([A-Za-z0-9_-]{16,64}):([A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])(?::([0-9a-f]{4}-[0-9a-f]{4}))?",
@@ -137,10 +164,32 @@ def pair_at_console(browser, f):
     payload = {**f.issue_body(device=device_id), "deviceCommitment": commitment}
     response = browser.post(f.PAIRINGS, headers=f.guardian_headers(), json=payload)
     if response.status_code != 201:
-        raise RuntimeError(f"Pairing issue failed with HTTP {response.status_code}")
+        raise RuntimeError(f"Pairing issue failed with HTTP {response.status_code}. "
+                           "For expired recent authentication, restart this fixture with the same lab CA.")
     issue = response.json()["data"]
     try:
-        input(f"Enter claim {issue['pairingCode']} on the board, then press Enter here to revoke and stop: ")
+        print(f"Enter claim {issue['pairingCode']} on the board in a private serial terminal.")
+        url = "/api/v1/reading-sessions/1"
+        while True:
+            action = input("state / next / media404 / mediaslow / revoke: ").strip().lower()
+            if action in ("revoke", ""):
+                break
+            if action in ("media404", "mediaslow"):
+                media_fault[:] = [action]
+                print("Armed for the next authorized JPEG request.")
+                continue
+            if action not in ("state", "next"):
+                continue
+            reply = browser.get(url, headers=f.guardian_headers())
+            reply.raise_for_status()
+            snapshot = reply.json()["data"]["session"]
+            page, revision = snapshot["currentPage"], snapshot["revision"]
+            if action == "next":
+                turn = browser.post(url + "/events", headers=f.guardian_headers(),
+                                    json=f.turn_body(key="lan-" + secrets.token_hex(8), revision=revision, page=page + 1))
+                print(f"Web page turn returned HTTP {turn.status_code}")
+            else:
+                print(f"Web page {page}, revision {revision}")
     finally:
         revoked = browser.delete(f"{f.PAIRINGS}/{issue['pairingId']}", headers=f.guardian_headers())
         if revoked.status_code != 204:
@@ -149,24 +198,38 @@ def pair_at_console(browser, f):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", required=True, type=Path, help="Independent #141 repository root")
+    parser.add_argument("--backend", required=True, type=Path, help="Independent main repository root")
     parser.add_argument("--serve", action="store_true", help="Keep isolated fixtures running until interrupted")
     parser.add_argument("--console", action="store_true", help="Confirm board pairing in a private local terminal")
     parser.add_argument("--lan", type=ipaddress.IPv4Address, help="Explicit private-LAN bind address")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--ca-out", type=Path, help="Optional new file for the public test CA")
+    parser.add_argument("--lab-ca-dir", type=Path, help="Private directory outside both repositories for a reusable test CA")
+    parser.add_argument("--prepare-ca", action="store_true", help="Create or check the reusable CA without opening a listener")
     parser.add_argument("--wire-library", type=Path, help="Use the compiled firmware decoder on wire data")
     args = parser.parse_args()
     networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
-    if args.lan and (not args.serve or not args.port or not args.ca_out or
+    if args.lan and (not args.serve or not args.port or not (args.ca_out or args.lab_ca_dir) or
                      not any(args.lan in ipaddress.ip_network(net) for net in networks)):
-        parser.error("--lan requires --serve, --port and --ca-out on a private IPv4 host")
+        parser.error("--lan requires --serve, --port and a lab CA on a private IPv4 host")
     if not 0 <= args.port <= 65535:
         parser.error("--port must be in 0..65535")
     if args.ca_out and args.ca_out.exists():
         parser.error("--ca-out must be a new file")
     if args.console and (not args.serve or not sys.stdin.isatty() or not sys.stdout.isatty()):
         parser.error("--console requires --serve and an interactive terminal")
+    if args.lab_ca_dir:
+        args.lab_ca_dir = args.lab_ca_dir.resolve()
+        if (not args.lab_ca_dir.is_dir() or any(args.lab_ca_dir.is_relative_to(root) for root in
+                (Path(__file__).resolve().parents[3], args.backend.resolve()))):
+            parser.error("Pass an existing, private lab CA directory outside both repositories")
+    if args.prepare_ca:
+        if not args.lab_ca_dir or args.serve or args.lan or args.ca_out:
+            parser.error("--prepare-ca requires --lab-ca-dir and no listener or CA export")
+        with tempfile.TemporaryDirectory(prefix="zhiya-h11-ca-") as scratch:
+            ca, _ = ca_files(args.lab_ca_dir, Path(scratch), create=True)
+            print(f"Lab CA ready: {ca}")
+        return
 
     backend = args.backend.resolve() / "backend"
     sys.path[:0] = [str(backend), str(backend / "tests")]
@@ -181,6 +244,9 @@ def main():
         firmware.h11_probe_claim.restype = ctypes.c_bool
         firmware.h11_probe_assignment.argtypes = (ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64, ctypes.c_uint64)
         firmware.h11_probe_assignment.restype = ctypes.c_bool
+        if hasattr(firmware, "h11_probe_jpeg"):
+            firmware.h11_probe_jpeg.argtypes = (ctypes.c_char_p, ctypes.c_size_t)
+            firmware.h11_probe_jpeg.restype = ctypes.c_bool
     with tempfile.TemporaryDirectory(prefix="zhiya-h11-tls-") as scratch, MonkeyPatch.context() as mp:
         path = Path(scratch)
         f.database.__wrapped__(path, mp)
@@ -201,18 +267,32 @@ def main():
                 mp.setattr(owner, name, tripwire)
         app = f.create_app(f.Settings(), f.SpeechSettings(), yaya_settings=f.YayaSettings(),
                            isolated_device_routes=True)
-        certificates(path, ip)
-        trust = ssl.create_default_context(cafile=str(path / "ca.pem"))
+        media_fault = []
+        if args.console:
+            @app.middleware("http")
+            async def fault_next_authorized_picture(request, call_next):
+                response = await call_next(request)
+                if (media_fault and request.method == "GET" and request.url.path.startswith(f.MEDIA)
+                        and response.status_code == 200):
+                    fault = media_fault.pop()
+                    if fault == "media404":
+                        return JSONResponse({"error": {"code": "RESOURCE_NOT_FOUND"}}, status_code=404,
+                                            headers={"Cache-Control": "private, no-store",
+                                                     "X-Content-Type-Options": "nosniff"})
+                    await asyncio.sleep(4)
+                return response
+        ca = certificates(path, ip, args.lab_ca_dir)
+        trust = ssl.create_default_context(cafile=str(ca))
         with server(path, app, ip, args.port) as origin:
             if args.ca_out:
-                with args.ca_out.open("xb") as target, (path / "ca.pem").open("rb") as source:
+                with args.ca_out.open("xb") as target, ca.open("rb") as source:
                     shutil.copyfileobj(source, target)
             if args.serve:
-                print(f"Isolated HTTPS listening at {origin}. Ctrl+C removes the scratch DB and private keys.")
+                print(f"Isolated HTTPS listening at {origin}. Ctrl+C removes the scratch DB and leaf keys.")
                 try:
                     if args.console:
                         with httpx.Client(base_url=origin, verify=trust, trust_env=False) as browser:
-                            pair_at_console(browser, f)
+                            pair_at_console(browser, f, media_fault)
                             input("Check that the board cleared the read view, then press Enter to stop: ")
                     else:
                         while True:

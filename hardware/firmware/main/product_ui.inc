@@ -18,6 +18,7 @@ static bool online_display_changed(void)
     const bool changed = current.state != online_display.state ||
                          current.visible != online_display.visible ||
                          current.generation != online_display.generation ||
+                         current.image_visit != online_display.image_visit ||
                          current.revision != online_display.revision;
     if (!changed && online_next && current.writable != online_display.writable) {
         lv_obj_set_state(online_next, LV_STATE_DISABLED, !current.writable);
@@ -222,14 +223,26 @@ static void product_online(void)
     if (online_display.visible) {
         lv_obj_t *page = product_label(screen, "", 24, 77, 752, 38, FOREST, NULL);
         lv_label_set_text_fmt(page, "第 %" PRIu64 " 页", online_display.page);
-        product_label(screen, "图片不可用", 550, 77, 226, 38, 0x61685C, NULL);
         if (content) {
-            lv_obj_add_flag(content, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_scroll_dir(content, LV_DIR_VER);
-            lv_obj_t *text = product_label(content, "", 20, 15, 702, LV_SIZE_CONTENT, INK, &h06_reader_font);
-            if (text) {
-                lv_label_set_long_mode(text, LV_LABEL_LONG_WRAP);
-                lv_label_set_text_static(text, online_display.text);
+            picture_t *picture = &pictures[0];
+            picture->frame = panel(40, 139, H11_IMAGE_WIDTH, H11_IMAGE_HEIGHT, CREAM);
+            if (picture->frame) {
+                picture->caption = product_label(picture->frame,
+                    online_display.image_visit ? "图片加载中" : "图片暂不可用", 0, 0, 240, 38, 0x61685C, NULL);
+                if (picture->caption) {
+                    lv_obj_center(picture->caption);
+                }
+                h11_online_image_request(online_display.image_visit);
+            }
+            lv_obj_t *scroll = card(380, 139, 380, H11_IMAGE_HEIGHT, PAPER);
+            if (scroll) {
+                lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
+                lv_obj_t *text = product_label(scroll, "", 8, 4, 360, LV_SIZE_CONTENT, INK, &h06_reader_font);
+                if (text) {
+                    lv_label_set_long_mode(text, LV_LABEL_LONG_WRAP);
+                    lv_label_set_text_static(text, online_display.text);
+                }
             }
         }
         online_next = button("下一页", 600, 410, 176, NEXT_ONLINE, online_display.writable, true);

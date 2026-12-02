@@ -306,6 +306,14 @@ static void deadlines(void)
     assert(receive(8002) == H11_OK && h11_view(&session));
     assert(session.visible_until == 16001);
 
+    open(900000);
+    assert(h11_prepare_page(&session, t(7900), "last-window", &ticket));
+    assert(ticket.deadline_ms == 8000);
+    h11_tick(&session, t(8000)); /* No response, even if the HTTPS owner is still working. */
+    assert(!h11_view(&session) && session.pending.state == H11_EVENT_UNKNOWN);
+    assert(h11_finish_page(&session, t(8001), ticket, reply(201, "{}")) == H11_BAD_REPLY);
+    assert(!h11_prepare_page(&session, t(8001), "new-key", &ticket));
+
     open(1200);
     h11_tick(&session, t(1199));
     assert(h11_view(&session));

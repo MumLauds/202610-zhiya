@@ -57,7 +57,7 @@ typedef struct {
     lv_obj_t *caption;
     lv_image_dsc_t image;
     uint16_t *pixels;
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
     media_pre_image_t lease;
     bool network_picture, network_done;
 #endif
@@ -339,6 +339,7 @@ static void render(void)
 #endif
     lv_obj_clean(screen);
 #ifdef ZHIYA_H11_ONLINE
+    h11_online_image_request(0);
     h11_wipe(&online_display, sizeof(online_display));
     if (scene == ONLINE) {
         h11_online_view(&online_display);
@@ -351,10 +352,14 @@ static void render(void)
             lv_image_cache_drop(&pictures[slot].image);
             free(pictures[slot].pixels);
         }
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
         if (pictures[slot].lease.lease) {
             lv_image_cache_drop(&pictures[slot].image);
+#ifdef ZHIYA_H11_ONLINE
+            h11_online_image_release(&pictures[slot].lease);
+#else
             product_media_release(&pictures[slot].lease);
+#endif
         }
 #endif
         pictures[slot] = (picture_t){0};
@@ -681,6 +686,55 @@ static void accept_media(reader_media_result_t *result)
     }
 }
 
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
+static bool attach_network_image(picture_t *target)
+{
+    lv_obj_t *image = lv_image_create(target->frame);
+    if (!image) {
+        return false;
+    }
+    const media_pre_image_t *view = &target->lease;
+    target->image = (lv_image_dsc_t){
+        .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
+                   .w = view->width, .h = view->height, .stride = view->width * 2},
+        .data_size = (uint32_t)view->width * view->height * 2,
+        .data = (const uint8_t *)view->pixels,
+    };
+    lv_image_set_src(image, &target->image);
+    lv_obj_center(image);
+    if (target->caption) {
+        lv_obj_add_flag(target->caption, LV_OBJ_FLAG_HIDDEN);
+    }
+    return true;
+}
+#endif
+
+#ifdef ZHIYA_H11_ONLINE
+static void accept_online_media(void)
+{
+    picture_t *target = &pictures[0];
+    const unsigned visit = online_display.image_visit;
+    if (!visit || !target->frame || target->network_done) {
+        return;
+    }
+    const media_pre_status_t status = h11_online_image_status(visit);
+    if (status.state != MEDIA_PRE_READY && status.state != MEDIA_PRE_FAILED) {
+        return;
+    }
+    target->network_done = true;
+    if (status.state == MEDIA_PRE_READY && h11_online_image_acquire(visit, &target->lease)) {
+        if (attach_network_image(target)) {
+            return;
+        }
+        h11_online_image_release(&target->lease);
+    }
+    if (target->caption) {
+        lv_label_set_text(target->caption, "图片暂不可用");
+        lv_obj_center(target->caption);
+    }
+}
+#endif
+
 #ifdef ZHIYA_H12_MOCK_MEDIA
 static void accept_network_media(void)
 {
@@ -694,20 +748,7 @@ static void accept_network_media(void)
     }
     target->network_done = true;
     if (status.state == MEDIA_PRE_READY && product_media_acquire(&target->lease)) {
-        lv_obj_t *image = lv_image_create(target->frame);
-        if (image) {
-            const media_pre_image_t *view = &target->lease;
-            target->image = (lv_image_dsc_t){
-                .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
-                           .w = view->width, .h = view->height, .stride = view->width * 2},
-                .data_size = (uint32_t)view->width * view->height * 2,
-                .data = (const uint8_t *)view->pixels,
-            };
-            lv_image_set_src(image, &target->image);
-            lv_obj_center(image);
-            if (target->caption) {
-                lv_obj_add_flag(target->caption, LV_OBJ_FLAG_HIDDEN);
-            }
+        if (attach_network_image(target)) {
             ESP_LOGI(TAG, "H12 Mock page=%" PRIu32 " ready in %" PRIu32 " ms",
                      reader_current(&session)->number, lv_tick_elaps(render_tick));
             return;
@@ -735,8 +776,15 @@ static void tick(lv_timer_t *timer)
         handle(action);
     }
 #ifdef ZHIYA_H11_ONLINE
-    if (scene == ONLINE && online_display_changed()) {
-        render();
+    if (scene == ONLINE) {
+        if (online_display_changed()) {
+            const bool was_visible = online_display.visible;
+            render();
+            if (was_visible && !online_display.visible) {
+                h11_online_note_detached();
+            }
+        }
+        accept_online_media();
     }
 #endif
     reader_media_result_t result;

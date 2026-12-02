@@ -392,6 +392,9 @@ static void command(char *line)
         if (task) {
             printf("[H11] coordinator stack low water=%u B\n", (unsigned)uxTaskGetStackHighWaterMark(task));
         }
+        const h11_online_timing_t timing = h11_online_timing();
+        printf("[H11] assignment_started_ms=%" PRIu64 " visible_until_ms=%" PRIu64
+               " lvgl_detached_ms=%" PRIu64 "\n", timing.started_ms, timing.until_ms, timing.detached_ms);
         return;
     }
     if (h11_online_selected() && (strcmp(cmd, "shelf") == 0 || strcmp(cmd, "detail") == 0 ||

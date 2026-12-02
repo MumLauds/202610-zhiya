@@ -79,6 +79,9 @@ typedef struct {
     /* Immutable total queue-to-publication deadline. Zero preserves 1500 ms.
      * Values above MEDIA_PRE_MAX_TIMEOUT_MS are rejected at creation. */
     uint32_t timeout_ms;
+    /* Private current-page adapter: probe zero-sized catalog entries from the
+     * validated JPEG, prohibit prefetch, and erase buffers before release. */
+    bool private_images;
 } media_pre_config_t;
 
 typedef struct media_pre media_pre_t;
@@ -90,6 +93,9 @@ bool media_pre_destroy(media_pre_t *media);
 /* Use from one UI owner. NULL selects the local placeholder. A new request
  * supersedes queued/in-flight work. Fits inside the box without upscaling. */
 media_pre_status_t media_pre_show(media_pre_t *media, const media_pre_key_t *key, uint16_t box_width, uint16_t box_height);
+/* Optional absolute monotonic end, in addition to the immutable request budget. */
+media_pre_status_t media_pre_show_until(media_pre_t *media, const media_pre_key_t *key,
+                                        uint16_t box_width, uint16_t box_height, uint64_t deadline_ms);
 /* Optional caller-supplied successor of the current page in the same version.
  * True means one attempt was queued. Cached, queued, running, or ineligible
  * requests return false. After failure, a new call can queue the same request. */

@@ -20,12 +20,12 @@ static unsigned be16(const uint8_t *p)
     return (unsigned)p[0] * 256 + p[1];
 }
 
-media_pre_error_t media_jpeg_check(const uint8_t *data, size_t size, uint16_t width, uint16_t height)
+media_pre_error_t media_jpeg_dimensions(const uint8_t *data, size_t size, uint16_t *width, uint16_t *height)
 {
     if (size < 4 || data[0] != 0xff || data[1] != 0xd8) {
         return MEDIA_PRE_JPEG;
     }
-    bool frame = false;
+    uint16_t frame_width = 0, frame_height = 0;
     size_t pos = 2;
     while (pos < size) {
         if (data[pos++] != 0xff) {
@@ -45,7 +45,7 @@ media_pre_error_t media_jpeg_check(const uint8_t *data, size_t size, uint16_t wi
         const uint8_t *payload = data + pos + 2;
         pos += length;
         if (marker == 0xc0) {
-            if (frame || length != 17 || payload[0] != 8 || payload[5] != 3) {
+            if (frame_width || length != 17 || payload[0] != 8 || payload[5] != 3) {
                 return MEDIA_PRE_JPEG;
             }
             const unsigned h = be16(payload + 1);
@@ -53,7 +53,7 @@ media_pre_error_t media_jpeg_check(const uint8_t *data, size_t size, uint16_t wi
             if (w > MEDIA_PRE_SOURCE_WIDTH || h > MEDIA_PRE_SOURCE_HEIGHT) {
                 return MEDIA_PRE_LIMIT;
             }
-            if (w != width || h != height) {
+            if (!w || !h) {
                 return MEDIA_PRE_JPEG;
             }
             const uint8_t sampling = payload[7];
@@ -63,9 +63,10 @@ media_pre_error_t media_jpeg_check(const uint8_t *data, size_t size, uint16_t wi
                 payload[8] > 3 || payload[11] > 3 || payload[14] > 3) {
                 return MEDIA_PRE_JPEG;
             }
-            frame = true;
+            frame_width = (uint16_t)w;
+            frame_height = (uint16_t)h;
         } else if (marker == 0xda) {
-            if (!frame || length != 12 || payload[0] != 3 ||
+            if (!frame_width || length != 12 || payload[0] != 3 ||
                 payload[1] != 1 || payload[3] != 2 || payload[5] != 3 ||
                 (payload[2] & 0xee) || (payload[4] & 0xee) || (payload[6] & 0xee) ||
                 payload[7] != 0 || payload[8] != 63 || payload[9] != 0) {
@@ -91,6 +92,8 @@ media_pre_error_t media_jpeg_check(const uint8_t *data, size_t size, uint16_t wi
         }
         const uint8_t marker = data[pos++];
         if (marker == 0xd9 && pos == size) {
+            *width = frame_width;
+            *height = frame_height;
             return MEDIA_PRE_OK;
         }
         if (marker != 0 && (marker < 0xd0 || marker > 0xd7)) {
@@ -98,6 +101,16 @@ media_pre_error_t media_jpeg_check(const uint8_t *data, size_t size, uint16_t wi
         }
     }
     return MEDIA_PRE_JPEG;
+}
+
+media_pre_error_t media_jpeg_check(const uint8_t *data, size_t size, uint16_t width, uint16_t height)
+{
+    uint16_t actual_width, actual_height;
+    const media_pre_error_t error = media_jpeg_dimensions(data, size, &actual_width, &actual_height);
+    if (error != MEDIA_PRE_OK) {
+        return error;
+    }
+    return actual_width == width && actual_height == height ? MEDIA_PRE_OK : MEDIA_PRE_JPEG;
 }
 
 typedef struct {

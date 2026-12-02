@@ -19,7 +19,7 @@ typedef struct {
     fault_t fault;
     uint64_t now, publish_at_ms;
     uint32_t timeout_ms, last_remaining;
-    bool sample_on_publish, advance_on_lock, probe_running_prefetch;
+    bool sample_on_publish, advance_on_lock, probe_running_prefetch, private_images;
     unsigned locked, wakes, queries, fail_at, allocations;
     size_t psram, workspace, psram_peak, workspace_peak;
     uint8_t *bundle;
@@ -101,6 +101,11 @@ static void release(void *context, void *ptr)
     assert(!test->locked);
     block_t *block = (block_t *)ptr - 1;
     const size_t size = block->allocation.size;
+    if (test->private_images) {
+        for (size_t i = 0; i < size; ++i) {
+            assert(((const uint8_t *)ptr)[i] == 0);
+        }
+    }
     size_t *current = block->allocation.heap == MEDIA_PRE_PSRAM ? &test->psram : &test->workspace;
     assert(*current >= size);
     *current -= size;
@@ -133,7 +138,7 @@ static media_pre_error_t fetch(void *context, const media_pre_asset_t *asset, co
 {
     test_t *test = context;
     assert(!test->locked && test->queries < sizeof(test->seen) / sizeof(test->seen[0]));
-    const size_t index = asset - fixture_assets;
+    const size_t index = test->private_images ? PAGE1 : (size_t)(asset - fixture_assets);
     assert(index <= OTHER_VERSION);
     test->seen[test->queries++] = (unsigned)index;
     if (test->probe_running_prefetch) {
@@ -556,6 +561,51 @@ static void configured_deadline(uint8_t *bundle)
     puts("PASS bounded custom 3000 ms queue, stream, publication, cancel and next-generation deadline");
 }
 
+static void private_visits(uint8_t *bundle)
+{
+    test_t test = {.bundle = bundle, .timeout_ms = 3000, .private_images = true, .now = 1000};
+    const media_pre_asset_t asset = {.key = fixture_assets[PAGE1].key};
+    const media_pre_config_t config = {
+        .allowlist = &asset, .asset_count = 1, .slots = 1, .private_images = true,
+        .context = &test, .now_ms = now_ms, .lock = lock, .unlock = unlock, .wake = wake,
+        .allocate = allocate, .release = release, .fetch = fetch, .timeout_ms = 3000,
+    };
+    test.media = media_pre_create(&config);
+    assert(test.media && !media_pre_prefetch_next(test.media, &asset.key, 200, 100));
+    assert(media_pre_show_until(test.media, &asset.key, 200, 100, 1400).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    assert(test.last_remaining == 400);
+    media_pre_image_t old = acquire(&test, 133, 100);
+    const uint64_t old_lease = old.lease;
+    media_pre_clear(test.media);
+    media_pre_image_t next = {0};
+    assert(!media_pre_acquire(test.media, &next) && test.psram);
+    drain(&test);
+    assert(test.psram); /* Retired pixels remain until LVGL detaches. */
+    media_pre_release(test.media, &old);
+    drain(&test);
+    assert(!test.psram);
+
+    test.fault = EXPIRE;
+    assert(media_pre_show_until(test.media, &asset.key, 200, 100, 1500).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    assert(test.queries == 2 && test.now == 1500 && test.last_remaining == 500);
+    assert(media_pre_status(test.media).error == MEDIA_PRE_TIMEOUT && !test.psram);
+    test.fault = INTERRUPT;
+    assert(media_pre_show_until(test.media, &asset.key, 200, 100, 2000).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    assert(media_pre_status(test.media).state == MEDIA_PRE_PLACEHOLDER && !test.psram);
+    assert(!media_pre_acquire(test.media, &next));
+    test.fault = NORMAL;
+    assert(media_pre_show_until(test.media, &asset.key, 200, 100, 2000).state == MEDIA_PRE_LOADING);
+    drain(&test);
+    next = acquire(&test, 133, 100);
+    assert(next.lease != old_lease && test.queries == 4);
+    media_pre_release(test.media, &next);
+    finish(&test);
+    puts("PASS private JPEG discovery, same-page new lease, deadline, canceled success and erased buffers");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -570,6 +620,7 @@ int main(int argc, char **argv)
     canceled_images(bundle);
     publication_deadline(bundle);
     configured_deadline(bundle);
+    private_visits(bundle);
     free(bundle);
     return 0;
 }
