@@ -85,7 +85,10 @@ def check_turns(origin, client, profile, voice, wires, screenshots):
             last = page.locator(".reader-conversation li").last
             expect(last).to_contain_text(reply)
             expect(last.locator("img")).to_have_count(int(code is not None))
-            assert all(last.locator("img").evaluate_all("imgs => imgs.map(img => img.complete && img.naturalWidth > 0)"))
+            if code:
+                art = last.locator("img")
+                expect(art).to_have_js_property("complete", True)
+                assert art.evaluate("img => img.naturalWidth > 0")
             if screenshots and index in (1, 3):
                 page.locator(".reader-conversation").screenshot(path=screenshots / f"sticker-turn-{index}.png")
         page.reload()

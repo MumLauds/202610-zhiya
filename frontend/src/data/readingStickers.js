@@ -19,7 +19,9 @@ function catalog(entries) {
 export const childStickers = catalog(child)
 export const assistantStickers = catalog(assistant)
 
-// @typedef {{type: 'text', text: string} | {type: 'sticker', sticker_code: string, sameMessage?: boolean}} ReadingSegment
+/** @typedef {{type: 'text', text: string} | {type: 'sticker', sticker_code: string, sameMessage?: true}} ReadingSegment */
+
+/** @param {string | ReadingSegment[]} value */
 export function readingInput(value) {
   if (typeof value === 'string') {
     const text = value.trim()
