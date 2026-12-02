@@ -1,5 +1,4 @@
-#include "device_api.h"
-#include "cJSON.h"
+#include "device_json.h"
 
 #include <string.h>
 
@@ -145,7 +144,7 @@ static bool mark(cJSON *node, const uint8_t *exact, size_t numbers, size_t *inde
     return true;
 }
 
-static cJSON *parse(const char *body, size_t size)
+cJSON *device_json_parse(const char *body, size_t size)
 {
     uint8_t exact[JSON_NODES_MAX];
     size_t numbers = 0, index = 0;
@@ -178,7 +177,7 @@ static const cJSON *member(const cJSON *parent, const char *name)
     return found;
 }
 
-static bool integer(const cJSON *parent, const char *key, uint64_t minimum, uint64_t max, uint64_t *out)
+bool device_json_integer(const cJSON *parent, const char *key, uint64_t minimum, uint64_t max, uint64_t *out)
 {
     const cJSON *item = member(parent, key);
     if (!cJSON_IsNumber(item) || item->valueint != 1 || item->valuedouble < (double)minimum ||
@@ -195,7 +194,7 @@ static bool page_number(const cJSON *parent, const char *key, uint64_t *out, boo
         *out = 0;
         return true;
     }
-    return integer(parent, key, 1, DEVICE_MAX_ID, out);
+    return device_json_integer(parent, key, 1, DEVICE_MAX_ID, out);
 }
 
 static bool string(const cJSON *parent, const char *key, char *out, size_t capacity, bool nullable)
@@ -215,9 +214,9 @@ static bool book(const cJSON *item, device_book_t *out)
     const cJSON *pages = member(item, "pages");
     out->page_count = cJSON_IsArray(pages) ? (uint64_t)cJSON_GetArraySize(pages) : 0;
     out->cover_ref[0] = 0;
-    return integer(item, "storybookId", 1, DEVICE_MAX_ID, &out->book_id) &&
-           integer(item, "storyVersionId", 1, DEVICE_MAX_ID, &out->version_id) &&
-           integer(item, "versionNumber", 1, DEVICE_MAX_ID, &out->version_number) &&
+    return device_json_integer(item, "storybookId", 1, DEVICE_MAX_ID, &out->book_id) &&
+           device_json_integer(item, "storyVersionId", 1, DEVICE_MAX_ID, &out->version_id) &&
+           device_json_integer(item, "versionNumber", 1, DEVICE_MAX_ID, &out->version_number) &&
            (!member(item, "totalPages") || page_number(item, "totalPages", &out->page_count, false)) &&
            string(item, "title", out->title, sizeof(out->title), false) && out->title[0] &&
            (!member(item, "coverRef") || string(item, "coverRef", out->cover_ref, sizeof(out->cover_ref), true));
@@ -225,7 +224,7 @@ static bool book(const cJSON *item, device_book_t *out)
 
 bool device_decode_envelope(const char *body, size_t size, bool success, device_result_t *result)
 {
-    cJSON *root = parse(body, size);
+    cJSON *root = device_json_parse(body, size);
     char request_id[DEVICE_REQUEST_ID_MAX + 1];
     bool valid = string(root, "requestId", request_id, sizeof(request_id), false) && request_id[0];
     if (valid && success) {
@@ -251,13 +250,13 @@ bool device_decode_envelope(const char *body, size_t size, bool success, device_
 bool device_decode_shelf(const char *body, size_t size, device_shelf_t *out)
 {
     out->count = 0;
-    cJSON *root = parse(body, size);
+    cJSON *root = device_json_parse(body, size);
     const cJSON *data = member(root, "data");
     const cJSON *items = member(data, "items");
     const size_t count = (size_t)cJSON_GetArraySize(items);
     bool valid = cJSON_IsArray(items) && count <= DEVICE_BOOKS_MAX &&
-                 integer(data, "page", 1, DEVICE_MAX_ID, &out->page) &&
-                 integer(data, "pageSize", 1, DEVICE_MAX_ID, &out->page_size) &&
+                 device_json_integer(data, "page", 1, DEVICE_MAX_ID, &out->page) &&
+                 device_json_integer(data, "pageSize", 1, DEVICE_MAX_ID, &out->page_size) &&
                  count <= out->page_size;
     const cJSON *item;
     size_t index = 0;
@@ -292,7 +291,7 @@ static bool page_links(const device_page_t *pages, size_t count)
 bool device_decode_detail(const char *body, size_t size, uint64_t expected_version, device_detail_t *out)
 {
     out->page_count = 0;
-    cJSON *root = parse(body, size);
+    cJSON *root = device_json_parse(body, size);
     const cJSON *data = member(root, "data");
     const cJSON *pages = member(data, "pages");
     const size_t count = (size_t)cJSON_GetArraySize(pages);
@@ -318,13 +317,13 @@ bool device_decode_detail(const char *body, size_t size, uint64_t expected_versi
 
 bool device_decode_session(const char *body, size_t size, device_session_t *out)
 {
-    cJSON *root = parse(body, size);
+    cJSON *root = device_json_parse(body, size);
     const cJSON *data = member(root, "data");
     const cJSON *session = member(data, "session");
     if (!session) { session = data; }
-    const bool valid = integer(session, "readingSessionId", 1, DEVICE_MAX_ID, &out->session_id) &&
-                       integer(session, "storyVersionId", 1, DEVICE_MAX_ID, &out->version_id) &&
-                       integer(session, "revision", 0, DEVICE_MAX_ID, &out->revision) &&
+    const bool valid = device_json_integer(session, "readingSessionId", 1, DEVICE_MAX_ID, &out->session_id) &&
+                       device_json_integer(session, "storyVersionId", 1, DEVICE_MAX_ID, &out->version_id) &&
+                       device_json_integer(session, "revision", 0, DEVICE_MAX_ID, &out->revision) &&
                        page_number(session, "currentPage", &out->current_page, false) &&
                        string(session, "status", out->status, sizeof(out->status), false) && out->status[0];
     cJSON_Delete(root);
