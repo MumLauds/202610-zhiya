@@ -10,6 +10,19 @@ const render = route => mount(AppHeader, {
 })
 
 describe('primary navigation state', () => {
+  it('renders the shared brand inside the existing home button', async () => {
+    const wrapper = render({ name: 'library' })
+    const logo = wrapper.get('button[aria-label="返回知芽绘本首页"]')
+    expect(logo.get('strong').text()).toBe('知芽绘本')
+    expect(logo.get('small').text()).toBe('AI 亲子共读')
+    expect(logo.get('.brand-logo__mark').attributes('aria-hidden')).toBe('true')
+    expect(logo.findAll('image').map(image => image.attributes('href'))).toEqual([
+      '/assets/account-yaya.webp', '/assets/brand-leaf.svg',
+    ])
+    await logo.trigger('click')
+    expect(wrapper.emitted('navigate')).toEqual([['home']])
+  })
+
   it('renames the personal area and highlights it outside growth records', () => {
     const wrapper = render({ name: 'account', section: 'children' })
     const active = wrapper.findAll('.nav-button.active')

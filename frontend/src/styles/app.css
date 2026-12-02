@@ -130,42 +130,12 @@
     .brand-button {
       display: flex;
       align-items: center;
-      gap: 11px;
       min-width: 220px;
       padding: 0;
       border: 0;
       background: transparent;
       color: var(--ink);
       text-align: left;
-    }
-    .brand-mark {
-      width: 44px;
-      height: 44px;
-      display: grid;
-      place-items: center;
-      border-radius: 11px;
-      color: #f5d38e;
-      background: var(--ink);
-      font-family: var(--font-story);
-      font-size: 24px;
-      line-height: 1;
-      box-shadow: 0 8px 20px rgba(36, 55, 45, .12);
-    }
-    .brand-mark::before { content: "芽"; }
-    .brand-copy strong {
-      display: block;
-      font-family: var(--font-story);
-      font-size: 22px;
-      line-height: 27px;
-      font-weight: 600;
-      letter-spacing: .06em;
-    }
-    .brand-copy small {
-      display: block;
-      margin-top: 1px;
-      color: var(--muted);
-      font-size: 10px;
-      line-height: 14px;
     }
     .top-nav {
       min-width: 0;
@@ -1791,8 +1761,6 @@
     @media (max-width: 640px) {
       :root { --header-h: 64px; --radius-lg: 20px; }
       .page-width { width: min(calc(100% - 28px), var(--page-max)); }
-      .brand-copy strong { font-size: 20px; }
-      .brand-mark { width: 40px; height: 40px; }
       .avatar-button { width: 40px; height: 40px; }
       .home-hero { padding-top: 20px; }
       .home-copy h1 { font-size: clamp(36px, 11vw, 48px); }
@@ -1863,6 +1831,7 @@
       background: rgba(255, 252, 245, .9);
       box-shadow: var(--shadow-md);
     }
+    .auth-brand { display: flex; margin-bottom: 20px; }
     .auth-copy h1 { margin: 18px 0 14px; max-width: 620px; font-family: var(--font-story); font-size: clamp(42px, 5.4vw, 72px); line-height: 1.15; font-weight: 500; }
     .auth-copy > p { max-width: 520px; color: #625d54; font-family: var(--font-story); font-size: 17px; line-height: 30px; }
     .auth-copy .text-button { margin-top: 20px; }

@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { describeApiError } from '../api/client'
+import BrandLogo from '../components/BrandLogo.vue'
 
 const props = defineProps({
   health: { type: String, default: 'checking' },
@@ -43,6 +44,7 @@ async function submit() {
   <main class="auth-page page-width">
     <section class="auth-scene">
       <div class="auth-copy">
+        <div v-if="publicSite" class="auth-brand"><BrandLogo /></div>
         <span class="eyebrow">亲子共读 · 家长空间</span>
         <h1>把每个普通夜晚，读成一段故事</h1>
         <p>登录后读取组内已发布的绘本、儿童档案和真实阅读进度。</p>

@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import BrandLogo from './BrandLogo.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 
 const props = defineProps({
@@ -36,8 +37,7 @@ function current(path) {
   <header class="site-header">
     <div class="page-width header-inner">
       <button class="brand-button" type="button" aria-label="返回知芽绘本首页" @click="emit('navigate', 'home')">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span class="brand-copy"><strong>知芽绘本</strong><small>AI 亲子共读</small></span>
+        <BrandLogo />
       </button>
       <nav class="top-nav" aria-label="主导航">
         <button

@@ -82,21 +82,6 @@ h1, h2, h3, p { margin-top: 0; }
   padding: 18px 0;
   background: linear-gradient(var(--cream) 74%, transparent);
 }
-.brand-lockup { display: inline-flex; align-items: center; gap: .75rem; color: inherit; text-decoration: none; }
-.brand-lockup > span:last-child { display: flex; flex-direction: column; line-height: 1.1; }
-.brand-lockup strong { font-size: 1.2rem; letter-spacing: .08em; }
-.brand-lockup small { margin-top: .24rem; color: var(--ink-soft); font-size: .7rem; letter-spacing: .18em; }
-.brand-mark {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  place-items: center;
-  color: #fff;
-  background: var(--leaf);
-  border-radius: 16px 16px 16px 5px;
-  font-weight: 900;
-  box-shadow: 0 10px 22px rgba(47, 106, 74, .2);
-}
 .mode-switch { display: inline-flex; padding: 4px; background: rgba(255, 255, 255, .72); border: 1px solid var(--line); border-radius: 999px; }
 .mode-switch button { padding: .5rem .8rem; background: transparent; border: 0; border-radius: 999px; color: var(--ink-soft); font-size: .82rem; font-weight: 750; cursor: pointer; }
 .mode-switch button.active { color: #fff; background: var(--leaf); }
@@ -344,10 +329,6 @@ body {
   border-bottom: 1px solid rgba(44, 78, 57, .08);
   backdrop-filter: blur(18px);
 }
-.app-header .brand-mark { width: 38px; height: 38px; border-radius: 14px 14px 14px 5px; font-size: .9rem; }
-.app-header .brand-lockup { gap: .55rem; }
-.app-header .brand-lockup strong { font-size: 1rem; }
-.app-header .brand-lockup small { font-size: .58rem; }
 .app-header .mode-switch { padding: 3px; background: #eef2e9; }
 .app-header .mode-switch button { padding: .38rem .58rem; font-size: .7rem; }
 .mobile-main { display: grid; gap: 14px; padding: 12px 14px 28px; }
@@ -462,7 +443,7 @@ body {
 .library-shell { display: flex; flex-direction: column; }
 .app-header { flex: 0 0 auto; }
 .mobile-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 18px; }
-.app-brand { padding: 0; background: none; border: 0; cursor: pointer; }
+.app-brand { display: flex; padding: 0; background: none; border: 0; cursor: pointer; }
 .app-header-actions { display: flex; align-items: center; gap: .35rem; }
 .icon-action, .avatar-button, .mode-mini { border: 1px solid var(--line); cursor: pointer; }
 .icon-action { display: grid; width: 34px; height: 34px; place-items: center; color: var(--leaf-deep); background: #eef3ea; border-radius: 50%; font-size: 1.15rem; }

@@ -7,6 +7,7 @@ import { countReadPages } from '../src/data/readingProgress'
 import { accountSections } from '../src/data/accountSections'
 import { mobileSignInUrl, parseMobileRoute } from '../src/data/mobileRoute'
 import AccountIcon from '../src/components/AccountIcon.vue'
+import BrandLogo from '../src/components/BrandLogo.vue'
 import ProfileAvatar from '../src/components/ProfileAvatar.vue'
 import MobileProfilePicker from './components/MobileProfilePicker.vue'
 import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
@@ -541,8 +542,8 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
 
   <div v-else class="library-shell">
     <header v-if="activeTab !== 'detail'" class="app-header">
-      <button class="brand-lockup app-brand" type="button" aria-label="返回首页" @click="selectTab('home')">
-        <span class="brand-mark">芽</span><span><strong>知芽</strong><small>亲子共读</small></span>
+      <button class="app-brand" type="button" aria-label="返回首页" @click="selectTab('home')">
+        <BrandLogo compact />
       </button>
       <div class="app-header-actions">
         <button class="icon-action" type="button" aria-label="搜索绘本" @click="openSearch">⌕</button>
