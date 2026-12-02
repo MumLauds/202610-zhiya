@@ -269,15 +269,17 @@ describe('ReaderView session recovery and interaction', () => {
       sessionApi: { finish: api.finish.bind(api), get: api.get.bind(api) },
     })
     await clickButton('完成阅读')
-    const facts = () => wrapper.get('.summary-facts').findAll('dd').map(item => item.text())
-    expect(facts()).toEqual(['3', '5', 'PENDING'])
+    const facts = () => wrapper.get('.reading-report-metrics').findAll('dd').map(item => item.text())
+    expect(facts()).toEqual(['3', '—', '—'])
 
     await clickButton('刷新小结')
-    expect(facts()).toEqual(['3', '5', 'PENDING'])
+    expect(facts()).toEqual(['3', '—', '—'])
+    expect(wrapper.get('.reading-report-story [role="status"]').text()).toContain('正在生成')
     expect(wrapper.get('.summary-panel').text()).toContain(pending.summary)
     expect(wrapper.get('.summary-panel [role="alert"]').text()).toContain('503')
     await clickButton('刷新小结')
-    expect(facts()).toEqual(['3', '5', 'READY'])
+    expect(facts()).toEqual(['3', '—', '—'])
+    expect(wrapper.get('.reading-report-story [role="status"]').text()).toContain('已生成')
     expect(wrapper.get('.summary-panel').text()).toContain(ready.summary)
     expect(wrapper.findAll('button').some(button => button.text() === '刷新小结')).toBe(false)
     expect(fetch.mock.calls.map(([path, options]) => [options.method, path])).toEqual([

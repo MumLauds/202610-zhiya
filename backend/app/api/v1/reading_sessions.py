@@ -27,6 +27,7 @@ from app.api.v1.auth import (
 )
 from app.api.v1.storybooks import VISIBLE, owned_generation_version, page_object, readable_story_version
 from app.services.cleanup import delete_session_rows, purge_voice_media
+from app.services.reading_report_content import report_context
 from app.services.reading_reports import (
     answer_based_report,
     fact_summary,
@@ -1085,7 +1086,6 @@ def finish_session(payload: Completion, request: Request, background: Background
             generation = None
             generation_token = None
             answered_report = None
-            prompts = []
             if row["status"] == "FINISHED":
                 # New key after finish: existing terminal state and current report, no model call.
                 report = db.execute("SELECT * FROM reading_reports WHERE session_id = ?", (session_id,)).fetchone()
@@ -1096,22 +1096,14 @@ def finish_session(payload: Completion, request: Request, background: Background
                            (now, session_id, row["revision"]))
                 answered_report = answer_based_report(db, row, visited)
                 facts = fact_summary(visited)
+                content = report_context(db, row, visited, now)
                 summary, activities = answered_report or (facts, [])
                 generation_token = str(uuid4())
-                pages = list(dict.fromkeys(visited))
-                page_texts = dict(db.execute(
-                    "SELECT page_no, body_text FROM story_pages WHERE version_id = ? AND page_no IN (%s)"
-                    % ",".join("?" * len(pages)), (row["version_id"], *pages))) if pages else {}
-                prompts = [event[0][:150] for event in reversed(db.execute(
-                    """SELECT output_text FROM interaction_events WHERE session_id = ? AND version_id = ?
-                       AND event_type IN ('QUESTION', 'FEEDBACK') AND result_status IN ('SUCCESS', 'FALLBACK')
-                       AND trim(output_text) <> '' ORDER BY id DESC LIMIT 4""",
-                    (session_id, row["version_id"]),
-                ).fetchall())]
-                generation = (facts, [page_texts[page] for page in pages if page in page_texts])
-                db.execute("""INSERT INTO reading_reports (session_id, status, summary, activities_json, updated_at)
-                           VALUES (?, ?, ?, ?, ?)""",
-                           (session_id, "PENDING", summary, json.dumps(activities, ensure_ascii=False), now))
+                generation = (facts, content)
+                db.execute("""INSERT INTO reading_reports (session_id, status, summary, activities_json, updated_at, details_json)
+                           VALUES (?, ?, ?, ?, ?, ?)""",
+                           (session_id, "PENDING", summary, json.dumps(activities, ensure_ascii=False), now,
+                            json.dumps(content.fallback(), ensure_ascii=False)))
                 report = db.execute("SELECT * FROM reading_reports WHERE session_id = ?", (session_id,)).fetchone()
             else:
                 return fail_session_event(db, request, principal.guardian_id, session_id, payload.clientEventId,
@@ -1130,7 +1122,7 @@ def finish_session(payload: Completion, request: Request, background: Background
     except sqlite3.Error:
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用")
     if generation is not None:
-        background.add_task(generate_report, session_id, *generation,
-                            getattr(request.app.state, "model_adapter", None),
-                            generation_token=generation_token, prompts=prompts, answer_report=answered_report)
+        facts, content = generation
+        background.add_task(generate_report, session_id, facts, getattr(request.app.state, "model_adapter", None),
+                            generation_token=generation_token, content=content, answer_report=answered_report)
     return JSONResponse(status_code=200, content=response, headers={"Cache-Control": "private, no-store"})

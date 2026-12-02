@@ -2074,6 +2074,14 @@
     .reader-completion .address { margin: 18px 0; }
     .reader-completion .question-actions { flex-wrap: wrap; }
     .reader-completion .modal-head .pill { margin-bottom: 6px; }
+    .reader-summary--full {
+      width: min(100%, 1080px);
+      max-height: min(90dvh, 900px);
+      overflow: auto;
+      background: #fff5e3 url('/assets/account-growth-books.webp') no-repeat right top / min(40%, 380px) auto;
+    }
+    .reader-summary--full .modal-head { margin-bottom: 15px; }
+    .reader-summary-actions { display: flex; flex-wrap: wrap; gap: 9px; justify-content: flex-end; margin-top: 14px; }
 
     .growth-records .recent-item {
       align-items: stretch;

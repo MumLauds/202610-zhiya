@@ -5,6 +5,7 @@ import { approvedBranchesAt } from '../data/readingBranches'
 import FlipBook from '../components/FlipBook.vue'
 import YayaAvatar from '../components/YayaAvatar.vue'
 import ReaderConversation from '../components/ReaderConversation.vue'
+import ReadingReportContent from '../components/ReadingReportContent.vue'
 import '../styles/readerComposer.css'
 import { synthesize, transcribe } from '../api/voice'
 import { describeApiError } from '../api/client'
@@ -223,10 +224,6 @@ watch([() => props.session?.readingSessionId, () => props.session?.status], ([id
   if (id === previousId && status === 'FINISHED' && previousStatus === 'IN_PROGRESS' && hasReachedPathEnd.value) {
     recordPlanActivity(readingKey.value, Date.now(), 0, id)
   }
-})
-const reportActivities = computed(() => {
-  if (props.report?.status !== 'READY' || !Array.isArray(props.report.activities)) return []
-  return props.report.activities.filter(activity => activity?.name && Array.isArray(activity.materials) && Array.isArray(activity.steps))
 })
 const childBookChoices = computed(() => {
   const items = props.book ? [props.book, ...props.availableBooks] : props.availableBooks
@@ -763,6 +760,7 @@ async function submitChildMode() {
 async function refreshProgress() {
   if (turnBusy.value) return
   const syncingProgress = props.syncRequired
+  if (props.session?.status === 'FINISHED') audioMessage.value = ''
   turnBusy.value = true
   try { await props.refreshReading() } catch (error) { audioMessage.value = describeApiError(error) }
   finally {
@@ -972,31 +970,22 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
     </div>
 
     <div v-if="completionOpen" class="modal-backdrop">
-      <section ref="completionDialog" v-modal-focus="() => { if (!turnBusy) completionOpen = false }" class="modal-card reader-completion reader-summary" role="dialog" aria-modal="true" aria-labelledby="reader-summary-title">
+      <section ref="completionDialog" v-modal-focus="() => { if (!turnBusy) completionOpen = false }" class="modal-card reader-completion reader-summary" :class="{ 'reader-summary--full': session.status === 'FINISHED' }" role="dialog" aria-modal="true" aria-labelledby="reader-summary-title">
         <div class="modal-head">
           <div>
             <span v-if="session.status === 'FINISHED'" class="pill">✓ 阅读完成</span>
             <h2 id="reader-summary-title">{{ session.status === 'FINISHED' ? '本次共读小结' : atLastPage ? '读到最后一页啦！' : '结束本次阅读？' }}</h2>
-            <p>{{ book.title }}</p>
+            <p>{{ session.status === 'FINISHED' ? '芽芽为你整理了这次共读的美好时光' : book.title }}</p>
           </div>
           <button class="modal-close" type="button" aria-label="关闭阅读完成窗口" :disabled="turnBusy" @click="completionOpen = false">×</button>
         </div>
         <template v-if="session.status === 'FINISHED'">
-          <p v-if="!report" role="status">小结暂未加载，可以刷新查看。</p>
-          <p v-else-if="report.status === 'PENDING'" role="status">小结正在生成，以下是已保存的阅读记录。</p>
-          <p v-else-if="report.status === 'FAILED'" role="status">小结生成失败，已保留本次阅读记录。</p>
-          <p v-else-if="report.status === 'READY'" role="status">小结已生成。</p>
-          <p v-if="report?.summary" class="address">{{ report.summary }}</p>
-          <section v-for="(activity, index) in reportActivities" :key="index" class="report-activity">
-            <h3>亲子活动 · {{ activity.name }}</h3>
-            <p>准备材料：{{ activity.materials.join('、') }}</p>
-            <h4>活动步骤</h4>
-            <ol>
-              <li v-for="(step, position) in activity.steps" :key="position">{{ step }}</li>
-            </ol>
-          </section>
-          <button v-if="!report || report.status === 'PENDING'" class="secondary" type="button" :disabled="turnBusy" @click="refreshProgress">刷新小结</button>
-          <button class="primary" type="button" @click="emit('library')">返回绘本馆</button>
+          <ReadingReportContent :book="book" :session="session" :report="report" />
+          <p v-if="audioMessage" class="form-error" role="alert">{{ audioMessage }}</p>
+          <div class="reader-summary-actions">
+            <button v-if="!report || report.status === 'PENDING'" class="secondary" type="button" :disabled="turnBusy" @click="refreshProgress">刷新小结</button>
+            <button class="primary" type="button" @click="emit('library')">返回绘本馆</button>
+          </div>
         </template>
         <template v-else>
           <p>读完后可以保存本次阅读记录，并生成共读小结。</p>

@@ -189,7 +189,7 @@ def test_reading_session_history_and_report_projection(bookshelf):
     assert result.status_code == 201  # reviewed, owned private history
     session_id = result.json()["data"]["readingSessionId"]
     with closing(sqlite3.connect(path)) as db, db:
-        db.execute("INSERT INTO reading_reports VALUES (?, 'PENDING', '事实摘要', '[{\"name\":\"hidden\"}]', 1)", (session_id,))
+        db.execute("INSERT INTO reading_reports (session_id,status,summary,activities_json,updated_at) VALUES (?, 'PENDING', '事实摘要', '[{\"name\":\"hidden\"}]', 1)", (session_id,))
     report = first.get(f"/api/v1/reading-sessions/{session_id}").json()["data"]["report"]
     assert report == {"readingSessionId": session_id, "status": "PENDING", "summary": "事实摘要", "activities": []}
     with closing(sqlite3.connect(path)) as db, db:
@@ -343,8 +343,10 @@ def test_finish_reading_lifecycle_replay_and_conflicts(bookshelf):
     data = done.json()["data"]
     assert data["session"]["status"] == "FINISHED" and data["session"]["revision"] == 3
     assert data["session"]["visitedPageNumbers"] == [1, 2]
-    assert data["report"] == {"readingSessionId": session, "summary": "本次共读阅读了第 1、2 页。",
-                              "activities": [], "status": "PENDING"}
+    assert {key: value for key, value in data["report"].items() if key != "details"} == {
+        "readingSessionId": session, "summary": "本次共读阅读了第 1、2 页。", "activities": [], "status": "PENDING",
+    }
+    assert data["report"]["details"]["facts"]["visitedPages"] == 2
     # Without a configured model the post-commit generation settles to FAILED and keeps the facts.
     detail = first.get(f"/api/v1/reading-sessions/{session}")
     assert detail.status_code == 200 and detail.json()["requestId"] == detail.headers["X-Request-ID"]
@@ -491,7 +493,9 @@ def test_report_without_readable_text_has_no_activity(bookshelf, monkeypatch, su
         "eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0, "clientEventId": "start"}).status_code == 201
     assert client.post(f"{url}/completions", headers=headers, json={
         "reason": "USER_FINISH", "expectedRevision": 1, "clientEventId": "end"}).status_code == 200
-    assert client.get(url).json()["data"]["report"] == {
+    report = client.get(url).json()["data"]["report"]
+    assert report.pop("details")["source"] == "FACTS"
+    assert report == {
         "readingSessionId": session, "summary": "本次共读阅读了第 1 页。", "status": expected_status, "activities": [],
     }
     assert len(adapter.calls) == 1
@@ -523,7 +527,9 @@ def test_finish_rejects_unverified_model_content(bookshelf, monkeypatch, model_t
     assert original.json()["data"]["report"]["status"] == "PENDING"
     expected = {"readingSessionId": session, "summary": "本次共读阅读了第 1 页。",
                 "activities": [], "status": "FAILED"}
-    assert first.get(base).json()["data"]["report"] == expected
+    report = first.get(base).json()["data"]["report"]
+    assert report["details"]["source"] == "FACTS"
+    assert {key: report[key] for key in expected} == expected
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT status, summary, activities_json FROM reading_reports WHERE session_id = ?",
                           (session,)).fetchone() == ("FAILED", expected["summary"], "[]")
@@ -531,8 +537,72 @@ def test_finish_rejects_unverified_model_content(bookshelf, monkeypatch, model_t
     assert replay.json()["data"] == original.json()["data"]
     repeat = first.post(f"{base}/completions", headers=headers,
                         json={**body, "clientEventId": "again", "expectedRevision": 2})
-    assert repeat.json()["data"]["report"] == expected
+    assert repeat.json()["data"]["report"] == report
     assert len(adapter.calls) == 1
+
+
+@pytest.mark.parametrize("response_mode", ["valid", "unknown-event", "unread-page", "timeout"])
+def test_structured_report_is_grounded_in_the_owned_reading_path(bookshelf, monkeypatch, response_mode):
+    from app.schemas.agent import ModelGenerateResult
+
+    parent, other, path = bookshelf
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    sid = _started_session(parent, headers, path)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.executemany("UPDATE story_pages SET body_text=? WHERE version_id=11 AND page_no=?", [
+            ("小兔打开雨伞。", 1), ("好朋友一起走过水洼。", 2), ("没有读到的车站。", 3),
+        ])
+        db.execute("UPDATE story_pages SET default_next_page_number=1 WHERE version_id=11 AND page_no=2")
+    endpoint = f"/api/v1/reading-sessions/{sid}"
+    for revision, (event_type, page, fields) in enumerate([
+        ("STARTED", 1, {}), ("ANSWER", 1, {"inputText": "我想和小兔分一把伞"}),
+        ("PAGE_CHANGED", 2, {}), ("PAGE_CHANGED", 1, {}),
+    ]):
+        result = parent.post(f"{endpoint}/events", headers=headers, json={
+            "eventType": event_type, "pageNumber": page, "expectedRevision": revision,
+            "clientEventId": f"event-{revision}", **fields,
+        })
+        assert result.status_code == 201, result.text
+
+    calls = []
+    class Adapter:
+        async def generate(self, request):
+            calls.append(request)
+            context = json.loads(request.context_text)
+            events = context["互动线索"]
+            ids = {event["kind"]: event["eventId"] for event in events}
+            if response_mode == "timeout":
+                raise TimeoutError
+            return ModelGenerateResult(success=True, text=json.dumps({
+                "beats": [1, 2], "momentEventId": ids["ANSWER"] if response_mode != "unknown-event" else 99999,
+                "observationEventIds": [ids["PAGE_CHANGED"]], "questionId": 1,
+                "activity": "ACT", "activityPage": 2 if response_mode != "unread-page" else 3,
+            }))
+
+    monkeypatch.setattr(app.state, "model_adapter", Adapter(), raising=False)
+    body = {"reason": "USER_FINISH", "expectedRevision": 4, "clientEventId": "finish"}
+    response = parent.post(f"{endpoint}/completions", headers=headers, json=body)
+    assert response.json()["data"]["report"]["status"] == "PENDING"
+    assert other.get(endpoint).status_code == 404
+    saved = parent.get(endpoint).json()["data"]["report"]
+    details = saved["details"]
+    assert details["facts"]["visitedPageNumbers"] == [1, 2, 1]
+    assert details["facts"]["interactions"] == 1
+    assert "没有读到的车站" not in json.dumps(details, ensure_ascii=False)
+    assert details["readingMoments"][0]["quote"] == "我想和小兔分一把伞"
+    if response_mode == "valid":
+        assert details["source"] == "AI"
+        assert details["storyRecap"] == "小兔打开雨伞。好朋友一起走过水洼。"
+        assert details["observations"][0]["pageNumber"] == 1
+        assert details["familyActivity"]["relatedPageNumbers"] == [2]
+    else:
+        assert details["source"] == "FACTS"
+        assert details["observations"] == []
+    request, = calls
+    assert "我想和小兔分一把伞" not in request.context_text + request.system_prompt + request.user_input
+    assert "没有读到的车站" not in request.context_text
+    assert parent.post(f"{endpoint}/completions", headers=headers, json=body).json()["data"] == response.json()["data"]
+    assert len(calls) == 1
 
 
 def test_unverified_optional_story_moment_keeps_the_safe_suggestion():
@@ -558,6 +628,7 @@ def test_finish_model_failure_keeps_fact_summary(bookshelf, monkeypatch):
     first.post(f"/api/v1/reading-sessions/{session}/completions", headers=headers,
                json={"reason": "USER_FINISH", "expectedRevision": 1, "clientEventId": "end"})
     report = first.get(f"/api/v1/reading-sessions/{session}").json()["data"]["report"]
+    assert report.pop("details")["source"] == "FACTS"
     assert report == {"readingSessionId": session, "summary": "本次共读阅读了第 1 页。",
                       "activities": [], "status": "FAILED"}
 
@@ -570,11 +641,13 @@ def test_startup_recovery_fails_leftover_pending_reports(bookshelf):
     ready = first.post("/api/v1/reading-sessions", headers=headers, json={
         "childProfileId": profile, "storyVersionId": 11, "mode": "PARENT_CHILD"}).json()["data"]["readingSessionId"]
     with closing(sqlite3.connect(path)) as db, db:
-        db.execute("INSERT INTO reading_reports VALUES (?, 'PENDING', '事实摘要', '[{\"x\":1}]', 1)", (pending,))
-        db.execute("INSERT INTO reading_reports VALUES (?, 'READY', '已生成', '[{\"x\":1}]', 1)", (ready,))
+        db.execute("ALTER TABLE reading_reports DROP COLUMN details_json")
+        db.execute("INSERT INTO reading_reports (session_id,status,summary,activities_json,updated_at) VALUES (?, 'PENDING', '事实摘要', '[{\"x\":1}]', 1)", (pending,))
+        db.execute("INSERT INTO reading_reports (session_id,status,summary,activities_json,updated_at) VALUES (?, 'READY', '已生成', '[{\"x\":1}]', 1)", (ready,))
     with TestClient(app, base_url="https://testserver"):
         pass  # lifespan startup runs recovery before serving
     with closing(sqlite3.connect(path)) as db:
+        assert [row[0] for row in db.execute("SELECT details_json FROM reading_reports")] == [None, None]
         rows = dict((r[0], r[1:]) for r in db.execute(
             "SELECT session_id, status, summary, activities_json FROM reading_reports"))
     assert rows[pending] == ("FAILED", "事实摘要", "[]")
@@ -703,7 +776,7 @@ def test_startup_recovery_stays_unready_while_locked_and_recovers_after_release(
     headers = {"X-CSRF-Token": first.cookies["zhiya_csrf"]}
     pending = _started_session(first, headers, path, pages=1)
     with closing(sqlite3.connect(path)) as db, db:
-        db.execute("INSERT INTO reading_reports VALUES (?, 'PENDING', '事实摘要', '[]', 1)", (pending,))
+        db.execute("INSERT INTO reading_reports (session_id,status,summary,activities_json,updated_at) VALUES (?, 'PENDING', '事实摘要', '[]', 1)", (pending,))
 
     # Hold a write lock during app startup so lifespan recovery cannot commit.
     locker = sqlite3.connect(path)
@@ -740,7 +813,7 @@ def test_delayed_recovery_preserves_a_new_report_during_generation(bookshelf, mo
         "eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0, "clientEventId": "start",
     }).status_code == 201
     with closing(sqlite3.connect(path)) as db, db:
-        db.execute("INSERT INTO reading_reports VALUES (?, 'PENDING', '遗留事实摘要', '[]', 1)", (leftover,))
+        db.execute("INSERT INTO reading_reports (session_id,status,summary,activities_json,updated_at) VALUES (?, 'PENDING', '遗留事实摘要', '[]', 1)", (leftover,))
 
     model_started, model_release = Event(), Event()
 

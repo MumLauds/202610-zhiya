@@ -32,7 +32,7 @@ def test_history_groups_versions_before_paging_and_keeps_each_session(started_se
             end_reason,visited_pages_json,start_page_number,carried_prefix_page_count,created_at,started_at,ended_at)
             VALUES (?,12,3,'PARENT_CHILD','FINISHED','USER_FINISH','[1,2,3]',3,2,?,?,?)""",
             (profile, later, later, later+600000)).lastrowid
-        db.execute("INSERT INTO reading_reports VALUES (?,'READY','已读第三页。','[]',?)", (detail_id,later))
+        db.execute("INSERT INTO reading_reports (session_id,status,summary,activities_json,updated_at) VALUES (?,'READY','已读第三页。','[]',?)", (detail_id,later))
         for vid in (21,42):
             db.execute("INSERT INTO reading_sessions(profile_id,version_id,mode,status,created_at) VALUES (?,?,'PARENT_CHILD','CREATED',?)",
                        (second_profile,vid,later+600000))

@@ -1081,6 +1081,23 @@ describe('reader state and visual progress', () => {
     expect(wrapper.text()).toContain(report.summary)
   })
 
+  it('puts the story first and renders a saved answer with its evidence alongside the suggestions', () => {
+    render({ session: { ...initialSession, status: 'FINISHED' }, report: {
+      status: 'READY', summary: '兼容旧客户端的摘要', details: {
+        source: 'AI', storyRecap: '小兔撑起雨伞。两位朋友并排走过水洼。',
+        facts: { visitedPages: 2, interactions: 1, yayaQuestions: 1, durationSeconds: 420 },
+        readingMoments: [{ pageNumber: 2, evidenceEventId: 27, quote: '我想把伞分给它', description: '孩子回答了第 2 页的共读问题。' }],
+        observations: [], nextConversation: { question: '你会把伞递给谁？', relatedPageNumbers: [2] },
+        familyActivity: { title: '把角色演出来', description: '翻回第 2 页。', materials: ['绘本'], steps: ['交换角色。'] },
+      },
+    } })
+    expect(wrapper.get('.reading-report-story').text()).toContain('两位朋友并排走过水洼')
+    expect(wrapper.get('blockquote').text()).toBe('“我想把伞分给它”')
+    expect(wrapper.get('.reading-report-metrics').text()).toContain('有效互动1')
+    expect(wrapper.get('.reading-report-content').text()).toContain('你会把伞递给谁？')
+    expect(wrapper.get('.report-activity').text()).toContain('交换角色。')
+  })
+
   it.each([{}, { activities: [] }, { activities: [{ name: '旧活动' }] }])('keeps a ready summary without structured activities readable', (legacy) => {
     render({ session: { ...initialSession, status: 'FINISHED' }, report: { status: 'READY', summary: '已保存的小结', ...legacy } })
     expect(wrapper.text()).toContain('已保存的小结')

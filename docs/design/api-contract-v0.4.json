@@ -105,9 +105,9 @@
         "FAILED"
       ],
       "completion": "首次结束阅读同事务保存终态、事实、PENDING小结和原响应。提交后调用百炼文本模型补充小结。成功置READY；失败且已有本地作答摘要则保留本地内容置READY，其余置FAILED。",
-      "contentValidation": "百炼文本模型仅参考实际已读正文、已展示的小提问和本地作答线索，作答原文留在服务端。模型可选择既有建议编号和可选storyMoment，后者必须逐字匹配已读正文并通过安全检查，否则丢弃该可选引文。保留原事实、最新本地作答摘要与回看活动。生成文本不评价儿童能力或虚构表现。续写切换结束源会话时沿用本地规则。",
+      "contentValidation": "模型选择实际已读情节、可用互动编号、后续问题和适龄活动。严格校验页码和事件归属，作答原文仅在家长可读的报告中由服务端引用。一次生成最多 18 秒。新报告可携带 details，包含 source（AI 或 FACTS）、facts、storyRecap、readingMoments、observations、nextConversation 和 familyActivity。历史小结可省略 details。",
       "startupRecovery": "单工作进程启动时，遗留PENDING小结若已有本地作答活动则恢复READY，其余标记FAILED。恢复保留摘要和原响应，无模型调用。",
-      "read": "API-013读取当前小结。READY返回已生成内容；PENDING或FAILED返回事实摘要及空活动数组。FALLBACK仅用于模型/互动结果，不是ReadingReport.status。",
+      "read": "API-013读取当前小结。PENDING或FAILED返回事实摘要和空活动数组，若已保存则同时返回 FACTS details。READY可携带 AI 或 FACTS details。FALLBACK不是ReadingReport.status。",
       "repeat": "同键重放原结束响应，可能仍含PENDING；新键重复结束只返回既有终态及当前小结，不再次调用模型。本阶段不提供失败小结重新生成入口。"
     },
     "versionAccess": {

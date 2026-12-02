@@ -193,6 +193,7 @@ CREATE TABLE IF NOT EXISTS reading_reports (
     activities_json TEXT CHECK (activities_json IS NULL OR
         (json_valid(activities_json) AND json_type(activities_json) = 'array')),
     updated_at INTEGER NOT NULL,
+    details_json TEXT CHECK (details_json IS NULL OR (json_valid(details_json) AND json_type(details_json) = 'object')),
     CHECK (status <> 'READY' OR summary IS NOT NULL)
 ) STRICT;
 
