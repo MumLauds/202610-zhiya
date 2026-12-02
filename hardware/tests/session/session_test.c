@@ -185,6 +185,8 @@ static void dto_boundary(void)
                  "UNAVAILABLE", "2030-01-01T00:15:00.123456+00:00");
     assert(h11_decode_assignment(wire, strlen(wire), &a) && a.expires_utc_ms == UTC + 900123 &&
            a.session_id == DEVICE_MAX_ID && a.next_page == 0 && strlen(a.text) == DEVICE_TEXT_MAX);
+    snapshot_fmt("10", "30", "1", "3", "2", "", "null", "null", "UNAVAILABLE", EXPIRES);
+    assert(h11_decode_assignment(wire, strlen(wire), &a) && a.text[0] == '\0' && a.next_page == 2);
     snapshot("1", "3", "2", "null");
 
     /* Escaped aliases are duplicates after JSON decoding. */
@@ -336,6 +338,120 @@ static void reconnect_and_revoke(void)
     assert(receive(6025) == H11_BAD_REPLY);
 }
 
+static void assignment_retry_after(void)
+{
+    const unsigned hide = H11_CLEAR_PRIVATE | H11_CANCEL_MEDIA | H11_STOP_AUDIO | H11_BLOCK_WRITES;
+    open(900000);
+    assert(h11_poll(&session, t(3000), &ticket));
+    assert(h11_finish_assignment(&session, t(3010), ticket,
+                                 error(429, "RATE_LIMITED", true, "5")) == H11_RATE_LIMITED);
+    assert(!h11_view(&session) && (h11_take_actions(&session) & hide) == hide);
+    assert(!h11_poll(&session, t(3500), &ticket));
+    h11_link(&session, t(3501), false, true);
+    h11_link(&session, t(3502), true, true);
+    assert(!h11_poll(&session, t(3502), &ticket));
+    h11_link(&session, t(5000), true, false);
+    h11_link(&session, t(5500), true, true);
+    assert(!h11_poll(&session, t(5500), &ticket));
+    h11_tick(&session, t(8000)); /* Owner has given no further callbacks. */
+    assert(!h11_view(&session) && zeroed(&session.view, sizeof(session.view)));
+    assert(!h11_prepare_page(&session, t(8000), "forbidden", &ticket));
+    h11_time_t utc_jump = t(8009);
+    utc_jump.utc_ms += 60000;
+    assert(!h11_poll(&session, utc_jump, &ticket));
+    assert(h11_poll(&session, t(8010), &ticket) && receive(8011) == H11_OK);
+
+    assert(h11_poll(&session, t(11010), &ticket));
+    assert(h11_finish_assignment(&session, t(11020), ticket,
+                                 error(503, "DEPENDENCY_UNAVAILABLE", true, "7")) == H11_DEPENDENCY);
+    h11_link(&session, t(11021), true, false);
+    h11_link(&session, t(11022), true, true);
+    assert(!h11_poll(&session, t(18019), &ticket));
+    assert(h11_poll(&session, t(18020), &ticket));
+    assert(h11_finish_assignment(&session, t(18021), ticket,
+                                 error(503, "DEPENDENCY_UNAVAILABLE", true, NULL)) == H11_DEPENDENCY);
+    assert(!h11_poll(&session, t(21020), &ticket));
+    assert(h11_poll(&session, t(21021), &ticket) && receive(21022) == H11_OK);
+    assert(h11_poll(&session, t(24021), &ticket));
+    assert(h11_finish_assignment(&session, t(24022), ticket,
+                                 error(503, "DEPENDENCY_UNAVAILABLE", true, NULL)) == H11_DEPENDENCY);
+    h11_link(&session, t(24023), false, true);
+    h11_link(&session, t(24024), true, true);
+    assert(h11_poll(&session, t(24024), &ticket));
+}
+
+static void retry_after_lifecycle(void)
+{
+    open(4000);
+    assert(h11_poll(&session, t(3000), &ticket));
+    assert(h11_finish_assignment(&session, t(3010), ticket,
+                                 error(429, "RATE_LIMITED", true, "30")) == H11_RATE_LIMITED);
+    h11_tick(&session, t(3999));
+    assert(session.bearer[0] && !h11_view(&session));
+    h11_tick(&session, t(4000));
+    assert(session.state == H11_EXPIRED && zeroed(session.bearer, sizeof(session.bearer)));
+    assert(!h11_poll(&session, t(33010), &ticket));
+
+    open(900000);
+    assert(h11_poll(&session, t(3000), &ticket));
+    const h11_ticket_t previous = ticket;
+    assert(h11_finish_assignment(&session, t(3010), ticket,
+                                 error(429, "RATE_LIMITED", true, "30")) == H11_RATE_LIMITED);
+    h11_revoke(&session);
+    h11_link(&session, t(3020), false, true);
+    h11_link(&session, t(3030), true, true);
+    assert(session.state == H11_REVOKED && !h11_poll(&session, t(3030), &ticket));
+    assert(!h11_view(&session) && zeroed(session.bearer, sizeof(session.bearer)));
+
+    char public_pair[H11_PUBLIC_CAPACITY];
+    h11_claim_payload_t payload;
+    assert(h11_begin_pair(&session, DEVICE, public_pair));
+    assert(h11_prepare_claim(&session, t(3040), "00001234", &ticket, &payload));
+    h11_wipe(&payload, sizeof(payload));
+    h11_claim_reply_t claimed = {DEVICE, TOKEN, UTC + 900000};
+    assert(h11_finish_claim(&session, t(3041), ticket, 201, &claimed));
+    assert(h11_poll(&session, t(3042), &ticket));
+    assert(h11_finish_assignment(&session, t(3043), previous,
+                                 error(429, "RATE_LIMITED", true, "30")) == H11_BAD_REPLY);
+    assert(receive(3044) == H11_OK);
+    assert(h11_poll(&session, t(6042), &ticket));
+}
+
+static void retry_after_bounds(void)
+{
+    open(900000);
+    assert(h11_poll(&session, t(3000), &ticket));
+    assert(h11_finish_assignment(&session, t(3010), ticket,
+                                 error(429, "RATE_LIMITED", true, "429496729600x")) == H11_BAD_REPLY);
+    assert(!h11_poll(&session, t(6009), &ticket));
+    assert(h11_poll(&session, t(6010), &ticket) && receive(6011) == H11_OK);
+    assert(h11_poll(&session, t(9010), &ticket));
+    assert(h11_finish_assignment(&session, t(9020), ticket,
+                                 error(429, "RATE_LIMITED", true, "429496729600000000000")) == H11_RATE_LIMITED);
+    h11_link(&session, t(9021), false, true);
+    h11_link(&session, t(9022), true, true);
+    assert(!h11_poll(&session, t(899999), &ticket));
+    assert(!h11_poll(&session, t(900000), &ticket) && session.state == H11_EXPIRED);
+
+    h11_init(&session, crypto);
+    h11_time_t near_end = {UINT64_MAX - 6000, UTC, true};
+    char public_pair[H11_PUBLIC_CAPACITY];
+    h11_claim_payload_t payload;
+    h11_link(&session, near_end, true, true);
+    assert(h11_begin_pair(&session, DEVICE, public_pair));
+    assert(h11_prepare_claim(&session, near_end, "00001234", &ticket, &payload));
+    h11_wipe(&payload, sizeof(payload));
+    h11_claim_reply_t claimed = {DEVICE, TOKEN, UTC + 900000};
+    assert(h11_finish_claim(&session, near_end, ticket, 201, &claimed));
+    assert(h11_poll(&session, near_end, &ticket));
+    assert(h11_finish_assignment(&session, near_end, ticket,
+                                 error(429, "RATE_LIMITED", true, "4294967295")) == H11_RATE_LIMITED);
+    h11_link(&session, near_end, false, true);
+    h11_link(&session, near_end, true, true);
+    near_end.mono_ms = UINT64_MAX - 3000;
+    assert(!h11_poll(&session, near_end, &ticket));
+}
+
 static void new_event(uint64_t ms)
 {
     assert(h11_prepare_page(&session, t(ms), "mock-page-1", &ticket));
@@ -349,6 +465,41 @@ static void new_event(uint64_t ms)
 
 static const char success[] = "{\"data\":{\"interactionEventId\":77,\"revision\":4},\"requestId\":\"demo\"}";
 static const char last[] = "{\"clientEventId\":\"mock-page-1\",\"interactionEventId\":77,\"revision\":4}";
+
+static void event_retry_after(void)
+{
+    open(900000);
+    new_event(100);
+    assert(h11_finish_page(&session, t(110), ticket, error(429, "RATE_LIMITED", true, "5")) ==
+           H11_RATE_LIMITED);
+    assert(h11_poll(&session, t(110), &ticket) && receive(120) == H11_OK);
+    h11_link(&session, t(130), false, true);
+    h11_link(&session, t(140), true, true);
+    assert(h11_poll(&session, t(140), &ticket) && receive(150) == H11_OK);
+    assert(!h11_can_write(&session));
+    assert(!h11_prepare_page(&session, t(5109), "another", &ticket));
+    assert(h11_prepare_page(&session, t(5110), "another", &ticket));
+
+    open(900000);
+    new_event(100);
+    char old_body[H11_EVENT_CAPACITY];
+    strcpy(old_body, h11_page_body(&session, ticket));
+    assert(h11_finish_page(&session, t(110), ticket,
+                           error(409, "REQUEST_IN_PROGRESS", true, "5")) == H11_IN_PROGRESS);
+    assert(h11_poll(&session, t(110), &ticket) && receive(120) == H11_OK);
+    assert(!h11_prepare_replay(&session, t(5109), &ticket));
+    assert(h11_prepare_replay(&session, t(5110), &ticket));
+    assert(!strcmp(h11_page_body(&session, ticket), old_body));
+    assert(h11_finish_page(&session, t(5111), ticket, error(429, "RATE_LIMITED", true, "10")) ==
+           H11_RATE_LIMITED);
+    assert(h11_poll(&session, t(5111), &ticket) && receive(5120) == H11_OK);
+    assert(h11_poll(&session, t(10000), &ticket) && receive(10010) == H11_OK);
+    assert(h11_poll(&session, t(13000), &ticket) && receive(13010) == H11_OK);
+    assert(!h11_prepare_replay(&session, t(15110), &ticket));
+    assert(h11_prepare_replay(&session, t(15111), &ticket));
+    assert(!strcmp(h11_page_body(&session, ticket), old_body));
+    assert(session.pending.replays == H11_REPLAY_MAX);
+}
 
 static void write_ack_and_conflict(void)
 {
@@ -455,6 +606,10 @@ int main(void)
         {"Web revision, stale/conflicting replies, pinned session/version", sync_and_scope},
         {"independent cutoff, expiry and no late renewal", deadlines},
         {"disconnect, clock loss, fresh recovery and revocation", reconnect_and_revoke},
+        {"assignment Retry-After survives link and foreground changes", assignment_retry_after},
+        {"Retry-After expiry, revocation and generation isolation", retry_after_lifecycle},
+        {"Retry-After integer limits and saturated monotonic time", retry_after_bounds},
+        {"event Retry-After scope, same-key reconciliation and replay", event_retry_after},
         {"201 receipt, authoritative page and 409 recovery", write_ack_and_conflict},
         {"504 recovered by authoritative receipt", unknown_confirmed},
         {"same key/body 200, bounded replay and no new-key resend", bounded_replay},

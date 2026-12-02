@@ -211,10 +211,8 @@ static bool retry_after(const char *header, uint32_t *out)
             return false;
         }
         const unsigned d = (unsigned)(*header - '0');
-        if (*out > (UINT32_MAX - d) / 10) {
-            return false;
-        }
-        *out = *out * 10 + d;
+        /* The contract gives no numeric maximum. Saturation still outlasts any token. */
+        *out = *out > (UINT32_MAX - d) / 10 ? UINT32_MAX : *out * 10 + d;
     }
     return true;
 }

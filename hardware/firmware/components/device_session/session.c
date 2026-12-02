@@ -62,6 +62,7 @@ static void terminate(h11_session_t *s, h11_state_t state)
     s->fixed_session = s->fixed_book = s->fixed_version = s->fixed_version_number = s->revision = 0;
     s->token_mono_end = s->token_utc_end = 0;
     s->next_poll = 0;
+    s->assignment_retry_at = s->page_retry_at = 0;
     s->failures = 0;
     s->state = state;
 }
@@ -75,10 +76,10 @@ static void uncertain(h11_session_t *s, h11_time_t now, uint32_t retry_seconds)
     s->pending.retry_at = after(now.mono_ms, requested > backoff ? requested : backoff);
 }
 
-static void recover(h11_session_t *s, h11_time_t now, bool backoff, uint32_t retry_seconds)
+static void recover(h11_session_t *s, h11_time_t now, bool backoff)
 {
     if (s->active.kind == H11_PAGE_WRITE) {
-        uncertain(s, now, retry_seconds);
+        uncertain(s, now, 0);
     }
     cancel(s);
     hide(s);
@@ -88,8 +89,7 @@ static void recover(h11_session_t *s, h11_time_t now, bool backoff, uint32_t ret
     if (backoff && s->failures < 2) {
         ++s->failures;
     }
-    const uint64_t requested = (uint64_t)retry_seconds * 1000;
-    s->next_poll = after(now.mono_ms, requested > delay ? requested : delay);
+    s->next_poll = after(now.mono_ms, delay);
 }
 
 void h11_init(h11_session_t *s, h11_crypto_t crypto)
@@ -128,7 +128,7 @@ void h11_tick(h11_session_t *s, h11_time_t now)
                (deadline || (!now.utc_trusted && (s->state != H11_RECOVERING ||
                                                     s->active.kind != H11_NO_REQUEST)) ||
                 (s->visible_until && now.mono_ms >= s->visible_until))) {
-        recover(s, now, deadline && s->active.kind == H11_ASSIGNMENT, 0);
+        recover(s, now, deadline && s->active.kind == H11_ASSIGNMENT);
     }
 }
 
@@ -142,7 +142,7 @@ void h11_link(h11_session_t *s, h11_time_t now, bool online, bool foreground)
     if (!ready && s->state == H11_CLAIMING) {
         terminate(s, H11_UNPAIRED);
     } else if (s->bearer[0] && !ready && (was_ready || s->active.kind != H11_NO_REQUEST)) {
-        recover(s, now, false, 0);
+        recover(s, now, false);
     } else if (s->bearer[0] && ready && !was_ready) {
         s->next_poll = now.mono_ms;
         s->failures = 0;
@@ -165,7 +165,7 @@ bool h11_can_write(const h11_session_t *s)
 {
     return s->state == H11_READING && s->active.kind == H11_NO_REQUEST &&
            s->pending.state == H11_NO_EVENT && s->view.next_page &&
-           s->view.revision < DEVICE_MAX_ID;
+           s->view.revision < DEVICE_MAX_ID && s->last_tick >= s->page_retry_at;
 }
 
 bool h11_begin_pair(h11_session_t *s, const char *device_id, char out[H11_PUBLIC_CAPACITY])
@@ -277,7 +277,8 @@ bool h11_copy_bearer(h11_session_t *s, h11_time_t now, h11_ticket_t ticket, char
 bool h11_poll(h11_session_t *s, h11_time_t now, h11_ticket_t *ticket)
 {
     h11_tick(s, now);
-    if (!ready(s, now) || now.mono_ms < s->next_poll || !start(s, now, H11_ASSIGNMENT, ticket)) {
+    if (!ready(s, now) || now.mono_ms < s->next_poll || now.mono_ms < s->assignment_retry_at ||
+        !start(s, now, H11_ASSIGNMENT, ticket)) {
         return false;
     }
     s->next_poll = after(now.mono_ms, H11_POLL_MS);
@@ -343,7 +344,11 @@ h11_result_t h11_finish_assignment(h11_session_t *s, h11_time_t now,
         return result;
     }
     if (result != H11_OK) {
-        recover(s, now, true, result == H11_BAD_REPLY ? 0 : retry_seconds);
+        /* Reconnect may advance next_poll, but only the server sets this read floor. */
+        if (retry_seconds && (result == H11_RATE_LIMITED || result == H11_DEPENDENCY)) {
+            s->assignment_retry_at = after(now.mono_ms, (uint64_t)retry_seconds * 1000);
+        }
+        recover(s, now, true);
         return result;
     }
 
@@ -351,14 +356,14 @@ h11_result_t h11_finish_assignment(h11_session_t *s, h11_time_t now,
     uint8_t hash[32];
     h11_result_t accepted = H11_BAD_REPLY;
     if (!h11_decode_assignment(response.body, response.length, &a) || !scope(s, &a)) {
-        recover(s, now, true, 0);
+        recover(s, now, true);
     } else if (s->fixed_session && a.revision < s->revision) {
         /* A stale snapshot neither overwrites nor extends existing grace. */
         accepted = H11_STATE_CONFLICT;
     } else if (!hash_snapshot(s, &a, hash) ||
                (s->fixed_session && a.revision == s->revision &&
                 memcmp(hash, s->snapshot_hash, sizeof(hash))) || !reconcile(s, &a)) {
-        recover(s, now, true, 0);
+        recover(s, now, true);
     } else if (a.expires_utc_ms <= now.utc_ms) {
         terminate(s, H11_EXPIRED);
         accepted = H11_INVALID_AUTH;
@@ -420,7 +425,7 @@ bool h11_prepare_replay(h11_session_t *s, h11_time_t now, h11_ticket_t *ticket)
     h11_pending_t *p = &s->pending;
     if (!ready(s, now) || s->state != H11_READING || p->state != H11_EVENT_UNKNOWN || !p->reconciled ||
         p->generation != s->generation || p->revision != s->view.revision || p->target != s->view.next_page ||
-        p->replays >= H11_REPLAY_MAX || now.mono_ms < p->retry_at ||
+        p->replays >= H11_REPLAY_MAX || now.mono_ms < p->retry_at || now.mono_ms < s->page_retry_at ||
         !start(s, now, H11_PAGE_WRITE, ticket)) {
         return false;
     }
@@ -464,11 +469,16 @@ h11_result_t h11_finish_page(h11_session_t *s, h11_time_t now, h11_ticket_t tick
      * a later revision may be the original write. Retain its original evidence. */
     const bool unknown = result == H11_UNKNOWN || result == H11_IN_PROGRESS || result == H11_UNREACHABLE ||
                          result == H11_DEPENDENCY || result == H11_BAD_REPLY || s->pending.replays > 0;
+    if (result == H11_RATE_LIMITED) {
+        /* The event endpoint's wait applies to new keys and replays. Reads can reconcile receipts. */
+        s->page_retry_at = after(now.mono_ms, (uint64_t)retry_seconds * 1000);
+    }
     if (unknown) {
-        uncertain(s, now, result == H11_BAD_REPLY ? 0 : retry_seconds);
+        const bool use_retry_after = result != H11_BAD_REPLY && result != H11_RATE_LIMITED;
+        uncertain(s, now, use_retry_after ? retry_seconds : 0);
     } else {
         h11_wipe(&s->pending, sizeof(s->pending));
     }
-    recover(s, now, false, result == H11_RATE_LIMITED ? retry_seconds : 0);
+    recover(s, now, false);
     return result;
 }
