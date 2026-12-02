@@ -9,7 +9,8 @@ enum {
     MEDIA_PRE_SOURCE_HEIGHT = 300,
     MEDIA_PRE_JPEG_LIMIT = 64 * 1024,
     MEDIA_PRE_JPEG_WORK_BYTES = 8 * 1024,
-    MEDIA_PRE_TIMEOUT_MS = 1500,
+    MEDIA_PRE_TIMEOUT_MS = 1500, /* Default, including standalone Flash PRE. */
+    MEDIA_PRE_MAX_TIMEOUT_MS = 3000, /* Bounded opt-in override for Mock HTTPS. */
     MEDIA_PRE_MAX_SLOTS = 2,
     MEDIA_PRE_MAX_ASSETS = 144,
 };
@@ -75,6 +76,9 @@ typedef struct {
     /* Synchronous worker-only fixture adapter. It receives an approved asset,
      * never a URL, path, arbitrary ref, or credential. */
     media_pre_error_t (*fetch)(void *context, const media_pre_asset_t *asset, const media_pre_sink_t *sink);
+    /* Immutable total queue-to-publication deadline. Zero preserves 1500 ms.
+     * Values above MEDIA_PRE_MAX_TIMEOUT_MS are rejected at creation. */
+    uint32_t timeout_ms;
 } media_pre_config_t;
 
 typedef struct media_pre media_pre_t;

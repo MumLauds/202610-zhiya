@@ -72,6 +72,16 @@ typedef struct {
 typedef bool (*device_stream_cb)(const void *bytes, size_t size, void *context);
 typedef bool (*device_cancel_cb)(void *context);
 
+/* Optional fixed-length stream gate. Called once on the HTTP owner task before
+ * any body bytes, after the existing HTTP status, MIME and size guards.
+ * MIME is trimmed and ASCII-lowercased (parameters are not removed).
+ * Zero length represents unknown/empty. Transfer-Encoding and non-identity
+ * Content-Encoding are rejected in this opt-in mode. The MIME pointer is valid
+ * only during the callback. Return DEVICE_OK to accept, or an error to abort.
+ * Both callbacks share stream_context; no callbacks outlive device_request. */
+typedef device_status_t (*device_stream_headers_cb)(unsigned status, const char *content_type,
+                                                    uint64_t content_length, void *context);
+
 typedef struct {
     const char *url;
     device_mode_t mode;
@@ -86,6 +96,7 @@ typedef struct {
     device_stream_cb stream;
     void *stream_context;
     size_t stream_limit;
+    device_stream_headers_cb stream_headers; /* Optional, DEVICE_STREAM_RESPONSE only. */
 } device_request_t;
 
 /* There is one network owner. None of these functions may block the LVGL task.

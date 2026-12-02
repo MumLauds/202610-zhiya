@@ -1,4 +1,7 @@
 #include "reader_media.h"
+#ifdef ZHIYA_H12_MOCK_MEDIA
+#include "product_media.h"
+#endif
 
 #include <inttypes.h>
 #include <stdlib.h>
@@ -103,9 +106,18 @@ static void media_task(void *argument)
         reader_media_request_t request;
         xQueueReceive(requests, &request, portMAX_DELAY);
         reader_media_result_t result = {.generation = request.generation};
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        /* The ROM decoder is shared with the H08 media owner. Never block LVGL. */
+        while (!product_media_decode_try()) {
+            vTaskDelay(pdMS_TO_TICKS(10) + 1);
+        }
+#endif
         for (unsigned slot = 0; slot < READER_MEDIA_SLOTS; ++slot) {
             result.pixels[slot] = decode_asset(request.assets[slot], work, WORK_BYTES);
         }
+#ifdef ZHIYA_H12_MOCK_MEDIA
+        product_media_decode_release();
+#endif
 #ifdef ZHIYA_COMBINED_MODE
         ESP_LOGI(TAG, "JPEG worker stack_free=%u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
 #endif
