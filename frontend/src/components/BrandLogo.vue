@@ -7,7 +7,7 @@ const leafUrl = '/assets/brand-leaf.svg'
   <span class="brand-logo" :class="{ 'brand-logo--compact': compact }">
     <svg class="brand-logo__mark" viewBox="0 0 94 116" width="41" height="50" aria-hidden="true" focusable="false">
       <!-- Crop the transparent original at the collar, retaining the face and both sprouts. -->
-      <svg class="brand-logo__mascot" x="10" y="1" width="74" height="70" viewBox="34 0 211 200" overflow="hidden">
+      <svg class="brand-logo__mascot" x="10" y="1" width="74" height="68" viewBox="34 0 211 194" overflow="hidden">
         <image href="/assets/account-yaya.webp" width="279" height="400" />
       </svg>
       <image :href="leafUrl" x="0" y="63" width="94" height="53" />
@@ -26,6 +26,7 @@ const leafUrl = '/assets/brand-leaf.svg'
   align-items: center;
   gap: 9px;
   color: var(--ink, #24372d);
+  text-align: left;
   white-space: nowrap;
 }
 
