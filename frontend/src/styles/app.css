@@ -1736,6 +1736,7 @@
       .header-search { width: 210px; }
       .home-hero { grid-template-columns: minmax(290px, .85fr) minmax(330px, 1fr); }
       .home-info-card { grid-column: 1 / -1; max-width: 680px; justify-self: end; }
+      .library-top-row { grid-template-columns: 340px minmax(0, 1fr); }
       .account-layout { grid-template-columns: 214px minmax(0, 1fr); }
     }
 
