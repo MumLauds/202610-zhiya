@@ -109,14 +109,17 @@ def plan(test, args, available, layout):
         script = cwd / "hardware" / test.script
     command.append(str(script))
     command.extend(test.options)
+    compiler = args.module_cc.get(test.module, args.cc)
     for name in ("cc", "cmake", "jobs"):
         if name in test.needs:
-            command.extend((f"--{name}", str(getattr(args, name))))
+            command.extend((f"--{name}", str(compiler if name == "cc" else getattr(args, name))))
     if any(name.startswith("idf-") for name in test.needs) and args.idf:
         command.extend(("--idf", str(args.idf)))
     if test.name == "media-core":
         command.extend(("--lvgl", str(args.lvgl)))
     missing = [name for name in test.needs if name in available and not available[name]]
+    if "cc" in test.needs and not shutil.which(compiler):
+        missing.append("host GCC")
     if "layout" in test.needs and not layout and not missing:
         missing.append("temporary LVGL layout")
     if not script.is_file():
@@ -148,10 +151,23 @@ def run(test, command, cwd, reason, out, timeout):
                 log=log.name if log.is_file() else None)
 
 
+def commit_at(root):
+    try:
+        git = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=root, capture_output=True,
+                             text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return git.stdout.strip() if git.returncode == 0 else None
+
+
 def report(out, args, results):
     counts = Counter(row["status"] for row in results)
     summary = {status: counts[status] for status in ("PASS", "FAIL", "SKIP", "BLOCKED")}
     (out / "test-report.json").write_text(json.dumps(dict(profile=args.profile, summary=summary,
+                                                          commit=commit_at(ROOT),
+                                                          h09_commit=commit_at(args.h09_root or ROOT)
+                                                          if any(row["name"] == "device-contract" and
+                                                                 row["exit_code"] is not None for row in results) else None,
                                                           results=results), indent=2) + "\n", encoding="utf-8")
     lines = ["# Hardware host regression", "", ", ".join(f"{name} {count}" for name, count in summary.items()),
              "", "| Entry | Status | Seconds | Exit | Command | Evidence |",
@@ -172,6 +188,8 @@ def main():
     parser.add_argument("--module", action="append", choices=sorted({test.module for test in TESTS}))
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--cc", default="gcc")
+    parser.add_argument("--module-cc", action="append", default=[], metavar="MODULE=GCC",
+                        help="Override the host compiler for a module")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--idf", type=Path, default=os.environ.get("IDF_PATH"))
     parser.add_argument("--lvgl", type=Path, default=ROOT / LVGL)
@@ -196,9 +214,18 @@ def main():
         resolved = shutil.which(getattr(args, name))
         if resolved:
             setattr(args, name, str(Path(resolved).resolve()))
+    overrides = {}
+    for setting in args.module_cc:
+        module, separator, compiler = setting.partition("=")
+        if not separator or module not in {test.module for test in TESTS if "cc" in test.needs} or not compiler:
+            parser.error("Use --module-cc MODULE=GCC for a module with C tests")
+        if module in overrides:
+            parser.error(f"Duplicate compiler override for {module}")
+        overrides[module] = shutil.which(compiler) or compiler
+    args.module_cc = overrides
     args.out.mkdir(parents=True, exist_ok=False)
     available = {
-        "cc": bool(shutil.which(args.cc)), "cmake": bool(shutil.which(args.cmake)),
+        "cmake": bool(shutil.which(args.cmake)),
         "PIL": importlib.util.find_spec("PIL") is not None,
         "cryptography": importlib.util.find_spec("cryptography") is not None,
         "lvgl": lvgl_ready(args.lvgl),
@@ -209,7 +236,8 @@ def main():
     }
     with ExitStack() as stack:
         layout = None
-        if available["cc"] and available["lvgl"] and any("layout" in test.needs for test in tests):
+        if available["lvgl"] and any("layout" in test.needs and
+                                     shutil.which(args.module_cc.get(test.module, args.cc)) for test in tests):
             try:
                 layout = layout_for_lvgl(args.lvgl, stack)
             except OSError as error:
