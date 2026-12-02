@@ -273,7 +273,7 @@ def inspect_consent(request: Request, profile_id: Identifier):
 @router.get("/agents")
 def agents(request: Request):
     return admin_request(request, lambda db, _admin_id: {"services": service_configuration(request, db),
-                         "diagnostics": "AVAILABLE" if table_exists(_db, "operational_events") else "NOT_CONNECTED",
+                         "diagnostics": "AVAILABLE" if table_exists(db, "operational_events") else "NOT_CONNECTED",
                          "providerUsage": "OBSERVED_ONLY"})
 
 
