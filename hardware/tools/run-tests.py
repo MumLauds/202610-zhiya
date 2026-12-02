@@ -83,7 +83,7 @@ def layout_for_lvgl(lvgl, stack):
     root = Path(stack.enter_context(TemporaryDirectory(prefix="zhiya-host-")))
     for part in ("hardware/tests/board", "hardware/tests/reader", "hardware/tools",
                  "hardware/firmware/components/board_4_3c", "hardware/firmware/components/reader_core",
-                 "hardware/firmware/main", "hardware/assets", "data/seed"):
+                 "hardware/firmware/main", "hardware/assets", "hardware/mock"):
         shutil.copytree(ROOT / part, root / part, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(lvgl, root / LVGL, ignore=shutil.ignore_patterns(".git"))
     return root
