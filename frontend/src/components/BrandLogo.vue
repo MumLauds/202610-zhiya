@@ -21,6 +21,15 @@ const leafUrl = '/assets/brand-leaf.svg'
 </template>
 
 <style scoped>
+@font-face {
+  font-family: 'Ma Shan Zheng';
+  src: url('/assets/fonts/zhiya-wordmark.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+672C, U+77E5, U+7ED8, U+82BD;
+}
+
 .brand-logo {
   display: inline-flex;
   align-items: center;
@@ -39,24 +48,35 @@ const leafUrl = '/assets/brand-leaf.svg'
 
 .brand-logo__copy strong {
   display: block;
-  font-family: var(--font-story);
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: .055em;
+  color: #344a24;
+  font-family: 'Ma Shan Zheng', 'Kaiti SC', KaiTi, var(--font-story);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: .035em;
 }
 
 .brand-logo__copy small {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 5px;
   margin-top: 3px;
-  color: #596b60;
+  color: #59684e;
   font-size: 10px;
   line-height: 1.3;
-  letter-spacing: .08em;
+  letter-spacing: .11em;
+}
+
+.brand-logo__copy small::before,
+.brand-logo__copy small::after {
+  content: '';
+  flex: 1 0 4px;
+  height: 1px;
+  background: #9eae74;
 }
 
 .brand-logo--compact { --brand-logo-height: 38px; gap: 7px; }
-.brand-logo--compact strong { font-size: 18px; }
+.brand-logo--compact strong { font-size: 20px; }
 
 @media (max-width: 900px) {
   .brand-logo:not(.brand-logo--compact) { --brand-logo-height: 44px; }
@@ -64,7 +84,7 @@ const leafUrl = '/assets/brand-leaf.svg'
 
 @media (max-width: 640px) {
   .brand-logo:not(.brand-logo--compact) { --brand-logo-height: 40px; min-height: 42px; }
-  .brand-logo:not(.brand-logo--compact) strong { font-size: 20px; }
+  .brand-logo:not(.brand-logo--compact) strong { font-size: 22px; }
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
