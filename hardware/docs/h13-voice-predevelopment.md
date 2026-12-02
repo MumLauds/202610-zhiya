@@ -141,8 +141,8 @@ TTS 下载复用固定长度 stream gate，只接受经批准的规范 WAV，严
 | 编号 | 可交付 | 当前状态/依赖 |
 |---|---|---|
 | H13-PRE-01 | 本设计、接口差异、验收矩阵 | DESIGN_DRAFT（本 PR） |
-| H13-PRE-02 | 独立纯 C 状态机、可控时钟、合成结果、取消/早松手/未知结果负例；无网络/真实录音/付费 | 待单独实现；不修改 H11/H07 owner |
-| H13-PRE-03 | 独立 WAV/multipart 构造与 bounded-copy 生命周期宿主试验，合成 PCM；不接线上端点 | 待审批实现范围；H08/H07 接线等 H11-INT |
+| H13-PRE-02 | 独立纯 C 状态机和可控时钟宿主测试 | DONE，见第 11 节 |
+| H13-PRE-03 | WAV、分段 multipart 和单槽缓冲，使用合成 PCM 宿主验证 | DONE，见第 12 节 |
 | H13-INT-01 | H11 + H08 + H07 协调/资源仲裁与授权截止实板 | H11-INT 验收及 H10-B 合同批准后 |
 | H13-INT-02 | 固定短题 ASK / 受控 TTS（分项启用） | 对应 B 能力、持久收据、来源/计费审核通过 |
 | H13-INT-03 | ASR 与家长确认，语音交互完整联调 | 对应许可与语音出站批准、上传安全测试 |
@@ -193,3 +193,19 @@ gcc -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=address,undefined
 ```
 
 网页端 Linux 环境三次均退出0，各11组 PASS（不是33个独立场景）。覆盖默认关闭、早松手、录音边界、ASR确认、ASK读回、TTS播放门、硬截止/时钟倒退、未知结果/退避、撤销/超时、访页/能力代次与查询窗口、非法输入。未运行 ESP-IDF 构建、Windows 回归、旧组件全量回归或真实板验收；未证明实际 UI/音频能在8秒内隐藏/停止。H13-PRE-03 仍待开发，B 仍 BLOCKED。
+
+## 12. H13-PRE-03 音频数据与所有权（2026-12-02）
+
+- **PRE-03A** 复用 H07 的 `board_audio_wav_header` 和 `audio_wav_parse`。录音导出校验样本数和真实有效 PCM 长度，接受 8000～160000 样本，标准 WAV 最大 320044 B。网络侧 WAV 试验收紧为 44 B 规范布局，检查完整 RIFF、fmt、data 及接收长度。预开发播放上限由测试调用方显式给出，受 H07 解析器上限约束。H07 原有 15 秒行为及扩展 chunk 兼容保留，H10-B 的 TTS 上限仍待审批。
+- **PRE-03B** 分四段读出固定表单元数据、WAV 头、PCM、结束边界。字段只接受规范十进制，两个 ID 从 1 开始，revision 可为 0，最大值均为 9007199254740991。boundary 限 1～70 个 ASCII 字母、数字、下划线或连字符。初始化用 256 B 暂存扫描整个 WAV，拒绝与分隔符冲突的内容，扫描后清零暂存。计算精确 Content-Length，不分配整包缓冲。320044 B 的 WAV 上界已低于 384 KiB 候选防护值。400 KiB 检查仅用于 PRE。幂等键由将来的请求头适配负责，编码器不接收该键。
+- **PRE-03C** 录音与播放共用一个 RAM 槽。开始、冻结有界副本、生产者释放 owner 和资源门后发布，之后才允许消费者借用。借用通过与配对生命周期相容的单调票据分段复制，调用方串行访问槽。取消即拒绝新读取，已借出的槽等消费者停止并擦除暂存后确认，再全量擦除有效区并释放。生产者负责擦除原始缓冲，消费者负责擦除读取暂存和包含表单字段的游标。过期票据、分配失败和重复释放均有宿主负例。TTS 只有完整 WAV 校验通过才可冻结 PCM；未来实板仍需验证播放器自身的借用和停播行为。
+
+本次使用 Windows MinGW GCC 4.9.2 和 Python 3.13.5。旧状态机测试的计数输出改用 MinGW 兼容的格式，状态机源码保留原样。三条命令均退出 0。
+
+```powershell
+python -B hardware/tests/voice_session/test_voice_session.py
+python -B hardware/tests/voice_session/test_voice_audio.py
+python -B hardware/tests/audio/test_audio.py
+```
+
+PRE-02 复验 11 组通过。PRE-03 有 9 组 C 场景和 1 组 Python 独立解析验证，H07 有 5 组通过。PRE-03 的 `--sanitize` 在本机 GCC 链接时缺少 ASan/UBSan 运行库，退出 1，未执行 sanitizer 测试。所有输入为合成数据。未注册 ESP-IDF 组件、网络端点或固件模式，实际音频与网络 owner、实板和 8 秒隐私截止仍待联调。

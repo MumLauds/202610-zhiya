@@ -150,5 +150,5 @@ static void invalid_inputs(void) {
 int main(void) {
     void (*tests[])(void)={disabled,early_release,record_limits,asr_confirm,answer,tts,deadline,unknown,revoke_and_timeout,scope_and_query_window,invalid_inputs};
     for(size_t i=0;i<sizeof(tests)/sizeof(tests[0]);++i) tests[i]();
-    printf("H13-PRE: %zu scenario groups PASS\n",sizeof(tests)/sizeof(tests[0])); return 0;
+    printf("H13-PRE: %u scenario groups PASS\n",(unsigned)(sizeof(tests)/sizeof(tests[0]))); return 0;
 }
