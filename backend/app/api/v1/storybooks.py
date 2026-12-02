@@ -4,7 +4,7 @@ import json
 import sqlite3
 import time
 from functools import cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -111,6 +111,7 @@ class VersionApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
     versionNumber: int = Field(ge=1, le=MAX_ID, strict=True)
     reviewedAllBranches: bool = Field(strict=True)
+    reviewedPageNumbers: list[Annotated[int, Field(strict=True, ge=1, le=6)]] | None = Field(default=None, max_length=6)
     illustrationReviewToken: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 
@@ -534,6 +535,12 @@ def approve_story_version(payload: VersionApproval, request: Request,
                     return error(request, 409, "ILLUSTRATIONS_INCOMPLETE", "还有 AI 插画未完成，请补齐后再审核")
             if workshop and workshop["review_token"] != payload.illustrationReviewToken:
                 return error(request, 409, "SESSION_CONFLICT", "插画已更新，请重新打开草稿核对")
+            page_receipts = json.loads(workshop["page_results_json"] or "[]") if workshop else []
+            if payload.reviewedPageNumbers is not None or any("metadataChecks" in page for page in page_receipts):
+                expected = [p[0] for p in db.execute("SELECT page_no FROM story_pages WHERE version_id=? ORDER BY page_no",
+                                                      (version_id,))]
+                if sorted(payload.reviewedPageNumbers or []) != expected:
+                    return error(request, 422, "VALIDATION_ERROR", "请逐页确认本版绘本的全部正文和配图")
             reason = _verify_version_for_approval(db, row, owner)
             if reason is not None:
                 return error(request, 422, "VALIDATION_ERROR", reason)

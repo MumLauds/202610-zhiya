@@ -143,11 +143,11 @@ def test_job_resumes_at_saved_text_and_replays_one_draft(manual_worker, cont_env
         assert db.execute("SELECT payload_json, draft_json FROM workshop_generation_jobs WHERE id=?", (job,)).fetchone() == (None, None)
 
 
-def submit(first, key, *, illustrations=False):
+def submit(first, key, *, illustrations=False, expected_status=202):
     response = first.post("/api/v1/story-generation-jobs", headers={"X-CSRF-Token": first.cookies["zhiya_csrf"]},
                           json={"creationMode": "FREE", "ageBand": "AGE_4_5", "creativeBrief": "风筝在海边飞",
                                 "branching": False, "generateIllustrations": illustrations, "clientRequestId": key})
-    assert response.status_code == 202, response.text
+    assert response.status_code == expected_status, response.text
     return response.json()["data"]["jobId"]
 
 
@@ -567,8 +567,11 @@ def test_six_page_draft_keeps_successes_and_only_retries_known_rejection(manual_
     assert updated["pages"][2]["imageSource"] == "AI_GENERATED"
     assert first.post(endpoint, headers=headers).status_code == 409
     assert first.post(approval, headers=headers, json=review).status_code == 409
-    accepted = first.post(approval, headers=headers, json={**review, "illustrationReviewToken":
-                                                           updated["illustrationReviewToken"]})
+    review["illustrationReviewToken"] = updated["illustrationReviewToken"]
+    if len(failures) == 1:
+        for incomplete in (None, [1, 2, 3], [1, 1, 2, 3, 4, 5]):
+            assert first.post(approval, headers=headers, json={**review, "reviewedPageNumbers": incomplete}).status_code == 422
+    accepted = first.post(approval, headers=headers, json={**review, "reviewedPageNumbers": [1, 2, 3, 4, 5, 6]})
     if len(failures) == 1:
         assert accepted.status_code == 200 and first.post(endpoint, headers=headers).status_code == 404
     else:
@@ -713,3 +716,138 @@ def test_structure_counts_and_single_repair(manual_worker, cont_env, monkeypatch
     else:
         assert receipt["status"] == "FAILED" and receipt["error"]["code"] == "STORY_STRUCTURE_INVALID"
         assert book_count == 1 and "result" not in receipt
+
+
+@pytest.mark.parametrize("outcome", ["success", "invalid", "crash"])
+def test_single_page_repair_survives_restart_and_manual_redraw(manual_worker, cont_env, monkeypatch, outcome):
+    from app.api.v1 import story_generations as stories
+    from app.schemas.agent import ModelGenerateResult
+    from app.services import story_media, workshop_jobs as jobs
+
+    parent, _, path, _ = cont_env
+    pages = ["小兔看见了露珠。", "小兔走到桥边。", "小兔摘了一片落叶。", "小兔推开了门。"]
+    scenes = ["草地上小兔弯腰", "", "路边小兔伸爪", "门前小兔举灯"]
+    fixed = "河边小兔蹲在木桥左侧，旁边放着蓝篮子"
+    book = {"title": "散步", "pages": pages, "imageScenes": scenes,
+            "imageCharacters": {"小兔": "白兔穿绿背心"}, "imageCast": [["小兔"]] * 4}
+    text_calls, image_calls = [], []
+    valid_repair = outcome == "success"
+
+    async def text(request):
+        text_calls.append(request.user_input)
+        if len(text_calls) == 1:
+            data = book
+        else:
+            context = json.loads(request.context_text)
+            assert context["page"] == pages[1] and pages[-1] not in request.context_text
+            assert context["profiles"] == book["imageCharacters"]
+            data = {"imageScene": fixed, "imageCast": ["小兔"] if valid_repair else ["陌生角色"]}
+        return ModelGenerateResult(success=True, text=json.dumps(data))
+
+    async def draw(settings, descriptions, *, page_casts, **kwargs):
+        assert page_casts == [book["imageCharacters"]] and len(descriptions) == 1
+        image_calls.extend(descriptions)
+        buf = BytesIO()
+        Image.new("RGB", (8, 8), (len(image_calls) * 30, 25, 190)).save(buf, format="PNG")
+        return story_media.pin_generated_illustrations([buf.getvalue()])
+
+    monkeypatch.setattr(stories, "image_generation_settings", lambda: object())
+    monkeypatch.setattr(parent.app.state.model_adapter, "generate", text)
+    monkeypatch.setattr(stories, "generate_story_illustrations", draw)
+    job = submit(parent, "only-page-two", illustrations=True)
+    base = f"/api/v1/story-generation-jobs/{job}"
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    assert asyncio.run(jobs.run_one(app)) and asyncio.run(jobs.run_one(app))
+    if outcome == "crash":
+        claimed = jobs.claim()
+        prepared = jobs.prepare(app, *claimed)
+        assert prepared[0].state.page_repair
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE workshop_generation_jobs SET lease_until=0 WHERE id=?", (job,))
+    while asyncio.run(jobs.run_one(app)):
+        pass
+    receipt = parent.get(base).json()["data"]
+    assert submit(parent, "only-page-two", illustrations=True, expected_status=200) == job
+    assert [p["text"] for p in receipt["result"]["pages"]] == pages
+    with closing(sqlite3.connect(path)) as db:
+        row = db.execute("SELECT page_results_json,retry_specs_json FROM workshop_generation_jobs WHERE id=?", (job,)).fetchone()
+    trace = json.loads(row[0])[1]
+    assert all(body not in json.dumps(trace, ensure_ascii=False) for body in pages)
+    assert trace["initialMetadataIssue"] == "SCENE_EMPTY" and trace["repairAttempts"] == 1
+    assert receipt["usage"]["textAttempts"] == 2
+    if outcome == "success":
+        assert trace["repairReason"] is None and trace["providerDispatched"]
+        assert not row[1] and image_calls == [scenes[0], fixed, *scenes[2:]]
+    else:
+        reason = "METADATA_REPAIR_OUTCOME_UNKNOWN" if outcome == "crash" else "CAST_UNDEFINED_CHARACTER"
+        assert trace["repairReason"] == reason and trace["providerDispatched"] is False
+        assert receipt["pages"][1] == {"pageNumber": 2, "status": "FAILED", "reason": reason, "retryable": True}
+        assert receipt["result"]["pages"][1]["imageRef"] is None
+        assert image_calls == [scenes[0], *scenes[2:]] and len(text_calls) == (1 if outcome == "crash" else 2)
+        valid_repair = True
+        for _ in range(2):
+            assert parent.post(base + "/pages/2/retry", headers=headers).status_code == 202
+        while asyncio.run(jobs.run_one(app)):
+            pass
+        assert image_calls == [scenes[0], *scenes[2:], fixed]
+        updated = parent.get(base).json()["data"]["result"]
+        assert updated["illustration"]["status"] == "AI_GENERATED"
+        assert updated["storyVersionId"] == receipt["result"]["storyVersionId"]
+        for i, page in enumerate(updated["pages"]):
+            assert page["text"] == pages[i]
+            if i != 1:
+                assert page == receipt["result"]["pages"][i]
+        assert parent.post(base + "/pages/2/retry", headers=headers).status_code == 409
+
+
+def test_page_repair_uses_continuation_offset_and_keeps_the_frozen_prefix(manual_worker, cont_env, monkeypatch):
+    from app.api.v1 import story_generations as stories
+    from app.schemas.agent import ModelGenerateResult
+    from app.services import story_media, workshop_jobs as jobs
+
+    parent, _, db_path, profile = cont_env
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    source = parent.post("/api/v1/reading-sessions", headers=headers, json={
+        "childProfileId": profile, "storyVersionId": 301, "mode": "PARENT_CHILD",
+    }).json()["data"]["readingSessionId"]
+    assert parent.post(f"/api/v1/reading-sessions/{source}/events", headers=headers, json={
+        "eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0, "clientEventId": "read-1"}).status_code == 201
+    with closing(sqlite3.connect(db_path)) as db:
+        prefix = db.execute("SELECT body_text,image_ref FROM story_pages WHERE version_id=301 AND page_no=1").fetchone()
+    scenes = ["林边小兔伸爪", "河岸小兔拾叶", "屋外小兔举灯"]
+    bodies = ["小兔出门了。", "小兔看见落叶。", "小兔回到家里。"]
+    async def text(req):
+        context = json.loads(req.context_text)
+        if "newPageCount" in context:
+            assert context["newPageCount"] == 3 and context["previousPages"] == [prefix[0]]
+            data = {"title": "接着散步", "pages": bodies, "imageScenes": [prefix[0], *scenes[1:]],
+                    "imageCast": [["小兔"]] * 3, "imageCharacters": {"小兔": "白兔"}}
+        else:
+            assert context["page"] == bodies[0] and prefix[0] in context["adjacentPages"]
+            data = {"imageScene": scenes[0], "imageCast": ["小兔"]}
+        return ModelGenerateResult(success=True, text=json.dumps(data))
+
+    drawn = []
+    async def draw(settings, descriptions, **kwargs):
+        drawn.extend(descriptions)
+        buf = BytesIO()
+        Image.new("RGB", (8, 8), "blue").save(buf, format="PNG")
+        return story_media.pin_generated_illustrations([buf.getvalue()])
+
+    monkeypatch.setattr(stories, "image_generation_settings", lambda: object())
+    monkeypatch.setattr(parent.app.state.model_adapter, "generate", text)
+    monkeypatch.setattr(stories, "generate_story_illustrations", draw)
+    request = {"sourceReadingSessionId": source, "expectedRevision": 1, "topic": "互助", "scene": "森林",
+               "characters": ["小兔"], "branching": False, "illustrationMode": "AI", "clientRequestId": "repair-cont"}
+    submitted = parent.post("/api/v1/story-generation-jobs", headers=headers, json=request)
+    assert submitted.status_code == 202, submitted.text
+    job = submitted.json()["data"]["jobId"]
+    while asyncio.run(jobs.run_one(app)):
+        pass
+    receipt = parent.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
+    assert drawn == scenes and [p["pageNumber"] for p in receipt["pages"]] == [2, 3, 4]
+    assert receipt["usage"]["textAttempts"] == 2 and receipt["result"]["illustration"]["status"] == "AI_GENERATED"
+    version = receipt["result"]["storyVersionId"]
+    with closing(sqlite3.connect(db_path)) as db:
+        for v in (301, version):
+            assert db.execute("SELECT body_text,image_ref FROM story_pages WHERE version_id=? AND page_no=1", (v,)).fetchone() == prefix

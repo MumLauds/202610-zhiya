@@ -859,7 +859,7 @@ async function recoverApprovedWorkshopVersion(versionId) {
   }
 }
 
-async function approveWorkshopDraft() {
+async function approveWorkshopDraft(reviewedPageNumbers) {
   const draft = state.workshop.draft
   if (!draft || draft.status !== 'PENDING_REVIEW' || state.workshop.approvalBusy) return false
   const epoch = authEpoch
@@ -868,7 +868,7 @@ async function approveWorkshopDraft() {
   workshop.approvalBusy = true
   state.workshop.generationError = ''
   try {
-    const approved = await approveStoryVersion(draft.storyVersionId, draft.versionNumber, draft.illustrationReviewToken)
+    const approved = await approveStoryVersion(draft.storyVersionId, draft.versionNumber, draft.illustrationReviewToken, reviewedPageNumbers)
     if (!isCurrent()) return false
     installApprovedWorkshopVersion(approved)
     setToast('审核完成，绘本已进入你的私人书架')

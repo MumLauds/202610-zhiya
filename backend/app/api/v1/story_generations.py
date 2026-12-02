@@ -116,6 +116,8 @@ class GeneratedText(StoryCore):
     imageScenes: list[IllustrationScene] = Field(default_factory=list, max_length=6)
     imageCharacters: dict[ShortText, ShortText] = Field(default_factory=dict, max_length=16)
     imageCast: list[Annotated[list[ShortText], Field(max_length=8)]] = Field(default_factory=list, max_length=6)
+    _page_checks: dict = PrivateAttr(default_factory=dict)
+    _repair_specs: dict = PrivateAttr(default_factory=dict)
     _illustration_role_issue: str | None = PrivateAttr(default=None)
     _illustration_page_issues: dict[int, str] = PrivateAttr(default_factory=dict)
 
@@ -460,7 +462,7 @@ async def _generate_text_once(request, payload, source, carried_pages, total, de
             '只在续写前文出场的角色不必再次出镜。'
             '图案、玩具和只被提及的角色不写入 imageCast，画面道具不用角色原称呼，无角色的页面写空数组。'
             '动物保持动物外形。角色独处时写明独自，服饰和道具随剧情明确变化。'
-            '不要复述正文，不写标题、对白、旁白、标签或分镜。'
+            '不要复述正文，不写标题、对白、旁白、标签或分镜。每页用一条单行画面描述，不画拼贴或带文字的画面。'
         )
     adapter = getattr(request.app.state, "model_adapter", None)
     if adapter is None:
@@ -555,6 +557,17 @@ async def _generate_text_once(request, payload, source, carried_pages, total, de
         if reason:
             raise WorkshopTextError("STORY_STRUCTURE_INVALID")
         draft = GeneratedText(**core.model_dump())
+        if include_illustrations and getattr(request.state, "durable_workshop", False):
+            from app.services.workshop_metadata import validate_draft_metadata
+            for field, kind in (("imageScenes", "scenes"), ("imageCast", "cast"), ("imageCharacters", "profiles")):
+                value = model_data.get(field)
+                diagnostics[f"{kind}_shape"] = ("array" if isinstance(value, list) else "object" if isinstance(value, dict)
+                                                else "missing" if field not in model_data else "invalid")
+                diagnostics[f"{kind}_count"] = len(value) if isinstance(value, (list, dict)) else None
+            draft = validate_draft_metadata(raw_json, model_data, core, payload.characters or [], context["previousPages"])
+            diagnostics["illustration_metadata_valid"] = not draft._illustration_page_issues
+            diagnostics["illustration_issue"] = next(iter(draft._illustration_page_issues.values()), None)
+            return draft
         if include_illustrations:
             try:
                 draft, invalid_cast_pages = _parse_illustrated_draft(model_data)

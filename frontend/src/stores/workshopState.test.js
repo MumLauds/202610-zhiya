@@ -236,8 +236,9 @@ describe('workshop state and API sequencing', () => {
     })
     await actions.generateWorkshopDraft(form)
 
-    expect(await actions.approveWorkshopDraft()).toBe(true)
-    expect(storyWorkshop.approveStoryVersion).toHaveBeenCalledWith(31, 1, undefined)
+    const pages = draft.pages.map(page => page.pageNumber)
+    expect(await actions.approveWorkshopDraft(pages)).toBe(true)
+    expect(storyWorkshop.approveStoryVersion).toHaveBeenCalledWith(31, 1, undefined, pages)
     expect(state.workshop.generationStatus).toBe('approved')
     expect(state.workshop.approvedVersion.status).toBe('APPROVED_PRIVATE')
   })

@@ -71,13 +71,15 @@ const lastCreationMode = ref(initialMode)
 const customCharacter = ref('')
 const customCharacterOpen = ref(false)
 const localError = ref('')
-const reviewedAll = ref(false)
+const confirmedPages = ref([])
+const reviewedAll = computed(() => draft.value?.pages?.length > 0 && draft.value.pages.every(page => page.text?.trim() && confirmedPages.value.includes(page.pageNumber)))
 const pageIndex = ref(0)
 const freeSettingsFocused = ref(false)
 const previewOnly = ref(false)
 const approvalPanel = ref(null)
 const illustrationCapability = ref('CHECKING')
-const redrawBusy = ref(false)
+const redrawBusy = ref(null)
+const errorPage = ref(null)
 const redrawError = ref('')
 let redrawRequest
 onUnmounted(() => redrawRequest?.abort())
@@ -185,8 +187,8 @@ watch(() => props.activeProfile?.ageBand, (ageBand) => {
 })
 
 watch([() => props.workshop.draft?.storyVersionId, () => props.workshop.draft?.illustrationReviewToken], () => {
-  reviewedAll.value = false
-  pageIndex.value = 0
+  confirmedPages.value = []
+  if (!redrawBusy.value) pageIndex.value = 0
   previewOnly.value = false
 })
 
@@ -277,7 +279,7 @@ function resetDraft() {
     customCharacter.value = ''
     customCharacterOpen.value = false
   }
-  reviewedAll.value = false
+  confirmedPages.value = []
   localError.value = ''
 }
 
@@ -304,7 +306,8 @@ async function redrawPage(pageNumber) {
   if (redrawBusy.value || !current?.jobId) return
   const controller = new AbortController()
   redrawRequest = controller
-  redrawBusy.value = true
+  redrawBusy.value = pageNumber
+  errorPage.value = pageNumber
   redrawError.value = ''
   const deadline = Date.now() + 125000
   try {
@@ -313,7 +316,8 @@ async function redrawPage(pageNumber) {
       const job = await getGenerationJob(current.jobId, controller.signal)
       if (job.phase !== 'IMAGE' && job.result && draft.value === current) {
         props.restoreDraftAction(job.result)
-        reviewedAll.value = false
+        await nextTick()
+        confirmedPages.value = []
         return
       }
       await new Promise(resolve => setTimeout(resolve, 2000))
@@ -322,7 +326,7 @@ async function redrawPage(pageNumber) {
   } catch (error) {
     if (!controller.signal.aborted && draft.value === current) redrawError.value = describeApiError(error)
   } finally {
-    redrawBusy.value = false
+    redrawBusy.value = null
   }
 }
 
@@ -673,16 +677,18 @@ function branchTarget(branch) {
                 <figure>
                   <img v-if="pageImage(page)" loading="lazy" :src="pageImage(page)" :alt="`第 ${page.pageNumber} 页${page.imageSource === 'AI_GENERATED' ? ' AI 插画' : '配图'}`">
                   <div v-else class="missing-illustration">
-                    <p v-if="illustrationPages.get(page.pageNumber)?.reason">这一页的插画暂时没有生成成功</p>
+                    <p v-if="redrawBusy === page.pageNumber" role="status">正在重新生成本页插画</p>
+                    <p v-else-if="['PENDING', 'GENERATING'].includes(illustrationPages.get(page.pageNumber)?.status)" role="status">{{ illustrationPageLabel[illustrationPages.get(page.pageNumber).status] }}</p>
+                    <p v-else-if="illustrationPages.get(page.pageNumber)?.reason">这一页的插画暂时没有生成成功</p>
                     <p v-else>这一页没有配图</p>
                     <small v-if="illustrationPages.get(page.pageNumber)?.reason">第 {{ page.pageNumber }} 页 ·
                       {{ illustrationFailureLabel[illustrationPages.get(page.pageNumber).reason] || illustrationPages.get(page.pageNumber).reason }}
                     </small>
                     <button v-if="draft.jobId && illustrationPages.get(page.pageNumber)?.retryable"
                       class="secondary" type="button" :disabled="redrawBusy" @click="redrawPage(page.pageNumber)">
-                      {{ redrawBusy ? '正在重新生成…' : '重新生成这一页' }}
+                      {{ redrawBusy === page.pageNumber ? '正在重新生成…' : '重新生成这一页' }}
                     </button>
-                    <small v-if="redrawError" role="alert">{{ redrawError }}</small>
+                    <small v-if="redrawError && errorPage === page.pageNumber" role="alert">{{ redrawError }}</small>
                   </div>
                   <span v-if="(draft.continuation || isContinuation) && page.pageNumber < resumePageNumber" class="page-origin">保留前文</span>
                   <span v-else-if="draft.continuation || isContinuation" class="page-origin new">续写内容</span>
@@ -717,8 +723,8 @@ function branchTarget(branch) {
                   <p>请核对全部 {{ draft.pages.length }} 页正文、配图和剧情分支。审核通过前，儿童模式无法读取这本故事。</p>
                 </div>
                 <label class="approval-check">
-                  <input v-model="reviewedAll" type="checkbox" :disabled="props.workshop.approvalBusy || incompleteArt">
-                  <span>我已逐页查看正文、配图和全部剧情分支</span>
+                  <input v-model="confirmedPages" :value="currentPage?.pageNumber" type="checkbox" :disabled="props.workshop.approvalBusy || incompleteArt">
+                  <span>我已核对第 {{ currentPage?.pageNumber }} 页的正文、配图和剧情分支（{{ confirmedPages.length }}/{{ draft.pages.length }}）</span>
                 </label>
                 <p v-if="incompleteArt">AI 插画全部生成后，才可以完成审核。</p>
                 <p v-if="props.workshop.generationError" class="workshop-error" role="alert">{{ props.workshop.generationError }}</p>
@@ -726,7 +732,7 @@ function branchTarget(branch) {
                   class="primary"
                   type="button"
                   :disabled="!reviewedAll || !allChecksPassed || props.workshop.approvalBusy || incompleteArt || redrawBusy"
-                  @click="props.approveAction()"
+                  @click="props.approveAction([...confirmedPages])"
                 >
                   {{ props.workshop.approvalBusy ? '正在审核并保存…' : '审核通过并加入私人书架' }}
                 </button>

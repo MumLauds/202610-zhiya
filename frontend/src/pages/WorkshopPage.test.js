@@ -254,6 +254,34 @@ describe('original story workshop', () => {
     expect(wrapper.get('.approval-panel button').element.disabled).toBe(true)
   })
 
+  it.each([false, true])('redraws only the failed page and keeps its preview selected (embedded=%s)', async embedded => {
+    const initial = { ...draft, jobId: 15, illustration: { mode: 'AI', status: 'INCOMPLETE', missingPageNumbers: [2] },
+      illustrationPages: [{ pageNumber: 2, status: 'FAILED', reason: 'SCENE_EMPTY', retryable: true }],
+      pages: draft.pages.map(p => p.pageNumber === 2 ? { ...p, imageRef: null } : p) }
+    const updated = { ...draft, jobId: 15, illustrationReviewToken: 'b'.repeat(32),
+      illustration: { mode: 'AI', status: 'AI_GENERATED' } }
+    let release
+    const retry = vi.spyOn(workshopApi, 'retryGenerationPage').mockImplementation(() => new Promise(r => { release = r }))
+    vi.spyOn(workshopApi, 'getGenerationJob').mockResolvedValue({ phase: 'DONE', result: updated })
+    const wrapper = render({ draft: initial, generationStatus: 'review' }, { embedded,
+      restoreDraftAction: value => wrapper.setProps({ workshop: workshop({ draft: value, generationStatus: 'review' }) }) })
+    await wrapper.findAll('.studio-thumbnails button')[1].trigger('click')
+    const target = wrapper.findAll('.review-page')[1]
+    expect(target.text()).toContain('本页缺少画面描述')
+    const button = target.get('button')
+    await button.trigger('click')
+    await button.trigger('click')
+    expect(retry).toHaveBeenCalledExactlyOnceWith(15, 2, expect.any(AbortSignal))
+    expect(target.text()).toContain('正在重新生成')
+    release()
+    await flushPromises()
+    expect(wrapper.get('.studio-page-controls').text()).toContain('第 2 页')
+    expect(target.get('img').attributes('src')).toContain('asset-31-page-2')
+    expect(wrapper.findAll('.review-page')[0].get('img').attributes('src')).toContain('asset-31-page-1')
+    expect(wrapper.get('.approval-panel button').element.disabled).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows the draft cover thumbnail and falls back to the first page image for legacy drafts', async () => {
     const wrapper = render({ draft: { ...draft, coverRef: 'asset-31-cover' }, generationStatus: 'review' })
 
@@ -279,7 +307,11 @@ describe('original story workshop', () => {
     expect(wrapper.get('.branch-review').text()).toContain('找来一根长树枝')
     expect(wrapper.get('.approval-panel .primary').attributes('disabled')).toBeDefined()
 
-    await wrapper.get('.approval-check input').setValue(true)
+    for (const button of wrapper.findAll('.studio-thumbnails button')) {
+      expect(wrapper.get('.approval-panel .primary').element.disabled).toBe(true)
+      await button.trigger('click')
+      await wrapper.get('.approval-check input').setValue(true)
+    }
     expect(wrapper.get('.approval-panel .primary').attributes('disabled')).toBeUndefined()
     await wrapper.get('.approval-panel .primary').trigger('click')
     expect(approveAction).toHaveBeenCalledTimes(1)

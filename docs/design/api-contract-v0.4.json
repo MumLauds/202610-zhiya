@@ -2207,6 +2207,7 @@
       "queryExample": null,
       "requestExample": {
         "versionNumber": 1,
+        "reviewedPageNumbers": [1, 2, 3, 4],
         "reviewedAllBranches": true
       },
       "successStatus": 200,

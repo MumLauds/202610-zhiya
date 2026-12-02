@@ -169,7 +169,10 @@ describe('mobile live mode', () => {
     expect(fetch.mock.calls.some(([path]) => path === '/api/v1/story-generations/700')).toBe(true)
     await wrapper.get('.studio-thumbnails button:nth-child(2)').trigger('click')
     expect(wrapper.get('.studio-review-copy').text()).toContain('最后一幕。')
-    await wrapper.get('.approval-check input').setValue(true)
+    for (const thumb of wrapper.findAll('.studio-thumbnails button')) {
+      await thumb.trigger('click')
+      await wrapper.get('.approval-check input').setValue(true)
+    }
     await wrapper.get('.approval-panel .primary').trigger('click')
     await flushPromises()
     expect(wrapper.get('.approved-panel h2').text()).toBe('故事已经可以阅读了')
@@ -214,7 +217,10 @@ describe('mobile live mode', () => {
     await flushPromises()
     await wrapper.get('.creation-status').trigger('click')
     await flushPromises()
-    await wrapper.get('.approval-check input').setValue(true)
+    for (const thumb of wrapper.findAll('.studio-thumbnails button')) {
+      await thumb.trigger('click')
+      await wrapper.get('.approval-check input').setValue(true)
+    }
     await wrapper.get('.approval-panel .primary').trigger('click')
     await flushPromises()
     await wrapper.get('.approved-actions .primary').trigger('click')

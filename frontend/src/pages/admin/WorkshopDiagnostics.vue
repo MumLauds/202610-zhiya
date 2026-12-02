@@ -17,7 +17,10 @@ const textFields = [
   ['duplicate_choices', '选项重复'], ['structure_issue', '具体结构问题'],
   ['total_page_count', '总页数'], ['carried_page_count', '已读前文页数'], ['decision_page', '剧情决策页'],
   ['content_safety_passed', '内容安全校验'], ['reason', '文字失败原因'], ['terminal_reason', '任务最终失败原因'],
-  ['illustration_issue', '插画元数据问题'],
+  ['illustration_metadata_valid', '插画元数据校验'], ['illustration_issue', '插画元数据问题'],
+  ['scenes_shape', '场景字段类型'], ['scenes_count', '场景条数'],
+  ['cast_shape', '名单字段类型'], ['cast_count', '逐页名单数'],
+  ['profiles_shape', '档案字段类型'], ['profiles_count', '角色档案数'],
 ]
 const imageFields = [
   ['model', '图片模型'], ['providerRequestId', '供应商请求 ID'], ['httpStatus', 'HTTP 状态'],
@@ -63,6 +66,7 @@ function format(value) {
           <dt>绘本 / 版本</dt><dd>{{ job.storybookId ?? '—' }} / {{ job.storyVersionId ?? '—' }}</dd>
           <dt>总页 / AI 成功 / 模板降级</dt><dd>{{ job.totalPages }} / {{ job.aiPages }} / {{ format(job.fallbackPages) }}</dd>
           <dt>插画模式 / 结果</dt><dd>{{ format(job.illustrationMode) }} / {{ format(job.illustrationStatus) }}</dd>
+          <dt>单页元数据修复次数</dt><dd>{{ job.metadataRepairAttempts ?? '—' }}</dd>
           <dt>文字 / 图片尝试</dt><dd>{{ job.textAttempts }} / {{ job.imageAttempts }}</dd>
           <dt>失败页 / 结果未确认的调用</dt><dd>{{ format(job.failedPages) }} / {{ job.unconfirmedCalls }}</dd>
           <dt>已确认供应商图片用量</dt><dd>{{ format(job.confirmedProviderImages) }}</dd>
@@ -88,6 +92,17 @@ function format(value) {
         <p v-if="!job.pages.length">暂未接入</p>
         <details v-for="item in job.pages" :key="item.pageNumber">
           <summary>第 {{ item.pageNumber }} 页 · {{ item.status }}<template v-if="item.reason"> · {{ item.reason }}</template></summary>
+          <dl v-if="item.metadataChecks" class="management-facts">
+            <dt>场景描述</dt><dd>{{ item.metadataChecks.scene ?? '通过' }}</dd>
+            <dt>角色名单</dt><dd>{{ item.metadataChecks.cast ?? '通过' }}</dd>
+            <dt>角色档案映射</dt><dd>{{ item.metadataChecks.profile ?? '通过' }}</dd>
+            <dt>元数据修复前原因</dt><dd>{{ item.initialMetadataIssue ?? '—' }}</dd>
+            <template v-if="item.automaticRepair"><dt>自动修复结果</dt><dd>{{ item.automaticRepair.reason ?? '通过' }}</dd></template>
+            <dt>修复次数 / 结果</dt><dd>{{ item.repairAttempts ?? 0 }} / {{ item.repairInFlight ? '进行中' : item.repairReason ?? (item.repairAttempts ? '通过' : '—') }}</dd>
+            <dt>修复模型 / 请求 ID</dt><dd>{{ item.repairDiagnostic?.model_name ?? '—' }} / {{ item.repairDiagnostic?.provider_request_id ?? '—' }}</dd>
+            <dt>修复耗时（毫秒）</dt><dd>{{ item.repairDiagnostic?.duration_ms ?? '—' }}</dd>
+            <dt>已提交图片请求</dt><dd>{{ item.providerDispatched ? '是' : '否' }}</dd>
+          </dl>
           <h4 v-if="item.retry">首次请求 · {{ item.initialReason }}</h4>
           <dl class="management-facts">
             <template v-for="[key, label] in imageFields" :key="key">

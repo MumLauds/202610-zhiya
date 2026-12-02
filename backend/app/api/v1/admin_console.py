@@ -110,6 +110,7 @@ def workshop_diagnostics(
                           "illustrationStatus": row["illustration_status"], "illustrationMode": row["illustration_mode"],
                           "fallbackPages": sum(item["status"] == "FALLBACK" for item in pages) if pages else None,
                           "failedPages": sum(item["status"] in ("FAILED", "UNKNOWN", "FALLBACK") for item in pages) if pages else None,
+                          "metadataRepairAttempts": sum(item.get("repairAttempts", 0) for item in pages),
                           "textAttempts": row["text_attempts"], "imageAttempts": row["image_attempts"],
                           "unconfirmedCalls": row["unconfirmed_calls"], "actualCost": None,
                           "confirmedProviderImages": sum(count for count in usage if count is not None)

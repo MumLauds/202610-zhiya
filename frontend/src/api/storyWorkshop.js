@@ -49,6 +49,27 @@ export const illustrationFailureLabel = {
   IMAGE_DOWNLOAD_FAILED: '插画下载失败',
   IMAGE_DECODE_FAILED: '插画文件无法读取',
   IMAGE_STORAGE_FAILED: '插画保存失败',
+  SCENE_EMPTY: '本页缺少画面描述',
+  SCENE_TOO_LONG: '本页画面描述过长',
+  SCENE_INVALID_FORMAT: '本页画面描述格式不符合要求',
+  SCENE_COPIES_TEXT: '画面描述重复了故事正文',
+  SCENE_COUNT_MISMATCH: '画面描述与新增页数不匹配',
+  CAST_COUNT_MISMATCH: '角色名单与新增页数不匹配',
+  CAST_INVALID_FORMAT: '本页角色名单格式不符合要求',
+  CAST_UNDEFINED_CHARACTER: '本页名单中有未登记的角色',
+  CAST_DUPLICATE_CHARACTER: '本页角色名单有重复',
+  CHARACTER_PROFILE_MISSING: '缺少角色外观档案',
+  CHARACTER_PROFILE_DUPLICATE: '同一角色有重复档案',
+  SPECIES_MISMATCH: '角色物种与原设定不一致',
+  MISSING_STORY_ROLE: '所选角色缺少正文依据',
+  PAGE_CAST_MISMATCH: '出镜角色与本页剧情不一致',
+  SCENE_CAST_MISMATCH: '画面描述与出镜名单不一致',
+  ILLUSTRATION_METADATA_SCHEMA_INVALID: '插画描述或角色名单格式不完整',
+  METADATA_REPAIR_OUTCOME_UNKNOWN: '本页描述修复结果未确认',
+  TEXT_MODEL_TIMEOUT: '本页描述修复超时',
+  TEXT_MODEL_NOT_CONFIGURED: '描述修复服务尚未配置',
+  TEXT_MODEL_PROVIDER_ERROR: '描述修复服务暂不可用',
+  CONTENT_SAFETY_REJECTED: '修复结果未通过内容检查',
   ILLUSTRATION_METADATA_INVALID: '插画描述无效',
   ILLUSTRATION_SCENE_MISSING: '缺少插画场景',
   ILLUSTRATION_CAST_MISMATCH: '插画角色与故事不一致',
@@ -99,12 +120,13 @@ export async function generateStory(payload, observe) {
   return result.data
 }
 
-export async function approveStoryVersion(versionId, versionNumber, illustrationReviewToken) {
+export async function approveStoryVersion(versionId, versionNumber, illustrationReviewToken, reviewedPageNumbers) {
   const result = await apiRequest(`/story-versions/${versionId}/approvals`, {
     method: 'POST',
     body: {
       versionNumber,
       reviewedAllBranches: true,
+      ...(reviewedPageNumbers ? { reviewedPageNumbers } : {}),
       ...(illustrationReviewToken ? { illustrationReviewToken } : {}),
     },
   })
