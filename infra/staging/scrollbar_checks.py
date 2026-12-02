@@ -34,7 +34,7 @@ def assert_scrollbar_hidden(element):
     }""")
 
 
-def check_native_scrolling(browser, origin):
+def check_native_scrolling(browser, origin, storage_state):
     desktop = browser.new_page(ignore_https_errors=True, viewport={"width": 1440, "height": 900})
     load_scroll_fixture(desktop, origin + "/#auth")
     inner = desktop.locator("#scroll-check-inner")
@@ -97,8 +97,9 @@ def check_native_scrolling(browser, origin):
     desktop.close()
 
     phone = browser.new_page(ignore_https_errors=True, viewport={"width": 390, "height": 844},
-                             is_mobile=True, has_touch=True)
-    load_scroll_fixture(phone, origin + "/mobile.html")
+                             is_mobile=True, has_touch=True, storage_state=storage_state)
+    load_scroll_fixture(phone, origin + "/mobile.html#library")
+    expect(phone.locator(".library-shell")).to_be_attached()
     for selector in ("html", "body", "#scroll-check-inner", "#scroll-check-books"):
         assert_scrollbar_hidden(phone.locator(selector))
     touch = phone.context.new_cdp_session(phone)
