@@ -112,7 +112,6 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
             <span>{{ summary.sessions ? Math.round((summary.statusCounts[value] || 0) * 1000 / summary.sessions) / 10 : 0 }}%</span>
           </li>
         </ul>
-        <p v-if="summary.topics?.length">主题分布（会话次数） · {{ summary.topics.map(t => t.topic + ' ' + t.sessions + ' 次').join('、') }}</p>
       </section>
       <section class="account-card growth-favorites">
         <div class="account-card-head"><h2><AccountIcon name="book" />常读绘本</h2></div>

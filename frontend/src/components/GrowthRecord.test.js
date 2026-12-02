@@ -53,13 +53,13 @@ it('identifies each historical edition in the expanded book', async () => {
   }
 })
 
-it('shows profile topic counts and measured goal days, including zero days meeting the goal', async () => {
+it('omits the topic breakdown and keeps measured goal days, including zero days meeting the goal', async () => {
   await mountHistory([], [], { ...summary, topics: [{ topic: '自然', sessions: 7 }, { topic: '互助', sessions: 3 }],
     measuredGoalDays: 4, goalDaysMet: 0 })
   const overview = wrapper.get('.growth-overview').text()
-  expect(overview).toContain('主题分布（会话次数）')
-  expect(overview).toContain('自然 7 次')
-  expect(overview).toContain('互助 3 次')
+  expect(overview).not.toContain('主题分布')
+  expect(overview).not.toContain('自然 7 次')
+  expect(overview).not.toContain('互助 3 次')
   expect(overview).toContain('每日目标达标0 / 4 个完整记录日')
 })
 

@@ -429,7 +429,7 @@ async function confirmDelete() {
           <button v-for="[key, label, icon] in accountSections" :key="key" class="account-nav-button" type="button"
                   :class="{ active: section === key }" :aria-current="section === key ? 'page' : undefined"
                   @click="emit('navigate', 'account/' + key)">
-            <AccountIcon class="account-nav-icon" :name="icon" />{{ label }}
+            <AccountIcon class="account-nav-icon" :name="icon" /><span>{{ label }}</span>
           </button>
         </nav>
         <div v-if="!['growth', 'children'].includes(section)" class="account-side-note">
