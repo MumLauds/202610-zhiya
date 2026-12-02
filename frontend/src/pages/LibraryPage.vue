@@ -22,6 +22,7 @@ const props = defineProps({
 
 const emit = defineEmits(['select', 'detail', 'start', 'filter', 'login', 'more', 'recommend', 'workshop'])
 const category = ref(props.filters.ageBand ? 'age' : props.filters.topic ? 'topic' : '')
+const filtersExpanded = ref(Boolean(category.value))
 
 const ageOptions = [
   ['AGE_3_4', '3–4 岁'],
@@ -74,20 +75,24 @@ function chooseFilter(value) {
             <small v-if="recommendationsLoading">正在更新推荐条件…</small>
           </div>
           <p v-if="recommendationsError" class="form-error" role="alert">{{ recommendationsError }}</p>
-          <div class="library-category-rows">
+          <button class="secondary library-filter-toggle" type="button" :aria-expanded="filtersExpanded"
+            aria-controls="library-filter-options" @click="filtersExpanded = !filtersExpanded">
+            {{ filtersExpanded ? '收起筛选' : '展开筛选' }}
+          </button>
+          <p v-if="activeFilters" class="library-active-filters" aria-live="polite">当前筛选：{{ activeFilters }}</p>
+          <div id="library-filter-options" class="library-filter-options" :class="{ 'is-open': filtersExpanded }">
             <div class="library-category-row">
               <button class="library-category-chip" :class="{ active: !activeFilters && !category }" type="button" :aria-pressed="!activeFilters" @click="resetFilters">全部</button>
               <button class="library-category-chip" :class="{ active: category === 'age' }" type="button" :aria-expanded="category === 'age'" @click="toggleCategory('age')">年龄</button>
               <button class="library-category-chip" :class="{ active: category === 'topic' }" type="button" :aria-expanded="category === 'topic'" @click="toggleCategory('topic')">主题</button>
               <button class="library-category-chip" type="button" disabled>阅读时长</button>
             </div>
-          </div>
-          <p v-if="activeFilters">当前筛选：{{ activeFilters }}</p>
-          <div v-if="options.length" class="library-filter-expand">
+            <div v-if="options.length" class="library-filter-expand">
             <strong>{{ category === 'age' ? '年龄' : '主题' }}：选择具体条件</strong>
             <div class="library-option-list">
               <button class="library-option-chip" :class="{ active: !activeFilters }" type="button" :aria-pressed="!activeFilters" @click="chooseFilter('')">全部</button>
               <button v-for="[value, label] in options" :key="value" class="library-option-chip" :class="{ active: currentOption === value }" type="button" :aria-pressed="currentOption === value" @click="chooseFilter(value)">{{ label }}</button>
+            </div>
             </div>
           </div>
           <section class="library-workshop-entry" aria-labelledby="library-workshop-title">
