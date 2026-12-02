@@ -26,6 +26,24 @@ it('keeps history closed and preserves the newest summary while browsing older p
   wrapper.unmount()
 })
 
+it('shows submission and completion times for each task as they become available', async () => {
+  const submitted = Date.parse('2026-12-02T04:15:00Z')
+  const completed = Date.parse('2026-12-02T04:28:00Z')
+  listGenerationJobs.mockResolvedValueOnce({ items: [
+    { jobId: 2, status: 'RUNNING', phase: 'TEXT', startedAt: completed, completedAt: null },
+    { jobId: 1, status: 'SUCCEEDED', phase: 'DONE', startedAt: submitted, completedAt: completed },
+  ], total: 2, hasMore: false })
+  const wrapper = mount(WorkshopGenerationJobs, { props: { accountId: 3 } })
+  await flushPromises()
+  await wrapper.get('.history-toggle').trigger('click')
+  const [running, finished] = wrapper.findAll('.job-row')
+  expect(running.text()).toContain('提交于 2026-12-02 12:28')
+  expect(running.text()).not.toContain('结束于')
+  expect(finished.text()).toContain('提交于 2026-12-02 12:15')
+  expect(finished.text()).toContain('结束于 2026-12-02 12:28')
+  wrapper.unmount()
+})
+
 it('shows the failure reason and clears the previous family summary when the account changes', async () => {
   const failed = { jobId: 19, status: 'FAILED', phase: 'DONE', errorCode: 'TEXT_MODEL_TIMEOUT', errorMessage: '文字生成超时' }
   listGenerationJobs.mockResolvedValueOnce({ items: [failed], total: 1, hasMore: false })

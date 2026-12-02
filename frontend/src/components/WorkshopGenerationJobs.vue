@@ -109,6 +109,7 @@ async function retryPage(jobId, pageNumber) {
           <small v-if="job.errorCode">{{ job.errorMessage || job.errorCode }}</small>
         </summary>
         <p v-if="job.startedAt">提交于 {{ historyTime(new Date(job.startedAt).toISOString()) }}</p>
+        <p v-if="job.completedAt">结束于 {{ historyTime(new Date(job.completedAt).toISOString()) }}</p>
         <p v-if="job.errorCode">错误码 · {{ job.errorCode }}</p>
         <button v-if="job.reviewable" type="button" class="secondary" :disabled="Boolean(opening) || job.phase === 'IMAGE'"
           @click="open(job.jobId)">查看草稿</button>
