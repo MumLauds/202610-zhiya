@@ -32,11 +32,23 @@ REPAIR_PROMPT = (
 )
 
 
+def name_key(text):
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
 def names_in(text, names):
     if not names:
         return set()
-    pattern = "|".join(re.escape(n) for n in sorted(names, key=lambda name: (-len(name), name)))
-    return set(re.findall(pattern, text))
+    spellings = {name_key(name): name for name in names}
+    pattern = "|".join(re.escape(n) for n in sorted(spellings, key=lambda name: (-len(name), name)))
+    return {spellings[key] for key in re.findall(pattern, name_key(text))}
+
+
+def canonical_cast(cast, spellings):
+    if not isinstance(cast, list):
+        return cast
+    return [spellings.get(name_key(name), name) if isinstance(name, str) and len(name) <= 120 else name
+            for name in cast]
 
 
 def plain_animal(name):
@@ -126,14 +138,17 @@ def validate_draft_metadata(raw, data, core, selected, previous):
     if isinstance(data.get("imageCharacters"), dict):
         seen = {}
         for name, _ in maps[-1]:
-            key = unicodedata.normalize("NFKC", name.strip()).casefold()
+            key = name_key(name.strip())
             if key in seen:
                 invalid_profiles[name] = invalid_profiles[seen[key]] = "CHARACTER_PROFILE_DUPLICATE"
             seen[key] = name
     for name in invalid_profiles:
         draft.imageCharacters.pop(name, None)
-    roles = set(selected) - {"家人"}
-    names = sorted(set(draft.imageCharacters) | roles | invalid_profiles.keys())
+    # The profile owns the spelling used by stored casts and by the image provider.
+    selected_roles = [name for name in selected if name != "家人"]
+    spellings = {name_key(name): name for name in [*selected_roles, *invalid_profiles, *draft.imageCharacters]}
+    roles = {spellings[name_key(name)] for name in selected_roles}
+    names = sorted(spellings.values())
     pages = previous + core.pages
     visible = [names_in(page, names) for page in core.pages]
     story_roles = set().union(*(names_in(page, names) for page in pages))
@@ -144,6 +159,8 @@ def validate_draft_metadata(raw, data, core, selected, previous):
             roles.update(variants)
     missing = sorted(roles - story_roles)
     raw_casts = data.get("imageCast")
+    if isinstance(raw_casts, list):
+        raw_casts = [canonical_cast(cast, spellings) for cast in raw_casts]
     raw_scenes = data.get("imageScenes")
     count = len(core.pages)
     required = [set() for _ in core.pages]
@@ -224,9 +241,9 @@ def repaired_ending(data, material):
             raise ValueError
         lines.append(name + action.rstrip("。！？") + "。")
     body = PAGE.validate_python(context["page"] + "".join(lines))
-    defined = set(rules["defined"]) | profiles.keys()
+    defined = [*rules["defined"], *profiles]
     required = set(rules["required"]) | set(roles)
-    if len(defined) > 16 or len(required) > 8:
+    if len(defined) > 16 or len(required) > 8 or len({name_key(name) for name in defined}) != len(defined):
         raise ValueError
     return body, profiles, {**rules, "defined": sorted(defined), "allowed": sorted(set(rules["allowed"]) | set(roles)),
                             "required": sorted(required)}
@@ -270,6 +287,7 @@ async def repair(request, material, pages, diagnostic):
                 return None, "ILLUSTRATION_METADATA_SCHEMA_INVALID"
             scene, cast = data["imageScene"], data["imageCast"]
             body, profiles, rules = repaired_ending(data, material) if role_repair else (None, {}, material["rules"])
+            cast = canonical_cast(cast, {name_key(name): name for name in rules["defined"]})
             checks = check_page(scene, cast, rules, pages + ([body] if body else []))
             if issue := first_issue(checks):
                 return None, issue

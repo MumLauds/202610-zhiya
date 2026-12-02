@@ -124,6 +124,8 @@ async def _generate_page(client: httpx.AsyncClient, settings: ImageSettings, art
             try:
                 async with client.stream("GET", url) as image:
                     measures["downloadHttpStatus"] = image.status_code
+                    if attempt == 1 and image.status_code in (502, 503, 504):
+                        continue
                     image.raise_for_status()
                     content_type = image.headers.get("content-type", "").partition(";")[0].strip().lower()
                     if content_type not in ("image/png", "image/jpeg", "image/webp", "application/octet-stream"):

@@ -4,7 +4,7 @@ import json
 import pytest
 
 from app.api.v1.story_generations import StoryCore
-from app.services.workshop_metadata import repair_context, validate_draft_metadata
+from app.services.workshop_metadata import repair_context, repaired_ending, validate_draft_metadata
 from app.services.workshop_jobs import metadata_reason
 
 
@@ -65,6 +65,33 @@ def test_colour_qualified_role_must_be_unique_grounded_and_not_a_second_selectio
     assert check(["小兔"])._illustration_page_issues == {0: "MISSING_STORY_ROLE"}
     data["imageCharacters"]["小白兔"] = "物种：小熊"
     assert check(["小白兔"])._illustration_page_issues == {0: "SPECIES_MISMATCH"}
+
+
+@pytest.mark.parametrize(("body_name", "cast_name"), [("mimi", "mimi"), ("Ｍｉｍｉ", "MIMI")])
+def test_selected_role_reuses_its_existing_profile(body_name, cast_name):
+    core = StoryCore(title="蓝篮子", pages=[f"{body_name}提着篮子走到桥头。"])
+    data = {**core.model_dump(), "imageScenes": ["木桥右侧的mimi穿着绿衣"], "imageCast": [[cast_name]],
+            "imageCharacters": {"mimi": "灰兔，穿绿衣"}}
+    draft = validate_draft_metadata(json.dumps(data), data, core, ["Mimi"], [])
+    assert draft._illustration_page_issues == {} and not draft._repair_specs
+    assert draft.pages == core.pages and draft.imageCast == [["mimi"]]
+    assert draft.imageCharacters == data["imageCharacters"]
+
+    data["imageCast"] = [["mimi", "MIMI"]]
+    repeated_cast = validate_draft_metadata(json.dumps(data), data, core, ["Mimi"], [])
+    assert repeated_cast._illustration_page_issues == {0: "CAST_DUPLICATE_CHARACTER"}
+
+    data["imageCharacters"]["Mimi"] = "白兔，穿蓝衣"
+    duplicate = validate_draft_metadata(json.dumps(data), data, core, ["Mimi"], [])
+    assert duplicate._illustration_page_issues == {0: "CHARACTER_PROFILE_DUPLICATE"}
+
+
+def test_older_role_repair_cannot_save_a_second_spelling_of_an_existing_profile():
+    material = {"context": {"page": "mimi走到桥头。", "missingRoles": ["Mimi"], "needProfiles": ["Mimi"]},
+                "rules": {"defined": ["mimi"], "required": [], "allowed": ["mimi"]}}
+    response = {"actions": {"Mimi": "递回蓝篮子"}, "newProfiles": {"Mimi": "白兔，穿蓝衣"}}
+    with pytest.raises(ValueError):
+        repaired_ending(response, material)
 
 
 def test_repair_uses_only_grounded_hints_from_older_checkpoints():

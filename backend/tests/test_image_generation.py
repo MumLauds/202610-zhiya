@@ -49,7 +49,8 @@ def test_admin_probe_requires_a_decodable_image_and_never_pins_it(monkeypatch, v
     assert calls == ["POST", "GET"]
 
 
-def test_download_transport_retry_reuses_the_same_generated_image(monkeypatch):
+@pytest.mark.parametrize("first_failure", ["connection", 502, 503, 504])
+def test_download_retry_reuses_the_same_generated_image(monkeypatch, first_failure):
     calls = []
     def handler(request):
         calls.append((request.method, request.url.path))
@@ -57,7 +58,9 @@ def test_download_transport_retry_reuses_the_same_generated_image(monkeypatch):
             return provider_response([{"image": f"{RESULT_BASE}/one.png"}])
         assert "authorization" not in request.headers
         if len(calls) == 2:
-            raise httpx.ConnectError("transient test connection failure", request=request)
+            if first_failure == "connection":
+                raise httpx.ConnectError("transient test connection failure", request=request)
+            return httpx.Response(first_failure)
         return httpx.Response(200, headers={"content-type": "image/png"}, content=b"sample")
     mock_provider(monkeypatch, handler)
     monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda images: images)
@@ -220,7 +223,7 @@ def test_turbo_rejects_download_over_eight_mib_before_media_pinning(monkeypatch)
     assert calls == ["POST", "GET"]
 
 
-@pytest.mark.parametrize("failure", [401, 403, 404, 429, 500, 502, 503, "download", "decode", "timeout", "partial"])
+@pytest.mark.parametrize("failure", [401, 403, 404, 429, 500, 502, 503, "download", "expired", "decode", "timeout", "partial"])
 def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, failure):
     from io import BytesIO
 
@@ -245,6 +248,8 @@ def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, fail
         downloads.append(request.url.path)
         if failure == "download":
             return httpx.Response(502)
+        if failure == "expired":
+            return httpx.Response(403)
         return httpx.Response(200, headers={"content-type": "image/png"},
                               content=b"not an image" if failure == "decode" else png.getvalue())
 
@@ -254,7 +259,8 @@ def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, fail
         monkeypatch.setattr(image_generation, "pin_generated_illustrations", lambda _: pytest.fail("Media was pinned"))
     expected = {
         401: "IMAGE_AUTH_FAILED", 403: "IMAGE_AUTH_FAILED", 429: "IMAGE_RATE_LIMITED",
-        "download": "IMAGE_DOWNLOAD_FAILED", "decode": "IMAGE_DECODE_FAILED", "timeout": "IMAGE_PROVIDER_TIMEOUT",
+        "download": "IMAGE_DOWNLOAD_FAILED", "expired": "IMAGE_DOWNLOAD_FAILED",
+        "decode": "IMAGE_DECODE_FAILED", "timeout": "IMAGE_PROVIDER_TIMEOUT",
     }.get(failure, "IMAGE_PROVIDER_ERROR")
     events = []
     token = operational_events.capture.set(events)
@@ -276,7 +282,11 @@ def test_provider_failures_are_reported_as_illustration_errors(monkeypatch, fail
     assert outcomes.count(("IMAGE_PAGE", "FAILED")) == (0 if failure == "decode" else 1)
     assert sum(service == "IMAGE_PAGE" for service, _ in outcomes) == len(scenes)
     assert len(requests) == len(scenes)
-    assert len(downloads) == int(failure in ("download", "decode", "partial"))
+    if failure == "download":
+        assert downloads == ["/1.png", "/1.png"]
+        assert measures["downloadAttempts"] == 2 and measures["downloadHttpStatus"] == 502
+    else:
+        assert len(downloads) == int(failure in ("expired", "decode", "partial"))
 
 
 @pytest.mark.parametrize("fail_again", [False, True])
