@@ -178,3 +178,18 @@ PRE 独立组件候选名 voice_session，宿主 tests/voice_session，独立 MO
 ## 10. 本轮结论与待决
 
 可以立即在独立环境进行纯 Mock 状态机和数据格式预开发；不应在 H11-INT 前接真实 owner 或改资源门。P1：长同步请求与8秒隐私窗、录放占门的时间预算、录音安全所有权、设备出站/费用治理；P2：TTS 兼容上限、短录音实际可用性、UI 文案及内存余量。待 H10-B 审批明确 ASR/ASK/TTS 分项、音频格式、超时及收据语义、语音许可与费用策略后再开发真实联调。设计没有编译、测试、实板、真实供应商调用或生产启用；没有修改任何功能源码。
+
+
+## 11. H13-PRE-02 独立状态机交付（2026-12-02）
+
+新增纯 C `hardware/firmware/components/voice_session/` 与 `hardware/tests/voice_session/`。不注册 ESP-IDF 组件、不连接 H07/H08/H11、无生产入口、无真实数据和供应商。协调器须串行调用，只接受 H11 新验收快照的单调序号及本地访页/能力代次；外部适配负责验证来源、明确用户确认、所有权、真实硬截止和先清再绘。状态机无私有正文/音频缓冲；驱动完成代表 owner 已停止借用且已擦除不再需要的数据。清理 ticket 未确认前禁止新操作。终态拒绝旧配对代次恢复。超时保守视为可能已派发，保留原键，仅允许最多3次、10秒候选窗内的只读核对，服从 Retry-After；不重发付费 POST。跨访页/能力代次丢弃旧键，服务端持久账本仍必须阻断未结算来源；本地退避采用保守全局下限，正式作用域待 H10-B 审批。已验证 ASK 同访页 revision+1 后需要独立来源确认，ASR 低可信不能自动 ASK，TTS 需完整有效 WAV 投影与新快照后才可请求播放。真正 PCM/WAV 校验、multipart、缓冲租约/清零、网络和实板仍 NOT_RUN。
+
+宿主复验（从仓库根目录）：
+
+```sh
+python hardware/tests/voice_session/test_voice_session.py
+python hardware/tests/voice_session/test_voice_session.py --cc clang
+gcc -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Ihardware/firmware/components/voice_session/include hardware/firmware/components/voice_session/voice_session.c hardware/tests/voice_session/voice_test.c -o /tmp/h13test && /tmp/h13test
+```
+
+网页端 Linux 环境三次均退出0，各11组 PASS（不是33个独立场景）。覆盖默认关闭、早松手、录音边界、ASR确认、ASK读回、TTS播放门、硬截止/时钟倒退、未知结果/退避、撤销/超时、访页/能力代次与查询窗口、非法输入。未运行 ESP-IDF 构建、Windows 回归、旧组件全量回归或真实板验收；未证明实际 UI/音频能在8秒内隐藏/停止。H13-PRE-03 仍待开发，B 仍 BLOCKED。
