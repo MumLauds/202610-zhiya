@@ -89,8 +89,8 @@ def test_enqueued_workshop_worker_records_provider_events_under_original_request
                     break
                 await asyncio.sleep(0.1)
             assert receipt["status"] == "SUCCEEDED"
-            assert receipt["result"]["illustration"] == {"status": "FALLBACK", "reason": "IMAGE_PROVIDER_ERROR",
-                                                         "fallbackPageNumbers": [1, 2, 3, 4]}
+            assert receipt["result"]["illustration"] == {"mode": "AI", "status": "INCOMPLETE",
+                                                         "reason": "IMAGE_PROVIDER_ERROR", "missingPageNumbers": [1, 2, 3, 4]}
             assert (receipt["usage"]["textAttempts"], receipt["usage"]["imageAttempts"]) == (1, 4)
             replay = parent.post("/api/v1/story-generation-jobs", headers=auth(parent), json=payload)
             assert replay.json()["data"]["jobId"] == job_id and attempts == ["text", "image", "image", "image", "image"]
@@ -116,7 +116,7 @@ def test_enqueued_workshop_worker_records_provider_events_under_original_request
         response = admin.get(ADMIN + "/workshop-diagnostics", params=params)
         assert response.status_code == 200, response.text
         job, = response.json()["data"]["items"]
-        assert job["jobId"] == receipt["jobId"] and job["fallbackPages"] == 4
+        assert job["jobId"] == receipt["jobId"] and job["fallbackPages"] == 0 and job["failedPages"] == 4
         assert job["text"]["prompt_tokens"] == 37 and job["actualCost"] is None
         assert all(row["diagnostic"]["httpStatus"] == 503 for row in job["pages"])
         assert "想画海边的小花" not in response.text

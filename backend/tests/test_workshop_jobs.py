@@ -171,7 +171,10 @@ def test_partial_images_and_late_worker_never_repeat_charge(manual_worker, cont_
             with closing(sqlite3.connect(path)) as db, db:
                 db.execute("UPDATE workshop_generation_jobs SET lease_until=0 WHERE id=?", (job,))
             await jobs.run_one(app)
-        return stories.pin_generation_illustrations("AGE_4_5", "自然", 1, 0)
+        from app.services.story_media import pin_generated_illustrations
+        buffer = BytesIO()
+        Image.new("RGB", (8, 8), "green").save(buffer, format="PNG")
+        return pin_generated_illustrations([buffer.getvalue()])
 
     monkeypatch.setattr(stories, "generate_text", text)
     monkeypatch.setattr(stories, "generate_story_illustrations", images)
@@ -183,8 +186,9 @@ def test_partial_images_and_late_worker_never_repeat_charge(manual_worker, cont_
     assert receipt["completedImages"] == 3
     assert receipt["usage"] == {"textAttempts": 1, "imageAttempts": 4, "unconfirmedCalls": 1,
                                 "promptTokens": None, "completionTokens": None, "actualCost": None}
-    assert receipt["result"]["illustration"] == {"status": "PARTIAL_FALLBACK", "reason": "IMAGE_OUTCOME_UNKNOWN",
-                                                 "fallbackPageNumbers": [2]}
+    assert receipt["result"]["illustration"] == {"mode": "AI", "status": "INCOMPLETE", "reason": "IMAGE_OUTCOME_UNKNOWN",
+                                                 "missingPageNumbers": [2]}
+    assert receipt["pages"][1]["status"] == "UNKNOWN" and receipt["result"]["pages"][1]["imageRef"] is None
 
 
 def test_dispatched_text_and_revoked_session_do_not_call_provider(manual_worker, cont_env):
@@ -323,13 +327,13 @@ def test_restart_keeps_each_finished_illustration_and_pinned_media(manual_worker
         assert progress["completedImages"] == completed and calls == scenes[:completed]
     asyncio.run(jobs.run_one(app))
     result = first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]["result"]
-    assert result["illustration"] == {"status": "AI_GENERATED"}
+    assert result["illustration"] == {"mode": "AI", "status": "AI_GENERATED"}
     assert all(page["imageSource"] == "AI_GENERATED" for page in result["pages"])
     assert len({first.get("/api/v1/media/" + page["imageRef"]).content for page in result["pages"]}) == 4
 
 
 @pytest.mark.parametrize("cause", ["imageScenes", "imageCast", "cast_reference", "provider"])
-def test_page_metadata_and_template_reads_are_isolated(manual_worker, cont_env, monkeypatch, cause):
+def test_page_metadata_and_image_errors_leave_only_their_page_empty(manual_worker, cont_env, monkeypatch, cause):
     from app.api.v1 import story_generations as stories
     from app.schemas.agent import ModelGenerateResult
     from app.services import story_media as media, workshop_jobs as jobs
@@ -356,10 +360,7 @@ def test_page_metadata_and_template_reads_are_isolated(manual_worker, cont_env, 
             raise stories.ImageGenerationError("IMAGE_RATE_LIMITED")
         return media.pin_generated_illustrations([buffer.getvalue()])
 
-    # Only the template for page two exists. The other three pages get AI artwork.
-    candidate = next(items for items in media._template_candidates("AGE_4_5", "自由创作", 4) if len(items) == 4)
-    template = [item if i == 1 else ("missing.png", item[1]) for i, item in enumerate(candidate)]
-    monkeypatch.setattr(media, "_template_candidates", lambda *args: [template])
+    monkeypatch.setattr(stories, "pin_generation_illustrations", lambda *args, **kwargs: pytest.fail("AI called templates"))
     monkeypatch.setattr(stories, "image_generation_settings", lambda: object())
     monkeypatch.setattr(first.app.state.model_adapter, "generate", text)
     monkeypatch.setattr(stories, "generate_story_illustrations", image)
@@ -368,9 +369,10 @@ def test_page_metadata_and_template_reads_are_isolated(manual_worker, cont_env, 
         pass
     assert calls == (scenes if cause == "provider" else [scenes[0], *scenes[2:]])
     data = first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
-    assert data["result"]["illustration"]["fallbackPageNumbers"] == [2]
-    assert [page["imageSource"] for page in data["result"]["pages"]] == [
-        "AI_GENERATED", "TEMPLATE", "AI_GENERATED", "AI_GENERATED"]
+    assert data["result"]["illustration"]["missingPageNumbers"] == [2]
+    assert [page.get("imageSource") for page in data["result"]["pages"]] == [
+        "AI_GENERATED", None, "AI_GENERATED", "AI_GENERATED"]
+    assert data["result"]["pages"][1]["imageRef"] is None
 
 
 def test_retry_replaces_missing_image_in_both_review_entries(manual_worker, cont_env, monkeypatch, tmp_path):
@@ -479,9 +481,13 @@ def test_six_page_draft_keeps_successes_and_only_retries_known_rejection(manual_
     assert calls == [1, 2, 3, 4, 5, 6]
     for item, page in zip(receipt["pages"], result["pages"], strict=True):
         failed = item["pageNumber"] in failures
-        assert item["status"] == ("FALLBACK" if failed else "SUCCEEDED")
-        assert page["imageSource"] == ("TEMPLATE" if failed else "AI_GENERATED")
-    assert other.get("/api/v1/media/" + result["pages"][0]["imageRef"]).status_code == 404
+        assert item["status"] == ("UNKNOWN" if failed and item["pageNumber"] == 5 else "FAILED" if failed else "SUCCEEDED")
+        assert page.get("imageSource") == (None if failed else "AI_GENERATED")
+        assert (page["imageRef"] is None) is failed
+    for page in result["pages"]:
+        if page["imageRef"]:
+            assert other.get("/api/v1/media/" + page["imageRef"]).status_code == 404
+            assert first.get("/api/v1/media/" + page["imageRef"]).status_code == 200
     assert first.get("/api/v1/admin/workshop-diagnostics").status_code == 403
     with closing(sqlite3.connect(path)) as db, db:
         envelope, diagnostics = db.execute(
@@ -508,9 +514,12 @@ def test_six_page_draft_keeps_successes_and_only_retries_known_rejection(manual_
     assert updated["pages"][2]["imageSource"] == "AI_GENERATED"
     assert first.post(endpoint, headers=headers).status_code == 409
     assert first.post(approval, headers=headers, json=review).status_code == 409
-    assert first.post(approval, headers=headers, json={**review, "illustrationReviewToken":
-                                                      updated["illustrationReviewToken"]}).status_code == 200
-    assert first.post(endpoint, headers=headers).status_code == 404
+    accepted = first.post(approval, headers=headers, json={**review, "illustrationReviewToken":
+                                                           updated["illustrationReviewToken"]})
+    if len(failures) == 1:
+        assert accepted.status_code == 200 and first.post(endpoint, headers=headers).status_code == 404
+    else:
+        assert accepted.status_code == 409 and accepted.json()["error"]["code"] == "ILLUSTRATIONS_INCOMPLETE"
 
 
 @pytest.mark.parametrize(("failure", "expected"), [
@@ -547,3 +556,107 @@ def test_text_provider_failures_stop_before_illustrations(manual_worker, cont_en
     receipt = first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
     assert receipt["error"]["code"] == expected
     assert "result" not in receipt and receipt["usage"]["imageAttempts"] == 0
+
+
+@pytest.mark.parametrize(("mode", "enabled", "expected", "used_templates"), [
+    ("AI", False, "INCOMPLETE", False), ("TEMPLATE", False, "TEMPLATE", True), ("NONE", False, "NONE", False),
+])
+def test_illustration_mode_survives_unavailable_health(manual_worker, cont_env, monkeypatch, mode, enabled, expected, used_templates):
+    from app.api.v1 import story_generations as stories
+    from app.schemas.agent import ModelGenerateResult
+    from app.services import workshop_jobs as jobs
+
+    first, _, _, _ = cont_env
+    template_calls = []
+    pin = stories.pin_generation_illustrations
+    def templates(*args):
+        template_calls.append(True)
+        return pin(*args)
+    async def text(_):
+        return ModelGenerateResult(success=True, text=json.dumps({
+            "title": "小路", "pages": ["出发。", "看见山。", "站一会儿。", "回家。"],
+        }))
+    monkeypatch.setattr(first.app.state.model_adapter, "generate", text)
+    monkeypatch.setattr(stories, "image_generation_settings", lambda: None)
+    monkeypatch.setattr(stories, "pin_generation_illustrations", templates)
+    monkeypatch.setattr(stories, "generate_story_illustrations", lambda *args, **kwargs: pytest.fail("unexpected image call"))
+    headers = {"X-CSRF-Token": first.cookies["zhiya_csrf"]}
+    spec = {"creationMode": "FREE", "ageBand": "AGE_4_5", "creativeBrief": "秋日小路",
+            "branching": False, "illustrationMode": mode, "clientRequestId": f"mode-{mode}"}
+    accepted = first.post("/api/v1/story-generation-jobs", headers=headers, json=spec)
+    assert accepted.status_code == 202, accepted.text
+    while asyncio.run(jobs.run_one(app)):
+        pass
+    base = f'/api/v1/story-generation-jobs/{accepted.json()["data"]["jobId"]}'
+    result = first.get(base).json()["data"]["result"]
+    assert result["illustration"]["status"] == expected
+    assert bool(template_calls) is used_templates
+    assert all(bool(page["imageRef"]) == used_templates for page in result["pages"])
+    approval = first.post(f'/api/v1/story-versions/{result["storyVersionId"]}/approvals', headers=headers,
+                          json={"versionNumber": 1, "reviewedAllBranches": True})
+    assert approval.status_code == (409 if mode == "AI" else 200)
+
+
+@pytest.mark.parametrize(("branching", "length", "first_pages", "first_choices", "repair_ok", "issue"), [
+    (False, "SHORT", 4, [], True, None),
+    (True, "SHORT", 5, ["过桥", "看小河"], True, None),
+    (False, "STANDARD", 6, [], True, None),
+    (False, "SHORT", 3, [], True, "PAGE_COUNT_MISMATCH"),
+    (False, "SHORT", 5, [], False, "PAGE_COUNT_MISMATCH"),
+    (True, "SHORT", 5, [], True, "CHOICE_COUNT_MISMATCH"),
+    (True, "SHORT", 5, ["过桥", "过桥"], False, "DUPLICATE_CHOICES"),
+])
+def test_structure_counts_and_single_repair(manual_worker, cont_env, monkeypatch,
+                                            branching, length, first_pages, first_choices, repair_ok, issue):
+    from app.adapters.model import ModelAdapter
+    from app.config import Settings
+    from app.model_gateway import ModelGateway
+    from app.services import workshop_jobs as jobs
+
+    first, _, path, _ = cont_env
+    headers = {"X-CSRF-Token": first.cookies["zhiya_csrf"]}
+    spec = {"creationMode": "FREE", "ageBand": "AGE_4_5", "creativeBrief": "松鼠过桥", "length": length,
+            "branching": branching, "illustrationMode": "NONE", "clientRequestId": "structure"}
+    accepted = first.post("/api/v1/story-generation-jobs", headers=headers, json=spec)
+    assert accepted.status_code == 202
+    job = accepted.json()["data"]["jobId"]
+    outbound = []
+    count = 6 if length == "STANDARD" else 5 if branching else 4
+    def provider(request):
+        body = json.loads(request.content)
+        outbound.append(body)
+        repaired = len(outbound) == 2 and repair_ok
+        pages = ["沿着小路走。"] * (count if repaired else first_pages)
+        choices = (["过桥", "看小河"] if branching else []) if repaired else first_choices
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant", "content": json.dumps({"title": "过桥", "pages": pages, "choices": choices})}}],
+            "usage": {"prompt_tokens": 50, "completion_tokens": 60}})
+    settings = Settings(model_api_key="fixture-only")
+
+    async def worker():
+        async with ModelGateway(settings, transport=httpx.MockTransport(provider)) as gateway:
+            monkeypatch.setattr(first.app.state, "model_adapter", ModelAdapter(gateway))
+            monkeypatch.setattr(first.app.state, "model_settings", settings)
+            while await jobs.run_one(app):
+                pass
+    asyncio.run(worker())
+    receipt = first.get(f"/api/v1/story-generation-jobs/{job}").json()["data"]
+    with closing(sqlite3.connect(path)) as db:
+        raw, = db.execute("SELECT text_diagnostics_json FROM workshop_generation_jobs WHERE id=?", (job,)).fetchone()
+        diagnostics = json.loads(raw)
+        book_count, = db.execute("SELECT COUNT(*) FROM storybooks").fetchone()
+    assert diagnostics["structure_issue"] == issue
+    assert diagnostics["expected_page_count"] == count and diagnostics["actual_page_count"] == first_pages
+    assert diagnostics["actual_choice_count"] == len(first_choices)
+    assert receipt["usage"]["textAttempts"] == len(outbound) == (2 if issue else 1)
+    if issue:
+        assert diagnostics["repair"]["prompt_tokens"] == 50
+        assert diagnostics["repair"]["completion_tokens"] == 60 and diagnostics["repair"]["actualCost"] is None
+        assert receipt["usage"]["promptTokens"] == 100
+        assert "上次结果" in outbound[1]["messages"][0]["content"]
+    if repair_ok:
+        assert receipt["status"] == "SUCCEEDED" and len(receipt["result"]["pages"]) == count
+        assert book_count == 2
+    else:
+        assert receipt["status"] == "FAILED" and receipt["error"]["code"] == "STORY_STRUCTURE_INVALID"
+        assert book_count == 1 and "result" not in receipt

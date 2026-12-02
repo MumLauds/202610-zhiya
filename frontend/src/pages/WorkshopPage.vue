@@ -1,12 +1,14 @@
 <script setup>
-import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { mediaUrl } from '../api/client'
-import { getIllustrationCapability } from '../api/storyWorkshop'
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
+import { describeApiError, mediaUrl } from '../api/client'
+import {
+  generationProgress, getGenerationJob, getIllustrationCapability, illustrationFailureLabel, illustrationPageLabel,
+  retryGenerationPage,
+} from '../api/storyWorkshop'
 import AccountIcon from '../components/AccountIcon.vue'
 import FreeCreationForm from '../components/FreeCreationForm.vue'
 import WorkshopCreations from '../components/WorkshopCreations.vue'
 import WorkshopGenerationJobs from '../components/WorkshopGenerationJobs.vue'
-import { generationProgress, illustrationPageLabel } from '../api/storyWorkshop'
 
 const props = defineProps({
   workshop: { type: Object, required: true },
@@ -45,7 +47,7 @@ function initialForm() {
     characters: ['小兔'],
     scene: '森林',
     branching: true,
-    generateIllustrations: false,
+    illustrationMode: '',
     creativeBrief: '',
     tone: '',
     length: '',
@@ -61,6 +63,7 @@ if (pending) {
   for (const field of Object.keys(target)) {
     if (field in pending) target[field] = Array.isArray(pending[field]) ? [...pending[field]] : pending[field]
   }
+  if (!target.illustrationMode) target.illustrationMode = pending.generateIllustrations ? 'AI' : 'TEMPLATE'
 }
 const studioMode = ref(pending || props.workshop.generationStatus !== 'idle' ? initialMode : 'home')
 const studioTitle = ref(null)
@@ -74,6 +77,10 @@ const freeSettingsFocused = ref(false)
 const previewOnly = ref(false)
 const approvalPanel = ref(null)
 const illustrationCapability = ref('CHECKING')
+const redrawBusy = ref(false)
+const redrawError = ref('')
+let redrawRequest
+onUnmounted(() => redrawRequest?.abort())
 
 const continuation = computed(() => props.workshop.continuation)
 const isContinuation = computed(() => Boolean(continuation.value))
@@ -81,13 +88,13 @@ const studioVisible = computed(() => !props.sourceSessionId && !isContinuation.v
 const isFree = computed(() => studioVisible.value && lastCreationMode.value === 'free')
 const showStudioHome = computed(() => studioVisible.value && studioMode.value === 'home')
 const fields = computed(() => isFree.value ? freeForm : form)
-const illustrationAvailable = computed(() => illustrationCapability.value === 'AVAILABLE')
-const useAiIllustrations = computed(() => illustrationAvailable.value && fields.value.generateIllustrations)
 const illustrationHint = computed(() => {
-  if (illustrationCapability.value === 'CHECKING') return '正在检查 AI 插画是否可用。你也可以先用模板插图创作。'
-  if (illustrationCapability.value === 'NOT_CONFIGURED') return 'AI 插画暂未配置，本次将使用绘本模板插图。'
-  if (!illustrationAvailable.value) return '暂时无法确认 AI 插画是否可用，本次将使用绘本模板插图。'
-  return useAiIllustrations.value ? '文字和 AI 插画完成后，请逐页核对画面。' : '默认使用已经审核的模板插图。'
+  if (fields.value.illustrationMode === 'TEMPLATE') return '使用已审核的模板插画。'
+  if (fields.value.illustrationMode === 'NONE') return '只生成新页正文。'
+  if (illustrationCapability.value === 'CHECKING') return '正在检查 AI 插画服务状态。'
+  if (illustrationCapability.value === 'NOT_CONFIGURED') return 'AI 插画服务尚未配置。可保存正文，插画页将留空。'
+  if (illustrationCapability.value !== 'AVAILABLE') return '暂时无法确认 AI 插画服务状态。'
+  return '选择本次怎样配图。'
 })
 const previewTopic = computed(() => isFree.value ? '自由创作' : form.topic)
 const displayedCharacters = computed(() => !studioVisible.value || customCharacterOpen.value
@@ -96,6 +103,7 @@ const draft = computed(() => props.workshop.draft)
 const illustrationResult = computed(() => {
   const illustration = draft.value?.illustration
   if (illustration?.status === 'AI_GENERATED') return '故事已经写好，专属插画也准备好了。来逐页看看吧。'
+  if (illustration?.status === 'INCOMPLETE') return '故事正文已保存，专属插画还没有全部生成。'
   if (illustration?.reason === 'NOT_CONFIGURED') return '故事已经写好啦！AI 插画暂不可用，这次先用绘本模板插图完成。'
   if (illustration?.reason === 'PROVIDER_UNAVAILABLE') return '故事已经写好啦！专属插画暂时没有生成成功，这次用了绘本模板插图。'
   if (illustration?.reason === 'CAST_MISMATCH') return '故事已经写好啦！这次的插画角色没有对齐，先用绘本模板插图。'
@@ -104,6 +112,10 @@ const illustrationResult = computed(() => {
   return ''
 })
 const currentPage = computed(() => draft.value?.pages?.[pageIndex.value])
+const incompleteArt = computed(() => draft.value?.illustration?.status === 'INCOMPLETE')
+const illustrationPages = computed(() => new Map(
+  (draft.value?.illustrationPages || draft.value?.illustration?.pages || []).map(page => [page.pageNumber, page]),
+))
 const approvedVersion = computed(() => props.workshop.approvedVersion)
 const generationBusy = computed(() => ['running', 'checking'].includes(props.workshop.generationStatus))
 const generationUnknown = computed(() => props.workshop.generationStatus === 'unknown')
@@ -229,11 +241,14 @@ function submitGeneration() {
     localError.value = '已读页数已达到 6 页上限，不能继续生成。'
     return
   }
+  if (!fields.value.illustrationMode) {
+    localError.value = '请先选择一种插画方式。'
+    return
+  }
   return props.generateAction({
     ...fields.value,
     ...(isFree.value ? { creationMode: 'FREE' } : { characters: [...form.characters] }),
     branching: continuationCanBranch.value && fields.value.branching,
-    generateIllustrations: useAiIllustrations.value,
   })
 }
 
@@ -281,7 +296,34 @@ function startApprovedStory() {
 
 function pageImage(page) {
   if (page?.imageUrl) return page.imageUrl
-  return mediaUrl(page?.imageRef, 'reading') || '/assets/image-placeholder.svg'
+  return mediaUrl(page?.imageRef, 'reading')
+}
+
+async function redrawPage(pageNumber) {
+  const current = draft.value
+  if (redrawBusy.value || !current?.jobId) return
+  const controller = new AbortController()
+  redrawRequest = controller
+  redrawBusy.value = true
+  redrawError.value = ''
+  const deadline = Date.now() + 125000
+  try {
+    await retryGenerationPage(current.jobId, pageNumber, controller.signal)
+    while (!controller.signal.aborted && draft.value === current && Date.now() < deadline) {
+      const job = await getGenerationJob(current.jobId, controller.signal)
+      if (job.phase !== 'IMAGE' && job.result && draft.value === current) {
+        props.restoreDraftAction(job.result)
+        reviewedAll.value = false
+        return
+      }
+      await new Promise(resolve => setTimeout(resolve, 2000))
+    }
+    if (!controller.signal.aborted && draft.value === current) redrawError.value = '请到生成任务查看这一页的进度。'
+  } catch (error) {
+    if (!controller.signal.aborted && draft.value === current) redrawError.value = describeApiError(error)
+  } finally {
+    redrawBusy.value = false
+  }
 }
 
 function branchTarget(branch) {
@@ -530,13 +572,12 @@ function branchTarget(branch) {
               </p>
 
               <fieldset class="workshop-fieldset">
-                <legend>插画风格</legend>
-                <label class="illustration-option" :class="{ selected: useAiIllustrations }">
-                  <img src="/assets/story-studio-free.webp" alt="" width="55" height="37">
-                  <span><strong>水彩绘本</strong><small>使用 AI 生成专属插画</small></span>
-                  <input type="checkbox" :checked="useAiIllustrations" :disabled="formLocked || !illustrationAvailable"
-                    aria-describedby="workshop-illustration-hint"
-                    @change="fields.generateIllustrations = $event.target.checked">
+                <legend>插画方式</legend>
+                <label v-for="[mode, label] in [['AI', 'AI 专属插画'], ['TEMPLATE', '使用审核过的模板插画'], ['NONE', '仅生成故事正文']]"
+                  :key="mode" class="illustration-option" :class="{ selected: fields.illustrationMode === mode }">
+                  <input v-model="fields.illustrationMode" name="workshop-illustration" type="radio" :value="mode"
+                    :disabled="formLocked" aria-describedby="workshop-illustration-hint">
+                  <strong>{{ label }}</strong>
                 </label>
               </fieldset>
             </div>
@@ -585,7 +626,8 @@ function branchTarget(branch) {
         <div v-else-if="props.workshop.generationStatus === 'failed'" class="workshop-state workshop-result-state error-state">
           <span class="state-symbol">!</span>
           <p class="eyebrow">这次没有生成草稿</p>
-          <h2>故事暂时没有写出来</h2>
+          <h2>故事暂时没有生成成功，请查看失败原因后重试。</h2>
+          <p v-if="props.workshop.generationJob">任务 #{{ props.workshop.generationJob.jobId }}<template v-if="props.workshop.generationJob.errorCode"> · {{ props.workshop.generationJob.errorCode }}</template></p>
           <p>{{ props.workshop.generationError || '服务暂时不可用，请稍后再试。' }}</p>
           <button class="primary" type="button" @click="resetDraft">调整条件后重试</button>
         </div>
@@ -622,14 +664,26 @@ function branchTarget(branch) {
               <button v-for="(page, index) in draft.pages" :key="page.pageNumber" type="button"
                 :aria-label="`预览第 ${page.pageNumber} 页`" :aria-current="index === pageIndex ? 'page' : undefined"
                 @click="pageIndex = index">
-                <img :src="mediaUrl(page.imageRef, 'thumbnail') || pageImage(page)" alt="" loading="lazy">
+                <img v-if="pageImage(page)" :src="mediaUrl(page.imageRef, 'thumbnail') || pageImage(page)" alt="" loading="lazy">
                 <span>{{ page.pageNumber }}</span>
               </button>
             </nav>
             <div class="review-pages">
               <article v-for="(page, index) in draft.pages" v-show="index === pageIndex" :key="page.pageNumber" class="review-page">
                 <figure>
-                  <img loading="lazy" :src="pageImage(page)" :alt="`第 ${page.pageNumber} 页${page.imageSource === 'AI_GENERATED' ? ' AI 插画' : '配图'}`">
+                  <img v-if="pageImage(page)" loading="lazy" :src="pageImage(page)" :alt="`第 ${page.pageNumber} 页${page.imageSource === 'AI_GENERATED' ? ' AI 插画' : '配图'}`">
+                  <div v-else class="missing-illustration">
+                    <p v-if="illustrationPages.get(page.pageNumber)?.reason">这一页的插画暂时没有生成成功</p>
+                    <p v-else>这一页没有配图</p>
+                    <small v-if="illustrationPages.get(page.pageNumber)?.reason">第 {{ page.pageNumber }} 页 ·
+                      {{ illustrationFailureLabel[illustrationPages.get(page.pageNumber).reason] || illustrationPages.get(page.pageNumber).reason }}
+                    </small>
+                    <button v-if="draft.jobId && illustrationPages.get(page.pageNumber)?.retryable"
+                      class="secondary" type="button" :disabled="redrawBusy" @click="redrawPage(page.pageNumber)">
+                      {{ redrawBusy ? '正在重新生成…' : '重新生成这一页' }}
+                    </button>
+                    <small v-if="redrawError" role="alert">{{ redrawError }}</small>
+                  </div>
                   <span v-if="(draft.continuation || isContinuation) && page.pageNumber < resumePageNumber" class="page-origin">保留前文</span>
                   <span v-else-if="draft.continuation || isContinuation" class="page-origin new">续写内容</span>
                 </figure>
@@ -663,14 +717,15 @@ function branchTarget(branch) {
                   <p>请核对全部 {{ draft.pages.length }} 页正文、配图和剧情分支。审核通过前，儿童模式无法读取这本故事。</p>
                 </div>
                 <label class="approval-check">
-                  <input v-model="reviewedAll" type="checkbox" :disabled="props.workshop.approvalBusy">
+                  <input v-model="reviewedAll" type="checkbox" :disabled="props.workshop.approvalBusy || incompleteArt">
                   <span>我已逐页查看正文、配图和全部剧情分支</span>
                 </label>
+                <p v-if="incompleteArt">AI 插画全部生成后，才可以完成审核。</p>
                 <p v-if="props.workshop.generationError" class="workshop-error" role="alert">{{ props.workshop.generationError }}</p>
                 <button
                   class="primary"
                   type="button"
-                  :disabled="!reviewedAll || !allChecksPassed || props.workshop.approvalBusy"
+                  :disabled="!reviewedAll || !allChecksPassed || props.workshop.approvalBusy || incompleteArt || redrawBusy"
                   @click="props.approveAction()"
                 >
                   {{ props.workshop.approvalBusy ? '正在审核并保存…' : '审核通过并加入私人书架' }}

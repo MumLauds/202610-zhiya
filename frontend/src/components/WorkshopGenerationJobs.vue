@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
 import {
-  generationProgress, getGenerationJob, illustrationPageLabel, listGenerationJobs, retryGenerationPage,
+  generationProgress, getGenerationJob, illustrationFailureLabel, illustrationPageLabel, listGenerationJobs, retryGenerationPage,
 } from '../api/storyWorkshop'
 
 const props = defineProps({ accountId: Number })
@@ -77,12 +77,12 @@ async function retryPage(jobId, pageNumber) {
     <h2 id="creation-jobs-title">生成任务</h2>
     <p v-if="error" role="alert">{{ error }} <button type="button" class="secondary" @click="retry++">重新查询</button></p>
     <ul>
-      <li v-for="job in jobs" :key="job.jobId"><span>任务 #{{ job.jobId }} · {{ generationProgress(job) }}</span>
+      <li v-for="job in jobs" :key="job.jobId"><span>任务 #{{ job.jobId }} · {{ generationProgress(job) }}<template v-if="job.errorCode"> · {{ job.errorCode }}</template></span>
         <button v-if="job.reviewable" type="button" class="secondary" :disabled="Boolean(opening) || job.phase === 'IMAGE'"
           @click="open(job.jobId)">查看草稿</button>
-        <ul v-if="job.pages?.some(item => item.status !== 'TEMPLATE')" class="generation-pages">
+        <ul v-if="job.pages?.some(item => !['TEMPLATE', 'NONE'].includes(item.status))" class="generation-pages">
           <li v-for="item in job.pages" :key="item.pageNumber">
-            <span>第 {{ item.pageNumber }} 页 · {{ illustrationPageLabel[item.status] }}</span>
+            <span>第 {{ item.pageNumber }} 页 · {{ illustrationPageLabel[item.status] }}<template v-if="item.reason"> · {{ illustrationFailureLabel[item.reason] || item.reason }}</template></span>
             <button v-if="item.retryable" type="button" class="secondary" :disabled="Boolean(opening)"
               @click="retryPage(job.jobId, item.pageNumber)">重画第 {{ item.pageNumber }} 页</button>
           </li>

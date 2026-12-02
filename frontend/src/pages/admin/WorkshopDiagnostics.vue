@@ -11,6 +11,11 @@ const textFields = [
   ['provider_http_status', 'HTTP 状态'], ['effective_max_tokens', '输出 Token 上限'],
   ['prompt_tokens', '输入 Token'], ['completion_tokens', '输出 Token'],
   ['duration_ms', '耗时（毫秒）'], ['json_parse_valid', 'JSON 校验'], ['story_structure_valid', '故事结构校验'],
+  ['generated_text_valid', '完整输出格式'], ['story_schema_valid', '正文 Schema'],
+  ['expected_page_count', '预期新增页数'], ['actual_page_count', '实际新增页数'], ['page_count_match', '新增页数匹配'],
+  ['expected_choice_count', '预期选项数'], ['actual_choice_count', '实际选项数'], ['choice_count_match', '选项数匹配'],
+  ['duplicate_choices', '选项重复'], ['structure_issue', '具体结构问题'],
+  ['total_page_count', '总页数'], ['carried_page_count', '已读前文页数'], ['decision_page', '剧情决策页'],
   ['content_safety_passed', '内容安全校验'], ['reason', '文字失败原因'], ['illustration_issue', '插画元数据问题'],
 ]
 const imageFields = [
@@ -56,6 +61,7 @@ function format(value) {
           <dt>请求 ID</dt><dd>{{ job.requestId }}</dd>
           <dt>绘本 / 版本</dt><dd>{{ job.storybookId ?? '—' }} / {{ job.storyVersionId ?? '—' }}</dd>
           <dt>总页 / AI 成功 / 模板降级</dt><dd>{{ job.totalPages }} / {{ job.aiPages }} / {{ format(job.fallbackPages) }}</dd>
+          <dt>插画模式 / 结果</dt><dd>{{ format(job.illustrationMode) }} / {{ format(job.illustrationStatus) }}</dd>
           <dt>文字 / 图片尝试</dt><dd>{{ job.textAttempts }} / {{ job.imageAttempts }}</dd>
           <dt>失败页 / 结果未确认的调用</dt><dd>{{ format(job.failedPages) }} / {{ job.unconfirmedCalls }}</dd>
           <dt>已确认供应商图片用量</dt><dd>{{ format(job.confirmedProviderImages) }}</dd>
@@ -64,10 +70,19 @@ function format(value) {
         <h3>文字阶段</h3>
         <dl v-if="job.text" class="management-facts">
           <template v-for="[key, label] in textFields" :key="key">
-            <dt>{{ label }}</dt><dd>{{ format(job.text[key]) }}</dd>
+            <dt>{{ label }}</dt><dd>{{ key === 'duplicate_choices' && job.text[key] != null ? (job.text[key] ? '有' : '无') : format(job.text[key]) }}</dd>
           </template>
         </dl>
         <p v-else>暂未接入</p>
+        <template v-if="job.text?.repair">
+          <h4>文字结构修复</h4>
+          <dl class="management-facts">
+            <template v-for="[key, label] in textFields" :key="key">
+              <dt>{{ label }}</dt><dd>{{ key === 'duplicate_choices' && job.text.repair[key] != null ? (job.text.repair[key] ? '有' : '无') : format(job.text.repair[key]) }}</dd>
+            </template>
+            <dt>实际费用</dt><dd>{{ format(job.text.repair.actualCost) }}</dd>
+          </dl>
+        </template>
         <h3>逐页插画</h3>
         <p v-if="!job.pages.length">暂未接入</p>
         <details v-for="item in job.pages" :key="item.pageNumber">

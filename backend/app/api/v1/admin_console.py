@@ -89,7 +89,9 @@ def workshop_diagnostics(
         rows = db.execute("""SELECT j.id,j.request_id,j.phase,e.status,j.total_pages,j.completed_images,
                              j.image_attempts,j.text_attempts,j.unconfirmed_calls,j.text_diagnostics_json,j.page_results_json,
                              json_extract(e.response_body,'$.data.storybookId') AS book_id,
-                             json_extract(e.response_body,'$.data.storyVersionId') AS version_id
+                             json_extract(e.response_body,'$.data.storyVersionId') AS version_id,
+                             json_extract(e.response_body,'$.data.illustration.status') AS illustration_status,
+                             json_extract(e.response_body,'$.data.illustration.mode') AS illustration_mode
                              FROM workshop_generation_jobs j JOIN request_executions e ON e.id=j.id
                              WHERE (? IS NULL OR j.request_id=?) AND (? IS NULL OR j.id=?)
                              AND (? IS NULL OR json_extract(e.response_body,'$.data.storybookId')=?)
@@ -105,8 +107,9 @@ def workshop_diagnostics(
             items.append({"jobId": row["id"], "requestId": row["request_id"], "phase": row["phase"],
                           "status": row["status"], "storybookId": row["book_id"], "storyVersionId": row["version_id"],
                           "totalPages": row["total_pages"], "aiPages": row["completed_images"],
+                          "illustrationStatus": row["illustration_status"], "illustrationMode": row["illustration_mode"],
                           "fallbackPages": sum(item["status"] == "FALLBACK" for item in pages) if pages else None,
-                          "failedPages": sum(bool(item.get("reason")) for item in pages) if pages else None,
+                          "failedPages": sum(item["status"] in ("FAILED", "UNKNOWN", "FALLBACK") for item in pages) if pages else None,
                           "textAttempts": row["text_attempts"], "imageAttempts": row["image_attempts"],
                           "unconfirmedCalls": row["unconfirmed_calls"], "actualCost": None,
                           "confirmedProviderImages": sum(count for count in usage if count is not None)
@@ -320,7 +323,7 @@ def operational_metrics(request: Request, days: int = Query(7, ge=1, le=30)):
                 SELECT json_extract(response_body,'$.data.illustration.status') status,
                        json_extract(response_body,'$.data.illustration.reason') reason
                 FROM request_executions WHERE scope_type='STORY_GENERATION' AND status='SUCCEEDED' AND completed_at>=?
-            ) SELECT CASE WHEN status IN ('TEMPLATE','FALLBACK','PARTIAL_FALLBACK','AI_GENERATED') THEN status ELSE 'UNKNOWN' END outcome,
+            ) SELECT CASE WHEN status IN ('TEMPLATE','NONE','INCOMPLETE','FALLBACK','PARTIAL_FALLBACK','AI_GENERATED') THEN status ELSE 'UNKNOWN' END outcome,
                      CASE WHEN reason IN ('PROVIDER_UNAVAILABLE','CAST_MISMATCH','NOT_CONFIGURED',
                        'ILLUSTRATION_METADATA_INVALID','ILLUSTRATION_SCENE_MISSING','ILLUSTRATION_CAST_MISMATCH',
                        'ILLUSTRATION_ROLE_MISSING','IMAGE_NOT_CONFIGURED','IMAGE_AUTH_FAILED','IMAGE_RATE_LIMITED',

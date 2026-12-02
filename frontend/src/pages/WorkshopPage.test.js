@@ -126,6 +126,7 @@ describe('original story workshop', () => {
     const [tone, length] = wrapper.findAll('.studio-selects select')
     await tone.setValue('温暖')
     await length.setValue('STANDARD')
+    await wrapper.get('input[value="NONE"]').setValue(true)
     await wrapper.get('.workshop-form').trigger('submit')
     expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({
       creationMode: 'FREE', creativeBrief: '小海獭把蓝纽扣送给迷路的小螃蟹。', tone: '温暖', length: 'STANDARD',
@@ -184,28 +185,30 @@ describe('original story workshop', () => {
     const wrapper = render()
     await wrapper.get('.quick-entry').trigger('click')
     await flushPromises()
-    const label = wrapper.findAll('label').find(label => label.text().includes('使用 AI 生成专属插画'))
-    const checkbox = label.get('input[type="checkbox"]')
+    const checkbox = wrapper.get('input[value="AI"]')
     expect(checkbox.element.checked).toBe(false)
 
     await checkbox.setValue(true)
     await wrapper.get('form').trigger('submit')
-    expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({ generateIllustrations: true }))
+    expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({ illustrationMode: 'AI' }))
   })
 
-  it.each([['.quick-entry', false], ['.free-entry', true]])(
-    'can submit %s with templates when illustration is unavailable', async (entry, embedded) => {
+  it.each([['.quick-entry', false, 'AI'], ['.free-entry', true, 'TEMPLATE']])(
+    'keeps the selected %s option when illustration is unavailable', async (entry, embedded, mode) => {
       vi.mocked(workshopApi.getIllustrationCapability).mockResolvedValue({ status: 'NOT_CONFIGURED' })
       const wrapper = render({}, { embedded })
       await wrapper.get(entry).trigger('click')
       await flushPromises()
       if (embedded) await wrapper.get('#workshop-free-brief').setValue('小兔和小松鼠一起看海。')
-      const checkbox = wrapper.get('.illustration-option input')
+      const checkbox = wrapper.get(`input[value="${mode}"]`)
       expect(checkbox.element.checked).toBe(false)
-      expect(checkbox.element.disabled).toBe(true)
-      expect(wrapper.get('#workshop-illustration-hint').text()).toContain('AI 插画暂未配置')
+      expect(checkbox.element.disabled).toBe(false)
+      if (mode === 'AI') expect(wrapper.get('#workshop-illustration-hint').text()).toContain('AI 插画服务尚未配置')
       await wrapper.get('.workshop-form').trigger('submit')
-      expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({ generateIllustrations: false }))
+      expect(wrapper.props('generateAction')).not.toHaveBeenCalled()
+      await checkbox.setValue(true)
+      await wrapper.get('.workshop-form').trigger('submit')
+      expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({ illustrationMode: mode }))
     },
   )
 
@@ -233,6 +236,22 @@ describe('original story workshop', () => {
     expect(aiPage.text()).toContain('AI 插画')
     expect(templatePage.get('img').attributes('src')).toBe('/api/v1/media/asset-31-page-2?variant=reading')
     expect(templatePage.text()).not.toContain('AI 插画')
+  })
+
+  it('shows a blank failed page, exposes safe redraw and blocks approval', () => {
+    const illustratedDraft = {
+      ...draft, jobId: 15,
+      illustration: { mode: 'AI', status: 'INCOMPLETE', missingPageNumbers: [1] },
+      illustrationPages: [{ pageNumber: 1, status: 'FAILED', reason: 'IMAGE_RATE_LIMITED', retryable: true }],
+      pages: [{ ...draft.pages[0], imageRef: null }, ...draft.pages.slice(1)],
+    }
+    const wrapper = render({ draft: illustratedDraft, generationStatus: 'review' })
+    const page = wrapper.get('.review-page')
+    expect(page.find('img').exists()).toBe(false)
+    expect(page.text()).toContain('第 1 页')
+    expect(page.text()).toContain('AI 插画服务暂时限流')
+    expect(page.text()).toContain('重新生成这一页')
+    expect(wrapper.get('.approval-panel button').element.disabled).toBe(true)
   })
 
   it('shows the draft cover thumbnail and falls back to the first page image for legacy drafts', async () => {
@@ -313,6 +332,7 @@ describe('original story workshop', () => {
     await wrapper.get('.draft-reset').trigger('click')
     expect(resetAction).toHaveBeenCalledTimes(1)
     await wrapper.setProps({ workshop: workshop() })
+    await wrapper.get('input[value="NONE"]').setValue(true)
     await wrapper.get('form').trigger('submit')
     expect(wrapper.props('generateAction')).toHaveBeenCalledWith(expect.objectContaining({ topic: '友谊' }))
   })

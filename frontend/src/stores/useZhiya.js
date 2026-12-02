@@ -670,7 +670,8 @@ function workshopPayload(form) {
       ...(!continuation && form.tone ? { tone: form.tone } : {}),
       ...(!continuation && form.length ? { length: form.length } : {}),
       branching: Boolean(form?.branching),
-      ...(form?.generateIllustrations ? { generateIllustrations: true } : {}),
+      ...(form?.illustrationMode ? { illustrationMode: form.illustrationMode }
+        : form?.generateIllustrations ? { generateIllustrations: true } : {}),
       clientRequestId: createClientEventId('story'),
     },
   }
@@ -703,6 +704,7 @@ async function runWorkshopGeneration(payload, checking = false) {
     return true
   } catch (error) {
     if (epoch !== authEpoch || request !== workshopRequest) return false
+    if (error.workshopJob) state.workshop.generationJob = error.workshopJob
     if (error.code === 'CONTINUATION_STALE' && payload.sourceReadingSessionId) {
       if (await loadWorkshopContinuation(payload.sourceReadingSessionId)) {
         setToast('源会话进度已更新，请核对已读页数后再生成。')
@@ -720,7 +722,7 @@ async function runWorkshopGeneration(payload, checking = false) {
       || error.code === 'REQUEST_OUTCOME_UNKNOWN'
       || error.status === 504
     state.workshop.generationStatus = unresolved ? 'unknown' : 'failed'
-    const message = error.workshopStatus === 'FAILED' || (payload.generateIllustrations && error.code === 'DEPENDENCY_UNAVAILABLE')
+    const message = error.workshopStatus === 'FAILED' || ((payload.illustrationMode === 'AI' || payload.generateIllustrations) && error.code === 'DEPENDENCY_UNAVAILABLE')
       ? error.message : describeApiError(error)
     state.workshop.generationError = `${message}${
       unresolved ? ' 可稍后使用同一请求确认生成结果。' : ''

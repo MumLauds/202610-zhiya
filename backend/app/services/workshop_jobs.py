@@ -25,6 +25,7 @@ JOIN = """FROM workshop_generation_jobs j JOIN request_executions e ON e.id=j.id
 PUBLIC = """j.id,j.phase,j.completed_images,j.new_page_count,j.text_attempts,j.image_attempts,j.unconfirmed_calls,
             j.prompt_tokens,j.completion_tokens,e.status,e.source_reading_session_id,e.owner_account_id,
             j.page_results_json,j.retry_page,j.total_pages,e.completed_at,
+            json_extract(e.response_body,'$.error.code') AS error_code,
             CASE WHEN e.status='SUCCEEDED' THEN EXISTS (
                 SELECT 1 FROM story_versions v WHERE v.id=json_extract(e.response_body,'$.data.storyVersionId')
                 AND v.status='PENDING_REVIEW') ELSE 0 END AS pending_review"""
@@ -41,14 +42,17 @@ def transaction():
         yield db
 
 
-def summary(row):
+def public_pages(row):
     retry_open = bool(row["pending_review"]) and row["completed_at"] and millis() - row["completed_at"] < RETRY_WINDOW_MS
-    pages = [{**{key: item[key] for key in ("pageNumber", "status", "reason") if item.get(key) is not None},
+    return [{**{key: item[key] for key in ("pageNumber", "status", "reason") if item.get(key) is not None},
               "retryable": bool(retry_open and item.get("retryable") and not row["retry_page"])}
-             for item in json.loads(row["page_results_json"])]
+             for item in json.loads(row["page_results_json"] or "[]")]
+
+
+def summary(row):
     return {"jobId": row["id"], "phase": "IMAGE" if row["retry_page"] else row["phase"], "status": row["status"],
             "completedImages": row["completed_images"], "newPageCount": row["new_page_count"],
-            "pages": pages,
+            "pages": public_pages(row), "errorCode": row["error_code"],
             "sourceReadingSessionId": row["source_reading_session_id"], "reviewable": bool(row["pending_review"]),
             "usage": {"textAttempts": row["text_attempts"], "imageAttempts": row["image_attempts"],
                       "unconfirmedCalls": row["unconfirmed_calls"], "promptTokens": row["prompt_tokens"],
@@ -63,6 +67,7 @@ def job_receipt(db, request, row, status_code=200):
         if version is None:
             return error(request, 404, "RESOURCE_NOT_FOUND", "生成的绘本不可用")
         result["status"] = version["status"]
+        result.update(jobId=row["id"], illustrationPages=data["pages"])
         data["result"] = result
     elif row["status"] in {"FAILED", "UNKNOWN"}:
         data["error"] = json.loads(row["response_body"])["error"]
@@ -144,10 +149,19 @@ def settle(db, row, response, status, *, unconfirmed=0, retry_specs=None):
 
 def finalize(db, row, request, spec, source, carried):
     draft = stories.GeneratedText.model_validate_json(row["draft_json"])
-    mode = row["art_mode"]
+    mode = spec.illustration_mode
     images = json.loads(row["images_json"])
     outcomes = json.loads(row["page_results_json"])
-    illustration = illustration_summary(mode, outcomes, row["completed_images"])
+    if mode == "AI":
+        for index in range(row["new_page_count"]):
+            if index >= len(outcomes):
+                outcomes.append({"pageNumber": page_number(row, index),
+                                 "status": "SUCCEEDED" if index < row["completed_images"] else "FAILED",
+                                 "reason": "IMAGE_NOT_CONFIGURED" if row["art_mode"] == "NOT_CONFIGURED" else "IMAGE_PROVIDER_ERROR"})
+            elif outcomes[index]["status"] == "FALLBACK":
+                outcomes[index]["status"] = "FAILED"
+        db.execute("UPDATE workshop_generation_jobs SET page_results_json=? WHERE id=?", (json.dumps(outcomes), row["id"]))
+    illustration = illustration_summary(mode, outcomes)
     retry_specs = {}
     for outcome in outcomes:
         if outcome.get("retryable"):
@@ -156,13 +170,6 @@ def finalize(db, row, request, spec, source, carried):
     db.execute("SAVEPOINT workshop_draft")
     try:
         images.extend([None] * (row["new_page_count"] - len(images)))
-        missing = [index for index, asset in enumerate(images) if asset is None]
-        if missing:
-            age_band = source["age_band"] if source else spec.ageBand
-            templates = stories.pin_generation_illustrations(age_band, spec.catalog_topic, len(images), len(carried),
-                                                            page_indexes=missing)
-            for index, template in zip(missing, templates, strict=True):
-                images[index] = template
         response = stories.save_draft(db, request, spec, row["owner_account_id"], source, carried, row["total_pages"],
                                       row["decision_page"], draft, images, millis(), illustration)
     except stories.MediaDependencyError:
@@ -182,14 +189,14 @@ def finalize(db, row, request, spec, source, carried):
            retry_specs=json.dumps(retry_specs, ensure_ascii=False) if succeeded and retry_specs else None)
 
 
-def illustration_summary(mode, outcomes, completed):
-    failed = [item for item in outcomes if item["status"] == "FALLBACK"]
+def illustration_summary(mode, outcomes):
+    failed = [item for item in outcomes if item["status"] in ("FAILED", "UNKNOWN", "FALLBACK")]
+    if mode != "AI":
+        return {"mode": mode, "status": mode}
     if failed:
-        return {"status": "PARTIAL_FALLBACK" if completed else "FALLBACK",
-                "reason": failed[0]["reason"], "fallbackPageNumbers": [item["pageNumber"] for item in failed]}
-    if mode in ("AI", "TEMPLATE"):
-        return {"status": "AI_GENERATED" if mode == "AI" else "TEMPLATE"}
-    return {"status": "FALLBACK", "reason": mode}
+        return {"mode": "AI", "status": "INCOMPLETE", "reason": failed[0]["reason"],
+                "missingPageNumbers": [item["pageNumber"] for item in failed]}
+    return {"mode": "AI", "status": "AI_GENERATED"}
 
 
 def page_spec(draft, spec, index):
@@ -221,7 +228,7 @@ def record_page(db, row, asset=None, reason=None, *, unknown=False, diagnostics=
     images = json.loads(row["images_json"])
     results = page_results(row)
     index = len(images)
-    results[index].update(status="FALLBACK" if reason else "SUCCEEDED", reason=reason,
+    results[index].update(status="UNKNOWN" if unknown else "FAILED" if reason else "SUCCEEDED", reason=reason,
                           retryable=reason == "IMAGE_RATE_LIMITED",
                           diagnostic=image_storage_receipt(diagnostics, asset, reason))
     images.append(asset)
@@ -236,7 +243,7 @@ def skip_images(db, row, reason):
     results = page_results(row)
     for item in results:
         if item["status"] == "PENDING":
-            item.update(status="FALLBACK" if reason else "TEMPLATE", reason=reason)
+            item.update(status="FAILED", reason=reason)
     db.execute("""UPDATE workshop_generation_jobs SET phase='FINALIZE',page_results_json=?,
                   lease=NULL,lease_until=0,dispatched=0 WHERE id=?""", (json.dumps(results), row["id"]))
 
@@ -315,7 +322,7 @@ def finish_retry(db, row, asset, reason, *, unknown=False, diagnostics=None):
     result = next(item for item in results if item["pageNumber"] == page_no)
     result["initialReason"] = result.get("reason")
     result["retry"] = {"reason": reason, "diagnostic": image_storage_receipt(diagnostics, asset, reason)}
-    result.update(status="SUCCEEDED" if asset else "FALLBACK", reason=reason, retryable=False)
+    result.update(status="SUCCEEDED" if asset else "UNKNOWN" if unknown else "FAILED", reason=reason, retryable=False)
     saved = json.loads(row["response_body"])
     data = saved["data"]
     if asset:
@@ -336,7 +343,15 @@ def finish_retry(db, row, asset, reason, *, unknown=False, diagnostics=None):
         data["coverRef"] = next((page["imageRef"] for page in data["pages"] if page["imageRef"]), None)
         data["illustrationReviewToken"] = uuid4().hex
     completed = row["completed_images"] + int(asset is not None)
-    data["illustration"] = illustration_summary(row["art_mode"], results, completed)
+    if data["illustration"].get("mode") == "AI":
+        data["illustration"] = illustration_summary("AI", results)
+    elif asset:
+        # A historical draft may still have material already written under the old policy.
+        missing = [page for page in data["illustration"].get("fallbackPageNumbers", []) if page != page_no]
+        if missing:
+            data["illustration"].update(status="PARTIAL_FALLBACK", fallbackPageNumbers=missing)
+        else:
+            data["illustration"] = {"status": "AI_GENERATED"}
     db.execute("UPDATE request_executions SET response_body=? WHERE id=?", (json.dumps(saved, ensure_ascii=False), row["id"]))
     specs = json.loads(row["retry_specs_json"] or "{}")
     specs.pop(str(page_no), None)
@@ -403,6 +418,9 @@ async def run_one(app):
         image_diagnostic = {}
         try:
             if row["phase"] == "TEXT" and not row["retry_page"]:
+                async def before_repair():
+                    return await asyncio.to_thread(reserve_text_repair, *claimed, spec, request)
+                request.state.before_workshop_repair = before_repair
                 draft = await stories.generate_text(request, spec, source, carried, row["total_pages"], row["decision_page"],
                                                    include_illustrations=row["art_mode"] == "AI")
             else:
@@ -424,10 +442,34 @@ async def run_one(app):
             code = exc.code if isinstance(exc, (stories.WorkshopTextError, stories.ImageGenerationError)) else type(exc).__name__
             logger.warning("workshop step failed job=%d phase=%s error=%s", row["id"], row["phase"], code)
 
-        await asyncio.to_thread(checkpoint, *claimed, request, draft, images, issue, image_diagnostic)
+        await asyncio.to_thread(checkpoint, *claimed, request, draft, images, issue, image_diagnostic, spec)
     return True
 
-def checkpoint(job, lease, request, draft, images, issue, image_diagnostic=None):
+
+def reserve_text_repair(job, lease, spec, request):
+    with transaction() as db:
+        row = leased(db, job, lease)
+        if row is None or row["phase"] != "TEXT" or row["text_attempts"] != 1:
+            return False
+        _, _, failure = authorization(db, row, spec, request)
+        if failure is not None:
+            return False
+        db.execute("UPDATE workshop_generation_jobs SET text_attempts=2 WHERE id=?", (job,))
+        return True
+
+
+def safe_text_diagnostic(usage):
+    return {key: usage[key] for key in (
+        "model_name", "provider_request_id", "provider_http_status", "effective_max_tokens",
+        "finish_reason", "prompt_tokens", "completion_tokens", "duration_ms", "json_parse_valid",
+        "generated_text_valid", "story_schema_valid", "story_structure_valid", "content_safety_passed",
+        "illustration_issue", "response_bytes", "expected_page_count", "actual_page_count", "page_count_match",
+        "expected_choice_count", "actual_choice_count", "choice_count_match", "duplicate_choices", "structure_issue",
+        "total_page_count", "carried_page_count", "decision_page", "reason",
+    ) if key in usage}
+
+
+def checkpoint(job, lease, request, draft, images, issue, image_diagnostic=None, spec=None):
     with transaction() as db:
         row = leased(db, job, lease)
         if row is None:
@@ -446,21 +488,29 @@ def checkpoint(job, lease, request, draft, images, issue, image_diagnostic=None)
                 record_page(db, row, asset, reason, unknown=unknown, diagnostics=image_diagnostic)
             return
         usage = getattr(request.state, "workshop_usage", {})
-        stored = {key: usage[key] for key in (
-            "model_name", "provider_request_id", "provider_http_status", "effective_max_tokens",
-            "finish_reason", "prompt_tokens", "completion_tokens", "duration_ms", "json_parse_valid",
-            "story_structure_valid", "content_safety_passed", "illustration_issue", "response_bytes",
-        ) if key in usage}
+        stored = safe_text_diagnostic(usage)
+        attempts = [usage]
+        if "repair" in usage:
+            repair = usage["repair"]
+            attempts.append(repair)
+            stored["repair"] = {**safe_text_diagnostic(repair), "actualCost": None}
+        totals = []
+        for key in ("prompt_tokens", "completion_tokens"):
+            values = [attempt.get(key) for attempt in attempts]
+            total = sum(values) if all(type(value) is int for value in values) else None
+            totals.append(total if total is not None and 0 <= total <= 1_000_000 else None)
         if issue is not None:
             if not isinstance(issue, stories.WorkshopTextError):
                 issue = stories.WorkshopTextError("TEXT_MODEL_PROVIDER_ERROR", 503, unknown=True)
-            stored["reason"] = issue.code
+            stored["terminal_reason"] = issue.code
+            stored.setdefault("reason", issue.code)
         db.execute("""UPDATE workshop_generation_jobs SET prompt_tokens=?,completion_tokens=?,text_diagnostics_json=?
-                      WHERE id=?""", (usage.get("prompt_tokens"), usage.get("completion_tokens"), json.dumps(stored), job))
+                      WHERE id=?""", (*totals, json.dumps(stored), job))
         if issue is not None:
             settle(db, row, error(request, issue.status, issue.code, stories.TEXT_ERROR_MESSAGES[issue.code]),
                    "UNKNOWN" if issue.unknown else "FAILED", unconfirmed=int(issue.unknown))
         else:
+            spec = spec or stories.StoryCreationSpec.model_validate_json(row["payload_json"])
             mode = "CAST_MISMATCH" if draft._illustration_role_issue else row["art_mode"]
             reason = metadata_reason(draft._illustration_role_issue) if draft._illustration_role_issue else (
                 "IMAGE_NOT_CONFIGURED" if mode == "NOT_CONFIGURED" else None)
@@ -469,7 +519,7 @@ def checkpoint(job, lease, request, draft, images, issue, image_diagnostic=None)
                 results[index]["metadataIssue"] = page_issue
             if mode != "AI":
                 for item in results:
-                    item.update(status="FALLBACK" if reason else "TEMPLATE", reason=reason)
+                    item.update(status="FAILED" if reason else spec.illustration_mode, reason=reason)
             db.execute("""UPDATE workshop_generation_jobs SET phase=?,art_mode=?,draft_json=?,lease=NULL,
                        lease_until=0,dispatched=0,page_results_json=? WHERE id=?""",
                        ("IMAGE" if mode == "AI" else "FINALIZE", mode, draft.model_dump_json(), json.dumps(results), job))

@@ -28,12 +28,31 @@ export function generationProgress(job) {
   }
   if (job.phase === 'FINALIZE') return '正在整理绘本'
   if (job.phase === 'TEXT') return job.usage?.textAttempts ? '正在构思故事' : '已进入生成队列'
-  return { SUCCEEDED: job.reviewable ? '等待家长审核' : '草稿已生成', FAILED: '任务已结束', UNKNOWN: '文字生成结果未知' }[job.status]
+  if (job.status === 'SUCCEEDED' && job.pages?.some(page => ['FAILED', 'UNKNOWN'].includes(page.status))) return '正文已保存 · 插画未完成'
+  return { SUCCEEDED: job.reviewable ? '等待家长审核' : '草稿已生成', FAILED: '故事暂时没有生成成功', UNKNOWN: '文字生成结果未知' }[job.status]
 }
 
 export const illustrationPageLabel = {
   PENDING: '等待绘制', GENERATING: '正在绘制', SUCCEEDED: 'AI 插画已完成',
-  FALLBACK: '使用模板插画', TEMPLATE: '模板插画',
+  FAILED: '插画未生成', UNKNOWN: '插画结果未确认',
+  FALLBACK: '历史模板插画', TEMPLATE: '模板插画', NONE: '纯文字',
+}
+
+export const illustrationFailureLabel = {
+  IMAGE_NOT_CONFIGURED: 'AI 插画服务尚未配置',
+  IMAGE_AUTH_FAILED: 'AI 插画服务鉴权失败',
+  IMAGE_RATE_LIMITED: 'AI 插画服务暂时限流',
+  IMAGE_PROVIDER_TIMEOUT: 'AI 插画请求超时',
+  IMAGE_OUTCOME_UNKNOWN: 'AI 插画请求结果未确认',
+  IMAGE_PROVIDER_ERROR: 'AI 插画服务异常',
+  IMAGE_RESULT_INVALID: 'AI 插画返回结果不完整',
+  IMAGE_DOWNLOAD_FAILED: '插画下载失败',
+  IMAGE_DECODE_FAILED: '插画文件无法读取',
+  IMAGE_STORAGE_FAILED: '插画保存失败',
+  ILLUSTRATION_METADATA_INVALID: '插画描述无效',
+  ILLUSTRATION_SCENE_MISSING: '缺少插画场景',
+  ILLUSTRATION_CAST_MISMATCH: '插画角色与故事不一致',
+  ILLUSTRATION_ROLE_MISSING: '缺少插画角色档案',
 }
 
 export async function retryGenerationPage(jobId, pageNumber, signal) {
@@ -68,13 +87,14 @@ export async function generateStory(payload, observe) {
     }
     const error = new ApiError(job.error?.message || '生成任务已结束', { code: job.error?.code, status: job.httpStatus })
     error.workshopStatus = job.status
+    error.workshopJob = job
     throw error
   }
   const result = await apiRequest('/story-generations', {
     method: 'POST',
     body: payload,
     // Allow a separate image generation window for an explicit opt-in.
-    timeoutMs: payload.generateIllustrations ? 120000 : 70000,
+    timeoutMs: payload.illustrationMode === 'AI' || payload.generateIllustrations ? 120000 : 70000,
   })
   return result.data
 }

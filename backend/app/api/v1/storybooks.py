@@ -115,11 +115,11 @@ class VersionApproval(BaseModel):
 
 
 def workshop_illustration_review(db, owner, version_id):
-    return db.execute("""SELECT j.id,j.retry_page,
+    return db.execute("""SELECT j.id,j.retry_page,j.page_results_json,e.completed_at,1 AS pending_review,
                          json_extract(e.response_body,'$.data.illustrationReviewToken') AS review_token,
                          json_extract(e.response_body,'$.data.illustration') AS illustration
-                         FROM workshop_generation_jobs j JOIN request_executions e ON e.id=j.id
-                         WHERE e.owner_account_id=? AND e.status='SUCCEEDED'
+                         FROM request_executions e LEFT JOIN workshop_generation_jobs j ON e.id=j.id
+                         WHERE e.owner_account_id=? AND e.status='SUCCEEDED' AND e.scope_type='STORY_GENERATION'
                          AND json_extract(e.response_body,'$.data.storyVersionId')=?""",
                       (owner, version_id)).fetchone()
 
@@ -528,6 +528,10 @@ def approve_story_version(payload: VersionApproval, request: Request,
             workshop = workshop_illustration_review(db, owner, version_id)
             if workshop and workshop["retry_page"]:
                 return error(request, 409, "SESSION_CONFLICT", "插画正在更新，请等完成后重新核对")
+            if workshop and workshop["illustration"]:
+                illustration = json.loads(workshop["illustration"])
+                if illustration.get("mode") == "AI" and illustration["status"] != "AI_GENERATED":
+                    return error(request, 409, "ILLUSTRATIONS_INCOMPLETE", "还有 AI 插画未完成，请补齐后再审核")
             if workshop and workshop["review_token"] != payload.illustrationReviewToken:
                 return error(request, 409, "SESSION_CONFLICT", "插画已更新，请重新打开草稿核对")
             reason = _verify_version_for_approval(db, row, owner)

@@ -142,7 +142,20 @@ async def _generate_page(client: httpx.AsyncClient, settings: ImageSettings, art
 async def generate_story_illustrations(
     settings: ImageSettings, illustration_scenes: list[str], *, page_casts: list[dict[str, str]], topic: str, scene: str,
     diagnostics: dict | None = None,
+    allow_partial: bool = False,
 ) -> list[dict]:
+    if allow_partial:
+        # The synchronous API already dispatches pages concurrently. Bound each independently.
+        async def generate_one(description, cast):
+            try:
+                assets = await generate_story_illustrations(
+                    settings, [description], page_casts=[cast], topic=topic, scene=scene)
+            except ImageGenerationError as issue:
+                return issue
+            return assets[0]
+
+        return await asyncio.gather(*(generate_one(description, cast)
+                                      for description, cast in zip(illustration_scenes, page_casts, strict=True)))
     art_direction = (
         "一幅满版的温暖手绘水彩插画，构图简洁，单一连续场景，柔和自然光。"
         "画面完整、无字、无标识，适合3至6岁亲子共读。不含暴力或成人内容。"

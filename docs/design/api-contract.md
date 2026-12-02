@@ -210,13 +210,13 @@ API-013 默认阅读详情仅向家长返回 `data.session.childProfileId`（源
 
 API-008/009 返回已授权的续写版本时，儿童可以读取页面和已审核分支。只有家长的版本对象包含 `sourceStoryVersionId` 和 `continuation` 源进度快照。
 
-API-025 默认选择覆盖整个请求年龄段的授权模板，按新增页数配图，可提供相同数量插画的模板优先匹配主题。使用自定义媒体目录时，续写遇到模板不足或单张文件暂不可读，对应新增页的 `imageRef` 返回 null，其余可用插画保留。生成时固定图片内容，API-025 新草稿的 `coverRef` 指向第一张可用的内页资源键，无可用图片时为 null。家长可通过 API-024 预览本人待审核原创草稿的封面和内页，API-026 批准时沿用固定图片。续写草稿的封面可能引用已冻结的前文图，批准后返回目标版本的资源键。旧草稿首次预览某页时固定该页插画，批准时核对整本并固定其余页。若生成时已返回资源键的插画暂时缺失，该页预览和整本批准返回可重试的 503，其他可用页仍可预览。素材恢复后可重试原操作。成功生成请求的同键重放也会检查目标版本，已撤回时返回 404 `RESOURCE_NOT_FOUND`。
+API-025 在 TEMPLATE 模式下选择覆盖整个请求年龄段的授权模板，按新增页数配图，可提供相同数量插画的模板优先匹配主题。使用自定义媒体目录时，续写遇到模板不足或单张文件暂不可读，对应新增页的 `imageRef` 返回 null，其余可用插画保留。生成时固定图片内容，API-025 新草稿的 `coverRef` 指向第一张可用的内页资源键，无可用图片时为 null。家长可通过 API-024 预览本人待审核原创草稿的封面和内页，API-026 批准时沿用固定图片。续写草稿的封面可能引用已冻结的前文图，批准后返回目标版本的资源键。旧草稿首次预览某页时固定该页插画，批准时核对整本并固定其余页。若生成时已返回资源键的插画暂时缺失，该页预览和整本批准返回可重试的 503，其他可用页仍可预览。素材恢复后可重试原操作。成功生成请求的同键重放也会检查目标版本，已撤回时返回 404 `RESOURCE_NOT_FOUND`。
 
-已确认的 FR-19 可选扩展见 [DCL-033](../standards/design-change-log.md)。家长可在 API-025 提交可选布尔字段 `generateIllustrations: true`，为新增正文逐页生成 AI 插画。省略或传 false 时使用授权模板，同键摘要与历史模板请求保持兼容。续写前文的配图始终沿用已冻结的内容。
+API-025 和 API-025c 接受 `illustrationMode`（AI、TEMPLATE、NONE）。仅 TEMPLATE 为新增页使用审核过的模板，NONE 只生成新增正文。旧调用方的 `generateIllustrations: true` 映射 AI，false 或省略映射 TEMPLATE。同义的新旧参数复用同一个请求摘要，冲突参数返回 422。续写前文配图沿用已冻结的内容。
 
 创作工坊可通过 `GET /api/v1/health?includeIllustration=true` 读取 `data.illustration.status`。`AVAILABLE` 表示配置校验通过，已知的 Qwen 生图型号通过 `model` 返回。配置缺失或无效时返回 `NOT_CONFIGURED`。能力查询只读取配置，不调用供应商，响应禁用缓存。
 
-API-025 成功时在 `data.illustration` 记录新增页配图结果。`TEMPLATE` 表示使用默认模板，`AI_GENERATED` 表示 AI 插画成功。`FALLBACK` 的 `reason` 为 `NOT_CONFIGURED`、`PROVIDER_UNAVAILABLE` 或 `CAST_MISMATCH`。`CAST_MISMATCH` 表示角色档案重复、明确的物种冲突，或多角色场景与当页名单不一致。降级保留通过检查的正文和已冻结的续写前文，新增页使用授权模板，草稿继续进入家长审核。同键重放返回原结果，不再次调用供应商。历史请求的回执可能没有这一字段。
+API-025 的 `data.illustration` 记录新增页配图模式与结果。选择 AI 后，失败或结果未知的页返回 `imageRef: null`，`illustration.status=INCOMPLETE`，并附 `missingPageNumbers` 和原因。合格的正文、成功的 AI 插画与已冻结的续写前文均保留。API-026 对缺图的 AI 草稿返回 409 `ILLUSTRATIONS_INCOMPLETE`。历史回执可能含 `FALLBACK` 或缺少插画字段。
 
 创作工坊的新绘本共用 API-025。省略 `creationMode` 或传 `QUICK` 时仍须提供 `topic`、`characters` 和 `scene`。传 `FREE` 时须提供去除首尾空白后 1～200 字符的 `creativeBrief`，可省略这三项。两种模式均可提交 `tone`（温暖、幽默、奇幻、冒险、宁静）和 `length`（`SHORT`、`STANDARD`）。短篇为单线 4 页或有分支 5 页，标准篇为 6 页。省略 `length` 沿用原页数规则。新增素材进入模型的用户上下文，与系统指令分开，参与输入检查和请求摘要。原续写请求沿用原规格和前文快照。
 
@@ -228,7 +228,7 @@ API-025 在文本模型调用前检查故事素材，在保存草稿和调用生
 
 API-026 只批准同一绘本的续写。源快照中相邻的两页必须由源版本的默认后继或已审核分支连接。快照修订号不得超前，与源会话修订号相同时，当前页和已读路径也须一致。源会话已推进时，按该修订号之前及当次的阅读事件还原路径。与当时实际进度一致的旧快照仍可批准并从头阅读。按源路径逐页继承正文与已冻结的配图，每个决策节点至少有两个不同的目标页。配图对应的内容摘要随版本审批提交。
 
-异步工坊任务回执的 `pages` 提供新增页的最终页码、状态、必要的降级原因和是否可重试。混合配图返回 `illustration.status=PARTIAL_FALLBACK`、`fallbackPageNumbers`，新增页的 `imageSource` 指明 AI 或模板。API-025f 成功受理返回 202，已受理的同页仍返回 202。跨家长访问或草稿已离开审核态时返回 404，无可用重试时返回 409。补画成功后 API-025b 和 API-025e 返回新的 `illustrationReviewToken`，API-026 要求提交该值以核对家长查看的插画版本。未改图的草稿仍可使用原审批请求。
+异步工坊任务回执的 `pages` 提供新增页的最终页码、状态、失败原因和是否可重试。生成中的 AI 页依次可为 PENDING、GENERATING，完成后为 SUCCEEDED、FAILED 或 UNKNOWN。API-025f 成功受理返回 202，已受理的同页仍返回 202。跨家长访问或草稿已离开审核态时返回 404，无可用重试时返回 409。补画成功后 API-025b 和 API-025e 返回新的 `illustrationReviewToken`，API-026 要求提交该值以核对家长查看的插画版本。未改图的草稿仍可使用原审批请求。
 
 管理员 `GET /api/v1/admin/workshop-diagnostics` 支持按 `requestId`、`jobId`、`storybookId`、`storyVersionId` 查询，使用现有管理员会话并记录读取审计。诊断只回传脱敏元数据和数值字段。
 
