@@ -115,7 +115,11 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
             page.set_viewport_size({"width": width, "height": height})
             assert abs(page.locator(".narration-card").bounding_box()["y"] -
                        page.locator(".flipbook-stage").bounding_box()["y"]) < 1
-            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+            scroll_width, client_width = page.evaluate("""() => {
+                const { scrollWidth, clientWidth } = document.documentElement;
+                return [scrollWidth, clientWidth];
+            }""")
+            assert scroll_width == client_width, (width, height, scroll_width, client_width)
         assert sum(event["eventType"] == "QUESTION"
                    for event in client.get(origin + "/api/v1" + route).json()["data"]["events"]) == 1
         result["desktop"].append("aligned_spread_and_automatic_opener")
