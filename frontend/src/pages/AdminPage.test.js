@@ -15,13 +15,16 @@ it('copies sparse page numbers, default routes, terminal pages and branch choice
     { pageNumber: 5, text: '主线结局', defaultNextPageNumber: null }]
   const branch = { fromPageNumber: 1, nextPageNumber: 3, choiceLabel: '过桥' }
   const story = { storybookId: 7, storyVersionId: 12, title: '小桥', status: 'PUBLISHED',
-    topics: ['观察'], licenseNote: '原创', pages, branches: [branch], versions: [] }
+    topics: ['观察'], licenseNote: '原创', pages, branches: [branch], versions: [],
+    editionReview: { previousVersionId: 11, qualityGrade: 'A', workStage: 'REVIEW', reviewNotes: '图文复核完成' } }
   vi.spyOn(adminApi, 'readAdmin').mockResolvedValue(story)
   const createStoryAction = vi.fn().mockResolvedValue(true)
   const view = mount(AdminPage, { props: { admin: { storyVersions: [story] }, createStoryAction,
     createKnowledgeAction: vi.fn(), updateKnowledgeAction: vi.fn(), setStoryStatusAction: vi.fn() } })
   await view.get('tbody button').trigger('click')
   await flushPromises()
+  expect(view.get('[role="dialog"]').text()).toContain('A · 已上线')
+  expect(view.get('[role="dialog"]').text()).toContain('图文复核完成')
   await view.get('[role="dialog"] button.primary').trigger('click')
   await view.get('.admin-form').trigger('submit')
   expect(createStoryAction).toHaveBeenCalledWith(expect.objectContaining({

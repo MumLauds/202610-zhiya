@@ -45,6 +45,14 @@ const localError = ref('')
 const filters = reactive({ query: '', topic: '', ageBand: '', status: '', versionNumber: '', task: '', itemKey: '', ...props.admin.filters?.[props.section] })
 const editionStages = { ASSESSMENT: '待评估', SCRIPT: '脚本中', ART: '出图中', REVIEW: '审核中' }
 const bookDetail = ref(null)
+const editionStageLabel = computed(() => {
+  const book = bookDetail.value
+  if (!book?.editionReview) return ''
+  if (book.status === 'RETIRED') return '已归档'
+  if (book.status === 'WITHDRAWN') return '已撤回'
+  if (book.editionReview.previousVersionId && book.status === 'PUBLISHED') return '已上线'
+  return editionStages[book.editionReview.workStage]
+})
 const detailLoading = ref(false)
 const confirmAction = ref(null)
 const createStoryPanel = ref(null)
@@ -356,7 +364,7 @@ async function saveRevision() {
             <dt>许可依据</dt><dd>{{ bookDetail.licenseNote }}</dd>
             <template v-if="bookDetail.editionReview">
               <dt>升级审核</dt>
-              <dd>{{ bookDetail.editionReview.qualityGrade || '待评级' }} · {{ editionStages[bookDetail.editionReview.workStage] }}</dd>
+              <dd>{{ bookDetail.editionReview.qualityGrade || '待评级' }} · {{ editionStageLabel }}</dd>
               <dt v-if="bookDetail.editionReview.reviewNotes">审核记录</dt>
               <dd v-if="bookDetail.editionReview.reviewNotes">{{ bookDetail.editionReview.reviewNotes }}</dd>
             </template>

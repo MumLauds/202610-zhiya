@@ -65,6 +65,7 @@ def test_voice_routes_fail_closed_without_business_authentication():
         "/api/v1/child-profiles/{profile_id}/yaya-consent",
         "/api/v1/admin/story-versions", "/api/v1/storybooks", "/api/v1/story-versions/{version_id}",
         "/api/v1/admin/storybooks", "/api/v1/admin/story-versions/{version_id}",
+        "/api/v1/admin/original-editions", "/api/v1/admin/original-editions/{version_id}/review",
         "/api/v1/admin/knowledge-items", "/api/v1/admin/knowledge-items/{knowledge_id}",
         "/api/v1/admin/overview", "/api/v1/admin/users", "/api/v1/admin/child-profiles",
         "/api/v1/admin/consents", "/api/v1/admin/consents/{profile_id}",

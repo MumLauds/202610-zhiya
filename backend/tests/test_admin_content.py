@@ -56,6 +56,8 @@ def auth(client, key=None):
 
 @pytest.mark.parametrize("method,path,body", [
     ("POST", "/storybooks", BOOK), ("PATCH", "/story-versions/1", {"status": "PUBLISHED"}),
+    ("GET", "/original-editions", None),
+    ("PUT", "/original-editions/1/review", {"qualityGrade": "C", "workStage": "ASSESSMENT", "reviewNotes": "需要重绘"}),
     ("GET", "/knowledge-items", None), ("POST", "/knowledge-items", KNOWLEDGE),
     ("PATCH", "/knowledge-items/1", {"status": "RETIRED"}),
 ])
