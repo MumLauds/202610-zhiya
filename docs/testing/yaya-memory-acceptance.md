@@ -1,6 +1,6 @@
 # 芽芽长期记忆 1.0 验收
 
-PR 已在 `1eb83a7` 合入 main 的 `f025a69`，包含 #161、#162。功能默认关闭（`YAYA_MEMORY_ENABLED=false`）。下表的本地测试数量和截图来自同步前的基线 `7e838fa`。同步后的全量运行见 [GitHub Actions](https://github.com/MumLauds/202610-zhiya/actions/runs/47123918184)。
+PR 已在 `1eb83a7` 合入 main 的 `f025a69`，包含 #161、#162。功能默认关闭（`YAYA_MEMORY_ENABLED=false`）。下表的本地测试数量和截图来自同步前的基线 `7e838fa`。同步后的全量运行见 [PR 最新检查](https://github.com/MumLauds/202610-zhiya/pull/163/checks)。
 
 ## 绘本与消息范围
 
