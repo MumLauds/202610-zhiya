@@ -554,12 +554,16 @@ def test_yaya2_child_session_keeps_reviewed_short_answer_contract(child_guidance
     login = guardian.post("/api/v1/auth/sessions", json={"account": "guardian-one", "password": "strong-pass-123"})
     assert login.status_code == 201
     guardian_headers = {"X-CSRF-Token": guardian.cookies["zhiya_csrf"]}
+    before = client.get(url).json()["data"]
     guardian_ask = guardian.post(url + "/questions", headers=guardian_headers, json={
         "pageNumber": 1, "expectedRevision": answered.json()["data"]["revision"],
         "clientEventId": "guardian-child-ask", "inputText": "小熊在做什么？",
     })
-    assert guardian_ask.status_code == 201, guardian_ask.text
-    assert guardian_ask.json()["data"]["agentReceipt"]["decision"] == "LOCAL"
+    assert guardian_ask.status_code == 403
+    assert guardian_ask.json()["error"]["code"] == "FORBIDDEN"
+    after = client.get(url).json()["data"]
+    assert after["session"]["revision"] == before["session"]["revision"]
+    assert after["events"] == before["events"]
     mock_turn.assert_not_called()
 
 
