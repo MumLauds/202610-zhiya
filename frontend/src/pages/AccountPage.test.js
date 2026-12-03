@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import AccountPage from './AccountPage.vue'
 import { recordPlanActivity } from '../data/readingPlan'
+import { growthHistoryResponse } from '../../tests/growthHistoryFixture'
 
 const render = (section, overrides = {}) => mount(AccountPage, {
   props: {
@@ -14,6 +15,42 @@ const render = (section, overrides = {}) => mount(AccountPage, {
 })
 
 afterEach(() => localStorage.clear())
+
+it('keeps delayed reading history and deletion controls out of the next child’s overview', async () => {
+  const releases = []
+  const fetch = vi.fn((url, { signal }) => {
+    const path = url.replace('/api/v1', '')
+    if (!path.includes('childProfileId=7')) return Promise.resolve(Response.json(growthHistoryResponse(path, [])))
+    return new Promise(resolve => releases.push(() => {
+      expect(signal.aborted).toBe(true)
+      resolve(Response.json(growthHistoryResponse(path, [{
+        readingSessionId: 71, title: '上一个孩子的绘本', status: 'FINISHED', visitedPageNumbers: [1],
+      }])))
+    }))
+  })
+  vi.stubGlobal('fetch', fetch)
+  const wrapper = render('overview', {
+    auth: { authenticated: true, accountId: 4 }, activeProfileId: 7,
+    profiles: [{ childProfileId: 7, nickname: '小禾' }, { childProfileId: 8, nickname: '朵朵' }],
+  })
+  try {
+    expect(releases).toHaveLength(2)
+    await wrapper.findAll('.hub-child')[1].trigger('click')
+    expect(wrapper.emitted('select-profile')).toEqual([[8]])
+    await wrapper.setProps({ activeProfileId: 8 })
+    await flushPromises()
+    for (const release of releases) release()
+    await flushPromises()
+
+    expect(wrapper.get('.hub-child[aria-pressed=true]').text()).toContain('朵朵')
+    expect(wrapper.get('.hub-footprint').text()).toContain('这个档案还没有阅读记录。')
+    expect(wrapper.text()).not.toContain('上一个孩子的绘本')
+    expect(wrapper.find('.hub-footprint .danger').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('keeps a recommended favorite outside the loaded catalogue and restores it on reload', async () => {
   const book = { storyVersionId: 42, source: 'api', title: '松鼠的小船' }

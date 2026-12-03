@@ -18,11 +18,13 @@ vi.mock('./api/client', async importOriginal => {
   return { ...original, apiRequest: (path, options) => {
     if (!path.startsWith('/reading-history/')) return original.apiRequest(path, options)
     if (path.startsWith('/reading-history/sessions?')) return historyRead(path).then(sessions => growthHistoryResponse(path, sessions))
+    if (path.startsWith('/reading-history/books?')) return historySummary(path).then(sessions => growthHistoryResponse(path, sessions))
     return Promise.resolve(growthHistoryResponse(path, []))
   } }
 })
 
 const historyRead = vi.fn()
+const historySummary = vi.fn()
 const book = { storyVersionId: 88, title: '书架上的绘本', status: 'PUBLISHED', pages: [{ pageNumber: 1, text: '只在授权时可读的正文' }] }
 const firstPage = Array.from({ length: 30 }, (_, i) => ({ ...book, storyVersionId: i + 1, title: '绘本' + (i + 1) }))
 const missing = () => new ApiError('资源不可用', { status: 404, code: 'RESOURCE_NOT_FOUND' })
@@ -63,6 +65,7 @@ beforeEach(() => {
   recommendStorybooks.mockResolvedValue([])
   listReadingSessions.mockResolvedValue([])
   historyRead.mockResolvedValue([])
+  historySummary.mockResolvedValue([])
   listProfiles.mockImplementation(async () => location.hash === '#account/growth' ? [{ childProfileId: 7 }] : [])
   getDeletionStatus.mockResolvedValue(false)
 })
@@ -1181,34 +1184,42 @@ it.each(deletionCases)('only queries after an uncertain $kind deletion until its
   expect(wrapper.findAll(row)).toHaveLength(1)
 })
 
-it('shows unknown homepage totals after a profile deletion until history is available', async () => {
+it('retries homepage totals for the surviving child after profile deletion', async () => {
   const section = 'overview'
   const survivors = [historyRow(12, [1, 2])]
   listProfiles.mockResolvedValueOnce([{ childProfileId: 7 }, { childProfileId: 8 }]).mockResolvedValue([{ childProfileId: 8 }])
-  listReadingSessions.mockResolvedValueOnce([historyRow(11, [1]), ...survivors])
+  historySummary.mockResolvedValueOnce([historyRow(11, [1])])
   await open('account/' + section)
-  const values = () => wrapper.findAll('.stat-card').filter(card => !card.text().includes('当前档案')).map(card => card.get('strong').text())
+  const highlights = () => wrapper.get('.hub-highlights')
+  const values = () => highlights().findAll('dd strong').map(value => value.text())
   const route = async (part) => {
     window.history.replaceState({}, '', '/#account/' + part)
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     await flushPromises()
   }
-  expect(values()).toEqual(['2', '1', '3'])
+  expect(values()).toEqual(['1', '1', '1'])
   await route('children')
-  listReadingSessions.mockRejectedValue(new ApiError('暂不可用', { status: 503 }))
   await wrapper.get('.child-card button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
   await flushPromises()
+  historySummary.mockRejectedValueOnce(new ApiError('暂不可用', { status: 503 }))
   await route(section)
-  expect(values()).toEqual(Array(3).fill('待更新'))
-  let finishHistory
-  listReadingSessions.mockReturnValueOnce(new Promise(resolve => { finishHistory = resolve }))
-  await wrapper.get('.account-data-error button').trigger('click')
-  expect(values()).toEqual(Array(3).fill('读取中'))
-  finishHistory(survivors)
+  expect(values()).toEqual([])
+  expect(historySummary).toHaveBeenCalledTimes(1)
+  await wrapper.get('.child-switch select').setValue('8')
+  await flushPromises()
+  expect(highlights().get('[role=alert]').text()).toContain('阅读统计暂未更新')
+  expect(values()).toEqual([])
+  let finishSummary
+  historySummary.mockReturnValueOnce(new Promise(resolve => { finishSummary = resolve }))
+  await highlights().get('button').trigger('click')
+  expect(highlights().text()).toContain('正在读取阅读亮点')
+  finishSummary(survivors)
   await flushPromises()
   expect(values()).toEqual(['1', '1', '2'])
-  listReadingSessions.mockResolvedValueOnce([])
+  expect(historySummary).toHaveBeenLastCalledWith(expect.stringContaining('childProfileId=8'))
+  await route('children')
+  historySummary.mockResolvedValueOnce([])
   await route(section)
   expect(values()).toEqual(Array(3).fill('0'))
   expect(deleteProfile).toHaveBeenCalledOnce()

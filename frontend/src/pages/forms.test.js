@@ -238,7 +238,7 @@ describe('account display labels', () => {
     for (const section of ['overview', 'growth']) {
       await wrapper.setProps({ section })
       await flushPromises()
-      const labels = wrapper.findAll(section === 'overview' ? '.account-reading-card' : '.family-history-table tbody tr').map(item => item.text())
+      const labels = wrapper.findAll(section === 'overview' ? '.hub-session' : '.family-history-table tbody tr').map(item => item.text())
       const expected = ['未开始', '阅读中', '已完成', '已中断']
       expect(labels).toHaveLength(section === 'overview' ? 3 : 4)
       for (const [index, label] of expected.slice(0, labels.length).entries()) {
