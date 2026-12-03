@@ -60,8 +60,12 @@ def test_pilot_editions_keep_current_and_historical_readers(editorial, monkeypat
         second = created.json()["data"]["storyVersionId"]
         review = {"qualityGrade": "A", "workStage": "REVIEW", "reviewNotes": "隔离演练：五页路径、正文与素材核验"}
         assert admin.put(f"{ADMIN}/original-editions/{second}/review", json=review, headers=auth(admin)).status_code == 200
+        partial = admin.patch(f"{ADMIN}/story-versions/{second}", headers=auth(admin), json={
+            "status": "PUBLISHED", "expectedCurrentVersionId": first, "reviewedPageNumbers": [1, 2, 3, 4]})
+        assert partial.status_code == 422
         publish = admin.patch(f"{ADMIN}/story-versions/{second}", headers=auth(admin),
-                              json={"status": "PUBLISHED", "expectedCurrentVersionId": first})
+                              json={"status": "PUBLISHED", "expectedCurrentVersionId": first,
+                                    "reviewedPageNumbers": [page["pageNumber"] for page in pilot["pages"]]})
         assert publish.status_code == 200, publish.text
         public = parent.get("/api/v1/storybooks").json()["data"]["items"]
         current, = [v for v in public if v["storybookId"] == book]

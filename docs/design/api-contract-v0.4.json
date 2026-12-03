@@ -52,10 +52,11 @@
         "method": "POST",
         "path": "/api/v1/admin/storybooks",
         "upgrade": {
-          "previousVersionId": "current version of storybookId",
+          "previousVersionId": "required current version of a team-original storybookId",
           "coverRef": "controlled media source"
         }
       },
+      "publishUpgrade": {"method":"PATCH","path":"/api/v1/admin/story-versions/{id}","requires":["linked current predecessor","A","REVIEW","reviewNotes","verified cover and pages"],"body":{"status":"PUBLISHED","reviewedPageNumbers":"exact page numbers, no duplicates","expectedCurrentVersionId":"current version shown in admin UI"}},
       "rollback": {
         "method": "PATCH",
         "path": "/api/v1/admin/story-versions/{id}",

@@ -62,7 +62,7 @@
 2. 管理员从 `GET /api/v1/admin/original-editions` 找到试点书，在版本详情取得真实 v1 ID。将 `GET /api/v1/admin/story-versions/{id}` 的响应保存为 `detail.json`。
 3. 运行 `python database/prepare_original_pilot.py detail.json draft.json`。脚本检查书名、版号、状态、年龄段、页序及旧正文，输出可提交的 JSON 文件；若底本已变，回到编辑核对。
 4. 通过既有管理员会话及 CSRF，向 `POST /api/v1/admin/storybooks` 提交草稿，重试沿用同一 Idempotency-Key。管理员打开草稿详情，逐页查看实际插画、正文和翻页顺序。将复核说明、阶段 REVIEW 和确认的质量等级写入版本 review 接口。
-5. 通过既有发布接口提交 PUBLISHED 与 expectedCurrentVersionId。发布事务内归档旧版。对照书架、推荐、新旧会话和历史小结。需要回切时将旧版作为目标，并传入当前版 ID；保留审计请求号。
+5. 在版本详情逐页确认正文和插画，点击“审核并发布新版”，核对切换版本号。接口提交 PUBLISHED、expectedCurrentVersionId 和完整 reviewedPageNumbers。发布事务内归档旧版。对照书架、推荐、新旧会话和历史小结。需要回切时将旧版作为目标，并传入当前版 ID；保留审计请求号。
 6. 在隔离库重放完整流程可运行 `python -m pytest -q -c backend/pytest.ini backend/tests/test_original_library_pilots.py`。用例核对真实 SQLite、管理员和家长 API、18 个独立素材及历史媒体字节；提问使用隔离的模型响应，以断言模型实际收到的新版页面上下文。
 
 ### 素材与画面复核

@@ -185,6 +185,19 @@ def _select_cover_path(entries: list[dict], storybook_id: int, version_id: int, 
     )
 
 
+def library_cover_source(db, version) -> str | None:
+    """Source path for a new editorial draft, distinct from the controlled display key."""
+    edition = db.execute("SELECT cover_ref FROM library_edition_reviews WHERE version_id=?",
+                         (version["id"],)).fetchone()
+    ref = edition[0] if edition and edition[0] else _select_cover_path(
+        _cover_mapping_entries(), version["storybook_id"], version["id"], version["version_no"])
+    return ref if _image_path_parts(ref) else None
+
+
+def readable_library_image(ref: str) -> bool:
+    return _resolve_verified_source(ref, _media_root()) is not None
+
+
 def _resolved_db_path(db_path: Path | None = None) -> Path:
     if db_path is not None:
         return db_path.resolve()

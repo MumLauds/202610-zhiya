@@ -145,7 +145,14 @@ VISIBLE = """(v.status = 'PUBLISHED' OR
        AND b.owner_guardian_id = ? AND v.reviewed_by_id IS NOT NULL AND v.reviewed_at IS NOT NULL))"""
 
 
+def is_team_original_book(db, book_id):
+    return db.execute("""SELECT 1 FROM story_versions v JOIN storybooks b ON b.id=v.storybook_id
+                         WHERE b.source_type='LIBRARY' AND b.id=? AND v.source_ref=? LIMIT 1""",
+                      (book_id, SEED_COVER_SOURCE_REF)).fetchone() is not None
+
+
 def admin_story_object(db, version, *, page_details=False, inspect_media=False):
+    team_original = is_team_original_book(db, version["storybook_id"])
     pages = []
     manifest = None
     cover_unavailable = False
@@ -165,12 +172,15 @@ def admin_story_object(db, version, *, page_details=False, inspect_media=False):
             page["imageRef"] = page_image_ref_from_manifest(version["id"], row["page_no"], manifest) if manifest else None
         if version["status"] in ("DRAFT", "PENDING_REVIEW"):
             page["imageRef"] = editorial_preview_ref(version["id"], row["page_no"], row["image_ref"])
+        if inspect_media and team_original and version["status"] == "PUBLISHED":
+            page["sourceImageRef"] = row["image_ref"] if editorial_preview_ref(version["id"], row["page_no"], row["image_ref"]) else None
         pages.append(page)
     branches = db.execute("""SELECT id AS branchId, from_page_no AS fromPageNumber, next_page_no AS nextPageNumber,
                             choice_label AS choiceLabel, review_status AS reviewStatus
                             FROM story_branches WHERE version_id=? ORDER BY id""", (version["id"],))
     age = (version["age_min"], version["age_max"])
-    return {"storybookId": version["storybook_id"], "storyVersionId": version["id"], "versionNumber": version["version_no"],
+    return {"isTeamOriginal": team_original,
+            "storybookId": version["storybook_id"], "storyVersionId": version["id"], "versionNumber": version["version_no"],
             "title": version["title"], "status": version["status"], "licenseNote": version["license_note"],
             "ageBand": AGE_BANDS_BY_RANGE.get(age),
             "topics": json.loads(version["topics_json"]), "pages": pages, "branches": [dict(row) for row in branches],

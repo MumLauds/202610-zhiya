@@ -19,3 +19,19 @@
 ### 既有库升级
 
 备份 SQLite 与同名媒体绑定目录；在副本对照外键、版本数及归档会话。新库由 schema.sql 建表，既有库由管理员在开放新版管理能力前执行 database/migrations/library_edition_reviews.sql；可重复执行，只创建可选关联表，无数据回填。读者旧版与会话可继续使用。回退应用代码时保留该表和全部素材。
+
+在隔离数据库副本上，用 SQLite 客户端打开目标文件并运行以下命令，记录前后的版本数和会话数。开启外键后在同一事务建表。若检查返回违规行或脚本报错，执行 ROLLBACK 并核对副本；检查通过再提交。
+
+```sql
+PRAGMA foreign_keys = ON;
+SELECT count(*) FROM story_versions;
+SELECT count(*) FROM reading_sessions;
+BEGIN IMMEDIATE;
+.read database/migrations/library_edition_reviews.sql
+PRAGMA table_info(library_edition_reviews);
+PRAGMA foreign_key_check;
+-- 检查无违规行后执行
+COMMIT;
+```
+
+重复执行后，已有评级、正文、页图和会话计数应一致。旧通用入口创建的团队草稿若没有升级来源，管理员从当前发布版重新建稿，再重新审阅。切换和回切通过后台详情执行，发布时须确认全部页码。正式库迁移与馆藏切换分别由维护者授权执行。

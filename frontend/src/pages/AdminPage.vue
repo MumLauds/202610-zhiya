@@ -3,7 +3,7 @@ import YayaLoading from '../components/YayaLoading.vue'
 import { vModalFocus } from '../components/modalFocus'
 import { computed, onUnmounted, reactive, ref } from 'vue'
 import { describeApiError, mediaUrl } from '../api/client'
-import { readAdmin } from '../api/admin'
+import { readAdmin, saveEditionReview } from '../api/admin'
 import { adminAges, adminDate, adminStatuses } from '../data/adminSections'
 
 const props = defineProps({
@@ -16,8 +16,10 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['more', 'filter'])
-const storyForm = reactive({
+const emptyStoryForm = {
   storybookId: null,
+  source: null,
+  coverRef: '',
   title: '',
   ageBand: 'AGE_4_5',
   topics: '',
@@ -26,7 +28,8 @@ const storyForm = reactive({
   pageRoutes: '',
   imageRefs: '',
   branches: '',
-})
+}
+const storyForm = reactive({ ...emptyStoryForm })
 const knowledgeForm = reactive({
   itemKey: '',
   title: '',
@@ -57,6 +60,23 @@ const detailLoading = ref(false)
 const confirmAction = ref(null)
 const createStoryPanel = ref(null)
 const knowledgeDetail = ref(null)
+const history = ref([])
+const reviewForm = reactive({ qualityGrade: '', workStage: 'ASSESSMENT', reviewNotes: '' })
+const reviewBusy = ref(false)
+const reviewError = ref('')
+const checkedPages = ref([])
+const currentEdition = computed(() => history.value.find(v => v.status === 'PUBLISHED'))
+const upgradeDraft = computed(() => bookDetail.value?.isTeamOriginal && bookDetail.value.versionNumber > 1
+  && ['DRAFT', 'PENDING_REVIEW'].includes(bookDetail.value.status))
+const publishHint = computed(() => {
+  if (!upgradeDraft.value) return ''
+  const saved = bookDetail.value.editionReview
+  if (!saved?.previousVersionId || saved.previousVersionId !== currentEdition.value?.storyVersionId) return '升级来源已失效，请从当前发布版重新建稿。'
+  if (saved.qualityGrade !== 'A' || saved.workStage !== 'REVIEW') return '发布前须保存 A 级、审核中及审核说明。'
+  if (Object.keys(reviewForm).some(key => reviewForm[key] !== saved[key])) return '请先保存已修改的审核记录。'
+  if (checkedPages.value.length !== bookDetail.value.pages.length) return `已确认 ${checkedPages.value.length} / ${bookDetail.value.pages.length} 页，请逐页核对正文和插画。`
+  return ''
+})
 let previewRequest
 
 function applyFilters() {
@@ -74,8 +94,26 @@ async function inspectBook(story) {
   bookDetail.value = { ...story, pages: [], branches: [] }
   localError.value = ''
   detailLoading.value = true
+  history.value = []
+  checkedPages.value = []
+  reviewBusy.value = false
+  reviewError.value = ''
   try {
     const detail = await readAdmin('story-versions/' + story.storyVersionId, {}, controller.signal)
+    if (detail.isTeamOriginal) {
+      const versions = []
+      const pageSize = 50
+      for (let page = 1; !controller.signal.aborted; page++) {
+        const result = await readAdmin('original-editions', { storybookId: detail.storybookId, page, pageSize }, controller.signal)
+        versions.push(...result.items)
+        if (result.items.length < pageSize) break
+      }
+      if (controller.signal.aborted) return
+      history.value = versions
+      const entry = versions.find(v => v.storyVersionId === detail.storyVersionId)
+      if (!entry) throw new Error('版本历史已变化，请重新打开详情。')
+      Object.assign(reviewForm, { qualityGrade: entry.qualityGrade || '', workStage: entry.workStage, reviewNotes: entry.reviewNotes || '' })
+    }
     if (!controller.signal.aborted) bookDetail.value = detail
   } catch (cause) {
     if (!controller.signal.aborted) {
@@ -94,12 +132,49 @@ function closeBook() {
 }
 onUnmounted(closeBook)
 
+async function saveReview() {
+  const book = bookDetail.value
+  const request = previewRequest
+  if (reviewBusy.value || !book) return
+  reviewBusy.value = true
+  reviewError.value = ''
+  try {
+    await saveEditionReview(book.storyVersionId, { ...reviewForm })
+    if (!request.signal.aborted) await inspectBook(book)
+  } catch (cause) {
+    if (!request.signal.aborted) reviewError.value = describeApiError(cause)
+  } finally {
+    if (!request.signal.aborted) reviewBusy.value = false
+  }
+}
+
+function confirmEditionChange(rollback) {
+  const book = bookDetail.value
+  const current = currentEdition.value
+  if (!current || props.admin.busy) return
+  const verification = { expectedCurrentVersionId: current.storyVersionId }
+  if (!rollback) verification.reviewedPageNumbers = [...checkedPages.value]
+  confirmAction.value = {
+    label: rollback ? '回切版本' : '审核并发布',
+    resource: `《${book.title}》将由 v${current.versionNumber}（#${current.storyVersionId}）切换为 v${book.versionNumber}（#${book.storyVersionId}）。`,
+    source: '当前版将归档；已有阅读会话继续使用原版本。',
+    run: async () => {
+      const saved = await props.setStoryStatusAction(book.storyVersionId, 'PUBLISHED', verification)
+      if (saved && bookDetail.value?.storyVersionId === book.storyVersionId) await inspectBook(book)
+      return saved
+    },
+  }
+}
+
 function newEdition() {
   const book = bookDetail.value
   Object.assign(storyForm, {
+    source: book.isTeamOriginal ? { title: book.title, versionNumber: book.versionNumber, previousVersionId: book.storyVersionId } : null,
+    coverRef: book.isTeamOriginal ? book.upgradeCoverRef || '' : '',
     storybookId: book.storybookId, title: book.title, ageBand: book.ageBand || 'AGE_4_5',
     topics: book.topics.join('、'), licenseNote: book.licenseNote,
-    pagesText: book.pages.map(page => page.text.replace(/\s*\n\s*/g, ' ')).join('\n'), imageRefs: '',
+    pagesText: book.pages.map(page => page.text.replace(/\s*\n\s*/g, ' ')).join('\n'),
+    imageRefs: book.isTeamOriginal ? book.pages.map(page => page.sourceImageRef || '').join('\n') : '',
     pageRoutes: book.pages.map(page => [page.pageNumber, page.defaultNextPageNumber].filter(n => n != null).join(',')).join('\n'),
     branches: book.branches.map(branch => [branch.fromPageNumber, branch.nextPageNumber, branch.choiceLabel].join(',')).join('\n'),
   })
@@ -123,7 +198,7 @@ const currentItems = computed(() => props.section === 'knowledge'
   ? props.admin.knowledgeItems
   : props.admin.storyVersions)
 const libraryBooks = computed(() => {
-  const books = new Map(props.admin.storyVersions.map(story => [story.storybookId, story.title]))
+  const books = new Map(props.admin.storyVersions.filter(story => !story.isTeamOriginal).map(story => [story.storybookId, story.title]))
   if (storyForm.storybookId && !books.has(storyForm.storybookId)) books.set(storyForm.storybookId, storyForm.title)
   return [...books]
 })
@@ -158,6 +233,7 @@ async function createStory() {
   }
   const payload = {
     ...(storyForm.storybookId ? { storybookId: storyForm.storybookId } : {}),
+    ...(storyForm.source ? { upgrade: { previousVersionId: storyForm.source.previousVersionId, coverRef: storyForm.coverRef.trim() } } : {}),
     title: storyForm.title.trim(),
     ageBand: storyForm.ageBand,
     topics: splitList(storyForm.topics),
@@ -183,7 +259,7 @@ async function createStory() {
     return
   }
   if (await props.createStoryAction(payload)) {
-    Object.assign(storyForm, { storybookId: null, title: '', topics: '', licenseNote: '', pagesText: '', pageRoutes: '', imageRefs: '', branches: '' })
+    Object.assign(storyForm, emptyStoryForm)
     if (Object.values(filters).some(Boolean)) applyFilters()
   }
 }
@@ -260,10 +336,15 @@ async function saveRevision() {
         <details ref="createStoryPanel" class="admin-create-panel">
           <summary class="primary">＋ 新建绘本草稿</summary>
           <form class="admin-form" @submit.prevent="createStory">
-            <label class="form-field"><span>所属绘本</span><select v-model="storyForm.storybookId">
+            <label class="form-field"><span>所属绘本</span><select v-model="storyForm.storybookId" :disabled="!!storyForm.source">
               <option :value="null">新建绘本</option>
               <option v-for="[id, title] in libraryBooks" :key="id" :value="id">{{ title }}（新增版本）</option>
             </select></label>
+            <template v-if="storyForm.source">
+              <p class="admin-wide">升级来源：《{{ storyForm.source.title }}》 · v{{ storyForm.source.versionNumber }}（#{{ storyForm.source.previousVersionId }}）</p>
+              <label class="form-field admin-wide"><span>已授权的封面</span><input v-model.trim="storyForm.coverRef" required placeholder="素材库内的相对图片路径"></label>
+              <button class="secondary" type="button" @click="Object.assign(storyForm, emptyStoryForm); createStoryPanel.open = false">退出升级建稿</button>
+            </template>
             <label class="form-field"><span>标题</span><input v-model="storyForm.title" maxlength="120" placeholder="例如：纸船停在哪里"></label>
             <label class="form-field"><span>适龄</span>
               <select v-model="storyForm.ageBand">
@@ -295,7 +376,7 @@ async function saveRevision() {
             <td>{{ story.licenseNote || '—' }}</td><td>{{ adminDate(story.createdAt) }}<br>{{ adminDate(story.reviewedAt) }}</td>
             <td><div class="admin-card-actions">
               <button class="secondary" type="button" @click="inspectBook(story)">查看页面</button>
-              <button v-if="['DRAFT', 'PENDING_REVIEW'].includes(story.status)" class="primary" type="button" :disabled="sectionLoading || admin.busy || story.canPublish === false"
+              <button v-if="['DRAFT', 'PENDING_REVIEW'].includes(story.status) && !(story.isTeamOriginal && story.versionNumber > 1)" class="primary" type="button" :disabled="sectionLoading || admin.busy || story.canPublish === false"
                       @click="confirmAction = { label: '审核并发布', resource: story.title, run: () => setStoryStatusAction(story.storyVersionId, 'PUBLISHED') }">审核并发布</button>
               <button v-if="['PUBLISHED', 'RETIRED'].includes(story.status)" class="danger" type="button" :disabled="sectionLoading || admin.busy"
                       @click="confirmAction = { label: '撤回', resource: story.title, run: () => setStoryStatusAction(story.storyVersionId, 'WITHDRAWN') }">撤回</button>
@@ -351,7 +432,7 @@ async function saveRevision() {
 
     <button v-if="section === 'knowledge' ? admin.nextKnowledgePage : admin.nextStoryPage" class="secondary" type="button" :disabled="sectionLoading || admin.busy" @click="emit('more', section)">加载更多</button>
 
-    <div v-if="bookDetail" class="modal-backdrop" @click.self="closeBook">
+    <div v-if="bookDetail && !confirmAction" class="modal-backdrop" @click.self="closeBook">
       <section v-modal-focus="closeBook" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="management-book-title">
         <div class="modal-head"><h2 id="management-book-title">{{ bookDetail.title }}</h2>
           <button type="button" class="modal-close" aria-label="关闭" @click="closeBook">×</button></div>
@@ -376,16 +457,38 @@ async function saveRevision() {
               <strong>第 {{ page.pageNumber }} 页</strong><p>{{ page.text }}</p>
               <img v-if="page.imageRef" :src="mediaUrl(page.imageRef)" loading="lazy" width="180" :alt="'第 ' + page.pageNumber + ' 页插画'">
               <p v-else class="management-muted">暂无可预览的插画。</p>
+              <label v-if="upgradeDraft" class="edition-page-review"><input v-model="checkedPages" type="checkbox" :value="page.pageNumber" :disabled="!page.imageRef"> 已审阅第 {{ page.pageNumber }} 页正文与插画</label>
             </li>
           </ol>
           <h3 v-if="bookDetail.branches.length">分支结构</h3>
           <ul><li v-for="branch in bookDetail.branches" :key="branch.branchId">第 {{ branch.fromPageNumber }} 页 → 第 {{ branch.nextPageNumber }} 页 · {{ branch.choiceLabel }}（{{ branch.reviewStatus }}）</li></ul>
+          <form v-if="bookDetail.isTeamOriginal" class="admin-form edition-review" @submit.prevent="saveReview">
+            <h3 class="admin-wide">版本质量审核</h3>
+            <label class="form-field">质量等级<select v-model="reviewForm.qualityGrade" required><option value="" disabled>待评级</option><option v-for="grade in ['A','B','C']" :key="grade">{{ grade }}</option></select></label>
+            <label class="form-field">制作阶段<select v-model="reviewForm.workStage"><option v-for="(label, stage) in editionStages" :key="stage" :value="stage">{{ label }}</option></select></label>
+            <label class="form-field admin-wide">审核说明<textarea v-model.trim="reviewForm.reviewNotes" required maxlength="4000" rows="2"></textarea></label>
+            <button type="submit" class="secondary" :disabled="reviewBusy || admin.busy">保存审核记录</button>
+            <p v-if="reviewError" class="form-error" role="alert">{{ reviewError }}</p>
+          </form>
           <h3>版本历史</h3>
-          <ul><li v-for="version in bookDetail.versions" :key="version.storyVersionId">
+          <ul v-if="bookDetail.isTeamOriginal" class="edition-history">
+            <li v-for="version in history" :key="version.storyVersionId">
+              <button type="button" class="secondary" :disabled="version.storyVersionId === bookDetail.storyVersionId || reviewBusy"
+                      @click="inspectBook(version)">v{{ version.versionNumber }} · {{ version.status === 'PUBLISHED' ? '当前发布' : version.status === 'RETIRED' ? '已归档' : adminStatuses[version.status] }}（#{{ version.storyVersionId }}）</button>
+              <p>{{ version.qualityGrade || '待评级' }} · {{ editionStages[version.workStage] }} · 前版 {{ version.previousVersionId ? '#' + version.previousVersionId : '无' }}</p>
+              <p v-if="version.reviewNotes">{{ version.reviewNotes }}</p>
+            </li>
+          </ul>
+          <ul v-else><li v-for="version in bookDetail.versions" :key="version.storyVersionId">
             <button class="secondary" type="button" :disabled="version.storyVersionId === bookDetail.storyVersionId"
                     @click="inspectBook({ ...bookDetail, storyVersionId: version.storyVersionId })">v{{ version.versionNumber }} · {{ adminStatuses[version.status] }}</button>
           </li></ul>
-          <button type="button" class="primary" :disabled="admin.busy" @click="newEdition">以此版本创建草稿</button>
+          <button v-if="bookDetail.isTeamOriginal && bookDetail.status === 'RETIRED' && currentEdition" type="button" class="primary"
+                  :disabled="admin.busy || reviewBusy" @click="confirmEditionChange(true)">回切到此版本</button>
+          <p v-if="publishHint" class="management-muted">{{ publishHint }}</p>
+          <button v-if="upgradeDraft" type="button" class="primary" :disabled="admin.busy || reviewBusy || !!publishHint"
+                  @click="confirmEditionChange(false)">审核并发布新版</button>
+          <button v-if="!bookDetail.isTeamOriginal || bookDetail.status === 'PUBLISHED'" type="button" class="primary" :disabled="admin.busy || reviewBusy" @click="newEdition">以此版本创建草稿</button>
         </template>
       </section>
     </div>

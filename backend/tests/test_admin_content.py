@@ -373,6 +373,14 @@ def test_team_edition_review_publish_and_rollback(editorial, monkeypatch):
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE story_versions SET source_ref=? WHERE id=?", (SEED_COVER_SOURCE_REF, first))
     assert admin.patch(uri(first), json={"status": "PUBLISHED"}, headers=auth(admin)).status_code == 200
+    detail = admin.get(uri(first)).json()["data"]
+    assert detail["isTeamOriginal"] and detail["upgradeCoverRef"] == "page.png"
+    assert detail["pages"][0]["sourceImageRef"] == "page.png"
+    ordinary = {**BOOK, "storybookId": book}
+    assert admin.post(ADMIN + "/storybooks", json=ordinary, headers=auth(admin)).status_code == 409
+    for ref in ("../page.png", "missing.png", f"asset-{first}-cover"):
+        bad = {**draft, "upgrade": {**draft["upgrade"], "coverRef": ref}}
+        assert admin.post(ADMIN + "/storybooks", json=bad, headers=auth(admin)).status_code == 422
     response = admin.post(ADMIN + "/storybooks", json=draft, headers=auth(admin, "draft-two"))
     assert response.status_code == 201, response.text
     second = response.json()["data"]["storyVersionId"]
@@ -382,14 +390,33 @@ def test_team_edition_review_publish_and_rollback(editorial, monkeypatch):
     assert parent.get(ADMIN + "/original-editions").status_code == 403
     assert parent.put(review, json=body, headers=auth(parent)).status_code == 403
     assert admin.put(review, json=body).status_code == 403
-    publish = {"status": "PUBLISHED", "expectedCurrentVersionId": first}
+    publish = {"status": "PUBLISHED", "expectedCurrentVersionId": first, "reviewedPageNumbers": [1]}
     assert admin.patch(uri(second), json=publish, headers=auth(admin)).status_code == 409
+    for grade, stage in (("B", "REVIEW"), ("C", "REVIEW"), ("A", "ASSESSMENT"), ("A", "SCRIPT"), ("A", "ART")):
+        assert admin.put(review, json={**body, "qualityGrade": grade, "workStage": stage}, headers=auth(admin)).status_code == 200
+        assert admin.patch(uri(second), json=publish, headers=auth(admin)).status_code == 409
     assert admin.put(review, json=body, headers=auth(admin)).status_code == 200
+    for pages in (None, [], [2], [1, 1]):
+        incomplete = {**publish, "reviewedPageNumbers": pages}
+        assert admin.patch(uri(second), json=incomplete, headers=auth(admin)).status_code in (409, 422)
+    sibling = admin.post(ADMIN + "/storybooks", json=draft, headers=auth(admin)).json()["data"]["storyVersionId"]
+    assert admin.put(f"{ADMIN}/original-editions/{sibling}/review", json=body, headers=auth(admin)).status_code == 200
+    # A draft created by the earlier generic route still belongs to this team book.
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET source_ref=NULL WHERE id=?", (sibling,))
+        db.execute("DELETE FROM library_edition_reviews WHERE version_id=?", (sibling,))
+    assert admin.patch(uri(sibling), json=publish, headers=auth(admin)).status_code == 409
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET source_ref=? WHERE id=?", (SEED_COVER_SOURCE_REF, sibling))
+        db.execute("""INSERT INTO library_edition_reviews
+            (version_id,previous_version_id,cover_ref,quality_grade,work_stage,review_notes)
+            VALUES(?,?,?,'A','REVIEW','旧草稿复核')""", (sibling, first, "new.png"))
     assert admin.get(uri(second)).json()["data"]["editionReview"] == {**body, "previousVersionId": first}
     assert admin.patch(uri(second), json=publish, headers=auth(admin)).status_code == 200
+    assert admin.patch(uri(sibling), json={**publish, "expectedCurrentVersionId": second}, headers=auth(admin)).status_code == 409
     assert admin.patch(uri(first), json=publish, headers=auth(admin)).status_code == 409
     history = admin.get(ADMIN + "/original-editions", params={"storybookId": book}).json()["data"]["items"]
-    assert [(v["status"], v["previousVersionId"]) for v in history] == [("PUBLISHED", first), ("RETIRED", None)]
+    assert [(v["status"], v["previousVersionId"]) for v in history] == [("DRAFT", first), ("PUBLISHED", first), ("RETIRED", None)]
     assert admin.get(f"/api/v1/media/asset-{second}-cover").content == (media / "new.png").read_bytes()
     assert admin.patch(uri(first), json={"status": "PUBLISHED"}, headers=auth(admin)).status_code == 409
     assert admin.patch(uri(first), json={**publish, "expectedCurrentVersionId": second}, headers=auth(admin)).status_code == 200
