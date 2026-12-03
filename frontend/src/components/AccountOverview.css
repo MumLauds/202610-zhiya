@@ -100,20 +100,23 @@
   top: 0;
   bottom: 3px;
   width: 50%;
-  border: 1px solid var(--family-honey);
-  box-shadow: 0 4px 0 #edce99, 0 7px 0 #dcb575;
+  border: 1px solid #e8d4af;
+  background: radial-gradient(ellipse 28px 10px at var(--book-fold) bottom, #e8d4af, transparent), #fffbf2;
+  box-shadow: 0 2px 0 #f0dfbf, 0 5px 0 #e4c99a;
 }
 .hub-open-book::before {
+  --book-fold: right;
   left: 0;
-  border-radius: 42% 52% 9% 14% / 14% 18% 11% 11%;
-  background: linear-gradient(90deg, #fffaf0 86%, #f1e3c8);
-  transform: skewY(-1deg);
+  border-right: 0;
+  border-radius: 42% 52% 0 14% / 14% 14% 0 11%;
+  transform: skewY(.65deg);
 }
 .hub-open-book::after {
+  --book-fold: left;
   right: 0;
-  border-radius: 52% 42% 14% 9% / 18% 14% 11% 11%;
-  background: linear-gradient(90deg, #f1e3c8, #fffaf0 15%);
-  transform: skewY(1deg);
+  border-left: 0;
+  border-radius: 52% 42% 14% 0 / 14% 14% 11% 0;
+  transform: skewY(-.65deg);
 }
 .hub-open-book > div { display: grid; justify-items: center; align-content: start; gap: 5px; text-align: center; }
 .hub-open-book svg { width: 20px; height: 20px; color: var(--family-gold); }
