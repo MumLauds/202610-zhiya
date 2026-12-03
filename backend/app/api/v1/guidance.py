@@ -164,6 +164,8 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
             session = owned_session(db, session_id, principal)
             if session is None:
                 return error(request, 404, "RESOURCE_NOT_FOUND", "会话不可用")
+            if ask and session["mode"] == "CHILD_SOLO" and principal.role != "CHILD":
+                return error(request, 403, "FORBIDDEN", "请使用当前儿童阅读授权")
             if ask and payload.segments and (principal.role != "GUARDIAN" or session["mode"] != "PARENT_CHILD"):
                 return error(request, 422, "VALIDATION_ERROR", "请使用当前共读模式的问题选项")
             if ask and principal.role == "CHILD" and payload.turn_text not in CHILD_QUESTIONS:

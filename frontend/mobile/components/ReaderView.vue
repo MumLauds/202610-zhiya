@@ -53,6 +53,7 @@ const showAnswerDialog = ref(false)
 const recording = ref(false)
 const asking = ref(false)
 const lastAnswerText = ref('')
+const soloPending = ref([])
 const answerDraft = ref('')
 const inlineIntent = ref('answer')
 const questionDraft = ref('')
@@ -433,9 +434,17 @@ async function handleAnswerConfirmed({ text }) {
   await submitAnswerText(text, asking.value)
 }
 
-async function selectChildAnswer(text) {
-  if (!isChildMode.value || !childAnswerOptions.value?.includes(text)) return
-  await submitAnswerText(text, false)
+async function selectChildAnswer(text, sticker) {
+  if (!isChildMode.value || !activePageKey.value || pending.value || (text && !childAnswerOptions.value?.includes(text))) return
+  if (!sticker) return text && submitAnswerText(text, false)
+  const parts = text ? [{ type: 'text', text }, { type: 'sticker', sticker_code: sticker, sameMessage: true }]
+    : [{ type: 'sticker', sticker_code: sticker }]
+  soloPending.value = parts
+  try {
+    await submitAnswerText(parts, false)
+  } finally {
+    soloPending.value = []
+  }
 }
 
 async function submitAnswerText(text, question, queued = false) {
@@ -453,7 +462,7 @@ async function submitAnswerText(text, question, queued = false) {
     else {
       await session.answer(text)
       if (!isCurrent()) return
-      if (!isParentReading.value) lastAnswerText.value = text
+      if (!isParentReading.value) lastAnswerText.value = typeof text === 'string' ? text : ''
     }
     if (!isCurrent()) return
     if (!queued) draft.value = ''
@@ -700,11 +709,12 @@ function exitReading() {
           <p class="inline-notice">正在回看已读页，回到当前进度后可继续互动。</p>
           <ReaderConversation v-if="isParentReading" :events="currentPageEvents" :visit-key="visitIndex" />
         </template>
-        <InteractionCard v-else
+        <InteractionCard v-else :key="isChildMode ? activePageKey : 'reading'"
           :result="displayedQuestion"
           :conversation="isParentReading"
           :revision="revision"
-          :pending="pending || (isParentReading && session.state.syncRequired)"
+          :pending="pending || session.state.syncRequired"
+          :sticker-disabled="!activePageKey || !canShare"
           :demo="mode === 'demo'"
           :question-ready="questionReady"
           :quiet="quietAnswer"
@@ -726,7 +736,9 @@ function exitReading() {
             <YayaAvatar class="mobile-chat-yaya" :media="answerAudio.playingElement.value || pagePlayer?.playingElement" :thinking="pending" :listening="recording" />
           </template>
           <ReaderConversation v-if="isParentReading" :pending="queuedSegments" :events="currentPageEvents" :visit-key="activePageKey" />
-          <p v-else-if="confirmedAnswerText" class="answer-confirmation">
+          <ReaderConversation v-if="isChildMode" :pending="activePageKey ? soloPending : []"
+            :events="currentPageEvents.filter(event => event.eventType === 'ANSWER' && event.segments)" :visit-key="activePageKey" />
+          <p v-if="!isParentReading && confirmedAnswerText" class="answer-confirmation">
             <strong>{{ isChildMode ? '已提交回答：' : previousAnswer ? '上一轮回答：' : '家长确认文本：' }}</strong>{{ confirmedAnswerText }}
           </p>
           <div v-if="isParentReading">
@@ -739,12 +751,11 @@ function exitReading() {
             <p v-if="answerStatus && (!replyProgressMessage || submittingQuestion)" class="answer-confirmation" role="status">{{ answerStatus }}</p>
             <p v-if="storyAnswer && describeYayaReceipt(storyAnswer.agentReceipt)" class="answer-confirmation">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
             <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="button button-ghost" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">播放芽芽的回答</button>
-            <label v-if="mode === 'live'" class="mobile-turn-intent">发送方式
+            <label v-if="mode === 'live'" class="mobile-turn-intent reader-answer-intent">发送方式
               <select v-model="inlineIntent" :disabled="!canShare || collecting">
                 <option value="answer">分享想法</option><option value="ask">向芽芽提问</option>
               </select>
             </label>
-            <ReadingStickerPicker v-if="mode === 'live'" :disabled="!canShare || sending || turnFailed" @select="sendInline" />
             <p v-if="turnError" role="alert">{{ turnError }}</p>
             <div v-if="turnFailed"><button type="button" @click="retryQueued">重新发送</button> <button type="button" @click="discardQueued">取消发送</button></div>
             <form class="mobile-reader-composer" @submit.prevent="sendInline()">
@@ -754,7 +765,10 @@ function exitReading() {
                   <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/>
                 </svg>
               </button>
-              <textarea v-model="answerDraft" class="reader-composer-text" rows="2" maxlength="200" aria-label="输入孩子的回答" placeholder="说说你的想法……" :disabled="!canShare"></textarea>
+              <div class="reader-composer-field">
+                <textarea v-model="answerDraft" class="reader-composer-text" rows="2" maxlength="200" aria-label="输入孩子的回答" placeholder="说说你的想法……" :disabled="!canShare"></textarea>
+                <ReadingStickerPicker v-if="mode === 'live'" :disabled="!canShare || sending || turnFailed" @select="sendInline" />
+              </div>
               <button type="submit" class="button button-primary" :disabled="!canShare || sending || turnFailed || !answerDraft.trim()">告诉芽芽</button>
             </form>
           </div>
@@ -851,7 +865,7 @@ function exitReading() {
 <style scoped>
 .mobile-yaya { float: right; width: 82px; height: 96px; }
 .reader-view :deep(.mobile-chat-yaya) { width: 44px; height: 52px; }
-.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(78px, max-content); align-items: center; gap: 6px; margin-top: 14px; }
+.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(78px, max-content); align-items: center; gap: 6px; margin-top: 8px; }
 .mobile-reader-composer .button { min-width: 44px; min-height: 44px; padding: 4px 9px; white-space: nowrap; }
 .mobile-reader-composer .button-soft { padding: 0; border-radius: 50%; color: #315940; background: #e9eddc; }
 .mobile-reader-composer .button-soft svg { width: 20px; height: 20px; }
