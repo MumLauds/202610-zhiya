@@ -35,6 +35,45 @@ def fixture_reply(content):
     raise AssertionError("unexpected synthetic child turn")
 
 
+def check_composer_layout(page, *, mobile):
+    editor = page.get_by_label("输入孩子的回答")
+    field = page.locator(".reader-composer-field").filter(has=editor)
+    toggle = field.get_by_role("button", name="选择共读表情")
+    row = field.locator("..")
+    original_size = page.viewport_size
+    if mobile:
+        # Exercise the smaller available viewport while the multiline editor is focused.
+        page.set_viewport_size({"width": 375, "height": 460})
+    try:
+        editor.fill("第一行")
+        editor.press("End")
+        editor.press("Enter")
+        page.keyboard.insert_text("字")
+        expect(editor).to_have_value("第一行\n字")
+        editor.fill("")
+        editor.press("Tab")
+        expect(toggle).to_be_focused()
+        assert not toggle.inner_text().strip()
+        toggle.press("Space")
+        panel = field.get_by_role("group", name="共读表情")
+        expect(panel).to_be_visible()
+        # Measure after scroll-to-focus has settled. The native textarea and icon have separate hit areas.
+        mic, send = row.get_by_role("button").first, row.get_by_role("button", name="告诉芽芽")
+        m, e, icon, f, s, popup = [el.bounding_box() for el in (mic, editor, toggle, field, send, panel)]
+        assert min(m["width"], m["height"], icon["width"], icon["height"], s["width"], s["height"]) >= 44
+        assert m["x"] + m["width"] <= f["x"] <= e["x"] and e["x"] + e["width"] <= icon["x"] + 1
+        assert icon["x"] + icon["width"] <= f["x"] + f["width"] + 1 <= s["x"] + 1
+        assert abs(icon["y"] + icon["height"]/2 - f["y"] - f["height"]/2) < 2
+        assert popup["y"] + popup["height"] <= f["y"] and popup["x"] >= 0
+        assert popup["x"] + popup["width"] <= page.viewport_size["width"]
+        toggle.press("Escape")
+        expect(panel).to_have_count(0)
+        expect(toggle).to_be_focused()
+    finally:
+        if mobile:
+            page.set_viewport_size(original_size)
+
+
 def check_turns(origin, client, profile, voice, wires, screenshots):
     from gate1_local_browser import ACCOUNT, TITLE, is_write
 
@@ -53,12 +92,14 @@ def check_turns(origin, client, profile, voice, wires, screenshots):
         sid = created.value.json()["data"]["readingSessionId"]
         route = f"/reading-sessions/{sid}"
         expect(page.locator(".reader-conversation-opening")).to_be_visible()
+        check_composer_layout(page, mobile=False)
         for index, (parts, reply, code) in enumerate(CASES):
             if index == 2:
                 phone = browser.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844},
                                             is_mobile=True, has_touch=True, storage_state=desktop.storage_state())
                 page = phone.new_page()
                 page.goto(f"{origin}/mobile.html#reader/{sid}")
+                check_composer_layout(page, mobile=True)
                 picker = page.get_by_role("button", name="选择共读表情")
                 picker.tap()
                 expect(page.get_by_role("group", name="共读表情")).to_be_visible()

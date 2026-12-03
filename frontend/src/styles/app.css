@@ -1360,9 +1360,6 @@
     .question-card .question-error { color: var(--danger); }
     .question-retry { margin-top: 4px; }
     .reader-answer { display: grid; gap: 10px; margin-top: 14px; }
-    .reader-answer-intent { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--reader-border); color: #65594a; font-size: .84rem; }
-    .reader-answer-intent select { width: 128px; min-height: 34px; padding: 3px 8px; border: 1px solid #c9ccbb; border-radius: 10px; background: #fffdf8; color: #304832; }
-    .reader-answer-intent select:enabled { cursor: pointer; }
     .reader-answer-input { display: grid; grid-template-columns: 46px minmax(0, 1fr) 108px; gap: 8px; align-items: center; min-width: 0; }
     .reader-answer-input .mic-button { display: grid; place-items: center; width: 46px; height: 46px; padding: 10px; margin: 0; color: var(--reader-green); background: #e9eddc; box-shadow: none; }
     .reader-answer-input .mic-button.recording { color: #942f2e; background: #fbe8e2; }

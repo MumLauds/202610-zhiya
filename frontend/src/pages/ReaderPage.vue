@@ -934,7 +934,6 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
                 <option value="ask">向芽芽提问</option>
               </select>
             </label>
-            <ReadingStickerPicker v-if="showParentFollowup && !session.preview" :disabled="!canCompose || sending || turnFailed || recordingBusy || childAnswerDraft?.source === 'recording'" @select="submitInlineAnswer" />
             <p v-if="turnError" role="alert">{{ turnError }}</p>
             <div v-if="turnFailed"><button type="button" @click="retryQueued">重新发送</button> <button type="button" @click="discardQueued">取消发送</button></div>
             <div class="reader-answer-input">
@@ -947,7 +946,10 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
                   </template>
                 </svg>
               </button>
-              <textarea class="reader-composer-text" :aria-label="questionSkipped && showParentFollowup ? '输入孩子的问题' : '输入孩子的回答'" :value="inlineAnswer" :placeholder="questionSkipped ? '想问芽芽什么？' : '说说你的想法， 或者问问芽芽……'" maxlength="200" rows="2" :disabled="!canCompose || recordingBusy" @input="setInlineAnswer"></textarea>
+              <div class="reader-composer-field">
+                <textarea class="reader-composer-text" :aria-label="questionSkipped && showParentFollowup ? '输入孩子的问题' : '输入孩子的回答'" :value="inlineAnswer" :placeholder="questionSkipped ? '想问芽芽什么？' : '说说想法，问问芽芽'" maxlength="200" rows="2" :disabled="!canCompose || recordingBusy" @input="setInlineAnswer"></textarea>
+                <ReadingStickerPicker v-if="showParentFollowup && !session.preview" :disabled="!canCompose || sending || turnFailed || recordingBusy || childAnswerDraft?.source === 'recording'" @select="submitInlineAnswer" />
+              </div>
               <button class="primary reader-submit-answer" type="submit" :disabled="!canCompose || sending || turnFailed || recordingBusy || !inlineAnswer.trim()">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
                 {{ interactionBusy ? '正在保存…' : '告诉芽芽' }}
