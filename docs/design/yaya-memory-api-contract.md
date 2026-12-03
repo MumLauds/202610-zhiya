@@ -4,10 +4,10 @@
 
 | 方法与路径 | 请求及响应 |
 | --- | --- |
-| `GET /memory-settings` | 返回 `enabled, agentConsentReady, status, hasConsent, noticeVersion, durationDays, expiresAt`。关闭时返回 `enabled: false`。 |
+| `GET /memory-settings` | 返回 `enabled, agentConsentReady, status, hasConsent, noticeVersion, durationDays, expiresAt`。功能关闭时返回 `enabled: false`，仍报告已有授权及到期时间。 |
 | `PUT /memory-consent` | 接受 `confirmed: true`、`noticeVersion: "yaya-memory-v1"`。要求当前模型输入授权和部署资格。重复提交有效授权不延长期限。 |
 | `PATCH /memory-settings` | 接受布尔值 `paused`。有效授权可以暂停或恢复，返回设置。 |
-| `DELETE /memory-consent` | 返回未授权设置。取消任务并清理记忆、证据关联和搜索索引。可重试。 |
+| `DELETE /memory-consent` | 返回未授权设置。取消任务并清理记忆、证据关联和搜索索引。功能关闭期间也可撤销，可重试。 |
 | `GET /memories` | `page` 默认为 1，`pageSize` 默认为 20、最大 50。`type` 可选。返回 `items, page, pageSize, hasMore`，按更新时间与 ID 降序。 |
 | `PATCH /memories/{memory_id}` | 至少提交 `status` 或 `value` 之一，附 `expectedRevision`。共同经历文本由共读事实生成，可审核或归档。 |
 | `DELETE /memories/{memory_id}` | 始终只删除当前档案匹配的记忆。已删除或其他档案的 ID 返回相同的 204。 |

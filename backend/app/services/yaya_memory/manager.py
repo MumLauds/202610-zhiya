@@ -42,17 +42,18 @@ def merge(db, profile_id, generation, memory, evidence, now):
         return
     identical = next((row for row in existing if same_preference(row, memory)
                       and row["status"] in {"ACTIVE", "PENDING_REVIEW"}), None)
+    status = memory.status
+    if identical is not None and identical["status"] == "ACTIVE":
+        status = "ACTIVE"
+    elif status == "ACTIVE" and any(row["status"] == "ACTIVE" and row["observed_at"] >= observed_at
+                                    for row in existing):
+        status = "PENDING_REVIEW"
     if identical is not None:
         memory_id = identical["id"]
-        status = "ACTIVE" if "ACTIVE" in (identical["status"], memory.status) else "PENDING_REVIEW"
         db.execute("""UPDATE yaya_memories SET status=?, confidence=max(confidence,?), updated_at=?,
                       observed_at=max(observed_at,?), revision=revision+1 WHERE id=?""",
                    (status, memory.confidence, now, observed_at, memory_id))
     else:
-        status = memory.status
-        active = [row for row in existing if row["status"] == "ACTIVE"]
-        if status == "ACTIVE" and any(row["observed_at"] >= observed_at for row in active):
-            status = "PENDING_REVIEW"
         memory_id = db.execute("""INSERT INTO yaya_memories
             (profile_id,consent_generation,kind,key,value,status,confidence,observed_at,updated_at)
             VALUES (?,?,?,?,?,?,?,?,?) RETURNING id""",

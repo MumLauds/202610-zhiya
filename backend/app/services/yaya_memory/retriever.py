@@ -31,18 +31,19 @@ def retrieve(db, profile_id, agent_generation, text, now):
                     JOIN story_versions v ON v.id=e.version_id WHERE s.memory_id=m.id AND v.status='PUBLISHED')"""
     terms = stable_terms(text)
     fts_terms = [word for word in terms if len(word) == 3][:30]
-    fts_ids = set()
+    candidates = {row["id"]: row for row in db.execute(
+        f"SELECT m.* FROM yaya_memories m {scoped} ORDER BY m.observed_at DESC, m.id DESC LIMIT 250", args)}
+    fts_matches = {}
     if fts_terms and store.table_exists(db, "yaya_memory_search"):
         query = " OR ".join(f'"{term}"' for term in fts_terms)
-        fts_ids = {row[0] for row in db.execute(f"""SELECT m.id FROM yaya_memory_search
+        fts_matches = {row["id"]: row for row in db.execute(f"""SELECT m.* FROM yaya_memory_search
                    JOIN yaya_memories m ON m.id=yaya_memory_search.rowid
                    {scoped} AND yaya_memory_search MATCH ? ORDER BY rank LIMIT 100""", (*args, query))}
+        candidates.update(fts_matches)
     reading_request = BOOK_REQUEST.search(text) is not None
-    rows = db.execute(f"""SELECT m.* FROM yaya_memories m {scoped}
-                          ORDER BY m.observed_at DESC LIMIT 250""", args)
     scores = []
     input_text = normalize(text)
-    for row in rows:
+    for row in candidates.values():
         if not safe_text(row["value"]):
             continue
         subject = row["key"]
@@ -53,7 +54,7 @@ def retrieve(db, profile_id, agent_generation, text, now):
         score = 8 if subject in input_text else 0
         # Prefer a literal subject match. Two-character Chinese terms still work without FTS5.
         score += sum(len(term) - 1 for term in terms if term in subject)
-        if row["id"] in fts_ids and score:
+        if row["id"] in fts_matches and score:
             score += 1
         if reading_request and row["kind"] in {"STORY_PREFERENCE", "INTEREST", "OPEN_TOPIC"}:
             score += 1

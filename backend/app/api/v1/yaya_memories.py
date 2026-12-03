@@ -55,7 +55,9 @@ def settings_data(request, db, principal, profile_id, now):
     agent = yaya_agent.input_consent(db, profile_id)
     agent_ready = (request.app.state.yaya_agent.settings.authorizes_model_input(principal.guardian_id, profile_id)
                    and yaya_agent.consent_is_current(agent, now))
-    consent = store.consent(db, profile_id) if enabled else None
+    consent = None
+    if enabled or store.table_exists(db, "yaya_memory_consents"):
+        consent = store.consent(db, profile_id)
     status = "NOT_GRANTED"
     if consent is not None:
         if consent["expires_at"] <= now:
@@ -87,7 +89,7 @@ def consent_change(request, profile_id, payload=None):
             settings = settings_data(request, db, principal, profile_id, now)
             if method == "GET":
                 return no_store_response(request, settings)
-            if not settings["enabled"]:
+            if not settings["enabled"] and method != "DELETE":
                 return disabled(request)
             if method == "DELETE" and settings["hasConsent"]:
                 store.revoke(db, profile_id)

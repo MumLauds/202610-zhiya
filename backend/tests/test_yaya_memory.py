@@ -334,3 +334,89 @@ def test_finishing_without_memory_consent_does_not_queue(memory_env):
     assert not asyncio.run(worker.run_once(agent))
     assert memories(client, base) == []
     assert all(call["json_schema"]["name"] == "yaya_reading_turn" for call in calls)
+
+
+def test_guardian_can_revoke_while_memory_is_disabled(memory_env, monkeypatch):
+    client, _, _, agent, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    url = session(client, profile, headers)
+    finish(client, headers, url, 1)
+    assert asyncio.run(worker.run_once(agent))
+    assert memories(client, base)
+    monkeypatch.setitem(client.app.state._state, "yaya_memory_enabled", False)
+    settings = client.get(base + "/memory-settings").json()["data"]
+    assert settings["enabled"] is False and settings["hasConsent"] is True
+    assert client.patch(base + "/memory-settings", headers=headers, json={"paused": False}).status_code == 404
+    assert client.put(base + "/memory-consent", headers=headers, json={
+        "confirmed": True, "noticeVersion": store.NOTICE_VERSION}).status_code == 404
+    for _ in range(2):
+        revoked = client.delete(base + "/memory-consent", headers=headers)
+        assert revoked.status_code == 200 and not revoked.json()["data"]["hasConsent"]
+    monkeypatch.setitem(client.app.state._state, "yaya_memory_enabled", True)
+    assert client.get(base + "/memory-settings").json()["data"]["status"] == "NOT_GRANTED"
+    assert memories(client, base) == []
+
+
+@pytest.mark.parametrize(("source", "value", "status"), [
+    ("我不喜欢恐龙", "喜欢恐龙", "PENDING_REVIEW"),
+    ("我喜欢恐龙吗？", "我喜欢恐龙", "PENDING_REVIEW"),
+    ("我喜欢恐龙？", "我喜欢恐龙", "PENDING_REVIEW"),
+    ("我喜欢恐龙吗", "我喜欢恐龙吗", "PENDING_REVIEW"),
+    ("我不喜欢恐龙。", "我不喜欢恐龙", "ACTIVE"),
+    ("我喜欢森林，我喜欢恐龙。", "我喜欢恐龙", "ACTIVE"),
+])
+def test_candidate_preserves_source_meaning(source, value, status):
+    proposed = validator.Candidate(type="INTEREST", key="恐龙", value=value,
+                                   evidence_event_ids=[1], confidence=.95, explicit=True)
+    assert validator.validate(proposed, {1: {"input_text": source}}).status == status
+
+
+def test_pending_match_respects_time_of_conflicting_preference(memory_env):
+    client, _, _, _, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    url = session(client, profile, headers)
+    negative, positive = "我不喜欢恐龙", "我喜欢恐龙"
+    phrases = [negative, negative, positive, negative, negative]
+    ids = [event(client, headers, url, rev, phrase)["interactionEventId"]
+           for rev, phrase in enumerate(phrases, 1)]
+    with store.transaction(write=True) as db:
+        consent = store.consent(db, profile)
+        now = store.now_ms()
+
+        def merge(index, timestamp, status):
+            candidate = validator.Memory("INTEREST", "恐龙", phrases[index], (ids[index],), .95, status)
+            manager.merge(db, profile, consent["consent_generation"], candidate,
+                          {ids[index]: {"created_at": timestamp}}, now)
+
+        def statuses():
+            return dict(db.execute("SELECT value,status FROM yaya_memories WHERE profile_id=?", (profile,)))
+
+        merge(0, now - 3, "PENDING_REVIEW")
+        merge(2, now - 1, "ACTIVE")
+        for index, timestamp in [(1, now - 2), (3, now - 1)]:
+            merge(index, timestamp, "ACTIVE")
+            assert statuses() == {negative: "PENDING_REVIEW", positive: "ACTIVE"}
+        merge(4, now, "ACTIVE")
+        assert statuses() == {negative: "ACTIVE", positive: "ARCHIVED"}
+
+
+def test_retrieval_includes_older_full_text_match(memory_env):
+    client, _, _, _, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    url = session(client, profile, headers)
+    source = event(client, headers, url, 1, "我喜欢三角龙")["interactionEventId"]
+    with store.transaction(write=True) as db:
+        if not store.table_exists(db, "yaya_memory_search"):
+            pytest.skip("SQLite trigram FTS5 unavailable")
+        consent = store.consent(db, profile)
+        now = store.now_ms()
+        topics = ["三角龙"] + [f"绘本{chr(0x4e00 + i)}" for i in range(250)]
+        for index, topic in enumerate(topics):
+            memory = validator.Memory("INTEREST", topic, f"我喜欢{topic}", (source,), .95, "ACTIVE")
+            manager.merge(db, profile, consent["consent_generation"], memory,
+                          {source: {"created_at": now - 250 + index}}, now)
+        result = retriever.retrieve(db, profile, consent["agent_generation"], "三角龙", now)
+        assert [item[3] for item in result] == ["我喜欢三角龙"]

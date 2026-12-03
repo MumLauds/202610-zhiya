@@ -15,7 +15,7 @@ EXPLICIT = {
     "INTERACTION_PREFERENCE": r"(?:我)?(?:希望|喜欢|更喜欢|不喜欢|请|想让芽芽)",
     "OPEN_TOPIC": r"(?:我想|我们|芽芽[，, ]*)?(?:下次|明天|以后)(?:我们|我想|想|请|再|接着|继续|还想|一起)*",
 }
-CLAUSE = re.compile(r"[，,。！!；;、？?]")
+SENTENCE = re.compile(r"([^。.!;?]+)([。.!;?]*)")
 KEY_CHARS = re.compile(r"[a-zA-Z\u3400-\u9fff][a-zA-Z\u3400-\u9fff0-9 ]{0,47}")
 
 
@@ -59,6 +59,16 @@ def normalize(value):
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
+def supports_statement(source, value):
+    statement = normalize(value).rstrip("。.!").strip()
+    for sentence, ending in SENTENCE.findall(normalize(source)):
+        if "?" in ending or re.search(r"是否|是不是|为什么|怎么|[吗呢么]\s*$", sentence):
+            continue
+        if any(statement == clause.strip() for clause in re.split(r"[,、]", sentence)):
+            return True
+    return False
+
+
 def validate(candidate, evidence):
     key = normalize(candidate.key)
     value = candidate.value.strip()
@@ -73,7 +83,5 @@ def validate(candidate, evidence):
     explicit = (candidate.explicit and candidate.confidence >= 0.8
                 and re.match(rule, value) is not None
                 and not re.search(r"也许|可能|好像|猜|如果|故事里|说[：:]|今天|现在|一次|刚才|为什么", value)
-                and all(any(normalize(value) in normalize(clause) and re.match(rule, clause.strip())
-                            for clause in CLAUSE.split(evidence[event_id]["input_text"]))
-                        for event_id in ids))
+                and all(supports_statement(evidence[event_id]["input_text"], value) for event_id in ids))
     return Memory(candidate.type, key, value, ids, candidate.confidence, "ACTIVE" if explicit else "PENDING_REVIEW")

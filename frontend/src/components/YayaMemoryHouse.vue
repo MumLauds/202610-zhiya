@@ -102,7 +102,7 @@ function submit() {
       cards.value = cards.value.map(item => item.memoryId === card.memoryId ? data : item)
     }
     dialog.value = null
-    await load()
+    if (settings.value.enabled && settings.value.hasConsent) await load()
   })
 }
 
@@ -124,10 +124,11 @@ onUnmounted(() => lifetime.abort())
         <h2>{{ nickname || '孩子' }}的共读记忆</h2>
         <p v-if="settings?.enabled">芽芽可以记住共读里的小发现。您可以查看来源、纠正内容，或随时暂停和撤销授权。</p>
         <p v-if="settings?.enabled && !settings.agentConsentReady">请先到儿童档案确认芽芽智能共读授权。</p>
-        <div v-if="settings?.enabled" class="memory-actions">
-          <button v-if="settings.agentConsentReady && !['ACTIVE', 'PAUSED'].includes(settings.status)"
+        <p v-if="settings?.hasConsent && !settings.enabled">记忆功能已关闭，您仍可撤销已有授权并删除记忆。</p>
+        <div v-if="settings?.enabled || settings?.hasConsent" class="memory-actions">
+          <button v-if="settings.enabled && settings.agentConsentReady && !['ACTIVE', 'PAUSED'].includes(settings.status)"
                   class="primary" type="button" :disabled="busy || checkRequired" @click="open($event, 'grant')">查看并授权</button>
-          <button v-if="['ACTIVE', 'PAUSED'].includes(settings.status)" class="secondary" type="button"
+          <button v-if="settings.enabled && ['ACTIVE', 'PAUSED'].includes(settings.status)" class="secondary" type="button"
                   :disabled="busy || checkRequired" @click="pause(settings.status === 'ACTIVE')">{{ settings.status === 'ACTIVE' ? '暂停记忆' : '恢复记忆' }}</button>
           <button v-if="settings.hasConsent" class="secondary memory-danger" type="button"
                   :disabled="busy || checkRequired" @click="open($event, 'revoke')">撤销并删除全部</button>
