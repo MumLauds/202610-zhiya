@@ -355,3 +355,41 @@ def test_old_database_gains_receipts_and_audit_without_losing_existing_knowledge
         with closing(sqlite3.connect(path)) as db:
             indexed = db.execute("PRAGMA index_info(idx_admin_audit_request)").fetchall()
             assert [column[2] for column in indexed] == ["request_id"]
+
+
+def test_team_edition_review_publish_and_rollback(editorial, monkeypatch):
+    admin, parent, path, media = editorial
+    base = admin.post(ADMIN + "/storybooks", json=BOOK, headers=auth(admin)).json()["data"]
+    book, first = base["storybookId"], base["storyVersionId"]
+    uri = lambda version: f"{ADMIN}/story-versions/{version}"
+    mapping = media.parent / "covers.json"
+    mapping.write_text(json.dumps([{"storybook_id": book, "cover_path": "page.png"}]))
+    monkeypatch.setenv("ZHIYA_COVER_MAPPING_PATH", str(mapping))
+    Image.new("RGB", (5, 4), "orange").save(media / "new.png")
+    draft = {**BOOK, "storybookId": book, "upgrade": {"previousVersionId": first, "coverRef": "new.png"}}
+    assert admin.post(ADMIN + "/storybooks", json=draft, headers=auth(admin)).status_code == 404
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET source_ref=? WHERE id=?", (SEED_COVER_SOURCE_REF, first))
+    assert admin.patch(uri(first), json={"status": "PUBLISHED"}, headers=auth(admin)).status_code == 200
+    response = admin.post(ADMIN + "/storybooks", json=draft, headers=auth(admin, "draft-two"))
+    assert response.status_code == 201, response.text
+    second = response.json()["data"]["storyVersionId"]
+    assert admin.post(ADMIN + "/storybooks", json=draft, headers=auth(admin, "draft-two")).json()["data"]["storyVersionId"] == second
+    review = f"{ADMIN}/original-editions/{second}/review"
+    body = {"qualityGrade": "A", "workStage": "REVIEW", "reviewNotes": "核对正文、分镜与封面"}
+    assert parent.get(ADMIN + "/original-editions").status_code == 403
+    assert parent.put(review, json=body, headers=auth(parent)).status_code == 403
+    assert admin.put(review, json=body).status_code == 403
+    publish = {"status": "PUBLISHED", "expectedCurrentVersionId": first}
+    assert admin.patch(uri(second), json=publish, headers=auth(admin)).status_code == 409
+    assert admin.put(review, json=body, headers=auth(admin)).status_code == 200
+    assert admin.patch(uri(second), json=publish, headers=auth(admin)).status_code == 200
+    assert admin.patch(uri(first), json=publish, headers=auth(admin)).status_code == 409
+    history = admin.get(ADMIN + "/original-editions", params={"storybookId": book}).json()["data"]["items"]
+    assert [(v["status"], v["previousVersionId"]) for v in history] == [("PUBLISHED", first), ("RETIRED", None)]
+    assert admin.get(f"/api/v1/media/asset-{second}-cover").content == (media / "new.png").read_bytes()
+    assert admin.patch(uri(first), json={"status": "PUBLISHED"}, headers=auth(admin)).status_code == 409
+    assert admin.patch(uri(first), json={**publish, "expectedCurrentVersionId": second}, headers=auth(admin)).status_code == 200
+    current = admin.get(ADMIN + "/original-editions").json()["data"]["items"]
+    assert [v["storyVersionId"] for v in current] == [first]
+    assert parent.get(f"/api/v1/media/asset-{first}-cover").content == (media / "page.png").read_bytes()

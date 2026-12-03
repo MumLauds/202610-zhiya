@@ -16,7 +16,8 @@ from app.errors import ServiceError
 from app.services.reading_agent import SENSITIVE
 from app.services.guardian_deletion import next_id
 from app.services.story_media import (
-    MediaDependencyError, SEED_COVER_SOURCE_REF, cover_ref_from_manifest, freeze_approval_page_media, pin_version_media,
+    MediaDependencyError, SEED_COVER_SOURCE_REF, cover_ref_from_manifest, freeze_approval_page_media,
+    page_image_ref_from_manifest, pin_version_media,
 )
 
 router = APIRouter(prefix="/api/v1/admin")
@@ -45,6 +46,17 @@ class StoryBranch(EditorialInput):
     choiceLabel: Tag
 
 
+class EditionSource(EditorialInput):
+    previousVersionId: Id
+    coverRef: Text
+
+
+class EditionReview(EditorialInput):
+    qualityGrade: Literal["A", "B", "C"]
+    workStage: Literal["ASSESSMENT", "SCRIPT", "ART", "REVIEW"]
+    reviewNotes: Text
+
+
 class LibraryDraft(EditorialInput):
     title: Tag
     ageBand: AgeBand
@@ -53,10 +65,12 @@ class LibraryDraft(EditorialInput):
     branches: list[StoryBranch] = Field(default_factory=list, max_length=400)
     licenseNote: Text
     storybookId: Id | None = None
+    upgrade: EditionSource | None = None
 
 
 class StoryStatus(EditorialInput):
     status: Literal["PUBLISHED", "WITHDRAWN"]
+    expectedCurrentVersionId: Id | None = None
 
 
 class KnowledgeCreate(EditorialInput):
@@ -155,6 +169,47 @@ def library_version(db, version_id):
     return row
 
 
+def team_original(db, version_id):
+    row = library_version(db, version_id)
+    if not db.execute("SELECT 1 FROM story_versions WHERE storybook_id=? AND source_ref=?",
+                      (row["storybook_id"], SEED_COVER_SOURCE_REF)).fetchone():
+        raise ServiceError("RESOURCE_NOT_FOUND", "团队原创版本不存在", 404)
+    return row
+
+
+@router.get("/original-editions")
+def original_editions(request: Request, storybook_id: int | None = Query(None, alias="storybookId", ge=1, le=MAX_ID),
+                      page: int = Query(1, ge=1, le=MAX_ID),
+                      page_size: int = Query(20, ge=1, le=50, alias="pageSize")):
+    """List current originals, or the complete paged edition history of one book."""
+    def read(db, _admin_id):
+        rows = db.execute("""SELECT v.storybook_id AS storybookId, v.id AS storyVersionId,
+            v.version_no AS versionNumber, v.status, v.title, v.reviewed_at AS reviewedAt,
+            e.quality_grade AS qualityGrade, coalesce(e.work_stage,'ASSESSMENT') AS workStage,
+            e.previous_version_id AS previousVersionId, e.review_notes AS reviewNotes
+            FROM story_versions v JOIN storybooks b ON b.id=v.storybook_id
+            LEFT JOIN library_edition_reviews e ON e.version_id=v.id
+            WHERE b.source_type='LIBRARY' AND EXISTS (SELECT 1 FROM story_versions origin
+                  WHERE origin.storybook_id=v.storybook_id AND origin.source_ref=?)
+              AND ((? IS NULL AND v.status='PUBLISHED') OR v.storybook_id=?)
+            ORDER BY v.storybook_id,v.version_no DESC LIMIT ? OFFSET ?""",
+            (SEED_COVER_SOURCE_REF, storybook_id, storybook_id, page_size, min((page-1)*page_size, 2**63-1)))
+        return {"items": [dict(row) for row in rows], "page": page, "pageSize": page_size}
+    return admin_request(request, read)
+
+
+@router.put("/original-editions/{version_id}/review")
+def review_original_edition(payload: EditionReview, request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
+    def update(db, _admin_id):
+        team_original(db, version_id)
+        db.execute("""INSERT INTO library_edition_reviews(version_id,quality_grade,work_stage,review_notes)
+            VALUES(?,?,?,?) ON CONFLICT(version_id) DO UPDATE SET quality_grade=excluded.quality_grade,
+            work_stage=excluded.work_stage,review_notes=excluded.review_notes""",
+            (version_id, payload.qualityGrade, payload.workStage, payload.reviewNotes))
+        return {"storyVersionId": version_id, **payload.model_dump()}
+    return admin_request(request, update, payload=payload, audit=("GRADE", "STORY_VERSION", "storyVersionId"))
+
+
 def validate_story_paths(pages, branches):
     edges = {page["pageNumber"]: set() for page in pages}
     if 1 not in edges or len(edges) != len(pages):
@@ -194,6 +249,11 @@ def create_story(payload: LibraryDraft, request: Request):
         validate_story_paths([p.model_dump() for p in payload.pages], [b.model_dump() for b in payload.branches])
         now = int(time.time() * 1000)
         book = payload.storybookId
+        source = None
+        if payload.upgrade:
+            source = team_original(db, payload.upgrade.previousVersionId)
+            if source["storybook_id"] != book or source["status"] != "PUBLISHED":
+                conflict("原版本已变化，请重新核对书目和当前版本")
         if book is None:
             book = db.execute("INSERT INTO storybooks(id,source_type,created_at) VALUES(?,'LIBRARY',?)",
                               (next_id(db, "storybooks"), now)).lastrowid
@@ -202,9 +262,12 @@ def create_story(payload: LibraryDraft, request: Request):
         number, = db.execute("SELECT coalesce(max(version_no),0)+1 FROM story_versions WHERE storybook_id=?", (book,)).fetchone()
         low, high = AGES[payload.ageBand]
         version = db.execute("""INSERT INTO story_versions(id,storybook_id,version_no,title,topics_json,age_min,age_max,
-            license_note,status,created_at,branching) VALUES(?,?,?,?,?,?,?,?,'DRAFT',?,?)""",
+            license_note,source_ref,status,created_at,branching) VALUES(?,?,?,?,?,?,?,?,?,'DRAFT',?,?)""",
             (next_id(db, "story_versions"), book, number, payload.title, json.dumps(payload.topics, ensure_ascii=False), low, high, payload.licenseNote,
-             now, int(bool(payload.branches)))).lastrowid
+             SEED_COVER_SOURCE_REF if source else None, now, int(bool(payload.branches)))).lastrowid
+        if payload.upgrade:
+            db.execute("""INSERT INTO library_edition_reviews(version_id,previous_version_id,cover_ref)
+                       VALUES(?,?,?)""", (version, source["id"], payload.upgrade.coverRef))
         db.executemany("""INSERT INTO story_pages(version_id,page_no,body_text,image_ref,default_next_page_number)
                        VALUES(?,?,?,?,?)""", [(version, p.pageNumber, p.text, p.imageRef, p.defaultNextPageNumber) for p in payload.pages])
         db.executemany("""INSERT INTO story_branches(version_id,from_page_no,next_page_no,choice_label,review_status)
@@ -218,13 +281,38 @@ def create_story(payload: LibraryDraft, request: Request):
 def set_story_status(payload: StoryStatus, request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
     def update(db, admin_id):
         row = library_version(db, version_id)
+        expected = payload.expectedCurrentVersionId
+        if expected is not None and not db.execute(
+            "SELECT 1 FROM story_versions WHERE id=? AND storybook_id=? AND status='PUBLISHED'",
+            (expected, row["storybook_id"]),
+        ).fetchone():
+            conflict("当前版本已变化，请刷新后重新核对")
         if row["status"] == payload.status:
             return admin_story_object(db, row, page_details=True)
         if payload.status == "WITHDRAWN":
             if row["status"] not in ("PUBLISHED", "RETIRED"):
                 conflict("当前版本尚未发布")
             db.execute("UPDATE story_versions SET status='WITHDRAWN' WHERE id=?", (version_id,))
+        elif row["status"] == "RETIRED":
+            team_original(db, version_id)
+            if expected is None or row["reviewed_at"] is None or row["reviewed_by_id"] is None:
+                conflict("回切须指定当前版本和已审核的归档版本")
+            manifest = pin_version_media(db, row, source_type="LIBRARY")
+            pages = db.execute("SELECT page_no FROM story_pages WHERE version_id=?", (version_id,)).fetchall()
+            if (not cover_ref_from_manifest(version_id, manifest) or not pages or
+                    any(not page_image_ref_from_manifest(version_id, p[0], manifest) for p in pages)):
+                invalid("归档版封面或页图不可用")
+            db.execute("UPDATE story_versions SET status='RETIRED' WHERE id=?", (expected,))
+            db.execute("UPDATE story_versions SET status='PUBLISHED' WHERE id=?", (version_id,))
         else:
+            if row["source_ref"] == SEED_COVER_SOURCE_REF and row["version_no"] > 1:
+                edition = db.execute("SELECT * FROM library_edition_reviews WHERE version_id=?", (version_id,)).fetchone()
+                if edition and edition["previous_version_id"] is not None:
+                    if edition["work_stage"] != "REVIEW" or edition["quality_grade"] != "A":
+                        conflict("新版须完成逐页审核并达到 A 级")
+                    if not db.execute("SELECT 1 FROM story_versions WHERE id=? AND status='PUBLISHED'",
+                                      (edition["previous_version_id"],)).fetchone():
+                        conflict("升级基线已变化，请重新建稿")
             if row["status"] not in ("DRAFT", "PENDING_REVIEW"):
                 conflict("当前版本不能发布")
             data = admin_story_object(db, row, page_details=True)
@@ -253,7 +341,7 @@ def set_story_status(payload: StoryStatus, request: Request, version_id: int = P
 def inspect_story(request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
     def read(db, _admin_id):
         row = library_version(db, version_id)
-        data = admin_story_object(db, row, page_details=True)
+        data = admin_story_object(db, row, page_details=True, inspect_media=True)
         data["versions"] = [dict(version) for version in db.execute(
             """SELECT id AS storyVersionId, version_no AS versionNumber, status, created_at AS createdAt
                FROM story_versions WHERE storybook_id=? ORDER BY version_no DESC LIMIT 50""", (row["storybook_id"],)

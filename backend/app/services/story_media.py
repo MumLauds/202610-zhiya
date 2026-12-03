@@ -505,8 +505,17 @@ def pin_version_media(db: sqlite3.Connection, version_row: sqlite3.Row | dict, *
                     raise MediaDependencyError("Reading session requires its original media snapshot")
             root, entries = dependencies or ensure_media_dependencies()
             if cover is None and has_seed_cover:
-                cover_path = _select_cover_path(entries, storybook_id, version_id, version_no)
+                edition = None
+                if version_no > 1 and cur.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='library_edition_reviews'"
+                ).fetchone():
+                    edition = cur.execute("SELECT cover_ref FROM library_edition_reviews WHERE version_id=?",
+                                          (version_id,)).fetchone()
+                cover_path = (edition[0] if edition and edition[0] else
+                              _select_cover_path(entries, storybook_id, version_id, version_no))
                 cover = _pin_verified_asset(store_root, _resolve_verified_source(cover_path, root))
+                if edition and edition[0] and not cover:
+                    raise MediaDependencyError("Edition cover is unavailable")
             manifest = {"identity": identity, "cover": cover, "pages": {}}
             for page in pages:
                 manifest["pages"][str(page["page_no"])] = _pin_page_asset(store_root, root, page["image_ref"])

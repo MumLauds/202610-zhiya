@@ -145,11 +145,12 @@ VISIBLE = """(v.status = 'PUBLISHED' OR
        AND b.owner_guardian_id = ? AND v.reviewed_by_id IS NOT NULL AND v.reviewed_at IS NOT NULL))"""
 
 
-def admin_story_object(db, version, *, page_details=False):
+def admin_story_object(db, version, *, page_details=False, inspect_media=False):
     pages = []
     manifest = None
     cover_unavailable = False
-    if version["status"] == "PUBLISHED":
+    if version["status"] == "PUBLISHED" or (inspect_media and version["status"] in ("DRAFT", "PENDING_REVIEW", "RETIRED")
+                                             and version["source_ref"] == SEED_COVER_SOURCE_REF):
         try:
             manifest = pin_version_media(db, version, source_type="LIBRARY")
         except MediaDependencyError:

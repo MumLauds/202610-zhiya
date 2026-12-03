@@ -10,6 +10,61 @@
       "header": "可选 Idempotency-Key，1～64 个可见 ASCII 字符；同一管理员的结果未确认时沿用同键和原请求。",
       "replay": "原子保存成功回执。相同方法、路径和请求体使用原键返回 200 和原数据；同键不同请求返回 409 IDEMPOTENCY_CONFLICT。"
     },
+    "originalLibraryEditions": {
+      "list": {
+        "method": "GET",
+        "path": "/api/v1/admin/original-editions",
+        "query": [
+          "storybookId",
+          "page",
+          "pageSize"
+        ],
+        "fields": [
+          "storybookId",
+          "storyVersionId",
+          "versionNumber",
+          "title",
+          "status",
+          "reviewedAt",
+          "qualityGrade",
+          "workStage",
+          "previousVersionId",
+          "reviewNotes"
+        ]
+      },
+      "grade": {
+        "method": "PUT",
+        "path": "/api/v1/admin/original-editions/{version_id}/review",
+        "qualityGrade": [
+          "A",
+          "B",
+          "C"
+        ],
+        "workStage": [
+          "ASSESSMENT",
+          "SCRIPT",
+          "ART",
+          "REVIEW"
+        ],
+        "reviewNotes": "required, 1..4000"
+      },
+      "createDraft": {
+        "method": "POST",
+        "path": "/api/v1/admin/storybooks",
+        "upgrade": {
+          "previousVersionId": "current version of storybookId",
+          "coverRef": "controlled media source"
+        }
+      },
+      "rollback": {
+        "method": "PATCH",
+        "path": "/api/v1/admin/story-versions/{id}",
+        "body": {
+          "status": "PUBLISHED",
+          "expectedCurrentVersionId": "required for RETIRED target"
+        }
+      }
+    },
     "adminStoryVersionList": {
       "method": "GET",
       "path": "/api/v1/admin/story-versions",

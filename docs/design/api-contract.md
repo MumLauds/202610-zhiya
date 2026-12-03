@@ -301,3 +301,11 @@ DCL-022（2026-11-14）对齐 #28 合并提交 `16bb85c` 的依赖错误约定�
 
 
 DCL-023（2026-11-16）引入 PR #30 的 G07 首批实现（903695e）：共同应用现包含注册、家长登录/退出、档案列表/创建/修改和绘本列表/版本详情。API-022/023/024 音频分支默认复用其真实家长 Cookie/CSRF 校验；数据库就绪时匿名返回 401 AUTH_REQUIRED，写请求缺失或错误 CSRF 返回 403 CSRF_INVALID。读取/写入的依赖失败仍按 DCL-022 区分；新业务响应统一 requestId。不新增语音输入字段、数据库列或儿童认证入口，阅读会话创建、互动持久化、图片分派和偏好存储仍待业务实现。来源、兼容性及验证边界见[交接文档](voice-api-handoff.md#与最新-pr-30-的接入核对)。
+
+### 馆藏原创版本升级
+
+内容管理员使用 `GET /api/v1/admin/original-editions` 分页读取当前团队自研馆藏；传 `storybookId` 返回同书历版（page 从 1 开始，pageSize 最大 50）。返回质量、工作阶段、前版、审阅说明及既有发布状态。缺少质量记录时 qualityGrade 为 null、workStage 为 ASSESSMENT。
+
+`POST /api/v1/admin/storybooks` 可在原有草稿之上附加 `upgrade: {previousVersionId,coverRef}`，同时传同书的 storybookId。coverRef 为已授权媒体根目录下的素材引用。来源、身份、当前版由服务端核实。用 `PUT /api/v1/admin/original-editions/{version_id}/review` 保存 qualityGrade（A/B/C）、workStage（ASSESSMENT/SCRIPT/ART/REVIEW）、非空 reviewNotes。升级稿达到 REVIEW/A 且基线仍为当前版，才能走原发布校验。
+
+现有 `PATCH /api/v1/admin/story-versions/{id}` 可传 expectedCurrentVersionId。回切时指定已审核团队馆藏的归档目标，并传 status=PUBLISHED 与当前版 ID。若当前版已变化则 409；成功时同事务归档原当前版。沿用管理员会话、CSRF、可选幂等键、审计和 no-store。家长可读自己已结束会话的退役团队绘本封面，儿童授权范围沿用原约束。
