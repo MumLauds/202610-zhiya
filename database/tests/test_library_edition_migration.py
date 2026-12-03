@@ -3,6 +3,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
+
 
 def test_edition_migration_preserves_versions():
     database = Path(__file__).resolve().parents[1]
@@ -21,4 +23,12 @@ def test_edition_migration_preserves_versions():
         db.executescript(migration)
         assert db.execute("SELECT version_id,quality_grade FROM library_edition_reviews").fetchall() == [(87, "B")]
         assert db.execute("SELECT * FROM story_versions").fetchall() == before
+        for statement in (
+            "INSERT INTO library_edition_reviews(version_id) VALUES(88)",
+            "UPDATE library_edition_reviews SET quality_grade='Z' WHERE version_id=87",
+            "UPDATE library_edition_reviews SET work_stage='PUBLIC' WHERE version_id=87",
+            "UPDATE library_edition_reviews SET previous_version_id=87, cover_ref='cover.png' WHERE version_id=87",
+        ):
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute(statement)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []

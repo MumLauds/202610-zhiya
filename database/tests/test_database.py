@@ -172,6 +172,7 @@ class DatabaseTests(unittest.TestCase):
                 "story_branches", "child_grants", "child_grant_books", "reading_sessions", "interaction_events",
                 "reading_reports", "request_executions", "knowledge_items", "event_evidence",
                 "admin_write_receipts", "admin_audit_events", "workshop_generation_jobs", "illustration_probe",
+                "library_edition_reviews",
                 "device_auth_state", "device_pairings", "device_pairing_issue_receipts",
                 "device_event_receipts", "device_event_origins", "device_pairing_rate_events",
             })
