@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../components/YayaLoading.vue'
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { describeApiError, mediaUrl } from '../api/client'
 import {
@@ -125,6 +126,8 @@ const illustrationPages = computed(() => new Map(
 ))
 const approvedVersion = computed(() => props.workshop.approvedVersion)
 const generationBusy = computed(() => ['running', 'checking'].includes(props.workshop.generationStatus))
+const showJobDetails = ref(false)
+watch(generationBusy, busy => { if (!busy) showJobDetails.value = false })
 const generationUnknown = computed(() => props.workshop.generationStatus === 'unknown')
 const generationEnded = computed(() => props.workshop.generationStatus === 'endedUnknown')
 const reviewVisible = computed(() => Boolean(draft.value) && ['review', 'approved'].includes(props.workshop.generationStatus))
@@ -393,13 +396,9 @@ function branchTarget(branch) {
       </header>
       <aside v-if="!props.workshop.reviewFromList" v-show="!showStudioResult" id="workshop-conditions" class="workshop-form-card" tabindex="-1">
 
-        <div
+        <YayaLoading
           v-if="sourceSessionId && !props.workshop.continuationError && (props.workshop.continuationLoading || !continuation)"
-          class="continuation-loading"
-          role="status"
-        >
-          正在读取当前阅读进度与前文配图…
-        </div>
+          class="continuation-loading" label="正在读取当前阅读进度与前文配图…" />
         <div v-else-if="props.workshop.continuationError" class="continuation-error" role="alert">
           <strong>暂时不能续写</strong>
           <p>{{ props.workshop.continuationError }}</p>
@@ -607,18 +606,15 @@ function branchTarget(branch) {
 
       <section v-if="showStudioResult" class="workshop-stage" aria-live="polite">
         <div v-if="generationBusy" class="workshop-state workshop-loading-state">
-          <div class="story-spinner" aria-hidden="true"><span /><span /><span /></div>
-          <p class="eyebrow">正在组织故事</p>
-          <h2>{{ props.workshop.generationJob ? generationProgress(props.workshop.generationJob) : '正在确认生成请求' }}</h2>
+          <YayaLoading :mode="showJobDetails ? 'book' : 'overlay'" dismissible
+            :label="props.workshop.generationJob ? generationProgress(props.workshop.generationJob) : '正在确认生成请求'"
+            @dismiss="showJobDetails = true" />
           <p>{{ selectedAge }} · {{ previewTopic }}<template v-if="!isFree"> · {{ form.characters.join('、') }} · {{ form.scene }}</template></p>
           <ul v-if="props.workshop.generationJob?.pages?.length && props.workshop.generationJob?.phase === 'IMAGE'">
             <li v-for="item in props.workshop.generationJob.pages" :key="item.pageNumber">
               第 {{ item.pageNumber }} 页 · {{ illustrationPageLabel[item.status] }}
             </li>
           </ul>
-          <div class="draft-skeleton" aria-hidden="true">
-            <span /><span /><span />
-          </div>
           <small>可以离开本页，回来后在创作工坊查看任务进度。</small>
         </div>
 

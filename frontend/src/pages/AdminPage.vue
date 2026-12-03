@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../components/YayaLoading.vue'
 import { vModalFocus } from '../components/modalFocus'
 import { computed, onUnmounted, reactive, ref } from 'vue'
 import { describeApiError, mediaUrl } from '../api/client'
@@ -242,7 +243,7 @@ async function saveRevision() {
     </form>
 
     <p v-if="sectionError || localError" class="form-error" role="alert">{{ sectionError || localError }}</p>
-    <p v-if="sectionLoading" class="admin-loading" role="status">正在读取内容…</p>
+    <YayaLoading v-if="sectionLoading" class="admin-loading" label="正在读取内容…" />
 
     <template v-if="section === 'storybooks'">
       <section class="admin-toolbar">
@@ -345,7 +346,7 @@ async function saveRevision() {
       <section v-modal-focus="closeBook" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="management-book-title">
         <div class="modal-head"><h2 id="management-book-title">{{ bookDetail.title }}</h2>
           <button type="button" class="modal-close" aria-label="关闭" @click="closeBook">×</button></div>
-        <p v-if="detailLoading" role="status">正在读取绘本版本…</p>
+        <YayaLoading v-if="detailLoading" label="正在读取绘本版本…" />
         <template v-else>
           <dl class="management-facts">
             <dt>版本与状态</dt><dd>v{{ bookDetail.versionNumber }} · {{ adminStatuses[bookDetail.status] }}</dd>

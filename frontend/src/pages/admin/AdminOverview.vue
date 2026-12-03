@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../components/YayaLoading.vue'
 import { computed, ref } from 'vue'
 import AccountIcon from '../../components/AccountIcon.vue'
 import { adminDate, adminStatuses } from '../../data/adminSections'
@@ -26,7 +27,7 @@ const maxSessions = computed(() => Math.max(1, ...(data.value?.readingTrend || [
       <strong>知芽，让每个孩子<br>都爱上阅读与表达</strong>
       <img src="/assets/account-yaya.webp" alt="" width="160" height="183">
     </div>
-    <p v-if="loading" class="management-panel" role="status">正在读取运营数据…</p>
+    <YayaLoading v-if="loading" class="management-panel" label="正在读取运营数据…" />
     <div v-else-if="error" class="management-panel" role="alert">{{ error }} <button class="secondary" type="button" @click="reload">重试</button></div>
     <template v-else-if="data">
       <div class="management-metrics">

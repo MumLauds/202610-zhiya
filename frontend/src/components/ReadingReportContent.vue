@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from './YayaLoading.vue'
 import { computed } from 'vue'
 import AccountIcon from './AccountIcon.vue'
 import { countReadPages } from '../data/readingProgress'
@@ -46,7 +47,7 @@ const fullReport = computed(() => props.report?.status === 'READY' && details.va
       <article class="reading-report-card reading-report-story">
         <h3><AccountIcon name="book" />今天的共读故事</h3>
         <p v-if="!report" role="status">小结暂未加载，可以刷新查看。</p>
-        <p v-else-if="report.status === 'PENDING'" class="report-state" role="status">小结正在生成。芽芽正在整理这次共读的小故事……</p>
+        <YayaLoading v-else-if="report.status === 'PENDING'" class="report-state" label="小结正在生成。芽芽正在整理这次共读的小故事……" />
         <p v-else-if="report.status === 'FAILED'" class="report-state" role="status">小结生成失败，已保留本次阅读记录。</p>
         <p v-else-if="details?.source === 'FACTS'" class="report-state" role="status">已整理本次阅读记录。</p>
         <p v-else-if="report.status === 'READY'" class="report-state" role="status">小结已生成。</p>
