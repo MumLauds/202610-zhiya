@@ -16,24 +16,12 @@
 
 读者打开版本链接时沿用身份与授权校验。儿童旧授权只覆盖原版；需重新授权才能开新版。单纯回切不重发授权、不覆盖原文件。上线前用同一本书开一个旧会话，再打开新版、翻页、查看历史、回切，逐次比较正文和媒体字节。
 
-### 既有库升级
+### 数据库启动迁移
 
-备份 SQLite 与同名媒体绑定目录；在副本对照外键、版本数及归档会话。新库由 schema.sql 建表，既有库由管理员在开放新版管理能力前执行 database/migrations/library_edition_reviews.sql；可重复执行，只创建可选关联表，无数据回填。读者旧版与会话可继续使用。回退应用代码时保留该表和全部素材。
+新库由 `database/init_db.py` 和 `schema.sql` 初始化。应用使用业务连接打开 `ZHIYA_DB_PATH` 指向的既有 SQLite 文件，启动迁移不会创建文件。旧库缺少审核表时，FastAPI 在提供 HTTP 服务前，以 `BEGIN IMMEDIATE` 执行随镜像分发的 `database/migrations/library_edition_reviews.sql`。新库及已迁移库复核既有定义、写入能力与全库外键，不回填数据。
 
-在隔离数据库副本上，用 SQLite 客户端打开目标文件并运行以下命令，记录前后的版本数和会话数。开启外键后在同一事务建表。若检查返回违规行或脚本报错，执行 ROLLBACK 并核对副本；检查通过再提交。
+校验覆盖列名、类型、默认值、主键、外键、CHECK 和 STRICT。有效的旧表保留审核记录；同名异构、错误数据库路径、只读卷、SQL 出错或外键违规都会阻止启动。失败事务回滚，同一库的并行启动依次取得写锁。已经开始的会话和小结继续指向原版本。
 
-```sql
-PRAGMA foreign_keys = ON;
-SELECT count(*) FROM story_versions;
-SELECT count(*) FROM reading_sessions;
-BEGIN IMMEDIATE;
-.read database/migrations/library_edition_reviews.sql
-PRAGMA table_info(library_edition_reviews);
-PRAGMA foreign_key_check;
--- 检查无违规行后执行
-COMMIT;
-```
-
-重复执行后，已有评级、正文、页图和会话计数应一致。旧通用入口创建的团队草稿若没有升级来源，管理员从当前发布版重新建稿，再重新审阅。切换和回切通过后台详情执行，发布时须确认全部页码。正式库迁移与馆藏切换分别由维护者授权执行。
+香港发布由宿主先备份，再切换镜像。候选应用无法启动时，发布脚本恢复上次镜像，保留同一 SQLite 文件及所有已经提交的业务数据。正式绘本的版本切换继续由维护者单独审批。[部署与恢复](../../infra/hk/README.md) · [迁移验收](../testing/original-edition-database-migration.md)
 
 三本试点封面、正文与插画的新旧版对照，以及管理员建稿、评级、发布和回切的实际画面，见[后台闭环验收记录](../testing/original-edition-admin-review.md)。

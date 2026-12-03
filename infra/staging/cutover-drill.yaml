@@ -3,7 +3,7 @@ services:
     image: ${ZHIYA_API_IMAGE:?}
     environment:
       ZHIYA_DB_PATH: /var/lib/zhiya/zhiya.sqlite3
-    command: [sh, -ec, "python /app/database/init_db.py && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    command: [sh, -ec, "if [ ! -e \"$$ZHIYA_DB_PATH\" ]; then python /app/database/init_db.py; fi; exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
     volumes:
       - sqlite-data:/var/lib/zhiya
     healthcheck:

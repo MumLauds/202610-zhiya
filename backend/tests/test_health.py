@@ -91,7 +91,7 @@ def test_voice_routes_fail_closed_without_business_authentication():
         assert response.json()["error"]["code"] == "VOICE_AUTH_NOT_CONFIGURED"
 
 
-def test_app_manages_model_gateway_lifecycle():
+def test_app_manages_model_gateway_lifecycle(startup_database):
     with patch("app.main.ModelGateway", autospec=True) as gateway_type, patch("app.main.VoiceGateway", autospec=True) as voice_type:
         gateway = gateway_type.return_value
         gateway.__aenter__.return_value = gateway

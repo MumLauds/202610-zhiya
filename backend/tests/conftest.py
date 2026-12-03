@@ -1,9 +1,19 @@
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from app.db import yaya_agent as ledger
+
+
+@pytest.fixture
+def startup_database(tmp_path, monkeypatch):
+    path = tmp_path / "startup.sqlite3"
+    monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript((Path(__file__).resolve().parents[2] / "database/schema.sql").read_text(encoding="utf-8"))
+    return path
 
 
 @pytest.fixture
