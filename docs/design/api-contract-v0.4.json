@@ -56,7 +56,27 @@
           "coverRef": "controlled media source"
         }
       },
-      "publishUpgrade": {"method":"PATCH","path":"/api/v1/admin/story-versions/{id}","requires":["linked current predecessor","A","REVIEW","reviewNotes","verified cover and pages"],"body":{"status":"PUBLISHED","reviewedPageNumbers":"exact page numbers, no duplicates","expectedCurrentVersionId":"current version shown in admin UI"}},
+      "adminDetail": {
+        "isTeamOriginal": "server-owned book identity",
+        "upgradeCoverRef": "editable source on published team detail",
+        "pages[].sourceImageRef": "editable page source on published team detail"
+      },
+      "publishUpgrade": {
+        "method": "PATCH",
+        "path": "/api/v1/admin/story-versions/{id}",
+        "requires": [
+          "linked current predecessor",
+          "A",
+          "REVIEW",
+          "reviewNotes",
+          "verified cover and pages"
+        ],
+        "body": {
+          "status": "PUBLISHED",
+          "reviewedPageNumbers": "all actual page numbers exactly once, at most 200",
+          "expectedCurrentVersionId": "current version shown in admin UI"
+        }
+      },
       "rollback": {
         "method": "PATCH",
         "path": "/api/v1/admin/story-versions/{id}",
