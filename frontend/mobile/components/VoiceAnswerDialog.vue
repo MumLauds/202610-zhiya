@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../src/components/YayaLoading.vue'
 import { vModalFocus } from '../../src/components/modalFocus'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useVoiceRecorder } from '../composables/useVoiceRecorder'
@@ -150,9 +151,7 @@ function formatDuration(seconds) {
           <button class="button button-ghost" type="button" @click="useManualInput">手动输入</button>
         </div>
 
-        <p v-if="recorder.state.value === 'transcribing'" class="status-line">
-          <span class="spinner" /> 正在识别语音，请稍候…
-        </p>
+        <YayaLoading v-if="recorder.state.value === 'transcribing'" label="正在识别语音，请稍候…" />
       </div>
 
       <div v-if="manualMode || recorder.state.value === 'review'" class="review-panel">

@@ -74,6 +74,68 @@ def check_composer_layout(page, *, mobile):
             page.set_viewport_size(original_size)
 
 
+def check_solo_turns(browser, origin, client, profile, wires, screenshots):
+    from gate1_local_browser import VERSION, is_write, post
+
+    sid = post(client, "/reading-sessions", {"mode": "PARENT_CHILD", "storyVersionId": VERSION,
+                                             "childProfileId": profile})["readingSessionId"]
+    route = f"/reading-sessions/{sid}"
+    grant = client.put("/api/v1" + route + "/mode-settings", headers={"X-CSRF-Token": client.cookies["zhiya_csrf"]},
+                       json={"mode": "CHILD_SOLO", "allowedStoryVersionIds": [VERSION], "timeLimitSeconds": 600})
+    assert grant.status_code == 200, grant.text
+    post(client, route + "/events", {"eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0, "clientEventId": "start"})
+    prompt = post(client, route + "/guidance", {"feedback": "INITIAL", "pageNumber": 1, "expectedRevision": 1,
+                                                "clientEventId": "opening"})
+    option = prompt["answerOptions"][0]
+    calls = len(wires)
+    for mobile in (False, True):
+        device = "mobile" if mobile else "desktop"
+        context = browser.new_context(ignore_https_errors=True, viewport={"width": 390 if mobile else 1440,
+                                                                         "height": 844 if mobile else 900},
+                                      is_mobile=mobile, has_touch=mobile)
+        context.add_cookies([{"name": c.name, "value": c.value, "url": origin} for c in client.cookies.jar])
+        page = context.new_page()
+        if mobile:
+            page.goto(f"{origin}/mobile.html#reader/{sid}")
+        else:
+            page.goto(f"{origin}/#child/{sid}")
+            page.get_by_role("link", name="打开儿童阅读").click()
+        card = page.locator(".interaction-card").filter(has=page.locator(".solo-answer-options"))
+        expect(page.get_by_role("textbox")).to_have_count(0)
+        expect(card.get_by_role("button", name=option, exact=True)).to_be_visible()
+        for combined, label, code in ((False, "开心", "happy"), (True, "害怕", "scared")):
+            card.get_by_role("button", name="选择共读表情").click()
+            expect(card.get_by_role("group", name="共读表情").get_by_role("button")).to_have_count(10)
+            card.get_by_role("button", name=f"选择{label}表情").click()
+            bubbles = card.locator(".reader-conversation-child")
+            before = bubbles.count()
+            pending = []
+            page.route(f"**/api/v1{route}/events", lambda intercepted: pending.append(intercepted), times=1)
+            with page.expect_response(is_write(route + "/events", "ANSWER")) as response:
+                target = card.get_by_role("button", name=option, exact=True) if combined else card.get_by_role("button", name="发送表情")
+                target.click()
+                expect(bubbles).to_have_count(before + 1)
+                expect(bubbles.last.get_by_alt_text(label)).to_be_visible()
+                assert len(pending) == 1
+                pending[0].continue_()
+            receipt = response.value.json()["data"]
+            assert response.value.status == 201 and receipt["segments"][-1]["sticker_code"] == code
+            if combined:
+                assert receipt["segments"][0] == txt(option)
+            expect(card.locator(".reader-conversation li").last).to_contain_text(receipt["replyText"])
+            expect(bubbles).to_have_count(before + 1)
+        page.reload()
+        bubble = card.locator(".reader-conversation-child").last
+        expect(bubble).to_contain_text(option)
+        expect(bubble.get_by_alt_text("害怕")).to_be_visible()
+        expect(card.locator(".reader-conversation li").last).to_contain_text("我们可以慢慢看，我陪着你。")
+        if screenshots:
+            card.locator(".solo-answer-options").evaluate("el => el.scrollIntoView({block: 'center'})")
+            page.screenshot(path=screenshots / f"child-solo-{device}.png")
+        context.close()
+    assert len(wires) == calls
+
+
 def check_turns(origin, client, profile, voice, wires, screenshots):
     from gate1_local_browser import ACCOUNT, TITLE, is_write
 
@@ -131,11 +193,15 @@ def check_turns(origin, client, profile, voice, wires, screenshots):
                 expect(art).to_have_js_property("complete", True)
                 assert art.evaluate("img => img.naturalWidth > 0")
             if screenshots and index in (1, 3):
-                page.locator(".reader-conversation").screenshot(path=screenshots / f"sticker-turn-{index}.png")
+                page.get_by_label("输入孩子的回答").scroll_into_view_if_needed()
+                page.screenshot(path=screenshots / f"parent-child-{'desktop' if index == 1 else 'mobile'}.png")
         page.reload()
         expect(page.locator(".reader-conversation li").last).to_contain_text(CASES[-1][1])
         expect(page.locator(".reader-conversation-child img").last).to_have_attribute("alt", "抱抱")
         history = client.get(f"{origin}/api/v1{route}").json()["data"]["events"]
         assert [e["segments"] for e in history if e["eventType"] == "ANSWER"] == [c[0] for c in CASES]
+        check_solo_turns(browser, origin, client, profile, wires, screenshots)
         browser.close()
-    return {"cases": ["A 角色感受", "B 连续原因", "C 纯表情", "D 自述和抱抱"]}
+    return {"cases": ["A 角色感受", "B 连续原因", "C 纯表情", "D 自述和抱抱"],
+            "solo": {"viewports": ["desktop", "mobile"], "standalone": "happy", "with_option": "scared",
+                     "restored_after_reload": True, "additional_model_calls": 0}}

@@ -229,7 +229,7 @@ export class ReadingSessionMachine {
   }
 
   async answer(inputText) {
-    const input = readingInput(inputText)
+    const input = readingInput(inputText, this.session?.mode === 'CHILD_SOLO')
     if (!input) throw new Error('回答应为 1 至 200 个字符')
     if (this.session?.status !== 'IN_PROGRESS') throw new Error('请先开始阅读')
     const { readingSessionId, currentPage, revision, visitedPageNumbers } = this.session
@@ -243,7 +243,11 @@ export class ReadingSessionMachine {
       request: () => this.api.addEvent(readingSessionId, payload),
       apply: (data) => {
         this.session = { ...this.session, revision: Math.max(this.session.revision, data.revision) }
-        if (this.session.mode !== 'PARENT_CHILD' || !data.interactionEventId) return
+        if (!data.interactionEventId) return
+        if (this.session.mode === 'CHILD_SOLO') {
+          if (data.segments) this.events = mergeReadingReceipt(this.events, { ...data, eventType: 'ANSWER', pageNumber: currentPage })
+          return
+        }
         const inputText = data.agentReceipt?.inputRedacted || data.agentReceipt?.reason === 'SAFETY_BLOCK'
           ? undefined : input.inputText
         const answerEvent = { ...data, eventType: 'ANSWER', pageNumber: currentPage, inputText }

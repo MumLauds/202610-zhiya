@@ -227,8 +227,6 @@ h1, h2, h3, p { margin-top: 0; }
 .page-navigation { display: flex; justify-content: space-between; gap: .8rem; padding: .4rem 0 1rem; }
 .page-navigation .button-primary { min-width: 150px; }
 .reader-empty { display: grid; min-height: 60vh; place-content: center; justify-items: center; gap: .7rem; padding: 2rem; text-align: center; }
-.loading-orbit { width: 42px; height: 42px; border: 3px solid var(--leaf-soft); border-top-color: var(--leaf); border-radius: 50%; animation: spin .85s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* Dialog */
 .dialog-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: end center; padding: 14px; background: rgba(25, 42, 30, .42); backdrop-filter: blur(5px); }
@@ -246,7 +244,6 @@ h1, h2, h3, p { margin-top: 0; }
 .record-preview { width: 100%; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .status-line { display: flex; align-items: center; gap: .55rem; color: var(--ink-soft); font-size: .82rem; }
-.spinner { width: 18px; height: 18px; border: 2px solid var(--leaf-soft); border-top-color: var(--leaf); border-radius: 50%; animation: spin .8s linear infinite; }
 .review-panel { display: grid; gap: .6rem; }
 .review-panel label { font-size: .78rem; font-weight: 800; }
 .review-panel textarea { width: 100%; resize: vertical; padding: .85rem; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 16px; line-height: 1.6; }

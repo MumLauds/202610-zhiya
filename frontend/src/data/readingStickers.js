@@ -22,7 +22,7 @@ export const assistantStickers = catalog(assistant)
 /** @typedef {{type: 'text', text: string} | {type: 'sticker', sticker_code: string, sameMessage?: true}} ReadingSegment */
 
 /** @param {string | ReadingSegment[]} value */
-export function readingInput(value) {
+export function readingInput(value, soloAnswer = false) {
   if (typeof value === 'string') {
     const text = value.trim()
     return text && [...text].length <= 200 ? { inputText: text } : null
@@ -39,6 +39,10 @@ export function readingInput(value) {
       length += [...`〔表情：${child[segment.sticker_code][0]}〕`].length
       stickers++
     } else return null
+  }
+  if (soloAnswer) {
+    const option = value.find(segment => segment.type === 'text')
+    return stickers === 1 && texts <= 1 && (!option || [...option.text].length <= 200) ? { segments: value } : null
   }
   return texts <= 2 && stickers <= 1 && length <= 200 ? { segments: value } : null
 }

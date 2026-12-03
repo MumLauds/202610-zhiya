@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../components/YayaLoading.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { vModalFocus } from '../../components/modalFocus'
 import { adminAges, adminDate, adminStatuses } from '../../data/adminSections'
@@ -128,14 +129,14 @@ function format(field, value) {
     <WorkshopDiagnostics v-if="tab === 'workshop-diagnostics'" />
     <section v-else-if="tab === 'deployments'" class="management-panel">
       <h2>当前发布回执</h2>
-      <p v-if="receiptLoading" role="status">正在读取…</p>
+      <YayaLoading v-if="receiptLoading" label="正在读取…" />
       <dl v-else-if="receipt" class="management-facts">
         <dt>Git commit SHA</dt><dd>{{ receipt.revision }}</dd>
         <dt>上一版本</dt><dd>{{ receipt.previous || '—' }}</dd>
         <dt>发布运行编号</dt><dd>{{ receipt.run || '—' }}</dd>
       </dl>
       <p v-else>当前环境暂未提供公开发布回执。</p>
-      <p v-if="loading" role="status">正在读取历史回执…</p>
+      <YayaLoading v-if="loading" label="正在读取历史回执…" />
       <p v-else-if="error" role="alert">{{ error }} <button type="button" @click="reload">重试</button></p>
       <template v-else-if="data">
         <section v-for="[key,label] in [['deployments','发布历史'],['backups','备份核验历史']]" :key="key">
@@ -174,7 +175,7 @@ function format(field, value) {
         </template>
         <button class="secondary" type="submit">查询</button>
       </form>
-      <p v-if="loading" class="management-panel" role="status">正在读取…</p>
+      <YayaLoading v-if="loading" class="management-panel" label="正在读取…" />
       <div v-else-if="error" class="management-panel" role="alert">{{ error }} <button class="secondary" type="button" @click="reload">重试</button></div>
       <template v-else-if="data">
         <section v-if="tab === 'agents' || tab === 'system/health'" class="management-panel">
@@ -253,7 +254,7 @@ function format(field, value) {
         <div class="modal-head"><h2 id="management-consent-title">档案 #{{ daily }} 授权核验</h2>
           <button class="modal-close" type="button" aria-label="关闭" @click="daily = null">×</button>
         </div>
-        <p v-if="detailLoading" role="status">正在核验…</p>
+        <YayaLoading v-if="detailLoading" label="正在核验…" />
         <p v-else-if="detailError" role="alert">{{ detailError }}</p>
         <template v-else-if="profileDetails">
           <dl class="management-facts">

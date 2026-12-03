@@ -1,7 +1,7 @@
 """Ordered child input. The sender and turn intent come from the authorized route."""
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, StringConstraints, model_validator
 
 CHILD_STICKERS = {
     "happy": "开心", "love": "喜欢", "scared": "害怕", "sad": "难过", "angry": "生气",
@@ -19,6 +19,15 @@ class TextSegment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: Literal["text"]
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    _trimmed: bool = PrivateAttr(default=False)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def remember_trimmed_choice(cls, value, handler):
+        segment = handler(value)
+        if isinstance(value, dict):
+            segment._trimmed = value["text"] != segment.text
+        return segment
 
 
 class StickerSegment(BaseModel):
@@ -40,6 +49,9 @@ class ReadingInput(BaseModel):
         return " ".join(s.text if isinstance(s, TextSegment) else f"〔表情：{CHILD_STICKERS[s.sticker_code]}〕"
                         for s in self.segments)
 
+    def within_text_limit(self):
+        return len(self.turn_text) <= 200
+
     @model_validator(mode="after")
     def validate_segments(self):
         if self.segments is not None:
@@ -48,6 +60,6 @@ class ReadingInput(BaseModel):
                 if isinstance(segment, StickerSegment) and segment.sameMessage and (
                         not index or not isinstance(self.segments[index - 1], TextSegment)):
                     raise ValueError("组合表情需紧接同条消息的文字")
-            if self.inputText is not None or stickers > 1 or len(self.segments) - stickers > 2 or len(self.turn_text) > 200:
+            if self.inputText is not None or stickers > 1 or len(self.segments) - stickers > 2 or not self.within_text_limit():
                 raise ValueError("每轮最多两段文字和一个表情，合计最多 200 字")
         return self

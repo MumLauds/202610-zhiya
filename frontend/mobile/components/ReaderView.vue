@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../src/components/YayaLoading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import InteractionCard from './InteractionCard.vue'
 import DevicePairingPanel from '../../src/components/DevicePairingPanel.vue'
@@ -53,6 +54,7 @@ const showAnswerDialog = ref(false)
 const recording = ref(false)
 const asking = ref(false)
 const lastAnswerText = ref('')
+const soloPending = ref([])
 const answerDraft = ref('')
 const inlineIntent = ref('answer')
 const questionDraft = ref('')
@@ -433,9 +435,17 @@ async function handleAnswerConfirmed({ text }) {
   await submitAnswerText(text, asking.value)
 }
 
-async function selectChildAnswer(text) {
-  if (!isChildMode.value || !childAnswerOptions.value?.includes(text)) return
-  await submitAnswerText(text, false)
+async function selectChildAnswer(text, sticker) {
+  if (!isChildMode.value || !activePageKey.value || pending.value || (text && !childAnswerOptions.value?.includes(text))) return
+  if (!sticker) return text && submitAnswerText(text, false)
+  const parts = text ? [{ type: 'text', text }, { type: 'sticker', sticker_code: sticker, sameMessage: true }]
+    : [{ type: 'sticker', sticker_code: sticker }]
+  soloPending.value = parts
+  try {
+    await submitAnswerText(parts, false)
+  } finally {
+    soloPending.value = []
+  }
 }
 
 async function submitAnswerText(text, question, queued = false) {
@@ -453,7 +463,7 @@ async function submitAnswerText(text, question, queued = false) {
     else {
       await session.answer(text)
       if (!isCurrent()) return
-      if (!isParentReading.value) lastAnswerText.value = text
+      if (!isParentReading.value) lastAnswerText.value = typeof text === 'string' ? text : ''
     }
     if (!isCurrent()) return
     if (!queued) draft.value = ''
@@ -700,11 +710,12 @@ function exitReading() {
           <p class="inline-notice">正在回看已读页，回到当前进度后可继续互动。</p>
           <ReaderConversation v-if="isParentReading" :events="currentPageEvents" :visit-key="visitIndex" />
         </template>
-        <InteractionCard v-else
+        <InteractionCard v-else :key="isChildMode ? activePageKey : 'reading'"
           :result="displayedQuestion"
           :conversation="isParentReading"
           :revision="revision"
-          :pending="pending || (isParentReading && session.state.syncRequired)"
+          :pending="pending || session.state.syncRequired"
+          :sticker-disabled="!activePageKey || !canShare"
           :demo="mode === 'demo'"
           :question-ready="questionReady"
           :quiet="quietAnswer"
@@ -726,7 +737,9 @@ function exitReading() {
             <YayaAvatar class="mobile-chat-yaya" :media="answerAudio.playingElement.value || pagePlayer?.playingElement" :thinking="pending" :listening="recording" />
           </template>
           <ReaderConversation v-if="isParentReading" :pending="queuedSegments" :events="currentPageEvents" :visit-key="activePageKey" />
-          <p v-else-if="confirmedAnswerText" class="answer-confirmation">
+          <ReaderConversation v-if="isChildMode" :pending="activePageKey ? soloPending : []"
+            :events="currentPageEvents.filter(event => event.eventType === 'ANSWER' && event.segments)" :visit-key="activePageKey" />
+          <p v-if="!isParentReading && confirmedAnswerText" class="answer-confirmation">
             <strong>{{ isChildMode ? '已提交回答：' : previousAnswer ? '上一轮回答：' : '家长确认文本：' }}</strong>{{ confirmedAnswerText }}
           </p>
           <div v-if="isParentReading">
@@ -798,6 +811,7 @@ function exitReading() {
         <button v-if="canContinue" class="button button-ghost" type="button"
           :disabled="foregroundBusy || pending || session.state.syncRequired || reviewing"
           @click="emit('continue-story', session.state.session.readingSessionId)">续写这个故事</button>
+        <YayaLoading v-if="foregroundBusy" label="正在同步阅读进度…" />
         <nav class="page-navigation" aria-label="翻页">
           <button class="button button-ghost" type="button" :disabled="navigationPending || visitIndex <= 0" @click="goPrevious">上一页</button>
           <button v-if="!branchChoices.length" class="button button-primary" type="button" :disabled="navigationPending" @click="goNext">
@@ -808,10 +822,7 @@ function exitReading() {
     </main>
 
     <main v-else class="reader-empty">
-      <template v-if="session.loading.value">
-        <span class="loading-orbit" />
-        <p>正在建立阅读会话…</p>
-      </template>
+      <YayaLoading v-if="session.loading.value" mode="overlay" label="正在建立阅读会话…" />
       <section v-else class="reader-error-card">
         <span class="error-mark">!</span>
         <h1>{{ mode === 'live' ? '无法建立实机会话' : '无法建立演示会话' }}</h1>

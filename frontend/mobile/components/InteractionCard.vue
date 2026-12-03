@@ -1,5 +1,8 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import ReadingStickerPicker from '../../src/components/ReadingStickerPicker.vue'
+import ReadingSticker from '../../src/components/ReadingSticker.vue'
+import { childStickers } from '../../src/data/readingStickers'
 import { G10_STATUS_LABELS, STRATEGY_LABELS } from '../api/g10'
 
 const props = defineProps({
@@ -11,6 +14,7 @@ const props = defineProps({
   demo: { type: Boolean, default: false },
   questionReady: { type: Boolean, default: false },
   childMode: Boolean,
+  stickerDisabled: Boolean,
   conversation: Boolean,
   childAnswerOptions: { type: Array, default: null },
   canSkip: { type: Boolean, default: false },
@@ -22,6 +26,11 @@ const emit = defineEmits(['generate', 'answer', 'understood', 'not-understood', 
 const statusLabel = computed(() => G10_STATUS_LABELS[props.result?.status] ?? '')
 const strategyLabel = computed(() => STRATEGY_LABELS[props.result?.strategyType] ?? '')
 const hasOutput = computed(() => Boolean(props.result?.outputText))
+const sticker = ref(null)
+function sendChoice(option = null) {
+  emit('select-answer', option, sticker.value)
+  sticker.value = null
+}
 </script>
 
 <template>
@@ -72,8 +81,18 @@ const hasOutput = computed(() => Boolean(props.result?.outputText))
         {{ pending ? '生成中…' : conversation ? '请芽芽起个头' : '生成本页共读问题' }}
       </button>
       <template v-if="childMode">
-        <button v-for="option in childAnswerOptions" :key="option" class="button button-soft" type="button"
-          :disabled="pending" @click="emit('select-answer', option)">{{ option }}</button>
+        <div class="solo-answer-options">
+          <button v-for="option in childAnswerOptions" :key="option" class="button button-soft" type="button"
+            :disabled="pending || (Boolean(sticker) && stickerDisabled)" @click="sendChoice(option)">{{ option }}</button>
+          <ReadingStickerPicker select-only :disabled="pending || stickerDisabled" @select="sticker = $event" />
+          <template v-if="sticker">
+            <button type="button" class="button button-soft" :disabled="pending || stickerDisabled" @click="sendChoice()">
+              <ReadingSticker :sticker="childStickers[sticker]" />发送表情
+            </button>
+            <button type="button" class="button button-ghost" @click="sticker = null">取消表情</button>
+            <small>也可以点一个回答，和表情一起发送。</small>
+          </template>
+        </div>
         <button v-if="questionReady && childAnswerOptions === null" class="button button-ghost" type="button"
           :disabled="pending" @click="emit('reload-answer-options')">重新获取答题选项</button>
         <p v-else-if="!pending && !childAnswerOptions?.length" class="muted">本页暂无可提交的答题选项</p>
@@ -92,3 +111,8 @@ const hasOutput = computed(() => Boolean(props.result?.outputText))
     </div>
   </section>
 </template>
+
+<style scoped>
+.solo-answer-options { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; width: 100%; }
+.solo-answer-options :deep(.feelings-panel) { inset-inline: 0 auto; }
+</style>

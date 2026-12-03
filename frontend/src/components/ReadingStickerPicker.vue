@@ -2,7 +2,7 @@
 import { nextTick, ref, watch } from 'vue'
 import { childStickers } from '../data/readingStickers'
 import ReadingSticker from './ReadingSticker.vue'
-const props = defineProps({ disabled: Boolean })
+const props = defineProps({ disabled: Boolean, selectOnly: Boolean })
 const emit = defineEmits(['select'])
 const open = ref(false)
 const trigger = ref(null)
@@ -27,7 +27,7 @@ watch(() => props.disabled, disabled => { if (disabled) open.value = false })
       </svg>
     </button>
     <div v-if="open" class="feelings-panel" role="group" aria-label="共读表情">
-      <button v-for="sticker in childStickers" :key="sticker.code" type="button" :aria-label="'发送' + sticker.label + '表情'"
+      <button v-for="sticker in childStickers" :key="sticker.code" type="button" :aria-label="(selectOnly ? '选择' : '发送') + sticker.label + '表情'"
           @click="select(sticker.code)"><ReadingSticker :sticker="sticker" /><span>{{ sticker.label }}</span></button>
     </div>
   </div>
