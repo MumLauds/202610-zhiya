@@ -33,14 +33,24 @@ def check_loading_states(desktop, phone, origin, version, title, screenshots=Non
             assert overlay.evaluate("dialog => dialog.matches(':modal')")
             art = overlay.locator(".yaya-loading__art")
             # Decode the actual production asset before inspecting poses or taking a screenshot.
-            asset = art.evaluate("""async el => {
+            asset = art.locator(".yaya-face--wait").evaluate("""async el => {
                 const url = getComputedStyle(el).backgroundImage.match(/url\\(["']?(.*?)["']?\\)/)[1];
                 const img = new Image(); img.src = url; await img.decode();
                 return [img.naturalWidth, img.naturalHeight];
             }""")
-            assert asset == [640, 494]
+            assert asset == [896, 1216]
+            book_loaded = art.locator("image").evaluate("""async el => {
+                const image = new Image(); image.src = el.href.baseVal; await image.decode();
+                return [image.naturalWidth, image.naturalHeight];
+            }""")
+            assert book_loaded == [640, 160]
+            poses = art.locator(".yaya-face")
+            positions = poses.evaluate_all("els => els.map(el => getComputedStyle(el).backgroundPosition)")
+            # Chrome can serialize zero offsets as either 0px or 0% after CSS minification.
+            corners = [tuple("0%" if value == "0px" else value for value in pos.split()) for pos in positions]
+            assert corners == [("0%", "0%"), ("100%", "0%"), ("0%", "100%"), ("100%", "100%")], positions
             page.emulate_media(reduced_motion="no-preference")
-            for ms, expected in ((0, [1, 0, 0]), (2010, [0, 1, 0]), (3300, [0, 0, 1]), (4980, [0, 0, 0])):
+            for ms, expected in ((0, [1, 0, 0, 0]), (2010, [0, 1, 0, 0]), (3300, [0, 0, 1, 0]), (4980, [0, 0, 0, 1])):
                 opacity = art.evaluate("""(el, ms) => Array.from(el.querySelectorAll('.yaya-face'), face => {
                     const animation = face.getAnimations()[0]; animation.pause(); animation.currentTime = ms;
                     return Number(getComputedStyle(face).opacity);

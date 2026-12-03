@@ -24,11 +24,17 @@ watchPostEffect(() => {
     @cancel.prevent="dismissible && emit('dismiss')">
     <div class="yaya-loading__status" role="status">
       <div class="yaya-loading__art" aria-hidden="true">
-        <i class="yaya-face yaya-face--wait" /><i class="yaya-face yaya-face--blink" /><i class="yaya-face yaya-face--happy" />
-        <svg class="yaya-loading__page" viewBox="0 0 640 360" focusable="false">
-          <path d="M330 303 Q361 264 453 262 Q405 253 375 263 Q345 274 330 303Z" fill="#fff4ce" stroke="#c6a25e" stroke-width="1.3" />
-        </svg>
-        <i class="yaya-loading__drift" />
+        <div class="yaya-loading__scene">
+          <div class="yaya-loading__poses">
+            <i class="yaya-face yaya-face--wait" /><i class="yaya-face yaya-face--blink" />
+            <i class="yaya-face yaya-face--happy" /><i class="yaya-face yaya-face--excited" />
+          </div>
+          <svg class="yaya-loading__book" viewBox="0 0 640 400" focusable="false">
+            <image href="../assets/yaya-loading-book.webp" x="0" y="240" width="640" height="160" />
+            <path d="M330 343 Q361 304 453 302 Q405 293 375 303 Q345 314 330 343Z" fill="#fff4ce" stroke="#c6a25e" stroke-width="1.3" />
+          </svg>
+          <i class="yaya-loading__drift" />
+        </div>
       </div>
       <span class="yaya-loading__label">{{ label }}</span>
       <span class="yaya-loading__rhythm" aria-hidden="true"><i /><i /><i /></span>
@@ -40,24 +46,27 @@ watchPostEffect(() => {
 <style scoped>
 .yaya-loading { box-sizing: border-box; color: #364b31; }
 .yaya-loading__status { display: flex; flex-direction: column; align-items: center; gap: .65rem; }
-/* Scheme 1 artwork: the 640 × 360 scene sits above three aligned 154 × 134 face patches. */
+/* The book stays still as all four complete portraits share one registration and scale. */
 .yaya-loading__art {
-  position: relative; isolation: isolate; flex: none; width: min(100%, 17rem); aspect-ratio: 16 / 9;
-  background: url('../assets/yaya-reading-loader.webp') 0 0 / 100% 137.2222% no-repeat;
+  position: relative; flex: none; width: min(100%, 17rem); aspect-ratio: 8 / 5; overflow: hidden;
+}
+.yaya-loading__scene { position: absolute; inset: 0; }
+.yaya-loading__poses {
+  position: absolute; isolation: isolate; left: 30.46875%; top: 0; width: 41.25%; aspect-ratio: 448 / 608;
 }
 .yaya-face {
-  position: absolute; left: 38.90625%; top: 30.8333%; width: 24.0625%; height: 37.2222%;
-  background: url('../assets/yaya-reading-loader.webp') 0 100% / 415.5844% 368.6567% no-repeat;
-  opacity: 0; animation: yaya-wait 6s ease-in-out infinite;
+  position: absolute; inset: 0; background: url('../assets/yaya-reading-loader.webp') 0 0 / 200% 200% no-repeat;
+  mix-blend-mode: plus-lighter; opacity: 0; animation: yaya-wait 6s ease-in-out infinite;
 }
-.yaya-face--blink { background-position-x: 31.6872%; animation-name: yaya-blink; }
-.yaya-face--happy { background-position-x: 63.3745%; animation-name: yaya-happy; }
-/* The fourth expression is printed on the book scene itself. */
-@keyframes yaya-wait { 0%, 30%, 95%, 100% { opacity: 1; } 32%, 35%, 43%, 91% { opacity: 0; } 37%, 39% { opacity: 1; } }
+.yaya-face--blink { background-position: 100% 0; animation-name: yaya-blink; }
+.yaya-face--happy { background-position: 0 100%; animation-name: yaya-happy; }
+.yaya-face--excited { background-position: 100% 100%; animation-name: yaya-excited; }
+@keyframes yaya-wait { 0%, 30%, 37%, 39%, 96%, 100% { opacity: 1; } 32%, 35%, 43%, 91% { opacity: 0; } }
 @keyframes yaya-blink { 0%, 30%, 37%, 100% { opacity: 0; } 32%, 35% { opacity: 1; } }
 @keyframes yaya-happy { 0%, 39%, 73%, 100% { opacity: 0; } 43%, 68% { opacity: 1; } }
-.yaya-loading__page { position: absolute; inset: 0; width: 100%; height: 100%; }
-.yaya-loading__page path { transform-origin: 330px 303px; animation: yaya-page 6s ease-in-out infinite; }
+@keyframes yaya-excited { 0%, 68%, 96%, 100% { opacity: 0; } 73%, 91% { opacity: 1; } }
+.yaya-loading__book { position: absolute; inset: 0; width: 100%; height: 100%; }
+.yaya-loading__book path { transform-origin: 330px 343px; animation: yaya-page 6s ease-in-out infinite; }
 @keyframes yaya-page {
   0%, 41%, 74%, 100% { opacity: 0; transform: scaleX(1); }
   47% { opacity: .9; transform: scaleX(.86) skewY(-3deg); }
@@ -88,15 +97,16 @@ watchPostEffect(() => {
 .yaya-loading--overlay .yaya-loading__art { width: min(86vw, 29rem, 82vh); }
 .yaya-loading--book { padding: 1.3rem .8rem; text-align: center; }
 .yaya-loading--inline .yaya-loading__status { flex-direction: row; gap: .45rem; }
-.yaya-loading--inline .yaya-loading__art { width: 4rem; }
+.yaya-loading--inline .yaya-loading__art { width: 4rem; aspect-ratio: 1; }
+.yaya-loading--inline .yaya-loading__scene { inset: 0 -30%; }
 .yaya-loading--inline .yaya-loading__label { font: inherit; }
 .yaya-loading--inline .yaya-loading__rhythm { display: none; }
 .yaya-loading[data-size="small"] .yaya-loading__art { width: min(100%, 4rem); }
 .yaya-loading[data-size="medium"] .yaya-loading__art { width: min(100%, 12rem); }
 .yaya-loading[data-size="large"] .yaya-loading__art { width: min(100%, 29rem); }
 @media (prefers-reduced-motion: reduce) {
-  .yaya-face, .yaya-loading__page path, .yaya-loading__drift, .yaya-loading__rhythm i { animation: none; }
+  .yaya-face, .yaya-loading__book path, .yaya-loading__drift, .yaya-loading__rhythm i { animation: none; }
   .yaya-face--wait { opacity: 1; }
-  .yaya-loading__page { display: none; }
+  .yaya-loading__book path { opacity: 0; }
 }
 </style>
