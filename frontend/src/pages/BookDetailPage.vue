@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../components/YayaLoading.vue'
 import { bookStatusLabel } from '../data/preview'
 defineProps({
   book: { type: Object, default: null },
@@ -16,7 +17,7 @@ const emit = defineEmits(['back', 'start', 'setup-child', 'retry-identity'])
       <button class="secondary" type="button" @click="emit('back')">← 返回绘本馆</button>
       <span class="detail-breadcrumb">{{ book?.topics?.slice(0, 2).join(' / ') || '绘本详情' }}</span>
     </div>
-    <div v-if="loading" class="reader-loading"><div class="spinner" /></div>
+    <YayaLoading v-if="loading" class="reader-loading" mode="overlay" label="正在准备绘本……" />
     <article v-else-if="book" class="detail-card">
       <div class="detail-cover-wrap">
         <div class="detail-cover"><img :src="book.cover" :alt="`${book.title}封面`"></div>

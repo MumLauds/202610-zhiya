@@ -24,7 +24,9 @@ import httpx
 import uvicorn
 from fastapi.staticfiles import StaticFiles
 from playwright.sync_api import expect, sync_playwright
+from reading_sticker_checks import check_turns, fixture_reply
 from scrollbar_checks import check_native_scrolling
+from loading_checks import check_loading_states
 
 ROOT = Path(__file__).resolve().parents[2]
 TITLE = "松鼠的纸风车"
@@ -307,6 +309,9 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
         check_native_scrolling(browser, origin, desktop.storage_state())
         result["desktop"].append("hidden_scrollbars_native_wheel_keyboard_and_modal_lock")
         result["mobile"].append("hidden_scroll_indicators_with_native_touch")
+        check_loading_states(desktop, phone, origin, VERSION, TITLE, screenshots)
+        result["desktop"].append("four_yaya_poses_and_book_ready")
+        result["mobile"].append("reduced_motion_and_book_loading_failure")
         result["browser"] = {"engine": "Chromium", "version": browser.version, "mobile": "viewport emulation"}
         browser.close()
     return result
@@ -349,8 +354,9 @@ def launch(certificate_tool, screenshots=None, *, checks=None):
             message = content.split("用户输入：\n")[-1]
             result = ("叶子添上小翅膀就像一架小小飞船。" if "两扇小翅膀" in message else
                       "它可以带着你飞到月亮背面。" if "月亮背面" in message else REPLY)
+            answer = fixture_reply(content) or {"reply": result, "next_action": "RESPOND"}
             return httpx.Response(200, json={"model": MODEL, "choices": [{"finish_reason": "stop",
-                "message": {"role": "assistant", "content": json.dumps({"reply": result, "next_action": "RESPOND"})}}],
+                "message": {"role": "assistant", "content": json.dumps(answer)}}],
                 "usage": {"prompt_tokens": 40, "completion_tokens": 10}})
 
         model = Settings(model_api_url="https://ws-local-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
@@ -408,10 +414,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--openssl", default="openssl")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--screenshots", type=Path, help="Directory for the two synthetic reading views")
+    parser.add_argument("--screenshots", type=Path, help="Directory for the reading views and four desktop/mobile loading poses")
     args = parser.parse_args()
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
     measured = launch(args.openssl, args.screenshots)
+    measured["sticker_turns"] = launch(args.openssl, args.screenshots, checks=check_turns)
     args.output.write_text(json.dumps(measured, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(measured, ensure_ascii=False))

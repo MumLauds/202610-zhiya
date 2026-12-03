@@ -1,6 +1,7 @@
 <script setup>
+import YayaLoading from '../src/components/YayaLoading.vue'
 import ReadingHistoryGroups from '../src/components/ReadingHistoryGroups.vue'
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { ageLabels } from '../src/data/bookMetadata'
 import EmptyState from '../src/components/EmptyState.vue'
 import { countReadPages } from '../src/data/readingProgress'
@@ -22,7 +23,11 @@ import { VoiceApi } from './api/voice'
 import { ApiError, readCookie, requestJson } from './api/client'
 import { LiveBooksApi } from './api/liveBooks'
 
-const MobileWorkshop = defineAsyncComponent(() => import('./components/MobileWorkshop.vue'))
+const MobileWorkshop = defineAsyncComponent({
+  loader: () => import('./components/MobileWorkshop.vue'),
+  loadingComponent: { render: () => h(YayaLoading, { mode: 'overlay', label: '正在打开创作工坊…' }) },
+  errorComponent: { render: () => h('p', { role: 'alert' }, '创作工坊加载失败，请刷新重试。') },
+})
 
 const STORAGE_KEY = 'zhiya_vue_demo_reading_records'
 const SHELF_KEY = 'zhiya_vue_private_shelf'
@@ -556,6 +561,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
     </header>
 
     <main class="mobile-main">
+      <YayaLoading v-if="readerPending" mode="overlay" :label="activeTab === 'detail' && !detailBook ? '正在准备绘本……' : '正在加载阅读内容……'" />
       <p v-if="readerError" class="inline-error" role="alert">{{ readerError }}</p>
       <template v-if="mode === 'live' && profileTab">
         <section v-if="activeTab !== 'detail'" class="inner-page-head"><div><h1>{{ { home: '今天和谁一起读？', library: '绘本馆', profile: '我的阅读空间' }[activeTab] }}</h1></div></section>
@@ -594,7 +600,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       <template v-else-if="mode === 'live' && (activeTab === 'library' || activeTab === 'home')">
         <label v-if="activeTab === 'library'" class="search-box"><span>⌕</span><input ref="searchInput" v-model="searchQuery" type="search" placeholder="搜索已加载的书名"></label>
         <p v-if="booksError" class="inline-error" role="alert">{{ booksError }}</p>
-        <p v-if="booksPending" role="status">加载绘本中…</p>
+        <YayaLoading v-if="booksPending" :mode="liveBooks.length ? 'inline' : 'book'" label="正在准备绘本……" />
         <EmptyState v-else-if="!displayedBooks.length && !booksError" title="暂无可展示的绘本。" />
         <div class="library-phone-grid">
           <article v-for="book in displayedBooks" :key="book.storyVersionId">
@@ -605,7 +611,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             <a class="text-button" :href="`#book/${book.storyVersionId}`" :aria-label="`查看《${book.title}》详情`" @click.prevent="openBookDetail(book)">详情</a>
           </article>
         </div>
-        <p v-if="readerPending" role="status">加载阅读内容…</p>
+
         <button v-if="moreLiveBooks && !booksPending" class="button button-ghost" type="button" @click="loadLiveBooks">{{ booksError ? '重试' : '加载更多绘本' }}</button>
       </template>
 
@@ -646,7 +652,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             :request="historyRequest" @open="s => startLive({ restoreId: s.readingSessionId })" />
           <details><summary>按会话查看家庭阅读记录</summary>
           <p v-if="historyError" class="inline-error" role="alert">{{ historyError }}</p>
-          <p v-if="historyPending" role="status">加载阅读记录中…</p>
+          <YayaLoading v-if="historyPending" label="正在读取阅读记录…" />
           <div v-if="liveRecords.length" class="record-list">
             <article v-for="record in liveRecords" :key="record.readingSessionId" class="record-card">
               <img :src="historyBook(record)?.cover || placeholder" alt="" @error="imageFallback">
@@ -658,7 +664,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             </article>
           </div>
           <p v-else-if="!historyPending && !historyError">还没有阅读记录。</p>
-          <p v-if="readerPending" role="status">加载阅读内容…</p>
+
           <button v-if="moreHistory && !historyPending" class="button button-ghost" type="button" @click="loadHistory">{{ historyError ? '重试' : '加载更多记录' }}</button>
           </details>
         </template>
@@ -670,7 +676,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <BookDetailView v-if="detailBook && mode === 'demo'" :book="detailBook" :in-shelf="isInShelf(detailBook)" :is-favorite="isFavorite(detailBook)" @back="closeDetail" @toggle-shelf="toggleShelf" @toggle-favorite="toggleFavorite" @start="startDemo" />
         <template v-else>
           <button class="text-button" type="button" @click="closeDetail">← 返回</button>
-          <p v-if="readerPending" role="status">正在加载绘本…</p>
+
           <article v-if="detailBook" class="profile-card">
             <img class="profile-avatar" :src="detailBook.cover" :alt="detailBook.title" @error="imageFallback">
             <div><h1>{{ detailBook.title }}</h1><p>{{ [detailBook.age, detailBook.author].filter(Boolean).join(' · ') }}</p></div>

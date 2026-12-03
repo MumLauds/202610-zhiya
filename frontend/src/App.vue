@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from './components/YayaLoading.vue'
 import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import AuthPage from './pages/AuthPage.vue'
@@ -12,7 +13,7 @@ import { activeProfile, totals, zhiya, zhiyaActions } from './stores/useZhiya'
 import { mapApiBook } from './data/preview'
 import { childAvatarKey, childAvatarPrefix, guardianAvatarKey, readProfileAvatar, storeProfileAvatar } from './data/profileAvatar'
 
-const loadingPage = { render: () => h('p', { role: 'status' }, '正在载入页面…') }
+const loadingPage = { render: () => h(YayaLoading, { mode: 'overlay' }) }
 const unavailablePage = { render: () => h('p', { role: 'alert' }, '页面加载失败，请刷新重试。') }
 const AdminPage = defineAsyncComponent({ loader: () => import('./pages/admin/AdminConsole.vue'), loadingComponent: loadingPage, errorComponent: unavailablePage })
 const WorkshopPage = defineAsyncComponent({ loader: () => import('./pages/WorkshopPage.vue'), loadingComponent: loadingPage, errorComponent: unavailablePage })
@@ -98,8 +99,25 @@ async function startWorkshopBook(version) {
   return startBook(mapApiBook(version))
 }
 
-function onHashChange() {
-  zhiyaActions.syncRoute()
+const enteringRoute = ref(null)
+const routeLoadingLabel = computed(() => {
+  if (enteringRoute.value !== state.route) return ''
+  if (state.route.name === 'library' && state.booksLoading) return '正在准备绘本……'
+  if (state.route.name === 'account' && state.sessionsLoading) {
+    return state.route.section === 'shelf' ? '正在打开你的书架……' : '正在读取阅读记录…'
+  }
+  return ''
+})
+
+async function onHashChange() {
+  const pending = zhiyaActions.syncRoute()
+  const route = state.route
+  enteringRoute.value = route
+  try {
+    await pending
+  } finally {
+    if (enteringRoute.value === route) enteringRoute.value = null
+  }
 }
 
 onMounted(() => {
@@ -119,8 +137,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <YayaLoading v-if="publicSite && state.auth.status === 'checking'" mode="overlay" />
   <ChildModePage
-    v-if="state.route.name === 'child' && (!publicSite || ['child', 'handoff', 'verifying-handoff'].includes(state.auth.status))"
+    v-else-if="state.route.name === 'child' && (!publicSite || ['child', 'handoff', 'verifying-handoff'].includes(state.auth.status))"
     :child-mode="state.childMode"
     :session="state.currentSession"
     :book="state.currentBook"
@@ -132,6 +151,7 @@ onBeforeUnmount(() => {
     :unlock-action="zhiyaActions.unlockChildMode"
   />
   <div v-else :key="state.accountViewKey" class="app">
+    <YayaLoading v-if="routeLoadingLabel" mode="overlay" :label="routeLoadingLabel" />
     <AppHeader
       v-if="(!publicSite || state.auth.authenticated) && !(state.route.name === 'admin' && state.auth.role === 'ADMIN')"
       :route="state.route"

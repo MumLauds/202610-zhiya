@@ -1,31 +1,41 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import ReadingSticker from './ReadingSticker.vue'
+import { assistantStickers, childStickers } from '../data/readingStickers'
 import { isYayaTimeout } from '../data/readingQuestions'
 
 const props = defineProps({
   events: { type: Array, required: true },
+  pending: { type: Array, default: () => [] },
   visitKey: { type: [String, Number], default: '' },
   openingId: { type: Number, default: undefined },
 })
 const log = ref(null)
+function childMessages(segments, key) {
+  const bubbles = []
+  for (const [index, segment] of segments.entries()) {
+    if (segment.type === 'text') bubbles.push({ key: `${key}-child-${index}`, child: true, text: segment.text })
+    else if (segment.type === 'sticker' && Object.hasOwn(childStickers, segment.sticker_code)) {
+      const sticker = childStickers[segment.sticker_code]
+      if (segment.sameMessage && bubbles.length) bubbles.at(-1).sticker = sticker
+      else bubbles.push({ key: `${key}-child-${index}`, child: true, sticker })
+    }
+  }
+  return bubbles
+}
 const messages = computed(() => props.events.flatMap((event) => {
   const key = event.interactionEventId
-  if (event.eventType === 'ANSWER') {
-    return [
-      event.inputText && { key: `${key}-child`, child: true, text: event.inputText },
-      event.replyText && !isYayaTimeout(event) && { key, text: event.replyText },
-    ].filter(Boolean)
-  }
-  if (event.eventType === 'ASK') {
-    return [
-      event.inputText && { key: `${key}-child`, child: true, text: event.inputText },
-      event.outputText && !isYayaTimeout(event) && { key, text: event.outputText },
-    ].filter(Boolean)
+  if (event.eventType === 'ANSWER' || event.eventType === 'ASK') {
+    const parts = event.segments ?? (event.inputText ? [{ type: 'text', text: event.inputText }] : [])
+    const child = childMessages(parts, key)
+    const reply = event.eventType === 'ASK' ? event.outputText : event.replyText
+    if (reply && !isYayaTimeout(event)) child.push({ key, text: reply, sticker: assistantStickers[event.sticker_code] })
+    return child
   }
   return ['QUESTION', 'FEEDBACK'].includes(event.eventType)
     && event.feedback !== 'SKIPPED' && event.strategyType !== 'SKIP'
     && !isYayaTimeout(event) && event.outputText?.trim() ? [{ key, text: event.outputText }] : []
-}))
+}).concat(childMessages(props.pending, 'pending')))
 
 onMounted(() => { if (log.value) log.value.scrollTop = log.value.scrollHeight })
 watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => {
@@ -46,7 +56,7 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
     <li v-for="message in messages" :key="message.key"
         :class="{ 'reader-conversation-child': message.child, 'reader-conversation-opening': openingId != null && message.key === openingId }">
       <span class="reader-speaker">{{ message.child ? '孩子：' : '芽芽：' }}</span>
-      <p>{{ message.text }}</p>
+      <p>{{ message.text }}<ReadingSticker v-if="message.sticker" :sticker="message.sticker" /></p>
     </li>
   </ol>
 </template>

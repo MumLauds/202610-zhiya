@@ -1,3 +1,4 @@
+import { readingInput } from '../../src/data/readingStickers.js'
 import { mergeReadingReceipt } from '../../src/data/readingQuestions.js'
 import { ApiError } from '../api/client.js'
 import { createClientEventId } from './ids.js'
@@ -228,12 +229,12 @@ export class ReadingSessionMachine {
   }
 
   async answer(inputText) {
-    const text = inputText.trim()
-    if (!text || [...text].length > 200) throw new Error('回答应为 1 至 200 个字符')
+    const input = readingInput(inputText, this.session?.mode === 'CHILD_SOLO')
+    if (!input) throw new Error('回答应为 1 至 200 个字符')
     if (this.session?.status !== 'IN_PROGRESS') throw new Error('请先开始阅读')
     const { readingSessionId, currentPage, revision, visitedPageNumbers } = this.session
     const payload = {
-      eventType: 'ANSWER', inputText: text, pageNumber: currentPage,
+      eventType: 'ANSWER', ...input, pageNumber: currentPage,
       expectedRevision: revision, clientEventId: this.keyFactory('answer'),
     }
     return this._runMutation({
@@ -242,9 +243,13 @@ export class ReadingSessionMachine {
       request: () => this.api.addEvent(readingSessionId, payload),
       apply: (data) => {
         this.session = { ...this.session, revision: Math.max(this.session.revision, data.revision) }
-        if (this.session.mode !== 'PARENT_CHILD' || !data.interactionEventId) return
+        if (!data.interactionEventId) return
+        if (this.session.mode === 'CHILD_SOLO') {
+          if (data.segments) this.events = mergeReadingReceipt(this.events, { ...data, eventType: 'ANSWER', pageNumber: currentPage })
+          return
+        }
         const inputText = data.agentReceipt?.inputRedacted || data.agentReceipt?.reason === 'SAFETY_BLOCK'
-          ? undefined : text
+          ? undefined : input.inputText
         const answerEvent = { ...data, eventType: 'ANSWER', pageNumber: currentPage, inputText }
         this.events = mergeReadingReceipt(this.events, answerEvent)
       },
@@ -285,6 +290,8 @@ export class ReadingSessionMachine {
     clientEventId = this.keyFactory('question'),
   } = {}) {
     if (this.session?.status !== 'IN_PROGRESS') throw new Error('请先开始阅读')
+    const input = readingInput(inputText)
+    if (!input) throw new Error('问题应为 1 至 200 个字符')
     const { readingSessionId, revision: expectedRevision } = this.session
     return this._runMutation({
       question: this.session.mode === 'PARENT_CHILD',
@@ -293,7 +300,7 @@ export class ReadingSessionMachine {
       signal,
       request: () => this.api.submitQuestion(readingSessionId, {
         pageNumber,
-        inputText,
+        ...input,
         expectedRevision,
         clientEventId,
       }, { signal }),
@@ -301,7 +308,7 @@ export class ReadingSessionMachine {
         this.session = { ...this.session, revision: Math.max(this.session.revision, data.revision) }
         const event = { ...data, pageNumber, eventType: 'ASK' }
         if (event.agentReceipt?.version === '2.0' && !event.agentReceipt.inputRedacted
-            && event.agentReceipt.reason !== 'SAFETY_BLOCK') event.inputText = inputText
+            && event.agentReceipt.reason !== 'SAFETY_BLOCK') event.inputText = typeof inputText === 'string' ? inputText : undefined
         this.events = mergeReadingReceipt(this.events, event)
       },
       result: true,

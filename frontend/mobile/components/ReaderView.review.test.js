@@ -42,6 +42,17 @@ const recoveredPageTwo = {
 
 let wrapper
 
+async function submitAfterWindow(form) {
+  // Existing receipt and voice assertions run after the child has had time to add a second message.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    await form.trigger('submit')
+    await vi.advanceTimersByTimeAsync(2000)
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 afterEach(() => {
   wrapper?.unmount()
   wrapper = null
@@ -209,6 +220,31 @@ describe('ReaderView session recovery and interaction', () => {
     expect(api.chooseBranch).toHaveBeenCalledTimes(1)
   })
 
+  it('sends a sticker question through the mobile question endpoint and displays its receipt', async () => {
+    const ask = vi.fn().mockResolvedValue({ data: {
+      interactionEventId: 23, revision: 2, outputText: '我们一起看看。', status: 'GENERATED',
+      strategyType: 'CONTEXT_QUESTION', segments: [{ type: 'sticker', sticker_code: 'confused' }],
+      sticker_code: 'thinking_soft',
+    } })
+    const api = await openReader({ sessionApi: { submitQuestion: ask } })
+    await wrapper.get('.mobile-turn-intent select').setValue('ask')
+    await clickButton('选择共读表情')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await clickButton('发送困惑表情')
+      expect(ask).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(2000)
+    } finally {
+      vi.useRealTimers()
+    }
+    await flushPromises()
+    expect(api.addEvent).not.toHaveBeenCalled()
+    expect(ask).toHaveBeenCalledExactlyOnceWith(42, expect.objectContaining({
+      segments: [{ type: 'sticker', sticker_code: 'confused' }],
+    }), expect.anything())
+    expect(wrapper.get('.reader-conversation img[alt="思考"]').exists()).toBe(true)
+  })
+
   it('keeps the inline draft when the voice dialog is cancelled and clears it after sending', async () => {
     const api = await openReader({ sessionApi: { addEvent: vi.fn().mockResolvedValue({ data: {
       interactionEventId: 23, revision: 2, replyText: '我们一起看看。',
@@ -222,7 +258,7 @@ describe('ReaderView session recovery and interaction', () => {
     await clickButton('关闭')
     expect(draft.element.value).toBe('我看到了小熊。')
     expect(api.addEvent).not.toHaveBeenCalled()
-    await wrapper.get('.mobile-reader-composer').trigger('submit')
+    await submitAfterWindow(wrapper.get('.mobile-reader-composer'))
     await flushPromises()
     expect(api.addEvent).toHaveBeenCalledExactlyOnceWith(42, expect.objectContaining({ inputText: '我看到了小熊。' }))
     expect(draft.element.value).toBe('')

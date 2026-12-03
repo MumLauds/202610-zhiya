@@ -200,6 +200,10 @@ API-015 在同一写事务内重新计算允许的选项。儿童的 `ANSWER.inp
 
 `action` 可为 `RESPOND`、`ASK_FOLLOWUP`、`LISTEN`、`PAUSE`、`CLOSE_TOPIC` 或 `HANDOFF`。状态取 `CONTINUE`、`LISTEN`、`PAUSE` 或 `END_TOPIC`。`decision=REPLY_ONLY` 表示正文有效且追问已移除。`decision=FALLBACK` 表示使用安全回退。2.0 的 API-016 以相同的 `strategyType` 与 `agentReceipt.reason` 表示 `API_TIMEOUT`、`API_CONNECTION_ERROR`、`API_HTTP_ERROR`、`MODEL_OUTPUT_INVALID`、`QUESTION_FORMAT`、`BUDGET_LIMIT`（全站日预算）、`GUARDIAN_CALL_LIMIT`（账号日次数）、`SESSION_CALL_LIMIT`（会话日次数）、`AGENT_BUSY`（并发）、`CONTEXT_LIMIT`（输入上下文上限）、`CLIENT_DISCONNECTED`、`DEPENDENCY_UNAVAILABLE` 或 `SAFETY_BLOCK`。出站前检查另有 `GUARDIAN_NOT_ENROLLED`、`PROFILE_NOT_AUTHORIZED`、`PROFILE_CONSENT_REQUIRED`、`BOOK_EVIDENCE_UNAVAILABLE`、`MODEL_GATEWAY_UNAVAILABLE` 和 `BUDGET_LEDGER_UNAVAILABLE`，按首个阻断项返回。`BOOK_SOURCE_NOT_ALLOWED` 表示该绘本来源仅支持本地回应。`BUDGET_LIMIT` 继续表示额度用尽。2.0 的 API-017 提供本地题目和原契约的固定儿童选项，访问限制、修订号、播放和幂等行为沿用现有规则。详见 [发布与回滚](../production-readiness/deployment-and-rollback.md)。
 
+家长在亲子共读模式使用 API-015 的 ANSWER 或 API-016 的 questions 时，可用有序 `segments` 替代 `inputText`。文字段为 `{"type":"text","text":"我觉得小熊很难过"}`，表情段为 `{"type":"sticker","sticker_code":"hug"}`。`sameMessage: true` 仅用于将表情与前一文字段显示在同一气泡。每轮最多两段文字、一枚表情，按兼容文本投影合计最多 200 字。儿童授权只可在绑定的 CHILD_SOLO 会话用 API-015 ANSWER 提交一枚表情，或在该页一个完全匹配的审核选项上附一枚表情。固定选项最长 200 字，附加表情不占选项字数。纯固定回答仍用 inputText。API-016 只接受原有短问题，不接受儿童授权发送的 segments。
+
+一次提交对应一个事件键、一次回答及原有追问预算。成功回执和家长历史可返回有序 `segments`，芽芽回复另有可选 `sticker_code`。儿童的 API-013 当前页历史及同键重放只恢复本授权已经校验的表情与组合选项、固定回复及其白名单表情。旧事件与家长回执继续脱敏；切页后的旧回执不回传儿童表达。安全阻断或脱敏输入不回传原始段。图片地址及推断的儿童情绪均不作为会话字段。代码表、桌面与移动端聚合边界见[共读表情与连续表达](reading-sticker-turn.md)。
+
 已绑定 2.0 的家长共读会话沿用 API-011、API-015 和 API-016 的会话访问规则。获准的馆藏会话可以在线回应。本人已审核原创、其退役版本和续写可继续本地共读；档案的通用授权不覆盖私人正文出站。馆藏可使用正文指纹匹配的结构化书证。原创及续写书证为当前绑定版本的正文句子。续写只继承该版本内按已读路线复制的前缀，儿童对话仍限定在本次会话、当前访页和同一次授权。
 
 Agent 2.0 的模型总时限使用 `YAYA_AGENT2_MODEL_TIMEOUT_SECONDS`，默认 8 秒，允许大于 0 且不超过 20 秒。上文 5 秒回应规则适用于旧版。模型超时时，API-015/016 保存 `FALLBACK / API_TIMEOUT` 并返回已确认的事件回执。重新发送同一幂等键只会查询或重放原结果。只有用户确认要再试且该超时事件仍是当前操作时，桌面端与移动端才会使用当前修订号和新键提交一次。网络超时或结果未知时，客户端先核对原请求。已收到的供应商请求 ID 保留在服务端基于请求 ID 的结构化日志中，缺少 usage 时按原规则保留保守费用预留。

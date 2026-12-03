@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from './YayaLoading.vue'
 import { computed, ref, watch } from 'vue'
 import AccountIcon from './AccountIcon.vue'
 import ReadingHistoryGroups from './ReadingHistoryGroups.vue'
@@ -87,7 +88,7 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
         <div><span>{{ label }}</span><div class="growth-metric-value"><strong>{{ summary?.[key] ?? '—' }}</strong> {{ unit }}</div></div>
       </article>
     </div>
-    <p v-if="overview.pending" class="family-helper" role="status">正在读取成长统计…</p>
+    <YayaLoading v-if="overview.pending" class="family-helper" label="正在读取成长统计…" />
     <p v-else-if="overview.error" class="account-data-error" role="alert">
       {{ overview.error }} <button class="secondary" type="button" @click="bookGroups?.reload()">重试统计</button>
     </p>
@@ -147,7 +148,7 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
         {{ oldestFirst ? '最早时间优先' : '最近时间优先' }}
       </button>
     </form>
-    <p v-if="pending" class="family-helper" role="status">正在读取阅读记录…</p>
+    <YayaLoading v-if="pending" class="family-helper" label="正在读取阅读记录…" />
     <p v-else-if="error" class="account-data-error" role="alert">
       {{ error }} <button class="secondary" type="button" @click="retryKey++">重试</button>
     </p>

@@ -12,9 +12,10 @@ from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 from app.db import yaya_agent as yaya_db
+from app.schemas.reading_turn import ASSISTANT_STICKERS, CHILD_STICKERS, ReadingInput
 from app.services import yaya_agent as yaya
 
 from app.api.v1.auth import (
@@ -51,6 +52,18 @@ router = APIRouter(prefix="/api/v1/reading-sessions")
 MAX_ID = 9007199254740991
 MAX_ANSWER_LENGTH = 200
 CHILD_SHORT_ANSWERS = ("是", "不是", "不知道")
+SOLO_STICKER_REPLIES = {
+    "happy": ("收到你的笑脸啦！", "happy_smile"),
+    "love": ("收到你的喜欢啦！", "happy_smile"),
+    "scared": ("我们可以慢慢看，我陪着你。", "comfort_gentle"),
+    "sad": ("我们一起看看接下来会发生什么。", "comfort_gentle"),
+    "angry": ("我看到这个表情啦，我们可以停一停。", "neutral_gentle"),
+    "surprised": ("咦，我们再看看这一页吧！", "surprised_soft"),
+    "confused": ("我们可以一起找找画里的线索。", "thinking_soft"),
+    "shy": ("慢慢来，芽芽在这里。", "neutral_gentle"),
+    "cheer": ("收到你的加油啦，一起读下去吧！", "encourage_smile"),
+    "hug": ("收到你的抱抱啦！", "hug_comfort"),
+}
 
 
 class SessionCreate(BaseModel):
@@ -82,29 +95,28 @@ class Completion(BaseModel):
     clientEventId: str = Field(min_length=1, max_length=64)
 
 
-class ReadingEvent(BaseModel):
+class ReadingEvent(ReadingInput):
     model_config = ConfigDict(extra="forbid")
     eventType: Literal["STARTED", "PAGE_CHANGED", "ANSWER", "FEEDBACK"]
     pageNumber: int = Field(ge=1, le=MAX_ID, strict=True)
     expectedRevision: int = Field(ge=0, le=MAX_ID, strict=True)
     clientEventId: str = Field(min_length=1, max_length=64)
-    inputText: str | None = None
     feedback: Literal["UNDERSTOOD", "NOT_UNDERSTOOD", "SKIPPED"] | None = None
 
-    @field_validator("inputText", mode="before")
-    @classmethod
-    def clean_input(cls, value):
-        return value.strip() if isinstance(value, str) else value
+    def within_text_limit(self):
+        # A 200-character reviewed option may still carry one sticker. The route checks its grant and label.
+        return super().within_text_limit() or (self.eventType == "ANSWER" and len(self.segments) == 2
+                                                and {s.type for s in self.segments} == {"text", "sticker"})
 
     @model_validator(mode="after")
     def validate_event_fields(self):
         if self.eventType == "ANSWER":
-            if self.inputText is None or not 1 <= len(self.inputText) <= MAX_ANSWER_LENGTH or self.feedback is not None:
+            if not self.turn_text or self.feedback is not None:
                 raise ValueError("ANSWER 事件需要 1～200 字符 inputText 且不可携带 feedback")
         elif self.eventType == "FEEDBACK":
-            if self.feedback is None or self.inputText is not None:
+            if self.feedback is None or self.turn_text is not None:
                 raise ValueError("FEEDBACK 事件需要 feedback 且不可携带 inputText")
-        elif self.inputText is not None or self.feedback is not None:
+        elif self.turn_text is not None or self.feedback is not None:
             raise ValueError("当前事件类型不支持 inputText 或 feedback")
         return self
 
@@ -435,8 +447,14 @@ def list_sessions(request: Request, page: int = Query(default=1, ge=1, le=MAX_ID
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用", retryable=True)
 
 
-def session_event_object(event: sqlite3.Row, *, include_answer: bool) -> dict:
+def session_event_object(event: sqlite3.Row, *, include_answer: bool, child_grant_id=None) -> dict:
     data = {"interactionEventId": event["id"], "eventType": event["event_type"], "pageNumber": event["page_no"]}
+    if (child_grant_id is not None and child_grant_id == event["solo_grant_id"]
+            and event["event_type"] == "ANSWER" and event["saved_id"] == event["id"]
+            and event["input_text"] is not None and event["segments"] and not event["agent_receipt"]):
+        data.update(segments=json.loads(event["segments"]), replyText=event["reply_text"])
+        if event["sticker_code"] in ASSISTANT_STICKERS:
+            data["sticker_code"] = event["sticker_code"]
     if include_answer and event["event_type"] == "ANSWER":
         if event["input_text"] is not None:
             data["inputText"] = event["input_text"]
@@ -461,6 +479,14 @@ def session_event_object(event: sqlite3.Row, *, include_answer: bool) -> dict:
                 and not receipt.get("inputRedacted") and receipt.get("reason") != "SAFETY_BLOCK"
                 and event["input_text"] is not None):
             data["inputText"] = event["input_text"]
+    if include_answer and event["event_type"] in ("ANSWER", "ASK") and event["saved_id"] == event["id"]:
+        receipt = data.get("agentReceipt", {})
+        if receipt.get("inputRedacted") or receipt.get("reason") == "SAFETY_BLOCK":
+            data.pop("inputText", None)
+        elif event["input_text"] is not None and event["segments"]:
+            data["segments"] = json.loads(event["segments"])
+        if event["sticker_code"]:
+            data["sticker_code"] = event["sticker_code"]
     return data
 
 
@@ -524,6 +550,9 @@ def get_session(request: Request, response: Response, session_id: int = Path(ge=
             event_query = """SELECT id, event_type, page_no, feedback, input_text, output_text, strategy_type, revision_after,
                                     json_extract(response_json, '$.data.replyText') AS reply_text,
                                     json_extract(response_json, '$.data.followupQuestion') AS followup_question,
+                                    json_extract(response_json, '$.data.segments') AS segments,
+                                    json_extract(response_json, '$.soloGrantId') AS solo_grant_id,
+                                    json_extract(response_json, '$.data.sticker_code') AS sticker_code,
                                     json_extract(response_json, '$.data.agentReceipt') AS agent_receipt,
                                     json_extract(response_json, '$.data.interactionEventId') AS saved_id
                              FROM interaction_events WHERE session_id = ?"""
@@ -538,7 +567,9 @@ def get_session(request: Request, response: Response, session_id: int = Path(ge=
                 session.update(childProfileId=row["profile_id"], sourceType=row["source_type"])
                 report_row = db.execute("SELECT * FROM reading_reports WHERE session_id = ?", (session_id,)).fetchone()
                 report = report_object(session_id, report_row)
-            projected = [session_event_object(event, include_answer=principal.role == "GUARDIAN") for event in events]
+            solo_grant = principal.grant_id if principal.role == "CHILD" and row["mode"] == "CHILD_SOLO" else None
+            projected = [session_event_object(event, include_answer=principal.role == "GUARDIAN",
+                                              child_grant_id=solo_grant) for event in events]
             # Stable, minimal guardian-only provenance; no generation or device key.
             if principal.role == "GUARDIAN" and db.execute(
                 "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='device_event_origins'").fetchone():
@@ -775,7 +806,17 @@ def replay_execution(db, request: Request, scope_type: str, scope_id: int, clien
     if principal is not None and principal.role == "CHILD" and isinstance(body.get("data"), dict):
         if "report" in body["data"]:
             body["data"]["report"] = None
-        body["data"].pop("replyText", None)
+        # Only the original, locally validated solo ANSWER may cross the child replay boundary.
+        solo = scope_type == "SESSION_EVENT" and status == "SUCCEEDED" and db.execute(
+            """SELECT 1 FROM interaction_events e JOIN reading_sessions s ON s.id=e.session_id
+               WHERE e.id=? AND s.id=? AND e.request_key=? AND e.event_type='ANSWER'
+               AND e.input_text IS NOT NULL AND s.current_page_no=e.page_no AND s.mode='CHILD_SOLO'
+               AND json_extract(e.response_json, '$.soloGrantId')=?""",
+            (body["data"].get("interactionEventId"), scope_id, client_request_id, principal.grant_id),
+        ).fetchone()
+        if not solo:
+            for key in ("replyText", "segments", "sticker_code"):
+                body["data"].pop(key, None)
         body["data"].pop("followupQuestion", None)
         body["data"].pop("agentReceipt", None)
     elif status == "SUCCEEDED" and scope_type == "SESSION_EVENT" and principal is not None and principal.role == "GUARDIAN":
@@ -893,6 +934,13 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
             row = owned_session(db, session_id, principal)
             if not row:
                 return error(request, 404, "RESOURCE_NOT_FOUND", "会话不可用")
+            solo = principal.role == "CHILD" and row["mode"] == "CHILD_SOLO"
+            if row["mode"] == "CHILD_SOLO" and not solo and payload.eventType == "ANSWER":
+                return error(request, 403, "FORBIDDEN", "请使用当前儿童阅读授权")
+            if not solo and payload.segments and len(payload.turn_text) > MAX_ANSWER_LENGTH:
+                return error(request, 422, "VALIDATION_ERROR", "每轮表达合计最多 200 字")
+            if solo and any(s.type == "text" and s._trimmed for s in payload.segments or ()):
+                return error(request, 422, "VALIDATION_ERROR", "请选择当前页已审核的回答选项")
             replay = replay_session_event(db, request, session_id, payload.clientEventId, digest, principal)
             if replay is not None:
                 return replay
@@ -901,6 +949,9 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
                                           digest, 409, "SESSION_CONFLICT", "会话状态已变化")
             now = int(time.time() * 1000)
             visited = json.loads(row["visited_pages_json"])
+            # The sticker label is trusted display metadata. Screen the actual approved text in solo mode.
+            redact_segments = bool(payload.segments) and (yaya.split_text_redacted(payload.segments) if solo
+                                                         else yaya.segments_redacted(payload, None))
             if payload.eventType == "STARTED":
                 valid = row["status"] == "CREATED" and payload.pageNumber == row["start_page_number"]
                 next_page_no = payload.pageNumber
@@ -915,9 +966,16 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
             elif payload.eventType == "ANSWER":
                 valid = row["status"] == "IN_PROGRESS" and payload.pageNumber == row["current_page_no"]
                 next_page_no = row["current_page_no"]
-                if valid and principal.role == "CHILD" and payload.inputText not in child_answer_options(db, row):
-                    return fail_session_event(db, request, principal.guardian_id, session_id, payload.clientEventId,
-                                              digest, 422, "VALIDATION_ERROR", "请选择当前页已审核的回答选项")
+                if payload.segments and not (solo or (principal.role == "GUARDIAN" and row["mode"] == "PARENT_CHILD")):
+                    return error(request, 422, "VALIDATION_ERROR", "请使用当前共读模式的回答选项")
+                if valid and principal.role == "CHILD":
+                    answers = [s.text for s in payload.segments if s.type == "text"] if payload.segments else [payload.inputText]
+                    has_sticker = any(s.type == "sticker" for s in payload.segments or ())
+                    if (not solo or (payload.segments and not has_sticker) or len(answers) > 1
+                            or (answers and answers[0] not in child_answer_options(db, row))
+                            or redact_segments):
+                        return fail_session_event(db, request, principal.guardian_id, session_id, payload.clientEventId,
+                                                  digest, 422, "VALIDATION_ERROR", "请选择当前页已审核的回答选项")
             else:  # FEEDBACK
                 valid = row["status"] == "IN_PROGRESS" and payload.pageNumber == row["current_page_no"]
                 next_page_no = row["current_page_no"]
@@ -936,11 +994,16 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
                 if yaya_db.pinned(db, session_id):
                     arrival = current_page_arrival_id(db, row)
                     context = request.app.state.yaya_agent.reading_context(
-                        db, row, payload.inputText, arrival, parent_visit_questions(db, row, arrival),
-                        active_question=current_parent_question(db, row, arrival_id=arrival))
+                        db, row, payload.turn_text, arrival, parent_visit_questions(db, row, arrival),
+                        active_question=current_parent_question(db, row, arrival_id=arrival), segments=payload.segments)
                     request.state.yaya_guardian = principal.guardian_id
                 else:
-                    context = answer_context(db, row, payload.inputText)
+                    if redact_segments:
+                        return error(request, 422, "VALIDATION_ERROR", "请换一种说法，只聊绘本里的内容")
+                    context = answer_context(db, row, payload.turn_text)
+            answer_text = payload.turn_text
+            if solo and payload.segments:
+                answer_text = next((s.text for s in payload.segments if s.type == "text"), answer_text)
             revision = row["revision"] + 1
             db.execute("""UPDATE reading_sessions SET status = 'IN_PROGRESS', current_page_no = ?,
                        started_at = COALESCE(started_at, ?), revision = ?, visited_pages_json = ? WHERE id = ?""",
@@ -951,7 +1014,8 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
                 VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?, 'SUCCESS', ?, ?)""",
                 (session_id, row["version_id"], payload.clientEventId, digest, payload.pageNumber,
                  payload.eventType, payload.feedback,
-                 None if isinstance(context, yaya.Context) and context.input_projection.redacted else payload.inputText,
+                 None if ((isinstance(context, yaya.Context) and context.input_projection.redacted)
+                          or redact_segments) else answer_text,
                  revision, now))
             response = {"data": {"interactionEventId": cursor.lastrowid, "revision": revision}, "requestId": request.state.request_id}
             if isinstance(context, yaya.Context):
@@ -963,15 +1027,29 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
                 latest = context["recent_turns"][-1] if context["recent_turns"] else None
                 question_answered = bool(latest and latest.question == context["question"])
                 response["data"]["replyText"] = reply_to_child_answer(
-                    context["page_text"], payload.inputText, context["question"],
+                    context["page_text"], payload.turn_text, context["question"],
                     age_band=context["age_band"], question_answered=question_answered,
                 )
-                if (not model_available or not context["question"] or answer_is_unsafe(payload.inputText)
-                        or close_reading_reply(payload.inputText, context["age_band"], question_answered=question_answered)
-                        or not any(char.isalnum() for char in payload.inputText)):
+                sticker_reply = legacy_sticker_reply(payload, context, question_answered)
+                if sticker_reply:
+                    response["data"].update(replyText=sticker_reply[0], sticker_code=sticker_reply[1])
                     context = None
+                elif (not model_available or not context["question"] or answer_is_unsafe(payload.turn_text)
+                        or close_reading_reply(payload.turn_text, context["age_band"], question_answered=question_answered)
+                        or not any(char.isalnum() for char in payload.turn_text)):
+                    context = None
+            if payload.segments and (solo or not yaya.segments_redacted(payload, response["data"].get("agentReceipt"))):
+                response["data"]["segments"] = [s.model_dump(exclude_none=True) for s in payload.segments]
+            stored = response
+            if solo and payload.segments:
+                code = next(s.sticker_code for s in payload.segments if s.type == "sticker")
+                reply_text, reply_code = SOLO_STICKER_REPLIES[code]
+                response["data"]["replyText"] = reply_text
+                if reply_code in ASSISTANT_STICKERS:
+                    response["data"]["sticker_code"] = reply_code
+                stored = {**response, "soloGrantId": principal.grant_id}
             db.execute("UPDATE interaction_events SET response_json = ? WHERE id = ?",
-                       (json.dumps(response, ensure_ascii=False), cursor.lastrowid))
+                       (json.dumps(stored, ensure_ascii=False), cursor.lastrowid))
             bind_memory_event(request, db, principal, row, cursor.lastrowid, payload.eventType, context, now)
             token = record_session_event(db, principal.guardian_id, session_id, payload.clientEventId, digest, now,
                                          201, response, status="RUNNING" if context is not None else "SUCCEEDED")
@@ -980,6 +1058,28 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
             return JSONResponse(status_code=201, content=response)
     except sqlite3.Error:
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用")
+
+
+def legacy_sticker_reply(payload, context, question_answered):
+    """An explicit reaction can be acknowledged locally when using the original reading agent."""
+    if not payload.segments or answer_is_unsafe(payload.turn_text) or close_reading_reply(
+            payload.turn_text, context["age_band"], question_answered=question_answered):
+        return None
+    code = next((s.sticker_code for s in payload.segments if s.type == "sticker"), None)
+    if code is None:
+        return None
+    text = " ".join(s.text for s in payload.segments if s.type == "text")
+    if not text:
+        return {
+            "happy": ("收到你的笑脸啦，我们接着看看这一页。", "happy_smile"),
+            "love": ("我收到你的喜欢啦。", "happy_smile"),
+            "hug": ("收到你的抱抱，我也陪着你。", "hug_comfort"),
+            "cheer": ("谢谢你来加油呀。", "encourage_smile"),
+        }.get(code, (f"我看到你的“{CHILD_STICKERS[code]}”表情了，我们一起慢慢看。", "neutral_gentle"))
+    if code in {"hug", "scared", "sad"} and any(w in text for w in ("我害怕", "我也怕", "我有点怕", "我也有点害怕", "我很难过")):
+        return "我在这儿陪你，可以慢慢看。", "comfort_gentle"
+    # Keep the original text planner for observations, including emotions attributed to a character.
+    return None
 
 
 def answer_context(db, session, answer: str) -> dict:
@@ -1043,7 +1143,7 @@ def finalize_answer_reply(request: Request, session_id: int, payload: ReadingEve
             if isinstance(reply, yaya.Outcome) and reply.memory_snapshot:
                 from app.services.yaya_memory.retriever import current_snapshot
 
-                if not current_snapshot(db, session["profile_id"], payload.inputText, now, reply.memory_snapshot):
+                if not current_snapshot(db, session["profile_id"], payload.turn_text, now, reply.memory_snapshot):
                     reply = yaya.fallback("PROFILE_CONSENT_REQUIRED")
             if isinstance(reply, yaya.Outcome):
                 followup = reply.followup
@@ -1052,6 +1152,10 @@ def finalize_answer_reply(request: Request, session_id: int, payload: ReadingEve
                 reply_text, followup = reply
             finalized = {**response, "data": {**response["data"], "replyText": reply_text}}
             if isinstance(reply, yaya.Outcome):
+                if reply.sticker_code:
+                    finalized["data"]["sticker_code"] = reply.sticker_code
+                if reply.reason == "SAFETY_BLOCK":
+                    finalized["data"].pop("segments", None)
                 finalized["data"]["agentReceipt"] = reply.public(
                     input_redacted=response["data"]["agentReceipt"].get("inputRedacted", False))
             if followup:

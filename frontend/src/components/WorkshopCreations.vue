@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from './YayaLoading.vue'
 import { ref, watch } from 'vue'
 import { getReviewDraft, listCreations } from '../api/storyWorkshop'
 import { describeApiError, mediaUrl } from '../api/client'
@@ -83,7 +84,7 @@ function chooseStatus(value) {
       <button v-for="filter in filters" :key="filter.value" type="button" :aria-pressed="status === filter.value"
         @click="chooseStatus(filter.value)">{{ filter.label }}</button>
     </div>
-    <p v-if="loading" role="status">正在读取你的创作…</p>
+    <YayaLoading v-if="loading" label="正在读取你的创作…" />
     <div v-else-if="error" role="alert"><p>{{ error }}</p><button type="button" class="secondary" @click="retry++">重试</button></div>
     <p v-else-if="!items.length" class="creations-empty"><AccountIcon name="book" />
       {{ status ? `暂无${filters.find(filter => filter.value === status).label}的绘本。` : '还没有创作绘本。' }}

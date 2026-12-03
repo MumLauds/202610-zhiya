@@ -74,9 +74,9 @@ def authorize(client, base, headers, *, memory=True):
         assert res.status_code == 200 and res.json()["data"]["status"] == "ACTIVE", res.text
 
 
-def session(client, profile, headers):
+def session(client, profile, headers, version=11):
     response = client.post("/api/v1/reading-sessions", headers=headers, json={
-        "childProfileId": profile, "storyVersionId": 11, "mode": "PARENT_CHILD",
+        "childProfileId": profile, "storyVersionId": version, "mode": "PARENT_CHILD",
     })
     assert response.status_code == 201, response.text
     sid = response.json()["data"]["readingSessionId"]
@@ -202,6 +202,43 @@ def test_memory_cross_session_and_guardian_controls(memory_env):
         assert not db.execute("SELECT 1 FROM yaya_memory_jobs WHERE profile_id=?", (profile,)).fetchone()
         if store.table_exists(db, "yaya_memory_search"):
             assert db.execute("SELECT count(*) FROM yaya_memory_search WHERE yaya_memory_search MATCH '小兔子'").fetchone()[0] == 0
+
+
+def test_private_original_never_supplies_long_term_memory(memory_env):
+    client, _, _, agent, calls = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    first = session(client, profile, headers, version=21)
+    event(client, headers, first, 1, "我最喜欢小兔子")
+    finish(client, headers, first, 2)
+    asyncio.run(worker.run_once(agent))
+    assert calls == []
+    assert memories(client, base) == []
+
+
+def test_segmented_question_uses_verified_memory_once(memory_env):
+    client, _, _, agent, calls = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    first = session(client, profile, headers)
+    event(client, headers, first, 1, "我最喜欢小兔子")
+    finish(client, headers, first, 2)
+    assert asyncio.run(worker.run_once(agent))
+    second = session(client, profile, headers)
+    parts = [{"type": "text", "text": "今天我们读什么？"}, {"type": "sticker", "sticker_code": "happy"}]
+    payload = {"pageNumber": 1, "expectedRevision": 1, "clientEventId": "segmented-memory", "segments": parts}
+    response = client.post(second + "/questions", headers=headers, json=payload)
+    assert response.status_code == 201, response.text
+    assert response.json()["data"]["segments"] == parts
+    assert "孩子长期记忆" in json.loads(calls[-1]["context_text"])
+    with store.transaction() as db:
+        stored = db.execute("SELECT response_json FROM interaction_events WHERE id=?",
+                            (response.json()["data"]["interactionEventId"],)).fetchone()[0]
+        assert json.loads(stored)["_memoryUsed"] is True
+    count = len(calls)
+    replay = client.post(second + "/questions", headers=headers, json=payload)
+    assert replay.status_code == 200 and replay.json()["data"] == response.json()["data"]
+    assert len(calls) == count
 
 
 def test_experience_and_source_deletion(memory_env):

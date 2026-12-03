@@ -90,8 +90,8 @@ export function mergeReadingReceipt(events, receipt) {
 
 export function timedOutReadingTurn(event, pageNumber) {
   if (event?.pageNumber !== pageNumber || !isYayaTimeout(event) || event.agentReceipt.inputRedacted
-      || !event.inputText || !['ANSWER', 'ASK'].includes(event.eventType)) return null
-  return { text: event.inputText, question: event.eventType === 'ASK' }
+      || !(event.segments?.length || event.inputText) || !['ANSWER', 'ASK'].includes(event.eventType)) return null
+  return { text: event.segments ?? event.inputText, question: event.eventType === 'ASK' }
 }
 
 export function isYayaTimeout(event) {

@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../components/YayaLoading.vue'
 import { computed, ref } from 'vue'
 import BookCarousel from '../components/BookCarousel.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -98,10 +99,7 @@ function chooseFilter(value) {
           </section>
         </aside>
 
-        <div v-if="loading && (nextPage === null || !selected)" class="library-feature-card" role="status" aria-label="正在加载绘本">
-          <div class="library-feature-cover skeleton" />
-          <div><div class="skeleton" style="height:22px;width:46%" /><div class="skeleton" style="height:38px;width:68%;margin-top:13px" /></div>
-        </div>
+        <YayaLoading v-if="loading && (nextPage === null || !selected)" mode="book" label="正在加载绘本" />
         <article v-else-if="selected" class="library-feature-card">
           <div class="library-feature-cover"><img :src="selected.cover" :alt="`${selected.title}封面`"></div>
           <div class="library-feature-copy">

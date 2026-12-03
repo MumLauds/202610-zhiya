@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from './YayaLoading.vue'
 import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
 import { apiRequest, describeApiError } from '../api/client'
 import { vModalFocus } from './modalFocus'
@@ -84,7 +85,7 @@ onUnmounted(() => lifetime.abort())
   <section class="yaya-consent" :class="{ 'yaya-consent--compact': compact }" :data-consent-state="state" aria-label="芽芽智能共读授权">
     <h3 v-if="compact"><AccountIcon name="sprout" /> 芽芽智能共读</h3>
     <h2 v-else>芽芽智能共读授权</h2>
-    <p v-if="pending && !consent" role="status">正在查询授权状态…</p>
+    <YayaLoading v-if="pending && !consent" label="正在查询授权状态…" />
     <p v-if="consent" class="consent-state" :data-state="state" role="status">
       <span v-if="!compact">当前状态：</span><AccountIcon v-else :name="active ? 'check' : 'info'" /><strong>{{ stateLabel }}</strong>
     </p>

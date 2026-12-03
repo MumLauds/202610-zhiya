@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from './YayaLoading.vue'
 import { ref, watch } from 'vue'
 import AccountIcon from './AccountIcon.vue'
 import { historyTime } from '../data/readingHistory'
@@ -16,6 +17,7 @@ const total = ref(null)
 const retry = ref(0)
 const jobs = ref([])
 const hasMore = ref(false)
+const loading = ref(false)
 const error = ref('')
 const opening = ref(null)
 let activeRequest
@@ -35,8 +37,10 @@ watch([() => props.accountId, page, retry], async ([owner, number], _, onCleanup
   hasMore.value = false
   error.value = ''
   opening.value = null
+  loading.value = false
   if (!owner) return
   async function load() {
+    loading.value = true
     try {
       const data = await listGenerationJobs(number, controller.signal)
       if (controller.signal.aborted) return
@@ -47,6 +51,8 @@ watch([() => props.accountId, page, retry], async ([owner, number], _, onCleanup
       if (jobs.value.some(job => job.status === 'RUNNING' || job.phase === 'IMAGE')) timer = setTimeout(load, 2000)
     } catch (cause) {
       if (!controller.signal.aborted) error.value = describeApiError(cause)
+    } finally {
+      if (!controller.signal.aborted) loading.value = false
     }
   }
   await load()
@@ -102,7 +108,7 @@ async function retryPage(jobId, pageNumber) {
     </h2>
     <p v-if="error" role="alert">{{ error }} <button type="button" class="secondary" @click="retry++">重新查询</button></p>
     <div v-if="expanded" id="workshop-history">
-      <p v-if="!jobs.length && total === null && !error" role="status">正在读取生成记录…</p>
+      <YayaLoading v-if="loading && !jobs.length" label="正在读取生成记录…" />
       <p v-if="total === 0">还没有生成记录。</p>
       <details v-for="job in jobs" :key="job.jobId" class="job-row">
         <summary>任务 #{{ job.jobId }} · {{ generationProgress(job) }}

@@ -1,23 +1,38 @@
-.reader-composer-text {
-  box-sizing: border-box;
-  width: 100%;
+.reader-answer-intent { display: flex; align-items: center; gap: 10px; color: #65594a; font-size: .84rem; }
+.reader-answer-intent select { width: 128px; min-height: 34px; padding: 3px 8px; border: 1px solid #c9ccbb; border-radius: 10px; background: #fffdf8; color: #304832; }
+.reader-answer-intent select:enabled { cursor: pointer; }
+.reader-answer .reader-answer-intent { padding-top: 10px; border-top: 1px solid var(--reader-border); }
+.reader-answer-input, .mobile-reader-composer { position: relative; }
+.reader-composer-field {
+  display: flex;
+  align-items: center;
   min-width: 0;
-  min-height: 54px;
-  max-height: calc(3 * 1.25rem + 14px);
-  field-sizing: content;
-  overflow-y: auto;
-  resize: none;
-  padding: 6px 11px;
+  padding-inline-end: 2px;
   border: 1px solid #bdc8b2;
   border-radius: 22px;
   background: #fffdf8;
+}
+.reader-composer-field:focus-within { border-color: #65846b; }
+.reader-composer-field:has(textarea:focus-visible) { outline: 2px solid #65846b; outline-offset: 1px; }
+.reader-composer-text {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 48px;
+  max-height: calc(3 * 1.25rem + 24px);
+  field-sizing: content;
+  overflow-y: auto;
+  resize: none;
+  padding: 12px 2px 12px 12px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
   color: #2d392c;
   font: inherit;
   font-size: 1rem;
   line-height: 1.25rem;
   cursor: text;
 }
-.reader-composer-text:placeholder-shown { word-break: keep-all; }
+.reader-composer-text:last-child { padding-inline-end: 10px; }
 .reader-composer-text::placeholder { color: #696e62; }
-.reader-composer-text:focus { border-color: #65846b; }
-.reader-composer-text:focus-visible { outline: 2px solid #65846b; outline-offset: 1px; }
+.reader-composer-field .reader-composer-text:focus-visible { outline: none; }

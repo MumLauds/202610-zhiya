@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../components/YayaLoading.vue'
 import { computed, reactive, ref } from 'vue'
 import { useAdminResource } from './useAdminResource'
 
@@ -55,7 +56,7 @@ function format(value) {
       </label>
       <button class="secondary" type="submit">查询</button>
     </form>
-    <p v-if="loading" role="status">正在读取诊断…</p>
+    <YayaLoading v-if="loading" label="正在读取诊断…" />
     <p v-else-if="error" role="alert">{{ error }} <button type="button" @click="reload">重新查询</button></p>
     <template v-else-if="data">
       <p v-if="!data.items.length">没有符合条件的生成任务。</p>
