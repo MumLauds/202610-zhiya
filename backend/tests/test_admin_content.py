@@ -422,4 +422,12 @@ def test_team_edition_review_publish_and_rollback(editorial, monkeypatch):
     assert admin.patch(uri(first), json={**publish, "expectedCurrentVersionId": second}, headers=auth(admin)).status_code == 200
     current = admin.get(ADMIN + "/original-editions").json()["data"]["items"]
     assert [v["storyVersionId"] for v in current] == [first]
+    rollback = {"status": "PUBLISHED", "expectedCurrentVersionId": first}
+    for grade, stage in (("B", "REVIEW"), ("A", "ART")):
+        assert admin.put(review, json={**body, "qualityGrade": grade, "workStage": stage}, headers=auth(admin)).is_success
+        assert admin.patch(uri(second), json=rollback, headers=auth(admin)).status_code == 409
+        assert admin.get(ADMIN + "/original-editions").json()["data"]["items"][0]["storyVersionId"] == first
+    assert admin.put(review, json=body, headers=auth(admin)).is_success
+    assert admin.patch(uri(second), json=rollback, headers=auth(admin)).is_success
+    assert admin.patch(uri(first), json={**rollback, "expectedCurrentVersionId": second}, headers=auth(admin)).is_success
     assert parent.get(f"/api/v1/media/asset-{first}-cover").content == (media / "page.png").read_bytes()

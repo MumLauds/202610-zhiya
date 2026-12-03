@@ -210,6 +210,19 @@ def review_original_edition(payload: EditionReview, request: Request, version_id
     return admin_request(request, update, payload=payload, audit=("GRADE", "STORY_VERSION", "storyVersionId"))
 
 
+def reviewed_upgrade(db, version):
+    edition = db.execute("""SELECT e.*, source.status AS source_status FROM library_edition_reviews e
+                            JOIN story_versions source ON source.id=e.previous_version_id
+                            WHERE e.version_id=? AND source.storybook_id=?""",
+                         (version["id"], version["storybook_id"])).fetchone()
+    if not edition or version["source_ref"] != SEED_COVER_SOURCE_REF:
+        conflict("缺少升级来源，请从当前发布版本重新建稿")
+    if (edition["work_stage"] != "REVIEW" or edition["quality_grade"] != "A"
+            or not edition["review_notes"].strip()):
+        conflict("新版须保存审核说明，进入审核阶段并达到 A 级")
+    return edition
+
+
 def validate_story_paths(pages, branches):
     edges = {page["pageNumber"]: set() for page in pages}
     if 1 not in edges or len(edges) != len(pages):
@@ -301,6 +314,8 @@ def set_story_status(payload: StoryStatus, request: Request, version_id: int = P
             team_original(db, version_id)
             if expected is None or row["reviewed_at"] is None or row["reviewed_by_id"] is None:
                 conflict("回切须指定当前版本和已审核的归档版本")
+            if row["version_no"] > 1:
+                reviewed_upgrade(db, row)
             manifest = pin_version_media(db, row, source_type="LIBRARY")
             pages = db.execute("SELECT page_no FROM story_pages WHERE version_id=?", (version_id,)).fetchall()
             if (not cover_ref_from_manifest(version_id, manifest) or not pages or
@@ -313,14 +328,7 @@ def set_story_status(payload: StoryStatus, request: Request, version_id: int = P
                 conflict("当前版本不能发布")
             data = admin_story_object(db, row, page_details=True)
             if data["isTeamOriginal"] and row["version_no"] > 1:
-                edition = db.execute("SELECT * FROM library_edition_reviews WHERE version_id=?", (version_id,)).fetchone()
-                if not edition or not edition["previous_version_id"] or row["source_ref"] != SEED_COVER_SOURCE_REF:
-                    conflict("缺少升级来源，请从当前发布版本重新建稿")
-                if (edition["work_stage"] != "REVIEW" or edition["quality_grade"] != "A"
-                        or not edition["review_notes"].strip()):
-                    conflict("新版须保存审核说明，进入审核阶段并达到 A 级")
-                if not db.execute("""SELECT 1 FROM story_versions WHERE id=? AND storybook_id=?
-                                     AND status='PUBLISHED'""", (edition["previous_version_id"], row["storybook_id"])).fetchone():
+                if reviewed_upgrade(db, row)["source_status"] != "PUBLISHED":
                     conflict("升级基线已变化，请重新建稿")
                 if sorted(payload.reviewedPageNumbers or []) != sorted(p["pageNumber"] for p in data["pages"]):
                     invalid("请逐页核对并确认全部正文和插画")

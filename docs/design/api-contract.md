@@ -308,4 +308,4 @@ DCL-023（2026-11-16）引入 PR #30 的 G07 首批实现（903695e）：共同�
 
 `POST /api/v1/admin/storybooks` 为现有团队原创书目建稿时必须提供 `upgrade: {previousVersionId,coverRef}`，同时传同书的 storybookId。管理员版本详情用 isTeamOriginal 标识团队书目。当前版的 upgradeCoverRef 和 pages[].sourceImageRef 可用于建稿；详情中的 coverRef 和 imageRef 供显示。建稿时在已授权媒体目录内校验封面路径与图片字节。来源、身份、当前版由服务端核实。用 `PUT /api/v1/admin/original-editions/{version_id}/review` 保存 qualityGrade（A/B/C）、workStage（ASSESSMENT/SCRIPT/ART/REVIEW）、非空 reviewNotes。升级稿达到 REVIEW/A 且基线仍为当前版，发布还须传 reviewedPageNumbers，恰好覆盖所有实际页码且没有重复；后端再次检查正文、分支、封面和每页图片。无升级关系的历史草稿也须从当前版重新建稿。
 
-现有 `PATCH /api/v1/admin/story-versions/{id}` 可传 expectedCurrentVersionId。回切时指定已审核团队馆藏的归档目标，并传 status=PUBLISHED 与当前版 ID。若当前版已变化则 409；成功时同事务归档原当前版。沿用管理员会话、CSRF、可选幂等键、审计和 no-store。家长可读自己已结束会话的退役团队绘本封面，儿童授权范围沿用原约束。
+现有 `PATCH /api/v1/admin/story-versions/{id}` 可传 expectedCurrentVersionId。回切时指定已审核团队馆藏的归档目标，并传 status=PUBLISHED 与当前版 ID。归档的升级版须仍有关联的同书来源、A 级、REVIEW 阶段及有效审核说明。初版按原发布审核记录回切。如果当前版已变化或升级版复核条件不满足，返回 409。成功时同事务归档原当前版。沿用管理员会话、CSRF、可选幂等键、审计和 no-store。家长可读自己已结束会话的退役团队绘本封面，儿童授权范围沿用原约束。

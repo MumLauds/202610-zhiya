@@ -61,6 +61,8 @@ const confirmAction = ref(null)
 const createStoryPanel = ref(null)
 const knowledgeDetail = ref(null)
 const history = ref([])
+const historyError = ref('')
+const pagePreviews = ref({})
 const reviewForm = reactive({ qualityGrade: '', workStage: 'ASSESSMENT', reviewNotes: '' })
 const reviewBusy = ref(false)
 const reviewError = ref('')
@@ -68,12 +70,27 @@ const checkedPages = ref([])
 const currentEdition = computed(() => history.value.find(v => v.status === 'PUBLISHED'))
 const upgradeDraft = computed(() => bookDetail.value?.isTeamOriginal && bookDetail.value.versionNumber > 1
   && ['DRAFT', 'PENDING_REVIEW'].includes(bookDetail.value.status))
+const reviewReady = computed(() => {
+  const review = bookDetail.value?.editionReview
+  return review?.qualityGrade === 'A' && review.workStage === 'REVIEW' && !!review.reviewNotes?.trim()
+})
+const unsavedReview = computed(() => {
+  const saved = bookDetail.value?.editionReview
+  return saved && Object.keys(reviewForm).some(key => reviewForm[key] !== saved[key])
+})
+const rollbackHint = computed(() => {
+  const book = bookDetail.value
+  if (!book?.isTeamOriginal || book.status !== 'RETIRED') return ''
+  if (unsavedReview.value) return '请先保存已修改的审核记录。'
+  if (book.versionNumber > 1 && (!book.editionReview?.previousVersionId || !reviewReady.value)) return '回切升级版须具备升级来源、A 级、审核中及审核说明。'
+  return ''
+})
 const publishHint = computed(() => {
-  if (!upgradeDraft.value) return ''
+  if (!upgradeDraft.value || historyError.value) return ''
   const saved = bookDetail.value.editionReview
   if (!saved?.previousVersionId || saved.previousVersionId !== currentEdition.value?.storyVersionId) return '升级来源已失效，请从当前发布版重新建稿。'
-  if (saved.qualityGrade !== 'A' || saved.workStage !== 'REVIEW') return '发布前须保存 A 级、审核中及审核说明。'
-  if (Object.keys(reviewForm).some(key => reviewForm[key] !== saved[key])) return '请先保存已修改的审核记录。'
+  if (!reviewReady.value) return '发布前须保存 A 级、审核中及审核说明。'
+  if (unsavedReview.value) return '请先保存已修改的审核记录。'
   if (checkedPages.value.length !== bookDetail.value.pages.length) return `已确认 ${checkedPages.value.length} / ${bookDetail.value.pages.length} 页，请逐页核对正文和插画。`
   return ''
 })
@@ -95,11 +112,14 @@ async function inspectBook(story) {
   localError.value = ''
   detailLoading.value = true
   history.value = []
+  historyError.value = ''
+  pagePreviews.value = {}
   checkedPages.value = []
   reviewBusy.value = false
   reviewError.value = ''
+  let detail
   try {
-    const detail = await readAdmin('story-versions/' + story.storyVersionId, {}, controller.signal)
+    detail = await readAdmin('story-versions/' + story.storyVersionId, {}, controller.signal)
     if (detail.isTeamOriginal) {
       const versions = []
       const pageSize = 50
@@ -109,20 +129,29 @@ async function inspectBook(story) {
         if (result.items.length < pageSize) break
       }
       if (controller.signal.aborted) return
-      history.value = versions
       const entry = versions.find(v => v.storyVersionId === detail.storyVersionId)
       if (!entry) throw new Error('版本历史已变化，请重新打开详情。')
+      history.value = versions
       Object.assign(reviewForm, { qualityGrade: entry.qualityGrade || '', workStage: entry.workStage, reviewNotes: entry.reviewNotes || '' })
     }
     if (!controller.signal.aborted) bookDetail.value = detail
   } catch (cause) {
-    if (!controller.signal.aborted) {
+    if (controller.signal.aborted) return
+    if (detail) {
+      bookDetail.value = detail
+      historyError.value = describeApiError(cause)
+    } else {
       localError.value = describeApiError(cause)
       bookDetail.value = null
     }
   } finally {
     if (!controller.signal.aborted) detailLoading.value = false
   }
+}
+
+function pagePreview(pageNumber, loaded) {
+  pagePreviews.value[pageNumber] = loaded
+  if (!loaded) checkedPages.value = checkedPages.value.filter(number => number !== pageNumber)
 }
 
 function closeBook() {
@@ -168,12 +197,17 @@ function confirmEditionChange(rollback) {
 
 function newEdition() {
   const book = bookDetail.value
+  let pageBreak = '---'
+  while (book.pages.some(page => page.text.split(/\r?\n/).includes(pageBreak))) pageBreak += '-'
   Object.assign(storyForm, {
-    source: book.isTeamOriginal ? { title: book.title, versionNumber: book.versionNumber, previousVersionId: book.storyVersionId } : null,
+    source: book.isTeamOriginal ? {
+      title: book.title, versionNumber: book.versionNumber, previousVersionId: book.storyVersionId,
+      pageBreak,
+    } : null,
     coverRef: book.isTeamOriginal ? book.upgradeCoverRef || '' : '',
     storybookId: book.storybookId, title: book.title, ageBand: book.ageBand || 'AGE_4_5',
     topics: book.topics.join('、'), licenseNote: book.licenseNote,
-    pagesText: book.pages.map(page => page.text.replace(/\s*\n\s*/g, ' ')).join('\n'),
+    pagesText: book.isTeamOriginal ? book.pages.map(page => page.text).join(`\n${pageBreak}\n`) : book.pages.map(page => page.text.replace(/\s*\n\s*/g, ' ')).join('\n'),
     imageRefs: book.isTeamOriginal ? book.pages.map(page => page.sourceImageRef || '').join('\n') : '',
     pageRoutes: book.pages.map(page => [page.pageNumber, page.defaultNextPageNumber].filter(n => n != null).join(',')).join('\n'),
     branches: book.branches.map(branch => [branch.fromPageNumber, branch.nextPageNumber, branch.choiceLabel].join(',')).join('\n'),
@@ -213,7 +247,13 @@ function splitPages(value) {
 
 async function createStory() {
   localError.value = ''
-  const pages = splitPages(storyForm.pagesText)
+  const pages = storyForm.source
+    ? storyForm.pagesText.split(new RegExp('^' + storyForm.source.pageBreak + '\\r?$', 'm')).map(text => text.trim())
+    : splitPages(storyForm.pagesText)
+  if (pages.some(text => !text)) {
+    localError.value = '请为每一页填写正文。'
+    return
+  }
   const imageRefs = storyForm.imageRefs.split(/\r?\n/).map((ref) => ref.trim())
   if (!storyForm.title.trim() || !storyForm.licenseNote.trim() || !pages.length) {
     localError.value = '请填写标题、许可依据和至少一页正文。'
@@ -245,8 +285,8 @@ async function createStory() {
       defaultNextPageNumber: routes[index][1] ?? null,
     })),
     branches: splitPages(storyForm.branches).map(line => {
-      const [from, next, ...label] = line.split(/[,，]/)
-      return { fromPageNumber: Number(from), nextPageNumber: Number(next), choiceLabel: label.join(',').trim() }
+      const [, from, next, label = ''] = line.match(/^([^,，]*)[,，]([^,，]*)[,，](.*)$/) || []
+      return { fromPageNumber: Number(from), nextPageNumber: Number(next), choiceLabel: label.trim() }
     }),
   }
   if (!payload.topics.length) {
@@ -355,7 +395,10 @@ async function saveRevision() {
             </label>
             <label class="form-field"><span>主题标签</span><input v-model="storyForm.topics" placeholder="互助，自然观察"></label>
             <label class="form-field"><span>许可依据</span><input v-model="storyForm.licenseNote" maxlength="500" placeholder="自制或明确授权依据"></label>
-            <label class="form-field admin-wide"><span>页面正文</span><textarea v-model="storyForm.pagesText" rows="7" placeholder="每行一页正文。"></textarea></label>
+            <label class="form-field admin-wide"><span>页面正文</span>
+              <small v-if="storyForm.source">将 {{ storyForm.source.pageBreak }} 单独写一行以分页，页内可自由换行。</small>
+              <textarea v-model="storyForm.pagesText" rows="7" :placeholder="storyForm.source ? '填写绘本正文' : '每行一页正文。'"></textarea>
+            </label>
             <label class="form-field admin-wide"><span>已授权的内页图</span><textarea v-model="storyForm.imageRefs" rows="3" placeholder="每行填写素材库内的相对图片路径。草稿可留空，发布前每页都须有图。"></textarea></label>
             <label class="form-field admin-wide"><span>分支选项（可选）</span><textarea v-model="storyForm.branches" rows="3" placeholder="每行输入起始页、目标页和选项文字，用逗号分隔，例如 1,3,去湖边。"></textarea></label>
             <label class="form-field admin-wide"><span>默认翻页路径（可选）</span><textarea v-model="storyForm.pageRoutes" rows="3" placeholder="对应每行正文填写页码和默认下一页，如 1,3。终点只填页码。末尾未填写的页按顺序编号并连接。"></textarea></label>
@@ -455,14 +498,16 @@ async function saveRevision() {
           <ol class="admin-pages">
             <li v-for="page in bookDetail.pages" :key="page.pageNumber">
               <strong>第 {{ page.pageNumber }} 页</strong><p>{{ page.text }}</p>
-              <img v-if="page.imageRef" :src="mediaUrl(page.imageRef)" loading="lazy" width="180" :alt="'第 ' + page.pageNumber + ' 页插画'">
+              <img v-if="page.imageRef" :src="mediaUrl(page.imageRef)" loading="lazy" width="180" :alt="'第 ' + page.pageNumber + ' 页插画'"
+                   @load="pagePreview(page.pageNumber, true)" @error="pagePreview(page.pageNumber, false)">
               <p v-else class="management-muted">暂无可预览的插画。</p>
-              <label v-if="upgradeDraft" class="edition-page-review"><input v-model="checkedPages" type="checkbox" :value="page.pageNumber" :disabled="!page.imageRef"> 已审阅第 {{ page.pageNumber }} 页正文与插画</label>
+              <p v-if="upgradeDraft && pagePreviews[page.pageNumber] === false" class="form-error">插画加载失败，请重新打开详情后核对。</p>
+              <label v-if="upgradeDraft && !historyError" class="edition-page-review"><input v-model="checkedPages" type="checkbox" :value="page.pageNumber" :disabled="!pagePreviews[page.pageNumber]"> 已审阅第 {{ page.pageNumber }} 页正文与插画</label>
             </li>
           </ol>
           <h3 v-if="bookDetail.branches.length">分支结构</h3>
           <ul><li v-for="branch in bookDetail.branches" :key="branch.branchId">第 {{ branch.fromPageNumber }} 页 → 第 {{ branch.nextPageNumber }} 页 · {{ branch.choiceLabel }}（{{ branch.reviewStatus }}）</li></ul>
-          <form v-if="bookDetail.isTeamOriginal" class="admin-form edition-review" @submit.prevent="saveReview">
+          <form v-if="bookDetail.isTeamOriginal && !historyError" class="admin-form edition-review" @submit.prevent="saveReview">
             <h3 class="admin-wide">版本质量审核</h3>
             <label class="form-field">质量等级<select v-model="reviewForm.qualityGrade" required><option value="" disabled>待评级</option><option v-for="grade in ['A','B','C']" :key="grade">{{ grade }}</option></select></label>
             <label class="form-field">制作阶段<select v-model="reviewForm.workStage"><option v-for="(label, stage) in editionStages" :key="stage" :value="stage">{{ label }}</option></select></label>
@@ -471,7 +516,10 @@ async function saveRevision() {
             <p v-if="reviewError" class="form-error" role="alert">{{ reviewError }}</p>
           </form>
           <h3>版本历史</h3>
-          <ul v-if="bookDetail.isTeamOriginal" class="edition-history">
+          <p v-if="historyError" role="alert" class="form-error">版本历史加载失败。{{ historyError }}
+            <button type="button" class="secondary" @click="inspectBook(bookDetail)">重试版本历史</button>
+          </p>
+          <ul v-else-if="bookDetail.isTeamOriginal" class="edition-history">
             <li v-for="version in history" :key="version.storyVersionId">
               <button type="button" class="secondary" :disabled="version.storyVersionId === bookDetail.storyVersionId || reviewBusy"
                       @click="inspectBook(version)">v{{ version.versionNumber }} · {{ version.status === 'PUBLISHED' ? '当前发布' : version.status === 'RETIRED' ? '已归档' : adminStatuses[version.status] }}（#{{ version.storyVersionId }}）</button>
@@ -483,12 +531,13 @@ async function saveRevision() {
             <button class="secondary" type="button" :disabled="version.storyVersionId === bookDetail.storyVersionId"
                     @click="inspectBook({ ...bookDetail, storyVersionId: version.storyVersionId })">v{{ version.versionNumber }} · {{ adminStatuses[version.status] }}</button>
           </li></ul>
+          <p v-if="!historyError && rollbackHint" class="management-muted">{{ rollbackHint }}</p>
           <button v-if="bookDetail.isTeamOriginal && bookDetail.status === 'RETIRED' && currentEdition" type="button" class="primary"
-                  :disabled="admin.busy || reviewBusy" @click="confirmEditionChange(true)">回切到此版本</button>
+                  :disabled="admin.busy || reviewBusy || !!rollbackHint" @click="confirmEditionChange(true)">回切到此版本</button>
           <p v-if="publishHint" class="management-muted">{{ publishHint }}</p>
-          <button v-if="upgradeDraft" type="button" class="primary" :disabled="admin.busy || reviewBusy || !!publishHint"
+          <button v-if="upgradeDraft && !historyError" type="button" class="primary" :disabled="admin.busy || reviewBusy || !!publishHint"
                   @click="confirmEditionChange(false)">审核并发布新版</button>
-          <button v-if="!bookDetail.isTeamOriginal || bookDetail.status === 'PUBLISHED'" type="button" class="primary" :disabled="admin.busy || reviewBusy" @click="newEdition">以此版本创建草稿</button>
+          <button v-if="!bookDetail.isTeamOriginal || (!historyError && bookDetail.status === 'PUBLISHED')" type="button" class="primary" :disabled="admin.busy || reviewBusy" @click="newEdition">以此版本创建草稿</button>
         </template>
       </section>
     </div>

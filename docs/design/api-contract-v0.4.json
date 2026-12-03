@@ -83,7 +83,8 @@
         "body": {
           "status": "PUBLISHED",
           "expectedCurrentVersionId": "required for RETIRED target"
-        }
+        },
+        "requires": "previously published, readable cover and pages; v2+ retains a same-book predecessor and a saved A / REVIEW assessment with notes"
       }
     },
     "adminStoryVersionList": {

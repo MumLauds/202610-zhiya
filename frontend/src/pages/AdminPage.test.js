@@ -13,7 +13,7 @@ it('copies sparse page numbers, default routes, terminal pages and branch choice
   const pages = [{ pageNumber: 1, text: '出发', defaultNextPageNumber: 5 },
     { pageNumber: 3, text: '支线结局', defaultNextPageNumber: null },
     { pageNumber: 5, text: '主线结局', defaultNextPageNumber: null }]
-  const branch = { fromPageNumber: 1, nextPageNumber: 3, choiceLabel: '过桥' }
+  const branch = { fromPageNumber: 1, nextPageNumber: 3, choiceLabel: '过桥，等一等' }
   const story = { storybookId: 7, storyVersionId: 12, title: '小桥', status: 'PUBLISHED',
     topics: ['观察'], licenseNote: '原创', pages, branches: [branch], versions: [],
     editionReview: { previousVersionId: 11, qualityGrade: 'A', workStage: 'REVIEW', reviewNotes: '图文复核完成' } }
@@ -86,7 +86,8 @@ it('creates a team upgrade, saves its review and confirms rollback through the a
   const current = { storybookId: 7, storyVersionId: 22, versionNumber: 2, title: '猫咪和蝴蝶',
     status: 'PUBLISHED', isTeamOriginal: true, upgradeCoverRef: 'v2/cover.png', coverRef: 'asset-22-cover',
     ageBand: 'AGE_3_4', topics: ['观察'], licenseNote: '课程授权', versions: [], branches: [],
-    pages: [{ pageNumber: 1, text: '小猫望向窗外。', sourceImageRef: 'v2/P1.png', imageRef: 'asset-22-page-1' }] }
+    pages: [{ pageNumber: 1, text: '小猫望向窗外。\n---\n蝴蝶停在窗台。', sourceImageRef: 'v2/P1.png', imageRef: 'asset-22-page-1', defaultNextPageNumber: 3 },
+      { pageNumber: 3, text: '再见，蝴蝶！', sourceImageRef: 'v2/P3.png', defaultNextPageNumber: null }] }
   const previous = { ...current, versionNumber: 1, storyVersionId: 7, status: 'RETIRED' }
   let savedReview = { qualityGrade: 'B', workStage: 'ART', reviewNotes: '复核中', previousVersionId: 7 }
   const writes = []
@@ -132,7 +133,9 @@ it('creates a team upgrade, saves its review and confirms rollback through the a
     await flushPromises()
     expect(writes[1]).toEqual(['POST','/api/v1/admin/storybooks',expect.objectContaining({
       storybookId: 7, upgrade: { previousVersionId: 22, coverRef: 'v2/cover.png' },
-      pages: [expect.objectContaining({ imageRef: 'v2/P1.png', text: '小猫望向窗外。' })],
+      pages: current.pages.map(({ pageNumber, text, sourceImageRef, defaultNextPageNumber }) => ({
+        pageNumber, text, imageRef: sourceImageRef, defaultNextPageNumber,
+      })),
     })])
     await view.get('tbody button').trigger('click')
     await flushPromises()
@@ -144,6 +147,66 @@ it('creates a team upgrade, saves its review and confirms rollback through the a
     await view.get('[role="dialog"] button.primary').trigger('click')
     await flushPromises()
     expect(writes[2]).toEqual(['PATCH','/api/v1/admin/story-versions/7',{ status: 'PUBLISHED', expectedCurrentVersionId: 22 }])
+  } finally {
+    view.unmount()
+  }
+})
+
+it('keeps an upgrade readable on history failure and only confirms a loaded illustration after retry', async () => {
+  const review = { qualityGrade: 'A', workStage: 'REVIEW', reviewNotes: '核对完整', previousVersionId: 7 }
+  const draft = { storybookId: 7, storyVersionId: 8, versionNumber: 2, title: '小桥', status: 'DRAFT',
+    isTeamOriginal: true, topics: ['观察'], editionReview: review, branches: [],
+    pages: [{ pageNumber: 1, text: '小桥下有一条河。', imageRef: 'asset-8-page-1' }] }
+  const history = [{ ...draft, ...review }, { storyVersionId: 7, versionNumber: 1, status: 'PUBLISHED' }]
+  let available = false
+  vi.spyOn(adminApi, 'readAdmin').mockImplementation(async path => {
+    if (path !== 'original-editions') return draft
+    if (!available) throw new Error('暂时无法获取历史')
+    return { items: history }
+  })
+  const view = mount(AdminPage, { props: { admin: { storyVersions: [draft] },
+    createStoryAction: vi.fn(), setStoryStatusAction: vi.fn(), createKnowledgeAction: vi.fn(), updateKnowledgeAction: vi.fn() } })
+  try {
+    await view.get('tbody button').trigger('click')
+    await flushPromises()
+    expect(view.get('[role="dialog"]').text()).toContain(draft.pages[0].text)
+    expect(view.find('.edition-review').exists()).toBe(false)
+    available = true
+    await view.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    const checkbox = view.get('.edition-page-review input')
+    const publish = () => view.findAll('button').find(b => b.text() === '审核并发布新版')
+    expect(checkbox.element.disabled).toBe(true)
+    await view.get('.admin-pages img').trigger('load')
+    await checkbox.setValue(true)
+    expect(publish().element.disabled).toBe(false)
+    await view.get('.admin-pages img').trigger('error')
+    expect(checkbox.element.checked).toBe(false)
+    expect(publish().element.disabled).toBe(true)
+  } finally {
+    view.unmount()
+  }
+})
+
+it('requires the archived upgrade to have a saved A review before offering rollback', async () => {
+  const assessment = { previousVersionId: 7, qualityGrade: 'B', workStage: 'REVIEW', reviewNotes: '复核画面' }
+  const retired = { storybookId: 7, storyVersionId: 8, versionNumber: 2, status: 'RETIRED', isTeamOriginal: true,
+    title: '小桥', topics: ['观察'], pages: [], branches: [], editionReview: assessment }
+  vi.spyOn(adminApi, 'readAdmin').mockImplementation(async path => path === 'original-editions'
+    ? { items: [{ ...retired, ...assessment }, { storyVersionId: 9, versionNumber: 3, status: 'PUBLISHED' }] } : retired)
+  vi.spyOn(adminApi, 'saveEditionReview').mockImplementation(async (_, review) => Object.assign(assessment, review))
+  const view = mount(AdminPage, { props: { admin: { storyVersions: [retired] },
+    createStoryAction: vi.fn(), setStoryStatusAction: vi.fn(), createKnowledgeAction: vi.fn(), updateKnowledgeAction: vi.fn() } })
+  try {
+    await view.get('tbody button').trigger('click')
+    await flushPromises()
+    const rollback = () => view.findAll('button').find(b => b.text() === '回切到此版本')
+    expect(rollback().element.disabled).toBe(true)
+    await view.get('.edition-review select').setValue('A')
+    expect(rollback().element.disabled).toBe(true)
+    await view.get('.edition-review').trigger('submit')
+    await flushPromises()
+    expect(rollback().element.disabled).toBe(false)
   } finally {
     view.unmount()
   }
