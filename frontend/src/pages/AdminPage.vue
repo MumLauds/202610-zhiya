@@ -43,6 +43,7 @@ const revising = ref(null)
 const revisionForm = reactive({ content: '', status: 'DRAFT' })
 const localError = ref('')
 const filters = reactive({ query: '', topic: '', ageBand: '', status: '', versionNumber: '', task: '', itemKey: '', ...props.admin.filters?.[props.section] })
+const editionStages = { ASSESSMENT: '待评估', SCRIPT: '脚本中', ART: '出图中', REVIEW: '审核中' }
 const bookDetail = ref(null)
 const detailLoading = ref(false)
 const confirmAction = ref(null)
@@ -353,6 +354,12 @@ async function saveRevision() {
             <dt>适龄</dt><dd>{{ adminAges[bookDetail.ageBand] || '—' }}</dd>
             <dt>主题</dt><dd>{{ bookDetail.topics.join(' / ') }}</dd>
             <dt>许可依据</dt><dd>{{ bookDetail.licenseNote }}</dd>
+            <template v-if="bookDetail.editionReview">
+              <dt>升级审核</dt>
+              <dd>{{ bookDetail.editionReview.qualityGrade || '待评级' }} · {{ editionStages[bookDetail.editionReview.workStage] }}</dd>
+              <dt v-if="bookDetail.editionReview.reviewNotes">审核记录</dt>
+              <dd v-if="bookDetail.editionReview.reviewNotes">{{ bookDetail.editionReview.reviewNotes }}</dd>
+            </template>
           </dl>
           <img v-if="bookDetail.coverRef" :src="mediaUrl(bookDetail.coverRef)" alt="绘本封面" width="120">
           <h3>内页（{{ bookDetail.pageCount }} 页）</h3>

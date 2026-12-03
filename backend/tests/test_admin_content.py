@@ -383,6 +383,7 @@ def test_team_edition_review_publish_and_rollback(editorial, monkeypatch):
     publish = {"status": "PUBLISHED", "expectedCurrentVersionId": first}
     assert admin.patch(uri(second), json=publish, headers=auth(admin)).status_code == 409
     assert admin.put(review, json=body, headers=auth(admin)).status_code == 200
+    assert admin.get(uri(second)).json()["data"]["editionReview"] == {**body, "previousVersionId": first}
     assert admin.patch(uri(second), json=publish, headers=auth(admin)).status_code == 200
     assert admin.patch(uri(first), json=publish, headers=auth(admin)).status_code == 409
     history = admin.get(ADMIN + "/original-editions", params={"storybookId": book}).json()["data"]["items"]

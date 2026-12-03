@@ -342,6 +342,14 @@ def inspect_story(request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
     def read(db, _admin_id):
         row = library_version(db, version_id)
         data = admin_story_object(db, row, page_details=True, inspect_media=True)
+        if row["source_ref"] == SEED_COVER_SOURCE_REF and db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='library_edition_reviews'"
+        ).fetchone():
+            review = db.execute("""SELECT quality_grade AS qualityGrade, work_stage AS workStage,
+                previous_version_id AS previousVersionId, review_notes AS reviewNotes
+                FROM library_edition_reviews WHERE version_id=?""", (version_id,)).fetchone()
+            if review:
+                data["editionReview"] = dict(review)
         data["versions"] = [dict(version) for version in db.execute(
             """SELECT id AS storyVersionId, version_no AS versionNumber, status, created_at AS createdAt
                FROM story_versions WHERE storybook_id=? ORDER BY version_no DESC LIMIT 50""", (row["storybook_id"],)
