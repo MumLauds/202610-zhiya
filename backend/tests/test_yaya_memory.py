@@ -1,0 +1,294 @@
+import asyncio
+import json
+import sqlite3
+from contextlib import closing
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.db import yaya_agent, yaya_memory as store
+from app.main import create_app
+from app.model_gateway import ModelReply
+from app.services.yaya_agent import YayaAgent
+from app.services.yaya_agent_config import MODEL, YayaSettings
+from app.services.yaya_memory import retriever, validator, worker
+from reading_fixtures import enter_child_mode, env
+
+
+@pytest.fixture
+def memory_env(env, monkeypatch):
+    client, other, path = env
+    yaya_agent.install()
+    store.install()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET title='小兔子的森林' WHERE id=11")
+        db.execute("UPDATE story_pages SET body_text='小兔打开雨伞，走到小熊身边。' WHERE version_id=11 AND page_no=1")
+    calls = []
+
+    async def model(**kwargs):
+        calls.append(kwargs)
+        if kwargs["json_schema"]["name"] == "yaya_memory_candidates":
+            evidence = json.loads(kwargs["context_text"])
+            rows = []
+            for row in evidence:
+                for value, key, kind in (
+                    ("我最喜欢小兔子", "小兔子", "INTEREST"),
+                    ("我很喜欢小兔子", "小兔子", "INTEREST"),
+                    ("我喜欢森林冒险", "森林冒险", "STORY_PREFERENCE"),
+                    ("下次继续聊雨伞", "雨伞", "OPEN_TOPIC"),
+                    ("我不喜欢小兔子", "小兔子", "INTEREST"),
+                ):
+                    if value in row["text"]:
+                        rows.append(dict(type=kind, value=value, key=key,
+                                         evidence_event_ids=[row["eventId"]], confidence=.95, explicit=True))
+            return ModelReply(json.dumps({"memories": rows[:5]}), "mock-memory", 21, 14)
+        return ModelReply('{"reply":"一起看看小兔打开的雨伞吧。","next_action":"RESPOND"}')
+
+    config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                      model_api_key="synthetic-test", model_name=MODEL)
+    agent = YayaAgent(YayaSettings(mode="default", model=config, ledger_secret="x" * 32),
+                      SimpleNamespace(generate_detailed=model))
+    agent.memory_enabled = True
+    monkeypatch.setitem(client.app.state._state, "yaya_agent", agent)
+    monkeypatch.setitem(client.app.state._state, "yaya_memory_enabled", True)
+    return client, other, path, agent, calls
+
+
+def new_profile(client):
+    headers = {"X-CSRF-Token": client.cookies["zhiya_csrf"]}
+    profile = client.post("/api/v1/child-profiles", headers=headers, json={
+        "ageBand": "AGE_4_5", "preferredMinutes": 10,
+    }).json()["data"]["childProfileId"]
+    return headers, profile, f"/api/v1/child-profiles/{profile}"
+
+
+def authorize(client, base, headers, *, memory=True):
+    res = client.put(base + "/yaya-consent", headers=headers, json={"confirmed": True, "noticeVersion": "yaya-parent-v2"})
+    assert res.status_code == 200, res.text
+    if memory:
+        res = client.put(base + "/memory-consent", headers=headers, json={
+            "confirmed": True, "noticeVersion": store.NOTICE_VERSION,
+        })
+        assert res.status_code == 200 and res.json()["data"]["status"] == "ACTIVE", res.text
+
+
+def session(client, profile, headers):
+    response = client.post("/api/v1/reading-sessions", headers=headers, json={
+        "childProfileId": profile, "storyVersionId": 11, "mode": "PARENT_CHILD",
+    })
+    assert response.status_code == 201, response.text
+    sid = response.json()["data"]["readingSessionId"]
+    url = f"/api/v1/reading-sessions/{sid}"
+    assert event(client, headers, url, 0, event_type="STARTED")["revision"] == 1
+    return url
+
+
+def event(client, headers, url, revision, text=None, *, event_type="ANSWER", route="events"):
+    fields = {"eventType": event_type} if route == "events" else {}
+    if text is not None:
+        fields["inputText"] = text
+    response = client.post(f"{url}/{route}", headers=headers, json={
+        "pageNumber": 1, "expectedRevision": revision, "clientEventId": f"event-{revision}", **fields,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()["data"]
+
+
+def finish(client, headers, url, revision):
+    response = client.post(url + "/completions", headers=headers,
+                           json={"expectedRevision": revision, "clientEventId": "finish", "reason": "USER_FINISH"})
+    assert response.status_code == 200, response.text
+
+
+def memories(client, profile_path):
+    response = client.get(profile_path + "/memories")
+    assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
+    return response.json()["data"]["items"]
+
+
+def test_migrations_are_additive_and_idempotent(env):
+    _, _, path = env
+    tables = ["yaya_memory_consents", "yaya_memories", "yaya_memory_sources", "yaya_memory_jobs",
+              "yaya_memory_events", "yaya_memory_event_consents"]
+    store.install(enable_fts=False)
+    store.install(enable_fts=False)
+    assert path.exists()
+    with store.transaction() as db:
+        assert all(store.table_exists(db, name) for name in tables)
+        assert not store.table_exists(db, "yaya_memory_search")
+        assert db.execute("SELECT count(*) FROM accounts").fetchone()[0] == 2
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        assert not retriever.retrieve(db, 999, "invalid", "小兔子", store.now_ms())
+    store.install()
+    store.install()
+    with store.transaction() as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_lifespan_starts_memory_only_when_enabled(env):
+    config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                      model_api_key="synthetic-lifespan", model_name=MODEL)
+    yaya_settings = YayaSettings(mode="default", model=config, ledger_secret="x" * 32)
+    off = create_app(Settings(), yaya_settings=yaya_settings, yaya_memory_enabled=False)
+    with TestClient(off):
+        assert not off.state.yaya_memory_enabled
+        with store.transaction() as db:
+            assert not store.table_exists(db, "yaya_memories")
+    on = create_app(Settings(), yaya_settings=yaya_settings, yaya_memory_enabled=True)
+    with TestClient(on):
+        assert on.state.yaya_memory_enabled and on.state.yaya_agent.memory_enabled
+        with store.transaction() as db:
+            assert store.table_exists(db, "yaya_memories")
+
+
+def test_memory_cross_session_and_guardian_controls(memory_env):
+    client, other, _, agent, calls = memory_env
+    headers, profile, base = new_profile(client)
+    assert other.get(base + "/memory-settings").status_code == 404
+    assert client.put(base + "/memory-consent", json={"confirmed": True, "noticeVersion": store.NOTICE_VERSION}).status_code == 403
+    assert client.put(base + "/memory-consent", headers=headers, json={
+        "confirmed": True, "noticeVersion": store.NOTICE_VERSION}).status_code == 409
+    authorize(client, base, headers, memory=False)
+    first = session(client, profile, headers)
+    event(client, headers, first, 1, "我喜欢鲸鱼")
+    authorize(client, base, headers)
+    event(client, headers, first, 2, "我最喜欢小兔子，我喜欢森林冒险")
+    event(client, headers, first, 3, "我的地址是未来路12345号")
+    event(client, headers, first, 4, "下次继续聊雨伞")
+    finish(client, headers, first, 5)
+    finish(client, headers, first, 5)
+    assert asyncio.run(worker.run_once(agent))
+    assert not asyncio.run(worker.run_once(agent))
+    items = memories(client, base)
+    assert {item["type"] for item in items} == {"INTEREST", "STORY_PREFERENCE", "OPEN_TOPIC"}
+    assert all(item["status"] == "ACTIVE" and item["sources"] for item in items)
+    extraction = [call for call in calls if call["json_schema"]["name"] == "yaya_memory_candidates"]
+    assert len(extraction) == 1
+    assert "鲸鱼" not in extraction[0]["context_text"] and "未来路" not in extraction[0]["context_text"]
+    second = session(client, profile, headers)
+    remembered = event(client, headers, second, 1, "今天我们读什么？")
+    assert "孩子长期记忆" in json.loads(calls[-1]["context_text"])
+    assert "_memoryUsed" not in remembered
+    event(client, headers, second, 2, "天上是什么颜色？", route="questions")
+    normal_context = json.loads(calls[-1]["context_text"])
+    assert "孩子长期记忆" not in normal_context
+    assert "recentAssistantReplies" not in normal_context
+    response = client.patch(base + "/memory-settings", headers=headers, json={"paused": True})
+    assert response.json()["data"]["status"] == "PAUSED"
+    assert len(memories(client, base)) == 3
+    event(client, headers, second, 3, "今天我们读什么？", route="questions")
+    assert "孩子长期记忆" not in json.loads(calls[-1]["context_text"])
+    assert client.patch(base + "/memory-settings", headers=headers, json={"paused": False}).status_code == 200
+    row = next(item for item in items if item["type"] == "INTEREST")
+    detail = base + "/memories/" + str(row["memoryId"])
+    assert client.patch(detail, headers=headers, json={"value": "我喜欢鲸鱼", "expectedRevision": row["revision"]}).status_code == 200
+    with store.transaction() as db:
+        generation = yaya_agent.input_consent(db, profile)["consent_generation"]
+        assert retriever.retrieve(db, profile, generation, "鲸鱼在哪里呀？", store.now_ms())[0][-1] == "我喜欢鲸鱼"
+        assert not retriever.retrieve(db, profile, generation, "小兔子在哪里呀？", store.now_ms())
+    assert client.patch(detail, headers=headers, json={"status": "ARCHIVED", "expectedRevision": row["revision"]}).status_code == 409
+    assert client.delete(detail, headers=headers).status_code == 204
+    assert client.delete(detail, headers=headers).status_code == 204
+    assert client.delete(base + "/memory-consent", headers=headers).status_code == 200
+    assert memories(client, base) == []
+    authorize(client, base, headers)
+    assert memories(client, base) == []
+    assert client.delete(base, headers=headers).status_code == 204
+    with store.transaction() as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        assert not db.execute("SELECT 1 FROM yaya_memory_jobs WHERE profile_id=?", (profile,)).fetchone()
+        if store.table_exists(db, "yaya_memory_search"):
+            assert db.execute("SELECT count(*) FROM yaya_memory_search WHERE yaya_memory_search MATCH '小兔子'").fetchone()[0] == 0
+
+
+def test_experience_and_source_deletion(memory_env):
+    client, _, _, agent, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    url = session(client, profile, headers)
+    finish(client, headers, url, 1)
+    assert asyncio.run(worker.run_once(agent))
+    assert [(item["type"], item["value"]) for item in memories(client, base)] == [
+        ("SHARED_EXPERIENCE", "一起读过《小兔子的森林》"),
+    ]
+    with store.transaction() as db:
+        generation = yaya_agent.input_consent(db, profile)["consent_generation"]
+        assert retriever.retrieve(db, profile, generation, "小兔子的森林", store.now_ms())[0][2] == "SHARED_EXPERIENCE"
+    with store.transaction(write=True) as db:
+        if store.table_exists(db, "yaya_memory_search"):
+            for trigger in ("insert", "delete", "update"):
+                db.execute(f"DROP TRIGGER yaya_memory_search_{trigger}")
+            db.execute("DROP TABLE yaya_memory_search")
+        assert retriever.retrieve(db, profile, generation, "小兔子的森林", store.now_ms())[0][2] == "SHARED_EXPERIENCE"
+    assert client.delete(url, headers=headers).status_code == 204
+    assert memories(client, base) == []
+
+
+def test_worker_recovery_and_revoke_during_dispatch(memory_env):
+    client, _, _, agent, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    url = session(client, profile, headers)
+    event(client, headers, url, 1, "我最喜欢小兔子")
+    finish(client, headers, url, 2)
+    lost = worker.claim()
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE yaya_memory_jobs SET lease_until=0 WHERE id=?", (lost.job_id,))
+    recovered = worker.claim()
+    assert recovered.worker_token != lost.worker_token
+    assert worker.prepare(recovered, agent.settings)
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE yaya_memory_jobs SET lease_until=0 WHERE id=?", (lost.job_id,))
+    assert worker.claim() is None
+    assert client.delete(base + "/memory-consent", headers=headers).status_code == 200
+    assert not worker.can_dispatch(recovered, agent.settings)
+    worker.finish(recovered, agent.settings, ())
+    assert memories(client, base) == []
+
+
+def test_candidate_fails_closed():
+    evidence = {1: {"input_text": "也许我喜欢森林"}, 2: {"input_text": "我今天很开心"}}
+    proposed = validator.Candidate(type="INTEREST", key="森林", value="我喜欢森林",
+                                   evidence_event_ids=[1], confidence=.95, explicit=True)
+    assert validator.validate(proposed, evidence).status == "PENDING_REVIEW"
+    assert validator.validate(proposed.model_copy(update={"evidence_event_ids": [11]}), evidence) is None
+    assert validator.validate(proposed.model_copy(update={"value": "我喜欢森林，我叫小李"}), evidence) is None
+    assert validator.validate(proposed.model_copy(update={"key": "开心", "value": "我今天很开心",
+                                                          "evidence_event_ids": [2]}), evidence) is None
+
+
+def test_child_mode_never_reads_memory(memory_env):
+    client, _, _, _, _ = memory_env
+    _, profile, _ = enter_child_mode(client, 11)
+    assert client.get(f"/api/v1/child-profiles/{profile}/memories").status_code == 403
+
+
+def test_preference_merge_archive_and_generation_change(memory_env):
+    client, _, _, agent, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    for phrase in ("我最喜欢小兔子", "我很喜欢小兔子", "我不喜欢小兔子"):
+        url = session(client, profile, headers)
+        event(client, headers, url, 1, phrase)
+        finish(client, headers, url, 2)
+        assert asyncio.run(worker.run_once(agent))
+    rows = [item for item in memories(client, base) if item["type"] == "INTEREST"]
+    assert [(row["status"], row["evidenceCount"]) for row in rows] == [("ACTIVE", 1), ("ARCHIVED", 2)]
+    _, other_profile, other_base = new_profile(client)
+    authorize(client, other_base, headers)
+    assert memories(client, other_base) == []
+    with store.transaction() as db:
+        generation = yaya_agent.input_consent(db, profile)["consent_generation"]
+        assert retriever.retrieve(db, profile, generation, "小兔子", store.now_ms())
+        assert not retriever.retrieve(db, other_profile, generation, "小兔子", store.now_ms())
+    assert client.delete(base + "/yaya-consent", headers=headers).status_code == 200
+    authorize(client, base, headers, memory=False)
+    with store.transaction() as db:
+        new_generation = yaya_agent.input_consent(db, profile)["consent_generation"]
+        assert new_generation != generation
+        assert not retriever.retrieve(db, profile, new_generation, "小兔子", store.now_ms())
+    authorize(client, base, headers)
+    assert memories(client, base) == []

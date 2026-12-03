@@ -1,0 +1,84 @@
+"""Relevance ranking within the current child's active, authorized records."""
+
+import re
+import sqlite3
+
+from app.db import yaya_memory as store
+from app.services.yaya_memory.validator import normalize, safe_text
+
+BOOK_REQUEST = re.compile(r"(?:今天|接下来|下次|现在)?\s*(?:我们)?(?:一起)?(?:读|看)(?:什么|哪(?:一)?本)|推荐.{0,6}(?:书|绘本)|想读什么")
+TERMS = re.compile(r"[\u3400-\u9fff]+|[a-z0-9]+")
+LIMIT = 4
+
+
+def stable_terms(text):
+    tokens = TERMS.findall(normalize(text))
+    words = (token[index:index+width] for token in tokens if len(token) >= 2
+             for width in (3, 2) for index in range(len(token) - width + 1))
+    return tuple(dict.fromkeys(words))[:80]
+
+
+def retrieve(db, profile_id, agent_generation, text, now):
+    if not agent_generation or not safe_text(text):
+        return ()
+    consent = store.active_consent(db, profile_id, now, agent_generation=agent_generation)
+    if not consent:
+        return ()
+    args = (profile_id, consent["consent_generation"], now - 30 * store.DAY_MS)
+    scoped = """WHERE m.profile_id=? AND m.consent_generation=? AND m.status='ACTIVE'
+                AND (m.kind!='OPEN_TOPIC' OR m.observed_at>=?)
+                AND EXISTS (SELECT 1 FROM yaya_memory_sources s JOIN interaction_events e ON e.id=s.event_id
+                    JOIN story_versions v ON v.id=e.version_id WHERE s.memory_id=m.id AND v.status='PUBLISHED')"""
+    terms = stable_terms(text)
+    fts_terms = [word for word in terms if len(word) == 3][:30]
+    fts_ids = set()
+    if fts_terms and store.table_exists(db, "yaya_memory_search"):
+        query = " OR ".join(f'"{term}"' for term in fts_terms)
+        fts_ids = {row[0] for row in db.execute(f"""SELECT m.id FROM yaya_memory_search
+                   JOIN yaya_memories m ON m.id=yaya_memory_search.rowid
+                   {scoped} AND yaya_memory_search MATCH ? ORDER BY rank LIMIT 100""", (*args, query))}
+    reading_request = BOOK_REQUEST.search(text) is not None
+    rows = db.execute(f"""SELECT m.* FROM yaya_memories m {scoped}
+                          ORDER BY m.observed_at DESC LIMIT 250""", args)
+    scores = []
+    input_text = normalize(text)
+    for row in rows:
+        if not safe_text(row["value"]):
+            continue
+        subject = row["key"]
+        if row["kind"] == "SHARED_EXPERIENCE":
+            subject = normalize(row["value"].removeprefix("一起读过《").removesuffix("》"))
+        elif row["corrected"]:
+            subject = normalize(row["value"])
+        score = 8 if subject in input_text else 0
+        # Prefer a literal subject match. Two-character Chinese terms still work without FTS5.
+        score += sum(len(term) - 1 for term in terms if term in subject)
+        if row["id"] in fts_ids and score:
+            score += 1
+        if reading_request and row["kind"] in {"STORY_PREFERENCE", "INTEREST", "OPEN_TOPIC"}:
+            score += 1
+        if score:
+            scores.append((score, row["observed_at"], row["id"], row))
+    selected = {}
+    for *_, row in sorted(scores, key=lambda item: item[:3], reverse=True):
+        selected.setdefault(normalize(row["value"]) if row["corrected"] else row["key"],
+                            (row["id"], row["revision"], row["kind"], row["value"]))
+        if len(selected) == LIMIT:
+            break
+    return tuple(selected.values())
+
+
+def for_turn(profile_id, agent_generation, text):
+    try:
+        with store.transaction(timeout=0.1) as db:
+            return retrieve(db, profile_id, agent_generation, text, store.now_ms())
+    except sqlite3.Error:
+        return ()
+
+
+def current_snapshot(db, profile_id, text, now, snapshot):
+    generation, memories = snapshot
+    try:
+        return retrieve(db, profile_id, generation, text, now) == memories
+    except sqlite3.Error:
+        return False

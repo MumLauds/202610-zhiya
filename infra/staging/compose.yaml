@@ -8,6 +8,7 @@ services:
     environment:
       ZHIYA_DB_PATH: /var/lib/zhiya/staging.sqlite3
       YAYA_AGENT2_STAGE: staging
+      YAYA_MEMORY_ENABLED: ${YAYA_MEMORY_ENABLED:-false}
       YAYA_AGENT2_MODE: ${YAYA_AGENT2_MODE:-off}
       YAYA_AGENT2_ALLOWLIST: ${YAYA_AGENT2_ALLOWLIST:-}
       YAYA_AGENT2_INPUT_ALLOWLIST: ${YAYA_AGENT2_INPUT_ALLOWLIST:-}

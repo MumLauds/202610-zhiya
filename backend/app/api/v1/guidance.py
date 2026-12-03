@@ -60,7 +60,7 @@ def matches_page(session, payload: PageRequest) -> bool:
             and session["revision"] == payload.expectedRevision)
 
 
-def save_event(db, request, session, payload, digest, result: AgentResult, now, receipt=None):
+def save_event(db, request, session, payload, digest, result: AgentResult, now, receipt=None, *, memory_used=False):
     revision = session["revision"] + 1
     ask = isinstance(payload, QuestionRequest)
     feedback = None if ask or payload.feedback == "INITIAL" else payload.feedback
@@ -84,7 +84,7 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
     if not ask and session["mode"] == "CHILD_SOLO" and result.status != "BLOCKED" and result.outputText:
         response["data"]["answerOptions"] = list(CHILD_SHORT_ANSWERS)
     db.execute("UPDATE interaction_events SET response_json = ? WHERE id = ?",
-               (json.dumps(response, ensure_ascii=False), event_id))
+               (json.dumps({**response, "_memoryUsed": True} if memory_used else response, ensure_ascii=False), event_id))
     db.executemany("INSERT INTO event_evidence (event_id, knowledge_item_id, rank_no) VALUES (?, ?, ?)",
                    [(event_id, source.knowledgeItemId, rank) for rank, source in enumerate(result.sources, 1)])
     db.execute("UPDATE reading_sessions SET revision = ? WHERE id = ?", (revision, session["id"]))
@@ -92,7 +92,7 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
 
 
 def finish_guidance(request, session_id, payload, digest, token, result: AgentResult | None, receipt=None,
-                    consent_generation=None):
+                    consent_generation=None, memory_generation=None, memory_snapshot=None):
     with authorized_db(request, write=True) as (db, principal, failure):
         session = None if failure else owned_session(db, session_id, principal)
         if not failure:
@@ -127,8 +127,22 @@ def finish_guidance(request, session_id, payload, digest, token, result: AgentRe
         if failure:
             return failure
 
-        response = save_event(db, request, session, payload, digest, result, now, receipt)
+        if memory_snapshot:
+            from app.services.yaya_memory.retriever import current_snapshot
+
+            if not current_snapshot(db, session["profile_id"], payload.inputText, now, memory_snapshot):
+                withheld = yaya.fallback("PROFILE_CONSENT_REQUIRED")
+                result, receipt, memory_snapshot = yaya.question_result(withheld), withheld.public(), None
+        response = save_event(db, request, session, payload, digest, result, now, receipt,
+                              memory_used=memory_snapshot is not None)
         yaya_db.bind_event_consent(db, response["data"]["interactionEventId"], consent_generation)
+        if (memory_generation and request.app.state.yaya_memory_enabled and result.status != "BLOCKED"
+                and not (receipt or {}).get("inputRedacted")):
+            from app.db import yaya_memory
+
+            with yaya_memory.optional_write(db):
+                yaya_memory.bind_event(db, response["data"]["interactionEventId"], session["profile_id"],
+                                       now, consent_generation, generation=memory_generation)
         db.execute("UPDATE request_executions SET response_body = ? WHERE id = ?",
                    (json.dumps(response, ensure_ascii=False), execution["id"]))
         return JSONResponse(status_code=201, content=response)
@@ -152,6 +166,8 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
     model = getattr(request.app.state, "model_adapter", None)
     page_image = None
     new_context = None
+    memory_generation = None
+    memory_snapshot = None
     receipt = None
     try:
         with authorized_db(request, write=True) as (db, principal, failure):
@@ -231,6 +247,14 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
                 visit = current_page_arrival_id(db, session)
                 new_context = request.app.state.yaya_agent.reading_context(db, session, payload.inputText, visit, ())
                 new_guardian = principal.role == "GUARDIAN"
+                if (request.app.state.yaya_memory_enabled and new_guardian and new_context.allow_provider
+                        and session["mode"] == "PARENT_CHILD" and new_context.consent_generation
+                        and not new_context.input_projection.redacted
+                        and request.app.state.yaya_agent.settings.authorizes_model_input(owner, session["profile_id"])):
+                    from app.db import yaya_memory
+
+                    memory_generation = yaya_memory.capture_generation(
+                        db, session["profile_id"], new_context.consent_generation, now)
             if (not new_agent and principal.role == "GUARDIAN" and session["mode"] == "PARENT_CHILD"
                     and getattr(model, "supports_page_images", False) is True
                     and context["image_ref"] not in (None, "", "none", "/assets/placeholder.png")):
@@ -276,6 +300,7 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
             if new_guardian:
                 receipt = outcome.public(input_redacted=new_context.input_projection.redacted)
             result = yaya.question_result(outcome)
+            memory_snapshot = outcome.memory_snapshot
         else:
             result = await legacy_guidance(model, ask, payload, context, page_image, session, previous_question,
                                            confirmed_answer, earlier_pages, seen_questions, recent_turns)
@@ -297,7 +322,7 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
     for _ in range(2):
         try:
             return await run_in_threadpool(finish_guidance, request, session_id, payload, digest, token,
-                                           result, receipt, consent_generation)
+                                           result, receipt, consent_generation, memory_generation, memory_snapshot)
         except sqlite3.Error:
             continue
     return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法保存引导结果，请先查询会话", retryable=True)

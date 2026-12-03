@@ -449,7 +449,7 @@ describe('mobile live mode', () => {
     expect(wrapper.get('.profile-card .profile-avatar-preset').attributes('data-kind')).toBe('child')
     expect(localStorage.getItem('zhiya.activeProfileId')).toBe('25')
     expect(wrapper.findAll('.mobile-family-links a').map(link => link.attributes('href'))).toEqual(
-      ['overview', 'profile', 'children', 'shelf', 'growth', 'plan'].map(section => '/?entry=mobile#account/' + section),
+      ['overview', 'profile', 'children', 'shelf', 'growth', 'memory', 'plan'].map(section => '/?entry=mobile#account/' + section),
     )
     await wrapper.findAll('.bottom-nav button')[2].trigger('click')
     await vi.dynamicImportSettled()
