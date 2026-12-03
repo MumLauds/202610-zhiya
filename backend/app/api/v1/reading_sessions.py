@@ -157,7 +157,8 @@ def current_parent_question(
     question = current_question(db, session, after_id=arrival_id, before_id=before_id)
     # An answer without a follow-up does not replace an already-emitted question.
     followups = db.execute(
-        """SELECT id, event_type, output_text, created_at FROM interaction_events
+        """SELECT id, event_type, output_text, created_at,
+                  json_extract(response_json, '$._memoryUsed') AS memory_used FROM interaction_events
            WHERE session_id = ? AND version_id = ? AND page_no = ? AND id > ? AND id < ?
            AND event_type = 'ANSWER' AND result_status = 'SUCCESS' AND output_text IS NOT NULL
            ORDER BY id DESC""",

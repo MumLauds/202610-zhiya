@@ -60,7 +60,7 @@ def matches_page(session, payload: PageRequest) -> bool:
             and session["revision"] == payload.expectedRevision)
 
 
-def save_event(db, request, session, payload, digest, result: AgentResult, now, receipt=None, *, memory_used=False):
+def save_event(db, request, session, payload, digest, result: AgentResult, now, receipt=None, memory_used=False):
     revision = session["revision"] + 1
     ask = isinstance(payload, QuestionRequest)
     feedback = None if ask or payload.feedback == "INITIAL" else payload.feedback
@@ -134,7 +134,7 @@ def finish_guidance(request, session_id, payload, digest, token, result: AgentRe
                 withheld = yaya.fallback("PROFILE_CONSENT_REQUIRED")
                 result, receipt, memory_snapshot = yaya.question_result(withheld), withheld.public(), None
         response = save_event(db, request, session, payload, digest, result, now, receipt,
-                              memory_used=memory_snapshot is not None)
+                              memory_snapshot is not None)
         yaya_db.bind_event_consent(db, response["data"]["interactionEventId"], consent_generation)
         if (memory_generation and request.app.state.yaya_memory_enabled and result.status != "BLOCKED"
                 and not (receipt or {}).get("inputRedacted")):

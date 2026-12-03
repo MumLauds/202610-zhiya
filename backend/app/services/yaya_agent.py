@@ -280,13 +280,13 @@ class Context:
 def displayed_question_cue(db, question, quotes, projection, history_since, consent_generation):
     """A short answer may refer to the active question. Send only its category and an exact safe book quote."""
     if (question is None or history_since is None or not consent_generation
+            or ("memory_used" in question.keys() and question["memory_used"])
             or question["created_at"] <= history_since or not projection.text
             or len(key_question(projection.text)) > 16
             or re.search(r"[？?]|谁|什么|哪[个位里儿种]|怎么|多少|几[次个只]|吗[。！!]*$", projection.text)):
         return {}
     if question["event_type"] == "ANSWER" and not db.execute(
-        """SELECT 1 FROM yaya_agent_event_consents c JOIN interaction_events e ON e.id=c.event_id
-           WHERE event_id=? AND consent_generation=? AND json_extract(e.response_json,'$._memoryUsed') IS NULL""",
+        "SELECT 1 FROM yaya_agent_event_consents WHERE event_id=? AND consent_generation=?",
         (question["id"], consent_generation),
     ).fetchone():
         return {}
