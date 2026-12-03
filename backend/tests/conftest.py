@@ -17,6 +17,20 @@ def startup_database(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def lock_for_business_startup(monkeypatch):
+    """Hold the test writer from the first legacy startup hook through the caller's rollback."""
+    from app.services import guardian_deletion
+    before_serving = guardian_deletion.before_serving
+
+    def arrange(writer):
+        def locked_startup():
+            writer.execute("BEGIN IMMEDIATE")
+            return before_serving()
+        monkeypatch.setattr(guardian_deletion, "before_serving", locked_startup)
+    return arrange
+
+
+@pytest.fixture
 def seed_yaya_consents():
     """Give synthetic profiles owned, unexpired consents in ledger-only test databases."""
     def seed(path, *guardian_profiles):

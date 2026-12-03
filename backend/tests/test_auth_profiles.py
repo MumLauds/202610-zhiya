@@ -37,20 +37,20 @@ def register_and_login(client, account="guardian"):
     return {"X-CSRF-Token": client.cookies["zhiya_csrf"]}
 
 
-def test_first_web_login_recovers_legacy_auth_schema_after_startup_lock(tmp_path, monkeypatch):
+def test_first_web_login_recovers_legacy_auth_schema_after_startup_lock(tmp_path, monkeypatch, lock_for_business_startup):
     path = tmp_path / "legacy-auth.sqlite3"
     monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
     _login_attempts.clear()
     legacy_schema = SCHEMA.read_text(encoding="utf-8").split("-- H10-A1 additive device schema", 1)[0]
     legacy_schema = legacy_schema.replace(",\n    authenticated_at INTEGER", "")
-    with closing(sqlite3.connect(path)) as blocker:
+    with closing(sqlite3.connect(path, check_same_thread=False)) as blocker:
         blocker.executescript(legacy_schema)
         with blocker:
             blocker.execute("INSERT INTO accounts(id,account,password_hash,role,created_at) "
                             "VALUES (1,'legacy','fixture','GUARDIAN',1)")
             blocker.execute("INSERT INTO auth_sessions (account_id,token_digest,expires_at) "
                             "VALUES (1,'legacy-digest',?)", (int(time.time() * 1000) + 600_000,))
-        blocker.execute("BEGIN IMMEDIATE")
+        lock_for_business_startup(blocker)
         with TestClient(app, base_url="https://testserver") as web:
             assert "authenticated_at" not in {row[1] for row in blocker.execute("PRAGMA table_info(auth_sessions)")}
             blocker.rollback()

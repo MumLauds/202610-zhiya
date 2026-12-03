@@ -44,11 +44,11 @@ def history(db):
 
 
 @pytest.fixture
-def legacy(tmp_path, monkeypatch):
+def business_db(tmp_path, monkeypatch, request):
     path = tmp_path / "library.sqlite3"
     monkeypatch.setenv("ZHIYA_DB_PATH", str(path))
     with closing(sqlite3.connect(path)) as db, db:
-        db.executescript(SCHEMA.replace(DDL, ""))
+        db.executescript(SCHEMA if getattr(request, "param", False) else SCHEMA.replace(DDL, ""))
         db.executescript("""
             PRAGMA foreign_keys=ON;
             INSERT INTO accounts(id,account,password_hash,role,created_at) VALUES(1,'fixture','unused','GUARDIAN',1);
@@ -59,21 +59,26 @@ def legacy(tmp_path, monkeypatch):
     return path
 
 
-@pytest.mark.parametrize("fresh", [False, True], ids=["legacy", "current-schema"])
-def test_real_lifespan_migrates_and_preserves_history(legacy, fresh):
+@pytest.mark.parametrize("business_db", [False, True], indirect=True, ids=["legacy", "current-schema"])
+def test_real_lifespan_migrates_and_preserves_history(business_db):
     from app.main import create_app
     from fastapi.testclient import TestClient
 
-    with closing(sqlite3.connect(legacy)) as db, db:
-        if fresh:
-            db.execute(DDL)
+    with closing(sqlite3.connect(business_db)) as db, db:
         before = history(db)
         assert list(map(len, before)) == [1, 2, 1, 1]
+    pins = business_db.with_name(f".{business_db.name}.media_pins")
+    snapshot = pins / "blobs" / "fixture.png"
+    binding = pins.with_name(pins.name + ".bindings") / "87.sha256"
+    for asset in (snapshot, binding):
+        asset.parent.mkdir(parents=True)
+        asset.write_bytes(b"isolated existing media")
     app = create_app()
     for attempt in range(2):
         with TestClient(app) as client:
             assert client.get("/api/v1/health").status_code == 200
-        with closing(sqlite3.connect(legacy)) as db, db:
+        assert all(asset.read_bytes() == b"isolated existing media" for asset in (snapshot, binding))
+        with closing(sqlite3.connect(business_db)) as db, db:
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
             assert history(db) == before
             if attempt == 0:
@@ -85,14 +90,14 @@ def test_real_lifespan_migrates_and_preserves_history(legacy, fresh):
                     (87, None, None, "B", "ASSESSMENT", "")]
 
 
-def test_transaction_rolls_back_create_on_existing_foreign_key_violation(legacy):
+def test_transaction_rolls_back_create_on_existing_foreign_key_violation(business_db):
     from app.db.library_edition_migration import migrate
-    with closing(sqlite3.connect(legacy)) as db, db:
+    with closing(sqlite3.connect(business_db)) as db, db:
         db.execute("INSERT INTO story_pages(version_id,page_no,body_text,image_ref) VALUES(91,1,'fixture','none')")
         before = history(db)
     with pytest.raises(RuntimeError, match="foreign_key_check"):
         migrate()
-    with closing(sqlite3.connect(legacy)) as db:
+    with closing(sqlite3.connect(business_db)) as db:
         assert not db.execute("SELECT 1 FROM sqlite_schema WHERE name='library_edition_reviews'").fetchall()
         assert history(db) == before
 
@@ -106,15 +111,15 @@ def test_transaction_rolls_back_create_on_existing_foreign_key_violation(legacy)
     ("previous_version_id INTEGER REFERENCES story_versions(id)", "previous_version_id INTEGER REFERENCES storybooks(id)"),
     (") STRICT;", ");"),
 ])
-def test_lifespan_rejects_schema_drift_without_repairing_it(legacy, before, after):
+def test_lifespan_rejects_schema_drift_without_repairing_it(business_db, before, after):
     from app.main import create_app
     from fastapi.testclient import TestClient
-    with closing(sqlite3.connect(legacy)) as db, db:
+    with closing(sqlite3.connect(business_db)) as db, db:
         db.execute(DDL.replace(before, after))
         original = db.execute("SELECT sql FROM sqlite_schema WHERE name='library_edition_reviews'").fetchone()
     with pytest.raises(RuntimeError, match="incompatible"), TestClient(create_app()):
         pytest.fail("incompatible database reached serving state")
-    with closing(sqlite3.connect(legacy)) as db:
+    with closing(sqlite3.connect(business_db)) as db:
         assert db.execute("SELECT sql FROM sqlite_schema WHERE name='library_edition_reviews'").fetchone() == original
 
 
@@ -132,27 +137,41 @@ def test_wrong_path_or_empty_file_cannot_be_initialized(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("installed", [False, True])
-def test_read_only_database_cannot_be_migrated(legacy, monkeypatch, installed):
+def test_read_only_database_cannot_be_migrated(business_db, monkeypatch, installed):
     from app.db import library_edition_migration as migration
     def connect_readonly():
-        db = sqlite3.connect(legacy.as_uri() + "?mode=ro", uri=True)
+        db = sqlite3.connect(business_db.as_uri() + "?mode=ro", uri=True)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         return db
     if installed:
         migration.migrate()
     monkeypatch.setattr(migration, "connect", connect_readonly)
-    before = legacy.read_bytes()
+    before = business_db.read_bytes()
     with pytest.raises(RuntimeError, match="readonly"):
         migration.migrate()
-    assert legacy.read_bytes() == before
+    assert business_db.read_bytes() == before
 
 
-def test_verified_schema_is_read_only_and_concurrent_start_is_idempotent(legacy):
+def test_verified_schema_is_read_only_and_concurrent_start_is_idempotent(business_db):
     from concurrent.futures import ThreadPoolExecutor
     from app.db.library_edition_migration import migrate
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(lambda _: migrate(), range(2)))
-    before = legacy.read_bytes()
+    before = business_db.read_bytes()
     migrate()
-    assert legacy.read_bytes() == before
+    assert business_db.read_bytes() == before
+
+def test_busy_database_blocks_startup_until_the_migration_can_take_its_lock(business_db):
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    app = create_app()
+    with closing(sqlite3.connect(business_db)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        with pytest.raises(RuntimeError, match="database is locked"), TestClient(app):
+            pytest.fail("serving before migration acquired its lock")
+        assert writer.execute("SELECT name FROM sqlite_schema WHERE name='library_edition_reviews'").fetchone() is None
+        writer.rollback()
+    with TestClient(app) as client:
+        assert client.get("/api/v1/health").status_code == 200
