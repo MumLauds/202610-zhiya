@@ -13,7 +13,7 @@ from app.main import create_app
 from app.model_gateway import ModelReply
 from app.services.yaya_agent import YayaAgent
 from app.services.yaya_agent_config import MODEL, YayaSettings
-from app.services.yaya_memory import retriever, validator, worker
+from app.services.yaya_memory import manager, retriever, validator, worker
 from reading_fixtures import enter_child_mode, env
 
 
@@ -292,3 +292,45 @@ def test_preference_merge_archive_and_generation_change(memory_env):
         assert not retriever.retrieve(db, profile, new_generation, "小兔子", store.now_ms())
     authorize(client, base, headers)
     assert memories(client, base) == []
+
+
+def test_retrieval_cap_status_expiry_and_dependency_failure(memory_env, monkeypatch):
+    client, _, _, agent, calls = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    topics = ("鲸鱼", "兔子", "恐龙", "森林", "海洋", "太空")
+    url = session(client, profile, headers)
+    interaction = event(client, headers, url, 1, "，".join(f"我喜欢{topic}" for topic in topics))
+    event_id = interaction["interactionEventId"]
+    with store.transaction(write=True) as db:
+        consent = store.consent(db, profile)
+        event_row = db.execute("SELECT created_at FROM interaction_events WHERE id=?", (event_id,)).fetchone()
+        for topic in topics:
+            memory = validator.Memory("INTEREST", topic, f"我喜欢{topic}", (event_id,), .95,
+                                      "PENDING_REVIEW" if topic == "太空" else "ACTIVE")
+            manager.merge(db, profile, consent["consent_generation"], memory, {event_id: event_row}, store.now_ms())
+        generation, now = consent["agent_generation"], store.now_ms()
+        assert len(retriever.retrieve(db, profile, generation, "、".join(topics), now)) == retriever.LIMIT
+        assert not retriever.retrieve(db, profile, generation, "想和你聊太空", now)
+        assert not retriever.retrieve(db, profile, generation, "鲸鱼", consent["expires_at"])
+
+    def unavailable(*_args, **_kwargs):
+        raise sqlite3.OperationalError("synthetic")
+
+    monkeypatch.setattr(retriever, "retrieve", unavailable)
+    reply = event(client, headers, url, 2, "今天我们读什么？", route="questions")
+    assert reply["agentReceipt"]["version"] == "2.0" and reply["outputText"]
+    assert "孩子长期记忆" not in json.loads(calls[-1]["context_text"])
+    assert not asyncio.run(worker.run_once(agent))
+
+
+def test_finishing_without_memory_consent_does_not_queue(memory_env):
+    client, _, _, agent, calls = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers, memory=False)
+    url = session(client, profile, headers)
+    event(client, headers, url, 1, "我最喜欢小兔子")
+    finish(client, headers, url, 2)
+    assert not asyncio.run(worker.run_once(agent))
+    assert memories(client, base) == []
+    assert all(call["json_schema"]["name"] == "yaya_reading_turn" for call in calls)
