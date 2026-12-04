@@ -22,5 +22,5 @@ export function yayaExpression(emotion) {
 
 export function useNeutralYaya(event) {
   const image = event.currentTarget
-  if (image.src !== neutralYaya) image.src = neutralYaya
+  if (image.getAttribute('src') !== neutralYaya) image.src = neutralYaya
 }

@@ -24,7 +24,7 @@ close_drill() {
 }
 trap close_drill EXIT
 mkdir -p "$drill/public" "$drill/releases/$rejected_sha" "$drill/build"
-cp "$repo_root"/infra/hk/{deploy.sh,backup.py,receipt.py} "$drill/"
+cp "$repo_root"/infra/hk/{deploy.sh,backup.py,receipt.py,release-storage.py} "$drill/"
 cp "$repo_root/infra/staging/cutover-drill.yaml" "$drill/compose.yaml"
 printf 'isolated fixture\n' > "$ZHIYA_PROVIDER_ENV_FILE"
 printf 'services:\n  web:\n    volumes:\n      - ./public:/srv/www/_deployment:ro\n' > "$drill/receipt.yaml"

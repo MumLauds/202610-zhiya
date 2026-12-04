@@ -13,17 +13,21 @@ function modelData() {
   return modelBytes
 }
 
-export async function createYaya(host, state, sampleVoice, onLost, isCurrent) {
+export async function createYaya(host, state, onLost, isCurrent) {
   const data = await modelData()
   if (!isCurrent()) return null
   let renderer, asset, face, eyeMaterials
   try {
     asset = await new GLTFLoader().parseAsync(data, '/assets/mascot/')
+    let primitive
     asset.scene.traverse(node => {
-      if (node.morphTargetDictionary?.MouthOpen !== undefined) face = node
+      const association = asset.parser.associations.get(node)
+      const mesh = asset.parser.json.meshes[association?.meshes]?.primitives[association?.primitives]
+      if (mesh?.extensions?.KHR_materials_variants) {
+        face = node
+        primitive = mesh
+      }
     })
-    const { meshes, primitives } = asset.parser.associations.get(face)
-    const primitive = asset.parser.json.meshes[meshes].primitives[primitives]
     const { mappings } = primitive.extensions.KHR_materials_variants
     const variants = asset.parser.json.extensions.KHR_materials_variants.variants
     eyeMaterials = [face.material, ...await Promise.all([25, 50, 75, 100].map(closure => {
@@ -71,7 +75,7 @@ export async function createYaya(host, state, sampleVoice, onLost, isCurrent) {
   }
   const clock = new Clock()
   let time = 0, nextBlink = 2, lastRender = -1, visible = true
-  let jaw = 0, rounding = 0, attentionTilt = 0
+  let attentionTilt = 0
   let contextLost = false
   function updateLoop() {
     clock.start()
@@ -81,8 +85,6 @@ export async function createYaya(host, state, sampleVoice, onLost, isCurrent) {
       hello.stop()
       head.quaternion.copy(animatedHead)
       face.material = eyeMaterials[0]
-      face.morphTargetInfluences[face.morphTargetDictionary.MouthOpen] = 0
-      face.morphTargetInfluences[face.morphTargetDictionary.MouthRound] = 0
       renderer.render(scene, camera)
     }
   }
@@ -110,7 +112,7 @@ export async function createYaya(host, state, sampleVoice, onLost, isCurrent) {
     head.quaternion.copy(animatedHead)
     mixer.update(step)
     animatedHead.copy(head.quaternion)
-    const attention = still.matches ? 0 : state.listening ? -.12 : state.thinking ? .085 : state.speaking ? -.055 : 0
+    const attention = still.matches ? 0 : state.listening ? -.12 : state.thinking ? .085 : 0
     attentionTilt += (attention * (1 - greetingWeight) - attentionTilt) * Math.min(1, step * 7)
     if (attentionTilt) head.rotateZ(attentionTilt)
     const dt = time - nextBlink
@@ -119,11 +121,6 @@ export async function createYaya(host, state, sampleVoice, onLost, isCurrent) {
     const eyelid = still.matches || phase < 0 ? 0 : phase * phase * (3 - 2 * phase)
     if (dt > .235) nextBlink = time + 2.7 + Math.random() * 2.1
     face.material = eyeMaterials[Math.round(eyelid * (eyeMaterials.length - 1))]
-    const mouth = !still.matches && state.speaking ? sampleVoice() : null
-    jaw = mouth ? jaw + (mouth.open - jaw) * (1 - Math.exp(-step * 21)) : 0
-    rounding = mouth ? rounding + (mouth.round - rounding) * (1 - Math.exp(-step * 15)) : 0
-    face.morphTargetInfluences[face.morphTargetDictionary.MouthOpen] = jaw
-    face.morphTargetInfluences[face.morphTargetDictionary.MouthRound] = rounding
     renderer.render(scene, camera)
   }
   function lost() {
@@ -153,7 +150,6 @@ export async function createYaya(host, state, sampleVoice, onLost, isCurrent) {
     for (const bitmap of bitmaps) bitmap?.close?.()
   }
   renderer.domElement.addEventListener('webglcontextlost', lost)
-  if (!still.matches) wave()
   updateLoop()
   return {
     wave,

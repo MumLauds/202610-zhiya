@@ -1,43 +1,37 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import YayaAvatar from './YayaAvatar.vue'
-import { sampleVoice } from './yayaVoice'
 
-const { createYaya, analyserForVoice } = vi.hoisted(() => ({ createYaya: vi.fn(), analyserForVoice: vi.fn() }))
+const { createYaya } = vi.hoisted(() => ({ createYaya: vi.fn() }))
 vi.mock('./yayaScene', () => ({ createYaya }))
-vi.mock('../audio/ReaderAudioMixer', () => ({ analyserForVoice }))
 
 afterEach(() => {
   createYaya.mockReset()
-  analyserForVoice.mockReset()
   vi.unstubAllGlobals()
 })
 
-it('uses the shared signal for mouth shape and closes immediately when speech ends', () => {
-  const media = { paused: false, ended: false, readyState: 4, currentTime: .08 }
-  const analyser = {
-    context: { state: 'running', sampleRate: 16000 },
-    fftSize: 512, frequencyBinCount: 256,
-    getByteTimeDomainData: vi.fn(samples => samples.fill(166)),
-    getByteFrequencyData: bands => { bands.fill(0); bands[10] = 250 },
-  }
-  analyserForVoice.mockReturnValue(analyser)
-  expect(sampleVoice(media, true)).toEqual({ open: 1, round: 1 })
-  analyser.getByteTimeDomainData.mockImplementation(samples => samples.fill(128))
-  expect(sampleVoice(media, true)).toEqual({ open: 0, round: 0 })
-  expect(sampleVoice(media, false)).toEqual({ open: 0, round: 0 })
-  media.ended = true
-  expect(sampleVoice(media, true)).toEqual({ open: 0, round: 0 })
-})
-
-it('uses a restrained fallback when Safari has no samples and never animates a paused clip', () => {
-  const media = { paused: false, ended: false, readyState: 4, currentTime: .08 }
-  const movement = sampleVoice(media, true)
-  expect(movement.open).toBeGreaterThan(0)
-  expect(movement.open).toBeLessThanOrEqual(.26)
-  expect(sampleVoice(null, true, .08)).toEqual(movement)
-  media.paused = true
-  expect(sampleVoice(media, true)).toEqual({ open: 0, round: 0 })
+it('loads on intersection, waves on click, and disposes when leaving the reader', async () => {
+  vi.stubGlobal('WebGL2RenderingContext', function () {})
+  let notifyIntersection
+  const disconnect = vi.fn()
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback) { notifyIntersection = callback }
+    observe() {}
+    disconnect = disconnect
+  })
+  const actor = { ready: () => true, wave: vi.fn(), dispose: vi.fn() }
+  createYaya.mockResolvedValue(actor)
+  const wrapper = mount(YayaAvatar, { props: { compact: true } })
+  notifyIntersection([{ isIntersecting: false }])
+  await flushPromises()
+  expect(createYaya).not.toHaveBeenCalled()
+  notifyIntersection([{ isIntersecting: true }])
+  await flushPromises()
+  await wrapper.get('button[data-yaya-render="3d"]').trigger('click')
+  expect(actor.wave).toHaveBeenCalledOnce()
+  wrapper.unmount()
+  expect(disconnect).toHaveBeenCalled()
+  expect(actor.dispose).toHaveBeenCalledOnce()
 })
 
 it('falls back when WebGL fails and disposes an old or late model exactly once', async () => {
@@ -47,7 +41,7 @@ it('falls back when WebGL fails and disposes an old or late model exactly once',
   const late = { ready: () => true, dispose: vi.fn() }
   let finishLoad, loseContext
   createYaya.mockRejectedValueOnce(new Error('WebGL unavailable'))
-    .mockImplementationOnce(async (_host, _props, _sample, onLost) => {
+    .mockImplementationOnce(async (_host, _props, onLost) => {
       loseContext = onLost
       return first
     })

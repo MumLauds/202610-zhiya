@@ -152,10 +152,6 @@ export class DemoVoiceApi {
     })
   }
 
-  async synthesizeInteraction() {
-    throw demoError('DEMO_AUDIO_UNAVAILABLE', '演示模式未接入回答音频合成', 503)
-  }
-
   async synthesizePage() {
     throw demoError('DEMO_AUDIO_UNAVAILABLE', '演示模式使用本地页朗读音频', 503)
   }

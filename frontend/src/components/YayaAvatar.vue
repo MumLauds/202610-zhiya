@@ -1,10 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { sampleVoice } from './yayaVoice'
 
 const props = defineProps({
-  media: Object,
-  speaking: Boolean,
   listening: Boolean,
   thinking: Boolean,
   compact: Boolean,
@@ -75,7 +72,7 @@ async function mountActor(version) {
   try {
     const { createYaya } = await import('./yayaScene')
     if (version !== loadVersion) return
-    const scene = await createYaya(host.value, props, () => sampleVoice(props.media, props.speaking),
+    const scene = await createYaya(host.value, props,
       () => { ready.value = false },
       () => version === loadVersion)
     if (!scene) return

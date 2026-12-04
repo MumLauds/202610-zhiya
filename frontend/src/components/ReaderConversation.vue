@@ -4,7 +4,7 @@ import ProfileAvatar from './ProfileAvatar.vue'
 import ReadingSticker from './ReadingSticker.vue'
 import { assistantStickers, childStickers } from '../data/readingStickers'
 import { useNeutralYaya, yayaExpression } from '../data/yayaExpressions'
-import { replyText, voiceSource } from '../composables/useConversationReplies'
+import { replyText } from '../composables/useConversationReplies'
 
 const props = defineProps({
   events: { type: Array, required: true },
@@ -14,7 +14,6 @@ const props = defineProps({
   childAvatar: String,
   childNickname: String,
   replies: Object,
-  voiceEnabled: Boolean,
   retryDisabled: Boolean,
 })
 const emit = defineEmits(['retry'])
@@ -61,10 +60,9 @@ const messages = computed(() => {
       rows.push(...childMessages(parts, key, live))
     } else if (!['QUESTION', 'FEEDBACK'].includes(event.eventType)
         || event.feedback === 'SKIPPED' || event.strategyType === 'SKIP') continue
-    if (text?.trim() || entry?.state === 'failed' || entry?.waiting) rows.push({
-      key, id, text, event, entry, live, waiting: entry?.waiting, failed: entry?.state === 'failed',
-      voice: props.voiceEnabled && voiceSource(event), sticker: assistantStickers[event.sticker_code],
-      expression: yayaExpression(event.emotion),
+    if (text?.trim() || entry?.state === 'failed') rows.push({
+      key, id, text, event, entry, live, failed: entry?.state === 'failed',
+      sticker: assistantStickers[event.sticker_code], expression: yayaExpression(event.emotion),
     })
   }
   if (turn) {
@@ -105,20 +103,6 @@ watch([messages, () => props.visitKey], async ([rows, visit], [previousRows, pre
   trackRows()
 })
 
-function playing(message) {
-  return props.replies?.playingKey.value === message.key
-}
-function duration(seconds) {
-  const total = Math.ceil(seconds)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-}
-function voiceLabel(message) {
-  if (message.entry?.state === 'text_only') return '语音暂不可用，点击重试'
-  if (message.entry?.state === 'preparing_audio') return '准备语音…'
-  if (playing(message)) return '暂停播放'
-  if (message.event.eventType === 'ASK') return '播放故事回答'
-  return message.event.eventType === 'ANSWER' ? '播放芽芽的回应' : '播放回答音频'
-}
 </script>
 
 <template>
@@ -150,18 +134,6 @@ function voiceLabel(message) {
                 <button v-if="!message.event || message === messages.at(-1)" class="text-button question-retry" type="button" :disabled="retryDisabled"
                         @click="emit('retry', message.event)">再试一次</button>
               </p>
-              <button v-if="message.voice" class="reader-voice-bar" type="button" :aria-label="voiceLabel(message)"
-                      :aria-pressed="playing(message)" :disabled="message.entry?.state === 'preparing_audio'"
-                      @click="replies.play(message.event, { retry: message.entry?.state === 'text_only' })">
-                <span aria-hidden="true">{{ message.entry?.state === 'text_only' ? '↻' : playing(message) ? 'Ⅱ' : '▶' }}</span>
-                <span v-if="message.entry?.state !== 'text_only'" class="reader-voice-bars" :class="{ moving: playing(message) }" aria-hidden="true">
-                  <i v-for="(height, notch) in [5, 10, 15, 8, 19, 13, 7, 12, 5]" :key="notch"
-                     :style="{ '--bar-height': height + 'px', '--bar-delay': notch * 55 + 'ms' }"></i>
-                </span>
-                <span v-if="message.entry?.state === 'text_only' || message.entry?.state === 'preparing_audio'">{{ voiceLabel(message) }}</span>
-                <span v-else-if="message.entry?.duration">{{ duration(message.entry.duration) }}</span>
-                <span v-else>点击播放</span>
-              </button>
               <p v-if="message.text || message.sticker">{{ message.text }}<ReadingSticker v-if="message.sticker" :sticker="message.sticker" /></p>
             </div>
           </div>
@@ -231,25 +203,6 @@ function voiceLabel(message) {
 .reader-waiting i { width: 7px; height: 7px; border-radius: 50%; background: #487253; animation: reader-dot 1080ms ease-in-out infinite; }
 .reader-waiting i:nth-child(2) { animation-delay: 120ms; }
 .reader-waiting i:nth-child(3) { animation-delay: 240ms; }
-.reader-voice-bar {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 5px 11px;
-  border: 0;
-  border-radius: 999px;
-  background: #e2ecd7;
-  color: #29543a;
-  font-size: .83rem;
-  text-align: start;
-  transition: background-color 100ms ease;
-}
-.reader-voice-bar:active, .reader-voice-bar[aria-pressed="true"] { background: #d3e5c6; }
-.reader-voice-bars { display: flex; flex: none; align-items: center; gap: 2px; }
-.reader-voice-bars i { width: 3px; height: var(--bar-height); border-radius: 99px; background: currentColor; }
-.reader-voice-bars.moving i { animation: reader-wave 650ms ease-in-out var(--bar-delay) infinite alternate; }
 .reader-chat-failed button { color: inherit; }
 .reader-unread { position: absolute; right: 4px; bottom: 3px; min-height: 34px; padding: 3px 9px; border: 1px solid #a2b798; border-radius: 999px; color: #244b35; background: #fffdf6; }
 .reader-message-live { animation: reader-enter var(--chat-enter) var(--chat-ease) both; }
@@ -258,7 +211,6 @@ function voiceLabel(message) {
 @keyframes reader-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes reader-dot { 0%, 75%, 100% { transform: none; opacity: .45; } 35% { transform: translateY(-3px); opacity: 1; } }
 @keyframes reader-expand { from { grid-template-rows: 0fr; opacity: .4; } to { grid-template-rows: 1fr; opacity: 1; } }
-@keyframes reader-wave { from { transform: scaleY(.54); } to { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) {
   .reader-conversation *, .reader-message-live { animation: none !important; transition: none; }
 }

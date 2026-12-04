@@ -29,6 +29,21 @@ python3() {
         gate.py)
             if [[ -f "$fixture/cancelled" ]]; then return 0; fi
             echo "$run_id" ;;
+        release-storage.py)
+            case "$2" in
+                before-build) [[ $scenario != disk-full ]] && echo '{}' ;;
+                sample) cat >/dev/null; [[ $scenario != sampler-failed ]] ;;
+                before-cutover)
+                    if [[ $scenario == post-backup-low ]]; then
+                        local used=0
+                        local copy="$fixture/.before-release-$sha-$run_id/before.sqlite3"
+                        if [[ -f $copy ]]; then used=$(stat -c %s "$copy"); fi
+                        echo "$used" >> "$fixture/space-checks"
+                        (( 4*1024**3 + 1024 - used >= 4*1024**3 ))
+                    elif [[ $scenario == pre-backup-low ]]; then return 1
+                    fi ;;
+                *) return 1 ;;
+            esac ;;
         *) return 1 ;;
     esac
 }
@@ -39,12 +54,21 @@ fixture_docker() {
         *"stat -c"*) stat -c '%d:%i' "$fixture/live.db" ;;
         *"{{.Image}}"*"test-backend-1") echo "$api" ;;
         *"{{.Image}}"*"test-web-1") echo "$web_id" ;;
-        *"python - create")
+        *"python - create "*)
+            if [[ $scenario == post-backup-low ]]; then
+                ZHIYA_DB_PATH="$fixture/live.sqlite3" command python3 - create "${!#}"
+                return
+            fi
             echo backup >> "$fixture/backups"
             if [[ $scenario == failure ]]; then return 1; fi
             if [[ $scenario == cancel ]]; then touch "$fixture/cancelled"; fi
-            echo /fixture/backup ;;
+            printf '%s\n' /fixture/backup 1:2:3:4:5 ;;
+        *"python - discard "*)
+            if [[ $scenario == post-backup-low ]]; then
+                ZHIYA_DB_PATH="$fixture/live.sqlite3" command python3 - discard "${@: -3}"
+            fi ;;
         "compose "*)
+            [[ -f "$fixture/pending" ]]
             echo switch >> "$fixture/switches"
             if [[ -f "$fixture/replacement.db" ]]; then
                 mv "$fixture/replacement.db" "$fixture/live.db"
@@ -60,7 +84,8 @@ docker() { fixture_docker "$@"; }
 curl() {
     case "$*" in
         *html*) echo html ;;
-        *health*) echo '{"data":{"status":"ok"}}' ;;
+        *health*) if [[ $scenario == health-failure && $(cat "$fixture/test-backend-1") == "$new_api" ]]; then return 22; fi
+            echo '{"data":{"status":"ok"}}' ;;
         *storybooks*|*story-versions*) touch "$release/headers"; printf 401 ;;
         *) return 1 ;;
     esac
@@ -71,6 +96,25 @@ jq() {
 }
 # Each invocation gets the same errexit semantics as the systemd service.
 invoke() { ( source "$fixture/deploy.sh" ); }
+# Drive an actual isolated SQLite online backup past the synthetic 4 GiB boundary.
+command python3 - "$fixture/live.sqlite3" <<'PY'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("create table evidence(value)")
+    db.execute("insert into evidence values(42)")
+PY
+historical=$(ZHIYA_DB_PATH="$fixture/live.sqlite3" command python3 "$fixture/backup.py" create)
+baseline=$(sha256sum "$fixture/live.sqlite3" "$historical")
+for scenario in pre-backup-low post-backup-low; do
+    run_id=9-1; [[ $scenario != post-backup-low ]] || run_id=10-1
+    set +e; invoke; failed=$?; set -e
+    [[ $failed != 0 && ! -e "$fixture/pending" && ! -e "$fixture/pending.tmp" && ! -e "$fixture/switches" ]]
+    [[ ! -e "$fixture/.before-release-$sha-$run_id" && $(sha256sum "$fixture/live.sqlite3" "$historical") == "$baseline" ]]
+done
+[[ ! -e "$release/attempt-9-1" && -f "$release/attempt-10-1" ]]
+mapfile -t sizes < "$fixture/space-checks"
+[[ ${#sizes[@]} == 2 && ${sizes[0]} == 0 && ${sizes[1]} -gt 1024 ]]
+echo "PASS: post-backup reserve blocked cutover and discarded only its own validated copy."
 scenario=failure
 run_id=11-1
 set +e
@@ -226,6 +270,9 @@ prefix_web="sha256:$(printf '2%.0s' {1..24})"
 echo "$prefix_api$wrong_sha" > "$fixture/test-backend-1"
 echo "$prefix_web$wrong_sha" > "$fixture/test-web-1"
 new_api="$prefix_api$sha"; new_web="$prefix_web$sha"; run_id=20-1
+scenario=disk-full
+set +e; invoke; failed=$?; set -e
+[[ $failed != 0 && ! -e "$operations" && ! -e "$release/images" && ! -e "$fixture/backups" ]]
 for scenario in init fetch mismatch archive tar backend frontend; do
     : > "$operations"
     set +e; invoke; failed=$?; set -e
@@ -239,6 +286,9 @@ for scenario in init fetch mismatch archive tar backend frontend; do
     [[ ! -e "$fixture/source.git" && ! -e "$release/images" && ! -e "$fixture/backups" ]]
     [[ -z $(find "$fixture" -maxdepth 1 \( -name 'git.*' -o -name 'build.*' \) -print -quit) ]]
 done
+scenario=sampler-failed
+set +e; invoke; failed=$?; set -e
+[[ $failed != 0 && ! -e "$release/images" && ! -e "$fixture/backups" ]]
 # Existing source.git, including its keepalive refs and objects, is read-only
 # evidence here; compare its whole file set and contents across releases.
 command git clone -q --bare "$origin" "$fixture/source.git"
@@ -274,5 +324,9 @@ set +e; invoke; failed=$?; set -e
 [[ $(cat "$fixture/test-backend-1") == "$prefix_api$previous" && $(cat "$fixture/test-web-1") == "$prefix_web$previous" ]]
 command jq -e --arg prev "$previous" '.revision == $prev' "$fixture/last-success.json" >/dev/null
 [[ ! -e "$fixture/public/current.json" && $(legacy_digest) == "$before" ]]
+scenario=health-failure; run_id=22-1
+set +e; invoke; failed=$?; set -e
+[[ $failed != 0 && ! -e "$fixture/pending" && ! -e "$fixture/history-hold" ]]
+[[ $(cat "$fixture/test-backend-1") == "$prefix_api$previous" && $(cat "$fixture/test-web-1") == "$prefix_web$previous" ]]
 echo "Temporary source: 7 build failures, 3 distinct releases, cache reuse and failed-cutover rollback passed."
 )

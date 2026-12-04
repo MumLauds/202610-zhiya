@@ -7,8 +7,6 @@ import { devicePairingUiEnabled } from '../api/devicePairing'
 import { latestArrivalIsDevice } from '../data/devicePairing'
 import { approvedBranchesAt } from '../data/readingBranches'
 import FlipBook from '../components/FlipBook.vue'
-import { useReaderAudio } from '../audio/AudioManager'
-import ReaderSoundControls from '../components/ReaderSoundControls.vue'
 import ReaderChatHeading from '../components/ReaderChatHeading.vue'
 import ReadingStickerPicker from '../components/ReadingStickerPicker.vue'
 import { useChildTurn } from '../composables/useChildTurn'
@@ -21,7 +19,7 @@ import { describeApiError } from '../api/client'
 import { readingProfileKey, recordPlanActivity } from '../data/readingPlan'
 import { canContinueStory } from '../data/readingProgress'
 import { describeYayaReceipt, holdsYayaPrompt, latestReadingQuestion, pastVisitEvents, timedOutReadingTurn } from '../data/readingQuestions'
-import { useConversationReplies, useReplyAutoplay } from '../composables/useConversationReplies'
+import { useConversationReplies } from '../composables/useConversationReplies'
 
 const props = defineProps({
   book: { type: Object, default: null },
@@ -57,11 +55,7 @@ const pageIndex = ref(0)
 const turnBusy = ref(false)
 const edgeTurnBusy = ref(false)
 const audioStatus = ref('idle')
-const avatarMedia = shallowRef(null)
-const previewSpeaking = ref(false)
-const isPageNarration = ref(false)
 const audioMessage = ref('')
-const replyAudioMessage = ref('')
 const childModeOpen = ref(false)
 const childModeBusy = ref(false)
 const childMinutes = ref(10)
@@ -81,7 +75,6 @@ let submitRecording = false
 let voiceGeneration = 0
 let recognitionRequest = null
 let audio = null
-let audioSource = ''
 let audioGeneration = 0
 let pageNarrationSession = null
 let preparedPageAudio = null
@@ -201,24 +194,8 @@ const narrationKey = computed(() => props.authenticated && !props.loading && !pr
 const canSubmitFeedback = computed(() => mediaAllowed.value && !collecting.value && Boolean(currentQuestion.value) && !quietAnswer.value && !questionSkipped.value && !questionBlocked.value)
 const canCompose = computed(() => mediaAllowed.value && props.session?.mode !== 'CHILD_SOLO' && !questionBlocked.value && (!questionSkipped.value || showParentFollowup.value))
 const recordingBusy = computed(() => ['starting', 'recording', 'processing'].includes(voiceState.value))
-const chatVoiceEnabled = computed(() => showParentFollowup.value && props.session?.status === 'IN_PROGRESS'
-  && !props.loading && !props.syncRequired && !recordingBusy.value)
 const chat = useConversationReplies(() => [answerViewKey.value, props.authenticated, props.accountId,
-  props.session?.childProfileId, props.session?.mode, props.session?.status, props.loading].join(':'),
-  { request: synthesize, stopOther: stopOtherReadingAudio, canPlay: () => chatVoiceEnabled.value,
-    configureAudio: node => sound.configure(node, 'yayaVoice') })
-const yayaMedia = computed(() => chat.media.value || (!isPageNarration.value ? avatarMedia.value : null))
-const previewYayaSpeaking = computed(() => previewSpeaking.value && !isPageNarration.value)
-const sound = useReaderAudio({
-  active: () => !props.loading && props.session?.status === 'IN_PROGRESS',
-  page: answerViewKey, recording: recordingBusy, voice: yayaMedia, previewVoice: previewYayaSpeaking,
-  narration: () => isPageNarration.value ? avatarMedia.value : null,
-})
-watch(() => sound.settings.muted, muted => {
-  // Native speech synthesis cannot change volume on an utterance that already started.
-  if (muted && props.session?.preview && audioStatus.value === 'playing') stopNarration()
-})
-const { enabled: autoplayReplies, toggle: toggleReplyAutoplay } = useReplyAutoplay(chat.stopAutomatic)
+  props.session?.childProfileId, props.session?.mode, props.session?.status, props.loading].join(':'))
 const inlineAnswer = computed(() => childAnswerDraft.value?.text ?? '')
 const composerIntent = computed({
   get() {
@@ -228,8 +205,8 @@ const composerIntent = computed({
   },
   set(intent) { selectedIntent.value = intent },
 })
-const canNarratePage = computed(() => mediaAllowed.value && !recordingBusy.value && !chat.preparing.value)
-const narrationSelected = computed(() => isPageNarration.value && ['loading', 'playing'].includes(audioStatus.value))
+const canNarratePage = computed(() => mediaAllowed.value && !recordingBusy.value)
+const narrationSelected = computed(() => ['loading', 'playing'].includes(audioStatus.value))
 const parentTip = computed(() => {
   if (props.session?.preview) return currentPage.value?.answer
   if (questionBlocked.value) return '先陪孩子聊聊画面中看得见的事物，再决定是否继续。'
@@ -414,10 +391,6 @@ function stopOtherReadingAudio() {
 }
 
 function stopNarration() {
-  avatarMedia.value = null
-  previewSpeaking.value = false
-  isPageNarration.value = false
-  audioSource = ''
   audioGeneration += 1
   if (audio) {
     audio.onended = audio.onerror = null
@@ -429,7 +402,6 @@ function stopNarration() {
   window.speechSynthesis?.cancel()
   audioStatus.value = 'idle'
   audioMessage.value = ''
-  replyAudioMessage.value = ''
 }
 
 function voiceSnapshot() {
@@ -474,43 +446,35 @@ watch(narrationKey, (key) => {
   if (key && !latestArrivalIsDevice(props.events) && pageNarrationSession === props.session.readingSessionId) void preparePageAudio(key).catch(() => {})
 }, { immediate: true, flush: 'post' })
 
-async function playNarration(previewReply = false) {
+async function playNarration() {
   if (!canNarratePage.value) return
-  chat.stop()
-  const source = previewReply ? 'preview-reply' : 'page'
   if (['playing', 'loading'].includes(audioStatus.value)) {
-    const switchSource = source !== audioSource
     stopNarration()
-    if (!switchSource) return
+    return
   }
   if (!currentPage.value || !mediaAllowed.value) return
   stopNarration()
-  audioSource = source
-  isPageNarration.value = source === 'page'
-  const conversationAudio = previewReply
-  const message = conversationAudio ? replyAudioMessage : audioMessage
+  const message = audioMessage
   const generation = audioGeneration
   const pageNumber = currentPage.value.pageNumber
   if (!props.session.preview) {
     try {
       audioStatus.value = 'loading'
-      message.value = conversationAudio ? '正在准备芽芽的语音…' : '正在生成朗读'
+      message.value = '正在生成朗读'
       pageNarrationSession = props.session.readingSessionId
       const node = await preparePageAudio(narrationKey.value)
       if (!node || generation !== audioGeneration) return
       audio = node
-      audio.onended = () => { stopNarration(); if (!conversationAudio) message.value = '朗读完成' }
+      audio.onended = () => { stopNarration(); message.value = '朗读完成' }
       audio.onerror = () => {
-        if (!conversationAudio) clearPreparedAudio()
+        clearPreparedAudio()
         stopNarration()
-        message.value = conversationAudio ? '语音暂时无法播放，可以手动重试。' : '播放失败，文字仍可阅读'
+        message.value = '播放失败，文字仍可阅读'
       }
-      sound.configure(node, source === 'page' ? 'narration' : 'yayaVoice')
       await audio.play()
       if (generation !== audioGeneration) return
-      avatarMedia.value = node
       audioStatus.value = 'playing'
-      message.value = conversationAudio ? '芽芽正在说…' : `正在朗读第 ${pageNumber} 页`
+      message.value = `正在朗读第 ${pageNumber} 页`
     } catch (error) {
       if (generation !== audioGeneration) return
       if (audio === preparedPageAudio?.node) clearPreparedAudio()
@@ -522,13 +486,11 @@ async function playNarration(previewReply = false) {
   }
   if ('speechSynthesis' in window) {
     speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(previewReply ? currentPage.value.answer : currentPage.value.text)
-    utterance.onstart = () => { if (generation === audioGeneration) previewSpeaking.value = true }
+    const utterance = new SpeechSynthesisUtterance(currentPage.value.text)
     utterance.lang = 'zh-CN'
-    utterance.volume = sound.volume(source === 'page' ? 'narration' : 'yayaVoice')
     utterance.rate = .92
-    utterance.onend = () => { if (generation === audioGeneration) { previewSpeaking.value = false; audioStatus.value = 'idle'; message.value = '朗读完成' } }
-    utterance.onerror = () => { if (generation === audioGeneration) { previewSpeaking.value = false; audioStatus.value = 'error'; message.value = '浏览器朗读失败，文字仍可阅读' } }
+    utterance.onend = () => { if (generation === audioGeneration) { audioStatus.value = 'idle'; message.value = '朗读完成' } }
+    utterance.onerror = () => { if (generation === audioGeneration) { audioStatus.value = 'error'; message.value = '浏览器朗读失败，文字仍可阅读' } }
     audioStatus.value = 'playing'
     message.value = '正在使用浏览器朗读'
     speechSynthesis.speak(utterance)
@@ -627,7 +589,6 @@ function setInlineAnswer(event) {
 function recordInlineAnswer() {
   if (!canCompose.value) return
   if (voiceState.value !== 'recording') {
-    chat.interrupt()
     stopOtherReadingAudio()
   }
   void toggleRecording()
@@ -689,7 +650,6 @@ async function retryReadingTurn() {
 
 async function submitReadingTurn(text, isStoryQuestion, queued = false) {
   if (interactionBusy.value || props.syncRequired) return
-  chat.stop()
   clearPreparedAudio()
   interactionBusy.value = true
   voiceError.value = ''
@@ -711,9 +671,7 @@ async function submitReadingTurn(text, isStoryQuestion, queued = false) {
     if (saved) {
       if (!queued) childAnswerDraft.value = null
       selectedIntent.value = null
-      if (event) chat.settle(current, event, () => autoplayReplies.value
-        && event.interactionEventId === props.events.at(-1)?.interactionEventId
-        && event.agentReceipt?.decision !== 'FALLBACK' && !['playing', 'loading'].includes(audioStatus.value))
+      if (event) chat.settle(current, event)
       else if (chat.turn.value === current) chat.turn.value = null
     } else {
       chat.settle(current, null)
@@ -846,7 +804,6 @@ watch([
     previewAnswer.value = ''
     guidanceError.value = ''
   }
-  chat.stop()
   stopNarration()
   closeVoice()
 })
@@ -935,28 +892,22 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             </button>
           </div>
           <p v-if="audioMessage" class="narration-status" role="status">{{ audioMessage }}</p>
-          <ReaderSoundControls v-if="session.status === 'IN_PROGRESS'" :sound="sound" :native-speech="Boolean(session.preview)" />
         </section>
         <section class="side-card question-card">
-          <ReaderChatHeading :media="yayaMedia" :speaking="sound.speaking.value || previewYayaSpeaking"
-            :avatar3d="sound.settings.avatar3d" :error="Boolean(chat.failed.value || guidanceError)"
-            :thinking="Boolean(chat.turn.value?.state === 'waiting_text' || chat.preparing.value || guidanceLoading)"
-            :listening="voiceState === 'recording'" :autoplay="autoplayReplies"
-            :show-autoplay="showParentFollowup && session.status === 'IN_PROGRESS'" @toggle-autoplay="toggleReplyAutoplay" />
+          <ReaderChatHeading :error="Boolean(chat.failed.value || guidanceError)"
+            :thinking="Boolean((chat.turn.value?.submitted && chat.turn.value.state === 'waiting_text') || guidanceLoading)"
+            :listening="voiceState === 'recording'" />
           <ReaderConversation :events="conversationEvents" :visit-key="answerViewKey" :opening-id="highlightedOpening"
-            :child-avatar="childAvatar" :child-nickname="childNickname" :replies="chat" :voice-enabled="chatVoiceEnabled"
+            :child-avatar="childAvatar" :child-nickname="childNickname" :replies="chat"
             :retry-disabled="!canCompose || recordingBusy" @retry="retryChat" />
           <OnboardingReadingTip :session="session" :index="0" />
           <p v-if="questionSkipped" class="question-saved" role="status">这一页的提问已跳过，{{ showParentFollowup ? '你仍可以向芽芽提问或继续翻页。' : '可以继续翻页。' }}</p>
           <p v-else-if="questionBlocked && !latestGuidanceEvent.outputText" class="question-saved" role="status">这个问题先请家长和孩子一起聊一聊。</p>
           <p v-else-if="guidanceLoading && !currentQuestion" class="question-saved" role="status">芽芽正在想……</p>
           <p v-if="guidanceError" class="question-error" role="alert">{{ guidanceError }}</p>
-          <p v-if="answerStatus && !chat.turn.value && !chat.preparing.value" class="question-saved" role="status">{{ answerStatus }}</p>
-          <p v-if="replyAudioMessage" class="question-saved" role="status">{{ replyAudioMessage }}</p>
+          <p v-if="answerStatus && !chat.turn.value" class="question-saved" role="status">{{ answerStatus }}</p>
           <button v-if="retryableAnswer && !chat.entries.has(events.at(-1)?.interactionEventId)" class="text-button question-retry"
             type="button" :disabled="!mediaAllowed || recordingBusy" @click="retryReadingTurn">再试一次</button>
-          <button v-if="session.preview && previewAnswer" class="text-button" type="button"
-            :disabled="!canNarratePage" @click="playNarration(true)">播放芽芽的回应</button>
           <OnboardingReadingTip :session="session" :index="1" />
           <form v-if="session.mode !== 'CHILD_SOLO'" class="reader-answer" @submit.prevent="submitInlineAnswer()">
             <label v-if="showParentFollowup" class="reader-answer-intent">
@@ -1000,7 +951,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
               <button class="text-button" type="button" :disabled="guidanceLoading || recordingBusy" @click="submitUnderstanding('NOT_UNDERSTOOD')">还没懂</button>
             </div>
           </details>
-          <div v-if="storyAnswer && !chat.turn.value && !chat.preparing.value" class="question-saved" role="status">
+          <div v-if="storyAnswer && !chat.turn.value" class="question-saved" role="status">
             <p v-if="describeYayaReceipt(storyAnswer.agentReceipt)" role="status">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
           </div>
         </section>
