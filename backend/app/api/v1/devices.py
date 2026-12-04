@@ -30,15 +30,21 @@ MESSAGES = {
     'VALIDATION_ERROR':'请求参数不符合要求','DEVICE_CONTENT_UNSUPPORTED':'当前内容不适合设备显示',
     'REQUEST_TOO_LARGE':'请求体超过限制','RATE_LIMITED':'请求过于频繁，请稍后再试',
     'DEPENDENCY_UNAVAILABLE':'服务暂不可用','REQUEST_OUTCOME_UNKNOWN':'请求结果未知，请先读取会话',
+    'PAID_BUDGET_EXHAUSTED':'本次使用额度已用完','PAID_SOURCE_UNRESOLVED':'原请求结果尚未确认',
+    'PAID_RESULT_UNAVAILABLE':'原请求结果暂不可取','REQUEST_IN_PROGRESS':'原请求正在处理',
 }
 
 
 def failure(request, exc):
     headers=dict(NO_STORE)
-    if exc.status==429:
+    limited=exc.status==429 and exc.code=='RATE_LIMITED'
+    pending=exc.status==409 and exc.code=='REQUEST_IN_PROGRESS'
+    if limited:
         headers['Retry-After']='60'
+    elif pending:
+        headers['Retry-After']='3'
     return JSONResponse({'error':{'code':exc.code,'message':MESSAGES.get(exc.code,'请求未能完成'),
-                                  'retryable':exc.status==429 or (exc.status==503 and request.method=='GET')},
+                                  'retryable':limited or (pending and request.method=='GET') or (exc.status==503 and request.method=='GET')},
                          'requestId':request.state.request_id},status_code=exc.status,headers=headers)
 
 

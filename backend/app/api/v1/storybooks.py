@@ -15,6 +15,8 @@ from app.services.reading_agent import contains_sensitive_story_content
 from app.services.story_media import (
     GENERATED_PAGE_LICENSE,
     SEED_COVER_SOURCE_REF,
+    is_legacy_published_edition,
+    is_team_original_book,
     MediaDependencyError,
     cover_ref_from_manifest,
     editorial_preview_ref,
@@ -145,11 +147,14 @@ VISIBLE = """(v.status = 'PUBLISHED' OR
        AND b.owner_guardian_id = ? AND v.reviewed_by_id IS NOT NULL AND v.reviewed_at IS NOT NULL))"""
 
 
-def admin_story_object(db, version, *, page_details=False):
+def admin_story_object(db, version, *, page_details=False, inspect_media=False):
+    team_original = is_team_original_book(db, version["storybook_id"])
     pages = []
     manifest = None
     cover_unavailable = False
-    if version["status"] == "PUBLISHED":
+    legacy = team_original and is_legacy_published_edition(version)
+    if version["status"] == "PUBLISHED" or (inspect_media and version["status"] in ("DRAFT", "PENDING_REVIEW", "RETIRED")
+                                             and (version["source_ref"] == SEED_COVER_SOURCE_REF or legacy)):
         try:
             manifest = pin_version_media(db, version, source_type="LIBRARY")
         except MediaDependencyError:
@@ -164,12 +169,16 @@ def admin_story_object(db, version, *, page_details=False):
             page["imageRef"] = page_image_ref_from_manifest(version["id"], row["page_no"], manifest) if manifest else None
         if version["status"] in ("DRAFT", "PENDING_REVIEW"):
             page["imageRef"] = editorial_preview_ref(version["id"], row["page_no"], row["image_ref"])
+        if inspect_media and team_original and version["status"] in ("PUBLISHED", "WITHDRAWN"):
+            page["sourceImageRef"] = row["image_ref"] if editorial_preview_ref(version["id"], row["page_no"], row["image_ref"]) else None
         pages.append(page)
     branches = db.execute("""SELECT id AS branchId, from_page_no AS fromPageNumber, next_page_no AS nextPageNumber,
                             choice_label AS choiceLabel, review_status AS reviewStatus
                             FROM story_branches WHERE version_id=? ORDER BY id""", (version["id"],))
     age = (version["age_min"], version["age_max"])
-    return {"storybookId": version["storybook_id"], "storyVersionId": version["id"], "versionNumber": version["version_no"],
+    return {"isTeamOriginal": team_original,
+            **({"isLegacyPublishedEdition": True} if legacy else {}),
+            "storybookId": version["storybook_id"], "storyVersionId": version["id"], "versionNumber": version["version_no"],
             "title": version["title"], "status": version["status"], "licenseNote": version["license_note"],
             "ageBand": AGE_BANDS_BY_RANGE.get(age),
             "topics": json.loads(version["topics_json"]), "pages": pages, "branches": [dict(row) for row in branches],

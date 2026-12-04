@@ -14,6 +14,7 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
 from app.api.v1.auth import authorized_db
+from app.services.story_media import SEED_COVER_SOURCE_REF
 from app.api.v1.storybooks import owned_generation_version, readable_story_version
 from app.audio_conversion import MAX_UPLOAD_BYTES, normalize_recording
 from app.errors import ServiceError
@@ -174,13 +175,27 @@ def _read_story_image(request: Request, version_id: int, page_no: int | None, va
                 if principal.role == "ADMIN":
                     version = db.execute(
                         """SELECT v.* FROM story_versions v JOIN storybooks b ON b.id=v.storybook_id
-                           WHERE v.id=? AND b.source_type='LIBRARY' AND ? IS NOT NULL
-                             AND v.status IN ('DRAFT','PENDING_REVIEW','PUBLISHED')""",
-                        (version_id, page_no),
+                           WHERE v.id=? AND b.source_type='LIBRARY' AND ((? IS NOT NULL
+                             AND v.status IN ('DRAFT','PENDING_REVIEW','PUBLISHED')) OR
+                             (v.source_ref=? AND v.status IN ('DRAFT','PENDING_REVIEW','PUBLISHED','RETIRED')) OR
+                             (v.status='RETIRED' AND v.version_no>1 AND v.source_ref IS NULL
+                              AND v.reviewed_by_id IS NOT NULL AND v.reviewed_at IS NOT NULL AND EXISTS
+                              (SELECT 1 FROM story_versions origin WHERE origin.storybook_id=v.storybook_id
+                               AND origin.source_ref=?)))""",
+                        (version_id, page_no, SEED_COVER_SOURCE_REF, SEED_COVER_SOURCE_REF),
                     ).fetchone()
-                    preview = version is not None and version["status"] != "PUBLISHED"
+                    preview = page_no is not None and version is not None and version["status"] in ('DRAFT','PENDING_REVIEW')
                 else:
                     version = readable_story_version(db, principal, version_id)
+                    if version is None and page_no is None and principal.role == "GUARDIAN":
+                        version = db.execute("""SELECT v.* FROM story_versions v JOIN storybooks b ON b.id=v.storybook_id
+                            WHERE v.id=? AND b.source_type='LIBRARY' AND v.status='RETIRED'
+                            AND (v.source_ref=? OR (v.version_no>1 AND v.source_ref IS NULL AND EXISTS
+                                (SELECT 1 FROM story_versions origin WHERE origin.storybook_id=v.storybook_id AND origin.source_ref=?)))
+                            AND v.reviewed_by_id IS NOT NULL AND v.reviewed_at IS NOT NULL AND EXISTS
+                            (SELECT 1 FROM reading_sessions s JOIN child_profiles p ON p.id=s.profile_id
+                             WHERE s.version_id=v.id AND p.guardian_id=?)""",
+                            (version_id, SEED_COVER_SOURCE_REF, SEED_COVER_SOURCE_REF, principal.guardian_id)).fetchone()
                     preview = version is None and page_no is not None and principal.role == "GUARDIAN"
                     if preview:
                         version = owned_generation_version(db, principal.guardian_id, version_id)

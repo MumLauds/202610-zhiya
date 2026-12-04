@@ -25,6 +25,9 @@ function childMessages(segments, key) {
 }
 const messages = computed(() => props.events.flatMap((event) => {
   const key = event.interactionEventId
+  if (event.eventType === 'ASK' && event.source === 'DEVICE') {
+    return [{ key, text: ['设备提问：' + (event.inputText || ''), event.outputText || ''].filter(Boolean).join('\n'), device: true }]
+  }
   if (event.eventType === 'ANSWER' || event.eventType === 'ASK') {
     const parts = event.segments ?? (event.inputText ? [{ type: 'text', text: event.inputText }] : [])
     const child = childMessages(parts, key)
@@ -55,7 +58,7 @@ watch([messages, () => props.visitKey], async ([, visit], [, previousVisit]) => 
       aria-live="polite" :tabindex="messages.length ? 0 : undefined">
     <li v-for="message in messages" :key="message.key"
         :class="{ 'reader-conversation-child': message.child, 'reader-conversation-opening': openingId != null && message.key === openingId }">
-      <span class="reader-speaker">{{ message.child ? '孩子：' : '芽芽：' }}</span>
+      <span class="reader-speaker">{{ message.device ? '设备：' : message.child ? '孩子：' : '芽芽：' }}</span>
       <p>{{ message.text }}<ReadingSticker v-if="message.sticker" :sticker="message.sticker" /></p>
     </li>
   </ol>

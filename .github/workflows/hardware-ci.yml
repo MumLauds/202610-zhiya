@@ -81,11 +81,20 @@ jobs:
         run: python -B hardware/tests/contract/device-draft/validate_examples.py
       - name: Run H05 Mock tests
         run: python -B -m unittest discover -s hardware/tests/mock -v
-      - name: Run H10-A device and controlled media tests
+      - name: Run H10-A and H10-B isolated device tests
         run: >-
           python -B -m pytest -q --tb=short --assert=plain -c backend/pytest.ini
           backend/tests/test_device_a1.py backend/tests/test_device_pairing_draft.py
           backend/tests/test_device_a2_a3_integration.py backend/tests/test_controlled_media.py
+          backend/tests/test_device_paid_draft.py
+          backend/tests/test_device_ask_draft.py
+          backend/tests/test_device_ask_execution_draft.py
+          backend/tests/test_device_ask_result_draft.py
+          backend/tests/test_device_asr_draft.py
+          backend/tests/test_device_tts_draft.py
+          backend/tests/test_device_b_http_simulation.py
+          backend/tests/test_device_capability_draft.py
+          backend/tests/test_device_b_final_recovery.py
           database/tests/test_database.py
       - name: Initialize and verify a disposable database
         shell: bash

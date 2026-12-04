@@ -139,7 +139,7 @@ const pageEvents = computed(() => {
   const visits = props.session.visitedPageNumbers || []
   return pastVisitEvents(events, props.session, page, visitedPages.value.length === visits.length ? pageIndex.value : null)
 })
-const storyAnswer = computed(() => pageEvents.value.findLast(event => event.eventType === 'ASK' && event.outputText))
+const storyAnswer = computed(() => pageEvents.value.findLast(event => event.eventType === 'ASK' && event.source !== 'DEVICE' && event.outputText))
 const latestGuidanceEvent = computed(() => pageEvents.value.findLast(event => ['QUESTION', 'FEEDBACK'].includes(event.eventType)))
 const guidanceQuestion = computed(() => pageEvents.value.findLast((event) => (
   ['QUESTION', 'FEEDBACK'].includes(event.eventType)

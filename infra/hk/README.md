@@ -14,6 +14,12 @@ Chrome 复用当前 CI 运行的前端构建产物，使用合成的模型与语
 
 `Validate release` 仅在所有已选任务通过、所有未选任务按预期跳过时放行。保留该 Job 名称和工作流路径，以满足宿主发布门禁以及将来同名的分支检查。
 
+## 馆藏原创审核表的启动迁移
+
+`deploy.sh` 在切换前用 SQLite 在线备份保存当前库，校验完整性与外键，并记录原镜像和数据库文件身份。新后端的 lifespan 使用当前挂载库，在开放 HTTP 服务前安装或校验馆藏审核表。新卷仍按首次安装步骤初始化。已有卷直接交给应用启动检查。
+
+观察 Compose 健康检查和后端日志中的 `library_edition_reviews` 诊断。失败时，现有恢复流程按 `pending` 切回旧 API 与 Web 镜像，在同一文件上验证历史并按原规则恢复 receipt。新增审核表及已提交的审核记录随数据库保留。遇到 `history-hold` 时按本文的历史核对流程处理。[版本管理](../../docs/design/original-picture-book-versioning.md) · [隔离验收](../../docs/testing/original-edition-database-migration.md)
+
 ## 首次安装
 
 在香港 ECS 上从经审查的 Git 检出目录执行。需要 Bash、Git、Python 3、jq、curl、flock、Docker Engine 和带 `up --wait` 的 Compose v2。先用 `docker compose ls` 和 `docker ps` 核对现有项目、前后端和网关，用 `docker inspect` 的 Mounts 核对 SQLite 命名卷与现有 Caddyfile。确认两份应用镜像带有一致的完整 Git 修订号，宿主机和数据卷有足够空间存放新镜像、临时构建目录及完整数据库备份。

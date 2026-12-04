@@ -14,7 +14,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / p) for p in ("backend", "backend/tests", "docs/testing/g13/round2")]
 import httpx
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
 from pytest import MonkeyPatch
 from test_device_a2_a3_integration import (
     seed_device_database, GUARDIAN, OTHER, DEVICE, COMMITMENT, CLAIM, PAIRINGS,
@@ -153,16 +153,46 @@ def exercise(driver, dist, variant, default_off, headed, browser_channel):
             assignment = device.get(ASSIGNMENT, headers=device_headers(token))
             assert assignment.is_success
             revision = assignment.json()["data"]["revision"]
-            with page.expect_response(lambda res: "view=device-sync" in res.url and res.status == 200) as synced:
+            # A polling response from before the device turn may arrive first.
+            # Match the actual committed event/revision, not the first HTTP 200.
+            sync_responses = []
+            def collect_sync(res):
+                if "view=device-sync" in res.url and res.status == 200:
+                    sync_responses.append(res)
+            page.on("response", collect_sync)
+            try:
                 turned = device.post(EVENTS, headers=device_headers(token), json=turn_body(revision=revision))
                 assert turned.status_code == 201, turned.status_code
-            expect(page.get_by_text("other-page-text", exact=True).first).to_be_visible()
+                committed = turned.json()["data"]
+                expect(page.get_by_text("other-page-text", exact=True).first).to_be_visible()
+                deadline = time.monotonic() + 5
+                synced = None
+                events = []
+                examined = 0
+                while time.monotonic() < deadline and synced is None:
+                    for candidate in sync_responses[examined:]:
+                        examined += 1
+                        try:
+                            received = candidate.json()["data"]["events"]
+                        except PlaywrightError:
+                            # A superseded polling request may have been aborted.
+                            continue
+                        if received and received[-1]["interactionEventId"] == committed["interactionEventId"]:
+                            synced, events = candidate, received
+                            break
+                    if synced is None:
+                        page.wait_for_timeout(25)
+                assert synced is not None, "no passive response for committed device turn"
+                assert synced.headers.get("cache-control") == "private, no-store"
+                assert synced.json()["data"]["session"]["revision"] == committed["revision"]
+                assert events[-1]["eventType"] == "PAGE_CHANGED"
+                assert events[-1]["pageNumber"] == 2
+                assert events[-1].get("source") == "DEVICE"
+            finally:
+                page.remove_listener("response", collect_sync)
             passive_requests = reqs[req_start:]
             assert all(method == "GET" for method, _ in passive_requests), passive_requests
             assert counts == before, (before, counts)
-            assert synced.value.headers.get("cache-control") == "private, no-store"
-            events = synced.value.json()["data"]["events"]
-            assert events[-1].get("source") == "DEVICE"
             assert not any(value in json.dumps(events) for value in (token, code, DEVICE, COMMITMENT))
             assert page.evaluate("""secrets => ![location.href, document.cookie,
                 JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some(v =>
