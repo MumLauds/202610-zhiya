@@ -1,6 +1,7 @@
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { apiRequest, describeApiError } from '../api/client'
+import YayaConsentPanel from './YayaConsentPanel.vue'
 import AccountIcon from './AccountIcon.vue'
 import { vModalFocus } from './modalFocus'
 
@@ -18,9 +19,18 @@ const states = {
 }
 const consentLabels = {
   ACTIVE: '记忆已开启', PAUSED: '记忆已暂停', EXPIRED: '授权已过期',
-  NOT_GRANTED: '尚未授权', AGENT_CONSENT_REQUIRED: '请重新确认共读与记忆授权',
+  NOT_GRANTED: '尚未授权', AGENT_CONSENT_REQUIRED: '需要重新确认授权',
 }
 const settings = ref(null)
+const canEnroll = computed(() => settings.value?.enabled && settings.value.deploymentEligible === true)
+const canGrant = computed(() => canEnroll.value && settings.value.agentConsentReady
+  && !['ACTIVE', 'PAUSED'].includes(settings.value.status))
+const statusLabel = computed(() => {
+  if (!settings.value) return '正在读取设置'
+  if (!settings.value.enabled) return '暂未开放'
+  if (!canEnroll.value) return '当前档案未参与试运行'
+  return consentLabels[settings.value.status]
+})
 const cards = ref([])
 const category = ref('')
 const page = ref(1)
@@ -66,7 +76,8 @@ async function load(next = 1) {
 function refresh() {
   return run(async () => {
     settings.value = (await call('/memory-settings')).data
-    if (settings.value.enabled) await load()
+    if (settings.value.enabled && settings.value.hasConsent) await load()
+    else { cards.value = []; page.value = 1; hasMore.value = false }
     checkRequired.value = false
   })
 }
@@ -85,13 +96,16 @@ function submit() {
   return run(async () => {
     const { action, card, value, status } = dialog.value
     if (action === 'grant') {
-      if (!confirmed.value || settings.value.noticeVersion !== 'yaya-memory-v1') return
+      if (!canGrant.value || !confirmed.value || settings.value.noticeVersion !== 'yaya-memory-v1') return
       settings.value = (await call('/memory-consent', {
         method: 'PUT', body: { confirmed: true, noticeVersion: 'yaya-memory-v1' },
       })).data
     } else if (action === 'revoke') {
       settings.value = (await call('/memory-consent', { method: 'DELETE' })).data
       cards.value = []
+      page.value = 1
+      hasMore.value = false
+      category.value = ''
     } else if (action === 'delete') {
       await call(`/memories/${card.memoryId}`, { method: 'DELETE' })
       cards.value = cards.value.filter(item => item.memoryId !== card.memoryId)
@@ -120,21 +134,30 @@ onUnmounted(() => lifetime.abort())
   <section class="memory-house" :aria-busy="busy">
     <div class="account-card memory-intro">
       <div>
-        <span class="memory-status"><AccountIcon name="sprout" />{{ settings ? (settings.enabled ? consentLabels[settings.status] : '暂未开放') : '正在读取设置' }}</span>
-        <h2>{{ nickname || '孩子' }}的共读记忆</h2>
-        <p v-if="settings?.enabled">芽芽可以记住共读里的小发现。您可以查看来源、纠正内容，或随时暂停和撤销授权。</p>
-        <p v-if="settings?.enabled && !settings.agentConsentReady">请先到儿童档案确认芽芽智能共读授权。</p>
+        <span class="memory-status"><AccountIcon name="sprout" />{{ statusLabel }}</span>
+        <h2>{{ canEnroll && !settings.hasConsent ? '让芽芽记住孩子的阅读小发现' : (nickname || '孩子') + '的共读记忆' }}</h2>
+        <p v-if="canEnroll && !settings.hasConsent">芽芽可以记住孩子喜欢的故事、感兴趣的主题，以及希望下次继续聊的话题。</p>
+        <p v-if="canEnroll && !settings.hasConsent">记忆仅用于这个档案的共读。授权最长 {{ settings.durationDays }} 天，到期停止使用。</p>
+        <p v-if="canEnroll && settings.hasConsent">你可以查看、修改或删除这个档案的记忆。撤销授权会清空记忆。</p>
+        <p v-if="settings?.enabled && !canEnroll && !settings.hasConsent">当前档案暂不能开启长期记忆，正常共读不受影响。</p>
+        <p v-if="settings?.enabled && !canEnroll && settings.hasConsent">当前档案的记忆暂不用于后续共读。你仍可查看、修改或删除记忆，也可以撤销授权。正常共读不受影响。</p>
+        <template v-if="canEnroll && !settings.agentConsentReady">
+          <p>请先为这个档案确认智能共读授权。完成后，你可以单独决定是否保存长期记忆。</p>
+          <YayaConsentPanel :profile-id="profileId" :request="request" @changed="refresh" />
+        </template>
+        <p v-if="canEnroll && settings.status === 'AGENT_CONSENT_REQUIRED' && settings.agentConsentReady">智能共读授权已更新，请为当前档案重新确认长期记忆授权。</p>
+        <p v-if="canEnroll && settings.hasConsent && settings.expiresAt">本次授权有效至 {{ dates.format(settings.expiresAt) }}。</p>
         <p v-if="settings?.hasConsent && !settings.enabled">记忆功能已关闭，您仍可撤销已有授权并删除记忆。</p>
-        <div v-if="settings?.enabled || settings?.hasConsent" class="memory-actions">
-          <button v-if="settings.enabled && settings.agentConsentReady && !['ACTIVE', 'PAUSED'].includes(settings.status)"
-                  class="primary" type="button" :disabled="busy || checkRequired" @click="open($event, 'grant')">查看并授权</button>
-          <button v-if="settings.enabled && ['ACTIVE', 'PAUSED'].includes(settings.status)" class="secondary" type="button"
+        <div v-if="canEnroll || settings?.hasConsent" class="memory-actions">
+          <button v-if="canGrant"
+                  class="primary" type="button" :disabled="busy || checkRequired" @click="open($event, 'grant')">查看授权说明并开启</button>
+          <button v-if="canEnroll && ['ACTIVE', 'PAUSED'].includes(settings.status)" class="secondary" type="button"
                   :disabled="busy || checkRequired" @click="pause(settings.status === 'ACTIVE')">{{ settings.status === 'ACTIVE' ? '暂停记忆' : '恢复记忆' }}</button>
           <button v-if="settings.hasConsent" class="secondary memory-danger" type="button"
                   :disabled="busy || checkRequired" @click="open($event, 'revoke')">撤销并删除全部</button>
         </div>
       </div>
-      <img src="/assets/account-yaya.webp" alt="" width="110" height="110">
+      <img src="/assets/yaya-memory-reading.webp" alt="" width="312" height="448">
     </div>
     <p v-if="error && !dialog" class="account-data-error" role="alert">{{ error }} <button class="secondary" type="button" @click="refresh">重新读取</button></p>
     <template v-if="settings?.enabled && settings.hasConsent">
@@ -149,6 +172,7 @@ onUnmounted(() => lifetime.abort())
         <article v-for="card in cards" :key="card.memoryId" class="account-card memory-card">
           <div class="memory-card-label"><span>{{ kinds[card.type] }}</span><strong :data-status="card.status">{{ states[card.status] }}</strong></div>
           <h3>{{ card.value }}</h3>
+          <small>最近更新 {{ dates.format(card.updatedAt) }}</small>
           <details>
             <summary>共读来源（{{ card.evidenceCount }}）</summary>
             <ul>
@@ -174,7 +198,7 @@ onUnmounted(() => lifetime.abort())
       <div v-if="dialog" class="modal-backdrop" @click.self="close">
         <form v-modal-focus="close" class="modal-card confirm-card memory-dialog" role="dialog" aria-modal="true"
               aria-labelledby="memory-dialog-title" @submit.prevent="submit">
-          <h2 id="memory-dialog-title">{{ { grant: '长期记忆授权', revoke: '撤销并删除全部记忆？', edit: '修改或审核记忆', delete: '删除这条记忆？' }[dialog.action] }}</h2>
+          <h2 id="memory-dialog-title" tabindex="-1" data-modal-initial-focus>{{ { grant: '长期记忆授权', revoke: '撤销并删除全部记忆？', edit: '修改或审核记忆', delete: '删除这条记忆？' }[dialog.action] }}</h2>
           <template v-if="dialog.action === 'grant'">
             <p>独立授权最长 {{ settings.durationDays }} 天，并在芽芽智能共读授权到期时失效。授权后的合格共读输入可能由千问提取阅读兴趣、偏好或下次话题。</p>
             <p>暂停会停止提取和使用，撤销会删除已保存的记忆和来源关联。原有阅读记录仍可在成长记录查看。</p>
@@ -188,7 +212,7 @@ onUnmounted(() => lifetime.abort())
               </select>
             </label>
           </template>
-          <p v-else-if="dialog.action === 'revoke'">将删除当前档案已保存的记忆，并取消未完成的提取任务。</p>
+          <p v-else-if="dialog.action === 'revoke'">撤销后，芽芽将停止为这个儿童档案提取和使用长期记忆，并删除已经保存的记忆及其来源关联。正常阅读历史会保留。</p>
           <p v-else>{{ dialog.card.value }}</p>
           <p v-if="error" role="alert">{{ error }}</p>
           <div class="memory-actions">
@@ -224,5 +248,5 @@ onUnmounted(() => lifetime.abort())
 .memory-card summary { cursor: pointer; }
 .memory-actions :is(button, span) { min-block-size: 2.6rem; align-content: center; }
 .memory-danger { color: #9a3728; }
-.memory-dialog { display: grid; gap: .85rem; }
+.memory-dialog { display: grid; gap: .85rem; max-block-size: 90dvh; overflow-y: auto; }
 </style>

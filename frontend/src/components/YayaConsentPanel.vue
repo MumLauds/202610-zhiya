@@ -11,6 +11,8 @@ const props = defineProps({
   compact: Boolean,
 })
 
+const emit = defineEmits(['changed'])
+
 // Change both the notice and its version whenever the disclosed data handling changes.
 const noticeVersion = 'yaya-parent-v2'
 const labels = { NOT_GRANTED: '未授权', EXPIRED: '已过期' }
@@ -24,10 +26,10 @@ const needsReview = computed(() => consent.value?.status === 'REVIEW_REQUIRED'
     || consent.value.grantedNoticeVersion !== consent.value.noticeVersion)))
 const active = computed(() => consent.value?.status === 'ACTIVE' && !needsReview.value)
 const canConfirm = computed(() => consent.value?.noticeVersion === noticeVersion
-  && ['NOT_GRANTED', 'EXPIRED'].includes(consent.value.status))
+  && (needsReview.value || ['NOT_GRANTED', 'EXPIRED'].includes(consent.value.status)))
 const state = computed(() => needsReview.value ? 'REVIEW_REQUIRED' : consent.value?.status)
 const stateLabel = computed(() => {
-  if (needsReview.value) return '授权记录需要核对，请联系管理员'
+  if (needsReview.value) return '请阅读当前说明，重新确认智能共读授权'
   if (active.value) return consent.value.deploymentEligible === true
     ? '已授权，可使用芽芽在线回应'
     : '授权已完成，当前账号暂未开通在线回应'
@@ -65,6 +67,7 @@ async function submit(method = 'GET') {
       body: method === 'PUT' ? { confirmed: true, noticeVersion } : undefined,
     })
     consent.value = data
+    if (method !== 'GET') emit('changed')
   } catch (cause) {
     if (!lifetime.signal.aborted) {
       consent.value = null
@@ -100,7 +103,8 @@ onUnmounted(() => lifetime.abort())
     </button>
     <div v-if="!compact || detailsOpen" :id="detailsId" class="consent-details">
       <template v-if="consent">
-        <p v-if="canConfirm">新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
+        <p v-if="needsReview && expiryDate">补确认后保留原到期时间。</p>
+        <p v-else-if="canConfirm">新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
         <p v-if="expiryDate">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(expiryDate) }}</p>
       </template>
       <div class="consent-actions">
@@ -128,7 +132,8 @@ onUnmounted(() => lifetime.abort())
           <h3>会发送哪些内容</h3>
           <p>为生成共读回应，芽芽 2.0 会发送经过安全筛查的本次提问或回答、已读绘本片段及必要的芽芽回应。百炼可能按服务协议留存调用数据。</p>
           <h3>到期与撤回</h3>
-          <p v-if="consent">新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
+          <p v-if="needsReview && expiryDate">本次补确认保留原到期时间。</p>
+          <p v-else-if="consent">新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
           <p v-else>你可以随时在档案页撤回授权。</p>
           <p>到期或撤回后，芽芽 2.0 停止接受新的文字模型调用。已获准的请求可能继续完成，基础阅读仍可继续。旧版共读模型沿用原有设置。</p>
           <a href="https://help.aliyun.com/zh/model-studio/privacy-notice" target="_blank" rel="noopener noreferrer">查看阿里云百炼隐私说明（新窗口）</a>

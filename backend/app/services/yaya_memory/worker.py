@@ -189,4 +189,7 @@ async def worker(agent):
             await run_once(agent)
         except sqlite3.Error as exc:
             logger.warning("memory worker database failure error=%s", type(exc).__name__)
+        except Exception as exc:
+            # The lease recovers unsent jobs. A persisted dispatch must never be replayed.
+            logger.error("memory worker job failed error=%s", type(exc).__name__)
         await asyncio.sleep(2)

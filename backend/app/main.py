@@ -61,6 +61,8 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     yaya_config = yaya_settings if yaya_settings is not None else YayaSettings.from_env()
     memory_requested = (os.getenv("YAYA_MEMORY_ENABLED", "false") == "true"
                         if yaya_memory_enabled is None else yaya_memory_enabled)
+    if memory_requested and yaya_config.mode == "off":
+        raise ValueError("YAYA_MEMORY_ENABLED requires an enabled YAYA_AGENT2_MODE")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     # HTTPX info/debug logs include provider URLs; keep this bootstrap's logs metadata-only.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -89,7 +91,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
                     try:
                         memory_db.install()
                     except sqlite3.Error as exc:
-                        logger.warning("memory migration unavailable error=%s", type(exc).__name__)
+                        raise RuntimeError("Yaya memory migration failed; check database readiness") from exc
                     else:
                         app.state.yaya_memory_enabled = True
                         app.state.yaya_agent.memory_enabled = True
