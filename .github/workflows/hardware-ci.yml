@@ -90,6 +90,7 @@ jobs:
           backend/tests/test_device_ask_draft.py
           backend/tests/test_device_agent_preflight.py
           backend/tests/test_h13_adult_demo.py
+          backend/tests/test_h13_adult_https.py
           backend/tests/test_device_ask_execution_draft.py
           backend/tests/test_device_ask_result_draft.py
           backend/tests/test_device_asr_draft.py
