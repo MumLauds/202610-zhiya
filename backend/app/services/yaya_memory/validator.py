@@ -95,6 +95,21 @@ def future_statement(source, key, fragment):
     return None
 
 
+def interest_clause(source, key, fragment):
+    # Qwen can use the whole event as the value for each of two different keys.
+    # Narrow it only when every clause is a direct preference in the child's own voice.
+    clauses = normalize(source).rstrip("。.!").split(",")
+    match = None
+    for clause in clauses:
+        clause = clause.strip()
+        affirmative = re.fullmatch(r"我(?:最|很|更)?喜欢([\u3400-\u9fff]{1,24})", clause)
+        if not affirmative:
+            return None
+        if affirmative[1] == key and (clause in fragment or fragment in clause):
+            match = clause
+    return match
+
+
 def validate(candidate, evidence):
     key = normalize(candidate.key)
     value = candidate.value.strip()
@@ -113,6 +128,11 @@ def validate(candidate, evidence):
         supported = True
     elif kind == "OPEN_TOPIC":
         return None
+    elif not supported and kind in {"INTEREST", "STORY_PREFERENCE"}:
+        clauses = {interest_clause(evidence[i]["input_text"], key, normalize(value).rstrip("。.!")) for i in ids}
+        if len(clauses) == 1 and None not in clauses:
+            value = clauses.pop()
+            supported = True
     rule = EXPLICIT[kind]
     # The provider's claim of explicitness is insufficient for automatic activation.
     explicit = (candidate.explicit and candidate.confidence >= 0.8

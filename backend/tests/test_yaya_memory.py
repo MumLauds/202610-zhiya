@@ -542,3 +542,16 @@ def test_memory_question_uses_matching_page_sentence_when_draft_adds_a_setting()
     args = ("森林在山顶。", None, "森林在哪里？", [{"类型": "INTEREST", "内容": "我喜欢森林冒险"}])
     assert grounded_reply(*args, ["小兔走进森林。"]) == "这一页写着「小兔走进森林。」。"
     assert "森林" not in grounded_reply(*args, ["小兔拿着信。"])
+
+
+def test_compound_interest_quote_requires_a_direct_matching_clause():
+    source = "我最喜欢小兔子，我喜欢森林冒险。"
+    for key, expected in [("小兔子", "我最喜欢小兔子"), ("森林冒险", "我喜欢森林冒险")]:
+        candidate = validator.Candidate(type="INTEREST", key=key, value=source,
+                                        evidence_event_ids=[45], confidence=.95, explicit=True)
+        result = validator.validate(candidate, {45: {"input_text": source}})
+        assert (result.key, result.value, result.status, result.event_ids) == (key, expected, "ACTIVE", (45,))
+    candidate = candidate.model_copy(update={"value": "森林冒险"})
+    for unsafe in ("如果我喜欢森林冒险。", "我喜欢森林冒险吗？", "我不喜欢森林冒险。", "小兔说：我喜欢森林冒险。"):
+        result = validator.validate(candidate, {45: {"input_text": unsafe}})
+        assert result is None or result.status == "PENDING_REVIEW"
