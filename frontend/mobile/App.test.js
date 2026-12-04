@@ -372,7 +372,7 @@ describe('mobile live mode', () => {
     })
     await wrapper.get('.mode-mini').trigger('click')
     await flushPromises()
-    await wrapper.get('a[href="#book/700"]').trigger('click')
+    await wrapper.get('.library-phone-card').trigger('click')
     await flushPromises()
     expect(wrapper.get('.profile-card h1').text()).toBe(story.title)
 
@@ -396,7 +396,7 @@ describe('mobile live mode', () => {
     expect(metadata).toContain('抹大拉（笔名）')
   })
 
-  it('opens a real book with the child selected by name on the public home page', async () => {
+  it('opens a real book after switching the child on the redesigned profile page', async () => {
     mountApp(async path => {
       if (path.endsWith('/child-profiles')) return json({ items: [
         { childProfileId: 13, nickname: '安安' }, { childProfileId: 25, nickname: '乐乐' },
@@ -407,9 +407,20 @@ describe('mobile live mode', () => {
     }, { publicSite: true })
     await flushPromises()
     expect(wrapper.find('input[type="number"]').exists()).toBe(false)
-    expect(wrapper.get('.library-phone-card').element.disabled).toBe(true)
-    await wrapper.get('select').setValue('25')
+    expect(wrapper.find('.mobile-main > select').exists()).toBe(false)
+    expect(wrapper.get('.library-phone-card').element.disabled).toBe(false)
+
+    await wrapper.get('.avatar-button').trigger('click')
+    const profileSelect = wrapper.get('.mobile-account-profile-select select')
+    expect(profileSelect.element.value).toBe('13')
+    await profileSelect.setValue('25')
+    expect(localStorage.getItem('zhiya.activeProfileId')).toBe('25')
+
+    await wrapper.findAll('.bottom-nav button')[1].trigger('click')
+    await flushPromises()
     await wrapper.get('.library-phone-card').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === '开始阅读').trigger('click')
     await flushPromises()
     expect(wrapper.getComponent(ReaderView).props()).toMatchObject({ childProfileId: 25, storyVersionId: 700 })
   })
@@ -422,13 +433,16 @@ describe('mobile live mode', () => {
       return json({ items: [story] })
     }, { publicSite: true })
     await flushPromises()
-    expect(wrapper.get('select').element.value).toBe('42')
+    await wrapper.get('.avatar-button').trigger('click')
+    expect(wrapper.get('.profile-card').text()).toContain('安安')
     document.cookie = 'zhiya_csrf=guardian-b; path=/'
     window.dispatchEvent(new StorageEvent('storage', { key: 'zhiya.account', storageArea: localStorage }))
     await flushPromises()
     expect(wrapper.find('select').exists()).toBe(false)
     expect(wrapper.get('a[href="/?entry=mobile#account/children"]').text()).toContain('创建')
-    expect(wrapper.get('.library-phone-card').element.disabled).toBe(true)
+    await wrapper.findAll('.bottom-nav button')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.library-phone-card').element.disabled).toBe(false)
   })
 
   it('uses the selected server profile’s age in the embedded workshop', async () => {
@@ -442,8 +456,8 @@ describe('mobile live mode', () => {
     await flushPromises()
     expect(wrapper.find('input[type="number"]').exists()).toBe(false)
     await wrapper.get('.avatar-button').trigger('click')
-    expect(wrapper.find('.profile-card').exists()).toBe(false)
-    await wrapper.get('select').setValue('25')
+    expect(wrapper.get('.profile-card').text()).toContain('安安')
+    await wrapper.get('.mobile-account-profile-select select').setValue('25')
     expect(wrapper.get('.profile-card').text()).toContain('乐乐')
     expect(wrapper.get('.profile-card').text()).toContain('5–6 岁 · 音乐')
     expect(wrapper.get('.profile-card .profile-avatar-preset').attributes('data-kind')).toBe('child')
@@ -508,7 +522,9 @@ describe('mobile live mode', () => {
     expect(wrapper.get('[role="alert"]').text()).toContain('404')
     expect(wrapper.findComponent(ReaderView).exists()).toBe(false)
     available = true
-    await wrapper.get('.library-phone-card').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === '重新加载详情').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === '开始阅读').trigger('click')
     await flushPromises()
     expect(wrapper.getComponent(ReaderView).props('storyVersionId')).toBe(700)
     expect(wrapper.getComponent(ReaderView).props('initialSessionId')).toBe(null)

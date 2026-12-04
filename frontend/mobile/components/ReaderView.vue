@@ -675,7 +675,7 @@ function exitReading() {
 <template>
   <div class="reader-view">
     <header class="reader-topbar">
-      <button class="topbar-back" type="button" :aria-label="exitLabel" @click="exitReading">←</button>
+      <button class="topbar-back" type="button" :aria-label="exitLabel" @click="exitReading">← 返回</button>
       <div class="reader-title">
         <strong>{{ book.title }}</strong>
         <span>{{ progressText }}</span>
@@ -807,34 +807,14 @@ function exitReading() {
           <p v-if="!isParentReading && confirmedAnswerText" class="answer-confirmation">
             <strong>{{ isChildMode ? '已提交回答：' : previousAnswer ? '上一轮回答：' : '家长确认文本：' }}</strong>{{ confirmedAnswerText }}
           </p>
-          <div v-if="isParentReading">
+          <div v-if="isParentReading" class="interaction-status">
             <p v-if="interactionResult?.strategyType === 'SKIP'" class="answer-confirmation" role="status">已跳过本页互动。</p>
             <p v-else-if="interactionResult && !interactionResult.outputText && !savedAnswer" class="answer-confirmation">本次没有生成可展示的文字。</p>
             <p v-if="answerStatus && !chat.turn.value && !chat.preparing.value" class="answer-confirmation" role="status">{{ answerStatus }}</p>
             <p v-if="storyAnswer && !chat.turn.value && !chat.preparing.value && describeYayaReceipt(storyAnswer.agentReceipt)"
                class="answer-confirmation">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
-            <label v-if="mode === 'live'" class="mobile-turn-intent reader-answer-intent">发送方式
-              <select v-model="inlineIntent" :disabled="!canShare || collecting">
-                <option value="answer">分享想法</option><option value="ask">向芽芽提问</option>
-              </select>
-            </label>
             <p v-if="turnError" role="alert">{{ turnError }}</p>
             <button v-if="turnFailed" type="button" class="text-button" @click="discardQueued(); chat.turn.value = null">取消发送</button>
-            <form class="mobile-reader-composer" @submit.prevent="sendInline()">
-              <button type="button" class="button button-soft" :disabled="!canShare || collecting" aria-label="录音或编辑回答" @click="openAnswerDialog()">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                  <rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor" stroke="none"/>
-                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/>
-                </svg>
-              </button>
-              <div class="reader-composer-field">
-                <textarea v-model="answerDraft" class="reader-composer-text" rows="2" maxlength="200" aria-label="输入孩子的回答" placeholder="说说想法，问问芽芽" :disabled="!canShare"></textarea>
-                <ReadingStickerPicker v-if="mode === 'live'" :disabled="!canShare || sending || turnFailed" @select="sendInline" />
-              </div>
-              <button type="submit" class="button button-primary mobile-chat-send" aria-label="告诉芽芽" :disabled="!canShare || sending || turnFailed || !answerDraft.trim()">
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
-              </button>
-            </form>
           </div>
           <button v-if="retryableTurn && !chat.entries.has(session.state.events.at(-1)?.interactionEventId)" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
           <template v-if="isParentReading" #actions>
@@ -858,8 +838,8 @@ function exitReading() {
           <p v-if="replyProgressMessage && submittingQuestion && !showAnswerDialog" role="status">{{ replyProgressMessage }}</p>
           <p v-else-if="storyAnswer && !isYayaTimeout(storyAnswer)">{{ storyAnswer.outputText }}</p>
           <p v-if="(!replyProgressMessage || !submittingQuestion) && describeYayaReceipt(storyAnswer?.agentReceipt)" role="status">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
-          <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="button button-ghost" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">{{ answerAudioLoading ? '回答音频准备中…' : '播放芽芽的回答' }}</button>
-          <button v-if="retryableTurn?.question" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
+          <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="text-button" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">{{ answerAudioLoading ? '回答音频准备中…' : '播放芽芽的回答' }}</button>
+          <button v-if="retryableTurn?.question" class="text-button" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
         </section>
 
         <p v-if="answerAudioNotice" class="inline-notice">{{ answerAudioNotice }}</p>
@@ -875,12 +855,6 @@ function exitReading() {
           :disabled="foregroundBusy || pending || session.state.syncRequired || reviewing"
           @click="emit('continue-story', session.state.session.readingSessionId)">续写这个故事</button>
         <YayaLoading v-if="foregroundBusy" label="正在同步阅读进度…" />
-        <nav class="page-navigation" aria-label="翻页">
-          <button class="button button-ghost" type="button" :disabled="navigationPending || visitIndex <= 0" @click="goPrevious">上一页</button>
-          <button v-if="!branchChoices.length" class="button button-primary" type="button" :disabled="navigationPending" @click="goNext">
-            {{ navigationPending ? '同步中…' : (isLastPage ? '完成阅读' : '下一页 →') }}
-          </button>
-        </nav>
       </template>
     </main>
 
@@ -904,6 +878,44 @@ function exitReading() {
       </section>
     </main>
 
+    <footer v-if="session.state.session?.status === 'IN_PROGRESS' && currentPage && !session.state.syncRequired && session.state.session.storyVersionId === book.storyVersionId"
+      class="reader-floating-dock">
+      <div class="reader-dock-top page-navigation" aria-label="翻页">
+        <label v-if="isParentReading && !reviewing" class="reader-dock-intent mobile-turn-intent">发送方式
+          <select v-model="inlineIntent" :disabled="!canShare || collecting">
+            <option value="answer">分享想法</option><option value="ask">向芽芽提问</option>
+          </select>
+        </label>
+        <span class="reader-dock-page">第 {{ currentPageIndex + 1 }} / {{ book.pages.length }} 页</span>
+        <div class="reader-dock-arrows">
+          <button class="reader-dock-arrow" type="button" :disabled="navigationPending || visitIndex <= 0" aria-label="上一页" @click="goPrevious">‹</button>
+          <button v-if="!branchChoices.length" class="button-primary reader-dock-arrow" :class="{ 'reader-dock-finish': isLastPage }" type="button"
+            :disabled="navigationPending || session.state.syncRequired" :aria-label="isLastPage ? '完成阅读' : '下一页 →'" @click="goNext">
+            {{ navigationPending ? '…' : (isLastPage ? '完成阅读' : '›') }}
+          </button>
+        </div>
+      </div>
+      <form v-if="isParentReading && !reviewing" class="mobile-reader-composer" @submit.prevent="sendInline()">
+        <button type="button" class="mic-button" :class="{ recording: collecting }" :disabled="!canShare || collecting" aria-label="录音或编辑回答" @click="openAnswerDialog()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <rect v-if="collecting" x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>
+            <template v-else>
+              <rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor" stroke="none"/>
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/>
+            </template>
+          </svg>
+        </button>
+        <div class="reader-composer-field">
+          <textarea v-model="answerDraft" class="reader-composer-text" rows="1" maxlength="200" aria-label="输入孩子的回答" placeholder="和芽芽聊聊这一页…" :disabled="!canShare"></textarea>
+          <ReadingStickerPicker v-if="mode === 'live'" :disabled="!canShare || sending || turnFailed" @select="sendInline" />
+        </div>
+        <button type="submit" class="primary reader-submit-answer" :disabled="!canShare || sending || turnFailed || !answerDraft.trim()">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
+          {{ sending ? '保存中' : '发送' }}
+        </button>
+      </form>
+    </footer>
+
     <VoiceAnswerDialog
       v-if="showAnswerDialog && session.state.session"
       :key="`${currentPageNumber}-${revision}`"
@@ -926,13 +938,13 @@ function exitReading() {
 
 <style scoped>
 .mobile-yaya { float: right; width: 82px; height: 96px; }
-.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; margin-top: 8px; padding-bottom: env(safe-area-inset-bottom); }
-.mobile-reader-composer .button { min-width: 44px; min-height: 44px; padding: 4px 9px; white-space: nowrap; }
-.mobile-reader-composer .button-soft { padding: 0; border-radius: 50%; color: #315940; background: #e9eddc; }
-.mobile-reader-composer .button-soft svg { width: 20px; height: 20px; }
-.mobile-reader-composer .button-primary { color: #fffaf3; background: #3f6345; }
-.mobile-chat-send { border-radius: 50%; }
-.mobile-chat-send svg { width: 20px; height: 20px; }
+.mobile-reader-composer { display: grid; grid-template-columns: 46px minmax(0, 1fr) 108px; align-items: center; gap: 8px; margin-top: 8px; padding-bottom: env(safe-area-inset-bottom); }
+.mobile-reader-composer .mic-button { display: grid; place-items: center; width: 46px; height: 46px; padding: 10px; margin: 0; color: #3f6345; background: #e9eddc; border: 0; border-radius: 50%; box-shadow: none; }
+.mobile-reader-composer .mic-button.recording { color: #942f2e; background: #fbe8e2; }
+.mobile-reader-composer .mic-button svg { width: 20px; height: 20px; }
+.mobile-reader-composer .reader-submit-answer { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 46px; padding-inline: 6px; border: 1px solid #397c52; border-radius: 17px; background: #3f6345; color: #fffaf3; box-shadow: none; transform: none; white-space: nowrap; font-size: .91rem; }
+.mobile-reader-composer .reader-submit-answer svg { width: 16px; height: 16px; }
+.mobile-reader-composer .reader-submit-answer:disabled { opacity: .65; }
 .mobile-reader-feedback summary { cursor: pointer; color: #45634a; }
 .mobile-reader-feedback p { margin: 10px 0 0; }
 </style>

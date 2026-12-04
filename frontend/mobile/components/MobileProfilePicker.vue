@@ -9,7 +9,7 @@ defineEmits(['select', 'retry'])
 
 <template>
   <YayaLoading v-if="pending" label="正在读取儿童档案…" />
-  <div v-else-if="error" role="alert">{{ error }} <button type="button" @click="$emit('retry')">重试</button></div>
+  <div v-else-if="error" role="alert">{{ error }} <button class="text-button" type="button" @click="$emit('retry')">重试</button></div>
   <label v-else-if="profiles.length" class="family-profile">{{ label }}
     <select :value="selectedId ?? ''" :disabled="disabled" @change="$emit('select', Number($event.target.value))">
       <option disabled value="">请选择孩子</option>

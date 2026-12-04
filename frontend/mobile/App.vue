@@ -64,7 +64,6 @@ const avatarAccountId = ref(null)
 const activeChildAvatarKey = computed(() => childAvatarKey(avatarAccountId.value, activeProfile.value?.childProfileId))
 const activeChildAvatar = ref('')
 watch(activeChildAvatarKey, key => { activeChildAvatar.value = readProfileAvatar(key) }, { immediate: true })
-const profileTab = computed(() => ['home', 'library', 'profile', 'detail'].includes(activeTab.value))
 const offlineDemo = window.location.protocol === 'file:'
 const searchQuery = ref('')
 const libraryAge = ref('全部')
@@ -124,6 +123,16 @@ const shelfBooks = computed(() => books.filter((book) => shelfIds.value.includes
 const recommendedBook = computed(() => books[recommendationIndex.value % books.length])
 const recentBooks = computed(() => recentBookIds.value.map((id) => books.find((book) => book.storyVersionId === id)).filter(Boolean).slice(0, 6))
 const rankedBooks = computed(() => [...books].sort((a, b) => a.storyVersionId - b.storyVersionId).slice(0, 8))
+const accountCovers = computed(() => {
+  const source = mode.value === 'live' ? liveBooks.value : books
+  return source.slice(0, 3).map((book) => book.cover).filter(Boolean)
+})
+const accountHeroName = computed(() => activeProfile.value?.nickname || (mode.value === 'demo' ? '芽芽' : '家长'))
+const accountHeroMeta = computed(() => {
+  if (mode.value === 'demo') return '3-4 岁 · 喜欢动物和勇气'
+  if (!activeProfile.value) return '还没有儿童档案，请从“儿童档案”创建'
+  return [ageLabels[activeProfile.value.ageBand], ...(activeProfile.value.interests || [])].filter(Boolean).join(' · ')
+})
 const filteredBooks = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   return books.filter((book) => {
@@ -178,6 +187,13 @@ function openBookDetail(book, origin = activeTab.value) {
   goTo(`#book/${book.storyVersionId}`)
 }
 function closeDetail() { selectTab(detailOrigin.value) }
+function retryBookDetail() {
+  const route = parseMobileRoute(window.location.hash)
+  if (route.name !== 'book' || !validId(route.id)) return
+  readerError.value = ''
+  const routeId = ++navigation
+  void loadBookDetail(route.id, routeId)
+}
 
 function goTo(hash) {
   if (window.location.hash !== hash) window.history.pushState(null, '', hash)
@@ -386,7 +402,7 @@ async function loadProfiles() {
     if (!activeProfile.value || activeTab.value === 'profile') {
       const savedId = Number(localStorage.getItem('zhiya.activeProfileId'))
       const savedProfile = data.items.find(profile => profile.childProfileId === savedId)
-      childProfileId.value = savedProfile?.childProfileId ?? (data.items.length === 1 ? data.items[0].childProfileId : null)
+      childProfileId.value = savedProfile?.childProfileId ?? data.items[0]?.childProfileId ?? null
     }
     if (data.items.length && !avatarAccountId.value) void loadAvatarAccount(scope)
   } catch (error) {
@@ -587,12 +603,6 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
     <main class="mobile-main">
       <YayaLoading v-if="readerPending" mode="overlay" :label="activeTab === 'detail' && !detailBook ? '正在准备绘本……' : '正在加载阅读内容……'" />
       <p v-if="readerError" class="inline-error" role="alert">{{ readerError }}</p>
-      <template v-if="mode === 'live' && profileTab">
-        <section v-if="activeTab !== 'detail'" class="inner-page-head"><div><h1>{{ { home: '今天和谁一起读？', library: '绘本馆', profile: '我的阅读空间' }[activeTab] }}</h1></div></section>
-        <MobileProfilePicker :profiles="profiles" :selected-id="childProfileId" :pending="profilesPending" :error="profilesError"
-          :disabled="readerPending" @select="selectFamilyProfile" @retry="loadProfiles" />
-      </template>
-
       <template v-if="activeTab === 'home' && mode === 'demo'">
         <section class="ranking-section">
           <div class="ranking-head">
@@ -627,15 +637,12 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <YayaLoading v-if="booksPending" :mode="liveBooks.length ? 'inline' : 'book'" label="正在准备绘本……" />
         <EmptyState v-else-if="!displayedBooks.length && !booksError" title="暂无可展示的绘本。" />
         <div class="library-phone-grid">
-          <article v-for="(book, index) in displayedBooks" :key="book.storyVersionId">
-            <button class="library-phone-card" type="button" :disabled="readerPending || !activeProfile" @click="startLive({ versionId: book.storyVersionId })">
-              <img :key="book.cover" v-load-cover="index === 0" :data-cover="book.cover" :alt="book.title"
-                   :loading="index === 0 ? 'eager' : 'lazy'" :fetchpriority="index === 0 ? 'high' : 'auto'"
-                   decoding="async" @error="imageFallback"><strong>{{ book.title }}</strong>
-              <small>{{ book.age }}<template v-if="book.author"> · {{ book.author }}</template></small>
-            </button>
-            <a class="text-button" :href="`#book/${book.storyVersionId}`" :aria-label="`查看《${book.title}》详情`" @click.prevent="openBookDetail(book)">详情</a>
-          </article>
+          <button v-for="(book, index) in displayedBooks" :key="book.storyVersionId" class="library-phone-card" type="button" @click="openBookDetail(book, activeTab)">
+            <img :key="book.cover" v-load-cover="index === 0" :data-cover="book.cover" :alt="book.title"
+                 :loading="index === 0 ? 'eager' : 'lazy'" :fetchpriority="index === 0 ? 'high' : 'auto'"
+                 decoding="async" @error="imageFallback"><strong>{{ book.title }}</strong>
+            <small>{{ book.age }}<template v-if="book.author"> · {{ book.author }}</template></small>
+          </button>
         </div>
 
         <button v-if="moreLiveBooks && !booksPending" class="button button-ghost" type="button" @click="loadLiveBooks">{{ booksError ? '重试' : '加载更多绘本' }}</button>
@@ -708,6 +715,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             <div><h1>{{ detailBook.title }}</h1><p>{{ [detailBook.age, detailBook.author].filter(Boolean).join(' · ') }}</p></div>
           </article>
           <button v-if="detailBook" class="button button-primary" type="button" :disabled="readerPending || !activeProfile" @click="startLive({ versionId: detailBook.storyVersionId })">开始阅读</button>
+          <button v-if="!detailBook && !readerPending && readerError" class="button button-primary" type="button" @click="retryBookDetail">重新加载详情</button>
         </template>
       </template>
 
@@ -724,27 +732,74 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       </template>
 
       <template v-else-if="activeTab === 'profile'">
-        <section v-if="mode === 'demo'" class="inner-page-head"><div><p class="eyebrow">演示档案</p><h1>芽芽的阅读空间</h1></div></section>
-        <article v-if="mode === 'demo'" class="profile-card"><span class="profile-avatar">禾</span><div><strong>芽芽</strong><p>3-4 岁 · 喜欢动物和勇气</p></div></article>
-        <article v-else-if="activeProfile" class="profile-card">
-          <ProfileAvatar class="profile-avatar" kind="child" :avatar="activeChildAvatar" :nickname="activeProfile.nickname || '童'" />
-          <div>
-            <strong>{{ activeProfile.nickname || '儿童档案' }}</strong>
-            <p>{{ [ageLabels[activeProfile.ageBand], ...(activeProfile.interests || [])].filter(Boolean).join(' · ') }}</p>
+        <section class="mobile-account-hero">
+          <div class="mobile-account-hero-copy">
+            <p class="eyebrow">亲子阅读空间</p>
+            <h1>{{ accountHeroName }}，今天读点什么？</h1>
+            <p>{{ accountHeroMeta }}</p>
+            <div class="mobile-account-hero-actions">
+              <button class="primary" type="button" @click="selectTab('library')">去选绘本</button>
+              <button class="secondary" type="button" @click="selectTab('growth')">看成长记录</button>
+            </div>
           </div>
-        </article>
+          <div class="mobile-account-art" aria-hidden="true">
+            <span class="account-art-sun" />
+            <span class="account-art-leaf account-art-leaf--one" />
+            <span class="account-art-leaf account-art-leaf--two" />
+            <img v-for="(cover, index) in accountCovers" :key="cover" :src="cover" alt="" :style="{ '--index': index }">
+            <span v-if="!accountCovers.length" class="account-art-monogram">芽</span>
+          </div>
+        </section>
+
+        <section class="mobile-account-stats" aria-label="阅读概览">
+          <button class="mobile-account-stat" type="button" @click="selectTab('shelf')">
+            <span>我的书架</span><strong>{{ shelfBooks.length }}</strong><small>本收藏</small>
+          </button>
+          <button class="mobile-account-stat" type="button" @click="selectTab('growth')">
+            <span>阅读记录</span><strong>{{ recordCount }}</strong><small>次共读</small>
+          </button>
+          <button class="mobile-account-stat" type="button" @click="selectTab('original')">
+            <span>原创故事</span><strong>写</strong><small>一起创作</small>
+          </button>
+        </section>
+
+        <section v-if="mode === 'live' && activeProfile" class="mobile-account-profile-card profile-card">
+          <ProfileAvatar class="profile-avatar" kind="child" :avatar="activeChildAvatar" :nickname="activeProfile.nickname || '童'" />
+          <div class="mobile-account-person-copy"><small>当前共读档案</small><strong>{{ activeProfile.nickname || '儿童档案' }}</strong><p>{{ accountHeroMeta }}</p></div>
+          <label v-if="profiles.length > 1" class="mobile-account-profile-select">切换孩子
+            <select :value="childProfileId" @change="selectFamilyProfile(Number($event.target.value))">
+              <option v-for="profile in profiles" :key="profile.childProfileId" :value="profile.childProfileId">{{ profile.nickname || '儿童档案' }}</option>
+            </select>
+          </label>
+        </section>
+        <section v-else-if="mode === 'live' && !profilesPending" class="mobile-account-profile-card profile-card mobile-account-profile-empty">
+          <span class="mobile-account-link-icon"><AccountIcon name="users" /></span>
+          <div class="mobile-account-person-copy"><small>还没有儿童档案</small><strong>先为孩子建一个阅读档案</strong><p>创建后即可开始共读和保存成长记录。</p></div>
+          <a href="/?entry=mobile#account/children">去创建</a>
+        </section>
+
         <YayaConsentPanel v-if="mode === 'live' && activeProfile" :key="activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
         <DeviceConsentPanel v-if="deviceConsentUiEnabled && mode === 'live' && avatarAccountId && activeProfile" :key="'device-' + avatarAccountId + '-' + activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
-        <section class="settings-list">
-          <button v-if="mode === 'demo'" class="setting-row" type="button" @click="selectTab('shelf')"><span>我的书架</span><b>{{ shelfBooks.length }} 本 →</b></button>
-          <button class="setting-row" type="button" @click="selectTab('growth')"><span>阅读记录</span><b>{{ mode === 'demo' ? `${recordCount} 条 →` : '查看 →' }}</b></button>
-          <nav v-if="mode === 'live'" class="mobile-family-links" aria-label="个人中心功能">
-            <a v-for="[key, label, icon] in accountSections" :key="key" class="setting-row" :href="'/?entry=mobile#account/' + key">
-              <span><AccountIcon :name="icon" />{{ label }}</span><AccountIcon name="chevron" />
+
+        <section class="mobile-account-links-card">
+          <header><div><p class="eyebrow">常用功能</p><h2>把阅读安排得刚刚好</h2></div><span>轻触进入</span></header>
+          <div class="mobile-account-links mobile-family-links">
+            <button v-if="mode === 'demo'" class="mobile-account-link" type="button" @click="selectTab('shelf')">
+              <span class="mobile-account-link-icon"><AccountIcon name="book" /></span><span><strong>我的书架</strong><small>{{ shelfBooks.length }} 本收藏</small></span><AccountIcon name="chevron" />
+            </button>
+            <button class="mobile-account-link" type="button" @click="selectTab('growth')">
+              <span class="mobile-account-link-icon"><AccountIcon name="trend" /></span><span><strong>阅读记录</strong><small>{{ recordCount }} 次共读</small></span><AccountIcon name="chevron" />
+            </button>
+            <button class="mobile-account-link" type="button" @click="selectTab('original')">
+              <span class="mobile-account-link-icon"><AccountIcon name="spark" /></span><span><strong>绘本工坊</strong><small>原创与续写</small></span><AccountIcon name="chevron" />
+            </button>
+            <a v-for="[key, label, icon] in (mode === 'live' ? accountSections : [])" :key="key" class="mobile-account-link" :href="'/?entry=mobile#account/' + key">
+              <span class="mobile-account-link-icon"><AccountIcon :name="icon" /></span><span><strong>{{ label }}</strong><small>桌面端完整功能</small></span><AccountIcon name="chevron" />
             </a>
-          </nav>
-          <div v-else class="setting-row"><span>运行模式</span><b>{{ mode === 'demo' ? '原型演示' : '实机接口' }}</b></div>
-          <button v-if="!publicSite" class="setting-row" type="button" @click="mode = mode === 'demo' ? 'live' : 'demo'"><span>切换模式</span><b>当前：{{ mode === 'demo' ? '演示' : '实机' }} →</b></button>
+            <button v-if="!publicSite" class="mobile-account-link" type="button" @click="mode = mode === 'demo' ? 'live' : 'demo'">
+              <span class="mobile-account-link-icon"><AccountIcon name="switch" /></span><span><strong>切换模式</strong><small>当前：{{ mode === 'demo' ? '演示' : '实机' }}</small></span><AccountIcon name="chevron" />
+            </button>
+          </div>
         </section>
       </template>
     </main>

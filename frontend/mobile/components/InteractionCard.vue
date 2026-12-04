@@ -59,7 +59,7 @@ function sendChoice(option = null) {
       </ul>
       <button
         v-if="!demo && questionReady && result.interactionEventId && result.revision === revision"
-        class="button button-ghost button-small"
+        class="text-button"
         type="button"
         :disabled="pending || answerAudioLoading"
         @click="emit('play-answer')"
@@ -101,11 +101,11 @@ function sendChoice(option = null) {
       <button v-else-if="!conversation" class="button button-soft" type="button" :disabled="pending || (!quiet && Boolean(result) && !questionReady)" @click="emit('answer')">
         孩子回答
       </button>
-      <button v-if="!conversation && !quiet" class="button button-soft" type="button" :disabled="pending || !questionReady" @click="emit('not-understood')">
+      <button v-if="!conversation && !quiet" class="text-button" type="button" :disabled="pending || !questionReady" @click="emit('not-understood')">
         没听懂
       </button>
-      <button v-if="!conversation && !quiet" class="button button-soft" type="button" :disabled="pending || !questionReady" @click="emit('understood')">已听懂</button>
-      <button class="button button-ghost" type="button" :disabled="!canSkip" @click="emit('skip')">
+      <button v-if="!conversation && !quiet" class="text-button" type="button" :disabled="pending || !questionReady" @click="emit('understood')">已听懂</button>
+      <button class="text-button" type="button" :disabled="!canSkip" @click="emit('skip')">
         {{ conversation ? '先继续看' : '跳过' }}
       </button>
       <slot name="actions" />
