@@ -21,13 +21,13 @@
 #include "voice_multipart.h"
 
 enum { CAPTURE_MS=6000, STATUS_MS=1000, AUTH_WINDOW_MS=8000,
-       RECORD_MAX=320044, AUDIO_MAX=480044, SESSION_MAX_MS=300000 };
+       RECORD_MAX=320044, AUDIO_MAX=480044, SESSION_MAX_MS=86400000, MAX_TURNS=10, RETAIN_MS=60000 };
 typedef enum { IDLE, CONFIGURING, ARMED, STARTING, RECORDING, STOPPING, CAPTURED,
     WAIT_ASR, CONFIRM, WAIT_ANSWER, AUDIO_READY, PLAY_STARTING, PLAYING, DONE, FAILED } state_t;
-typedef enum { NONE, SETUP, RECORD, STOP, SEND, ACCEPT, PLAY } action_t;
+typedef enum { NONE, SETUP, RETRY, RECORD, STOP, SEND, ACCEPT, PLAY } action_t;
 typedef enum { R_READY, R_READING, R_ASR, R_CONFIRM, R_ANSWER, R_AUDIO,
-    R_FAILED, R_EXPIRED, R_CANCELLED } remote_state_t;
-typedef struct { remote_state_t state; uint64_t question, remaining; } remote_t;
+    R_FAILED, R_EXPIRED, R_CANCELLED, R_RESETTING, R_EXHAUSTED } remote_state_t;
+typedef struct { remote_state_t state; uint64_t question, remaining, session_remaining, generation; } remote_t;
 
 static const char origin[] = ZHIYA_H13_DEMO_ORIGIN;
 extern const unsigned char ca_begin[] asm("_binary_h08_demo_ca_pem_start");
@@ -44,6 +44,7 @@ static state_t state;
 static uint64_t session_until, status_until, next_poll, capture_until, retained_until;
 static uint64_t ticket;
 static unsigned question;
+static uint64_t turn_id;
 static bool audio_owned, record_issued, play_issued, initialized;
 static voice_buffer_t recorded;
 static uint8_t *play_wav;
@@ -104,7 +105,8 @@ bool h13_adult_setup(const char *token)
 bool h13_adult_command(const char *command)
 {
     action_t action=NONE;
-    if (!strcmp(command,"record")) { action=RECORD; }
+    if (!strcmp(command,"retry")) { action=RETRY; }
+    else if (!strcmp(command,"record")) { action=RECORD; }
     else if (!strcmp(command,"stop")) { action=STOP; }
     else if (!strcmp(command,"send")) { action=SEND; }
     else if (!strcmp(command,"confirm")) { action=ACCEPT; }
@@ -112,7 +114,7 @@ bool h13_adult_command(const char *command)
     taskENTER_CRITICAL(&input_lock);
     const state_t s=(state_t)atomic_load(&visible_state);
     const bool ok=intent==NONE && !atomic_load(&cancel_requested) &&
-        ((action==RECORD && s==ARMED) || (action==STOP && s==RECORDING) ||
+        ((action==RETRY && s==FAILED) || (action==RECORD && s==ARMED) || (action==STOP && s==RECORDING) ||
          (action==SEND && s==CAPTURED) || (action==ACCEPT && s==CONFIRM) ||
          (action==PLAY && s==AUDIO_READY));
     if (ok) { intent=action; }
@@ -131,6 +133,7 @@ static action_t take_intent(void)
     if (action==SETUP) {
         memcpy(bearer,offered_token,sizeof(bearer));
         voice_buffer_erase(offered_token,sizeof(offered_token));
+        turn_id=session_until=status_until=0;
         state=CONFIGURING;
         atomic_store(&visible_state,(unsigned)state);
     }
@@ -230,10 +233,12 @@ static bool json_call(const char *path,device_method_t method,const char *body,
     char url[160];
     device_request_t req;
     if (!build_request(&req,url,path,method) || !demo_resource_try(DEMO_RESOURCE_NETWORK)) { return false; }
+    char key[32];
     if (multipart) {
+        snprintf(key,sizeof(key),"adult-turn-%" PRIu64,turn_id);
         req.body_size=voice_multipart_content_length(multipart);
         req.multipart_boundary=boundary;
-        req.idempotency_key="adult-one-turn";
+        req.idempotency_key=key;
         req.upload_read=upload_read;
         req.upload_context=multipart;
     } else if (body) {
@@ -248,29 +253,42 @@ static bool json_call(const char *path,device_method_t method,const char *body,
 static bool decode_status(const char *json,size_t size,remote_t *out)
 {
     static const char *const names[]={"READY","READING","ASR_RUNNING","CONFIRM",
-        "ANSWER_RUNNING","AUDIO_READY","FAILED","EXPIRED","CANCELLED"};
+        "ANSWER_RUNNING","AUDIO_READY","FAILED","EXPIRED","CANCELLED","RESETTING","EXHAUSTED"};
     cJSON *root=device_json_parse(json,size);
     const cJSON *data=cJSON_GetObjectItemCaseSensitive(root,"data");
     const char *request_id=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root,"requestId"));
     const char *name=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data,"state"));
-    uint64_t code=0,remaining=0;
+    uint64_t code=0,remaining=0,session_remaining=0,generation=0;
     bool ok=cJSON_IsObject(root)&&cJSON_GetArraySize(root)==2&&request_id&&*request_id&&
-        strlen(request_id)<=DEVICE_REQUEST_ID_MAX&&cJSON_IsObject(data)&&cJSON_GetArraySize(data)==3&&name&&
+        strlen(request_id)<=DEVICE_REQUEST_ID_MAX&&cJSON_IsObject(data)&&cJSON_GetArraySize(data)==5&&name&&
         device_json_integer(data,"questionCode",0,2,&code)&&
-        device_json_integer(data,"remainingMs",0,SESSION_MAX_MS,&remaining);
+        device_json_integer(data,"remainingMs",0,SESSION_MAX_MS,&remaining)&&
+        device_json_integer(data,"sessionRemainingMs",1,SESSION_MAX_MS,&session_remaining)&&
+        device_json_integer(data,"turnId",1,MAX_TURNS,&generation)&&remaining<=session_remaining;
     if (ok) {
         ok=false;
         for (unsigned i=0;i<sizeof(names)/sizeof(*names);++i) {
             if (!strcmp(name,names[i])) {
                 const bool has_question=i==R_CONFIRM||i==R_ANSWER||i==R_AUDIO;
                 ok=(has_question?code>=1:code==0) && remaining>0;
-                if (ok) { *out=(remote_t){(remote_state_t)i,code,remaining}; }
+                if (ok) { *out=(remote_t){(remote_state_t)i,code,remaining,session_remaining,generation}; }
                 break;
             }
         }
     }
     cJSON_Delete(root);
     return ok;
+}
+
+static bool accept_remote(const remote_t *out,uint64_t started,bool new_generation)
+{
+    if (!new_generation && turn_id!=out->generation) { return false; }
+    turn_id=out->generation;
+    const uint64_t remote_end=started+out->session_remaining;
+    session_until=session_until?min64(session_until,remote_end):remote_end;
+    status_until=min64(min64(session_until,started+out->remaining),started+AUTH_WINDOW_MS);
+    next_poll=now_ms()+STATUS_MS;
+    return now_ms()<status_until;
 }
 
 static bool refresh(remote_t *out)
@@ -281,22 +299,29 @@ static bool refresh(remote_t *out)
     const bool ok=json_call("status",DEVICE_GET,NULL,NULL,NULL,false,json,sizeof(json)-1,&result)&&
         result.http_status==200&&decode_status(json,result.body_size,out);
     voice_buffer_erase(json,sizeof(json));
-    if (!ok) { return false; }
-    const uint64_t remote_end=started+out->remaining;
-    session_until=session_until?min64(session_until,remote_end):remote_end;
-    status_until=min64(session_until,started+AUTH_WINDOW_MS);
-    next_poll=now_ms()+STATUS_MS;
-    return now_ms()<status_until;
+    if (!ok) {
+        printf("[H13 adult] status failed transport=%d http=%u\n",(int)result.status,(unsigned)result.http_status);
+        return false;
+    }
+    return accept_remote(out,started,state==CONFIGURING);
 }
 
-static void remote_cancel(void)
+static bool remote_cancel(void)
 {
-    char json[513]={0};
+    char json[513]={0},body[48];
     device_result_t result={0};
-    if (bearer[0] && device_wifi_clock_ready() && (!session_until||now_ms()<session_until)) {
-        (void)json_call("cancel",DEVICE_POST,"{}",NULL,NULL,true,json,sizeof(json)-1,&result);
+    remote_t remote;
+    const uint64_t started=now_ms(),previous=turn_id;
+    bool ok=false;
+    if (valid_token(bearer) && previous && device_wifi_clock_ready() && (!session_until||started<session_until)) {
+        snprintf(body,sizeof(body),"{\"turnId\":%" PRIu64 "}",previous);
+        ok=json_call("cancel",DEVICE_POST,body,NULL,NULL,true,json,sizeof(json)-1,&result)&&
+            result.http_status==200&&decode_status(json,result.body_size,&remote)&&
+            remote.state==R_READY&&remote.generation==previous+1&&accept_remote(&remote,started,true);
+        if (!ok) { printf("[H13 adult] turn reset not ready transport=%d http=%u; h13 retry\n",(int)result.status,(unsigned)result.http_status); }
     }
     voice_buffer_erase(json,sizeof(json));
+    return ok;
 }
 
 static void finish(state_t final,bool notify)
@@ -304,19 +329,25 @@ static void finish(state_t final,bool notify)
     const bool released=release_audio();
     clear_record();
     clear_play();
-    if (notify) { remote_cancel(); }
-    voice_buffer_erase(bearer,sizeof(bearer));
-    session_until=status_until=next_poll=capture_until=0;
+    const bool explicit_cancel=atomic_load(&cancel_requested);
+    const bool ready=notify && remote_cancel();
+    if (explicit_cancel) {
+        voice_buffer_erase(bearer,sizeof(bearer));
+        session_until=turn_id=0;
+    }
+    if (!ready||explicit_cancel) { status_until=next_poll=0; }
+    capture_until=0;
     question=0;
     taskENTER_CRITICAL(&input_lock);
     intent=NONE;
     voice_buffer_erase(offered_token,sizeof(offered_token));
     atomic_store(&cancel_requested,false);
-    const state_t next=released?final:FAILED;
+    const state_t next=released&&ready&&!explicit_cancel?ARMED:(released?final:FAILED);
     const bool changed=state!=next;
     state=next;
     atomic_store(&visible_state,(unsigned)next);
     taskEXIT_CRITICAL(&input_lock);
+    if (final==DONE||final==FAILED) { printf("[H13 adult] turn=%s\n",state_names[final]); }
     if (changed) { printf("[H13 adult] state=%s\n",state_names[next]); }
 }
 
@@ -349,7 +380,9 @@ static bool send_recording(void)
     }
     voice_buffer_erase(random,sizeof(random));
     voice_multipart_t body={0};
-    const voice_multipart_fields_t fields={"1","1","1"};
+    char revision[24];
+    snprintf(revision,sizeof(revision),"%" PRIu64,turn_id);
+    const voice_multipart_fields_t fields={"1","1",revision};
     const bool prepared=voice_buffer_borrow(&recorded,ticket,VOICE_BUFFER_RECORDING) &&
         voice_multipart_init(&body,&recorded,ticket,boundary,fields);
     char json[513]={0};
@@ -457,6 +490,14 @@ bool h13_adult_owner_step(void)
         else { set_state(ARMED); }
         return true;
     }
+    if (action==RETRY && state==FAILED) {
+        if (!valid_token(bearer)) { puts("[H13 adult] session token required; h13 setup"); return true; }
+        set_state(CONFIGURING);
+        remote_t remote;
+        if (!refresh(&remote) || (remote.state!=R_READY && !remote_cancel())) { finish(FAILED,false); }
+        else { set_state(ARMED); }
+        return true;
+    }
     if (terminal(state)) { return true; }
     if (action==RECORD && state==ARMED) {
         remote_t remote;
@@ -488,7 +529,7 @@ bool h13_adult_owner_step(void)
             else { finish(FAILED,true); }
         } else if (state==STOPPING&&!a.pending&&a.state!=BOARD_AUDIO_RECORDING) {
             if (a.state!=BOARD_AUDIO_RECORDED||!freeze_recording()) { finish(FAILED,true); }
-            else { retained_until=min64(session_until,now_ms()+30000); set_state(CAPTURED); }
+            else { retained_until=min64(session_until,now_ms()+RETAIN_MS); set_state(CAPTURED); }
         }
         return true;
     }
@@ -509,8 +550,8 @@ bool h13_adult_owner_step(void)
         if (!refresh(&remote)||remote.state!=R_CONFIRM||remote.question!=question) {
             finish(FAILED,true); return true;
         }
-        char body[32],json[513]={0};
-        snprintf(body,sizeof(body),"{\"questionCode\":%u}",question);
+        char body[64],json[513]={0};
+        snprintf(body,sizeof(body),"{\"questionCode\":%u,\"turnId\":%" PRIu64 "}",question,turn_id);
         device_result_t result={0};
         const bool accepted=json_call("confirm",DEVICE_POST,body,NULL,NULL,false,json,sizeof(json)-1,&result);
         voice_buffer_erase(json,sizeof(json));
