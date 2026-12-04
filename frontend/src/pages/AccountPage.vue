@@ -7,7 +7,7 @@ import AccountIcon from '../components/AccountIcon.vue'
 import AccountReadingCard from '../components/AccountReadingCard.vue'
 import ProfileAvatar from '../components/ProfileAvatar.vue'
 import ProfileAvatarDialog from '../components/ProfileAvatarDialog.vue'
-import YayaConsentPanel from '../components/YayaConsentPanel.vue'
+import YayaProfilePermissions from '../components/YayaProfilePermissions.vue'
 import DeviceConsentPanel from '../components/DeviceConsentPanel.vue'
 import { deviceConsentUiEnabled } from '../api/deviceConsents'
 import GuardianDeletionPanel from '../components/GuardianDeletionPanel.vue'
@@ -497,7 +497,9 @@ async function confirmDelete() {
                   <AccountIcon name="chevron" />
                 </button>
               </div>
-              <YayaConsentPanel v-if="auth.authenticated" :key="auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId" compact />
+              <YayaProfilePermissions v-if="auth.authenticated && auth.role === 'GUARDIAN'"
+                :key="auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId"
+                @manage-memory="emit('select-profile', profile.childProfileId); emit('navigate', 'account/memory')" />
               <DeviceConsentPanel v-if="deviceConsentUiEnabled && auth.authenticated && auth.role === 'GUARDIAN'" :key="'device-' + auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId" />
               <div class="card-actions">
                 <button class="secondary" type="button" :disabled="saving" @click="openEdit(profile)"><AccountIcon name="edit" />编辑档案</button>
