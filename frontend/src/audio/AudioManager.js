@@ -27,6 +27,7 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
   const speaking = ref(false)
   const ambientError = ref(false)
   let unlocked = false
+  let ambient = null
   let track = null
   let fx = null
   let frame = 0
@@ -49,10 +50,19 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
     node.load()
   }
 
-  function stopTrack() {
+  function pauseTrack() {
     cancelAnimationFrame(frame)
-    release(track?.node)
     track = null
+    if (!ambient) return
+    ambient.onerror = null
+    ambient.pause()
+    ambient.volume = 0
+  }
+
+  function stopTrack() {
+    pauseTrack()
+    release(ambient)
+    ambient = null
   }
 
   function stopEffects() {
@@ -74,8 +84,13 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
   }
 
   function syncAmbient() {
-    if (!toValue(active) || document.hidden || toValue(recording)) {
+    if (!toValue(active)) {
       stopTrack()
+      stopEffects()
+      return
+    }
+    if (document.hidden || toValue(recording) || settings.muted) {
+      pauseTrack()
       stopEffects()
       return
     }
@@ -84,29 +99,32 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
     const key = JSON.stringify([settings.scene, toValue(page)])
     if (track && (!target || track.key !== key)) {
       const outgoing = track
-      fade(outgoing.node, 0, () => {
+      fade(ambient, 0, () => {
         if (track !== outgoing) return
-        stopTrack()
+        pauseTrack()
+        if (outgoing.key !== key) ambient.currentTime = 0
         syncAmbient()
       })
       return
     }
     if (!target) return
     if (track) {
-      fade(track.node, target)
+      fade(ambient, target)
       return
     }
-    const node = new Audio('/assets/reader-sound/' + settings.scene + '.mp3')
-    node.loop = true
-    node.volume = 0
-    const incoming = { key, node }
+    const node = ambient ??= new Audio()
+    const source = '/assets/reader-sound/' + settings.scene + '.mp3'
+    const incoming = { key }
     track = incoming
     const failed = () => {
       if (track !== incoming) return
       stopTrack()
       ambientError.value = true
     }
-    node.addEventListener('error', failed, { once: true })
+    node.onerror = failed
+    if (!node.src.endsWith(source)) node.src = source
+    node.loop = true
+    node.volume = 0
     node.play().catch(failed)
     fade(node, target)
   }
@@ -135,7 +153,6 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
     configure(toValue(voice), 'yayaVoice')
     configure(toValue(narration), 'narration')
     ambientError.value = false
-    if (settings.muted) stopTrack()
     syncAmbient()
   })
   watch(() => toValue(page), (current, previous) => {

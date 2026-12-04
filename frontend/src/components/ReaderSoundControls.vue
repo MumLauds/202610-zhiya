@@ -33,7 +33,13 @@ const settings = props.sound.settings
 
 <style scoped>
 .reader-sound { color: #43523c; font-size: .85rem; }
-.reader-sound > summary { width: fit-content; cursor: pointer; padding-block: 10px; font-weight: 650; }
+.reader-sound > summary {
+  display: flex; align-items: center; gap: 7px; width: fit-content; min-height: 44px;
+  cursor: pointer; font-size: .9rem; font-weight: 650; list-style: none;
+}
+.reader-sound > summary::-webkit-details-marker { display: none; }
+.reader-sound > summary::before { content: '›'; font-size: 1.15em; transform-origin: center; }
+.reader-sound[open] > summary::before { transform: rotate(90deg); }
 .reader-sound > summary:focus-visible { outline: 2px solid #52745d; outline-offset: 2px; }
 .sound-settings { display: grid; gap: 10px; padding: 8px 12px 12px; border-radius: 12px; background: #f6f4e9; }
 .sound-settings input { accent-color: #467352; }
