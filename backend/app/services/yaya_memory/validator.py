@@ -73,6 +73,28 @@ def supports_statement(source, value):
     return False
 
 
+def future_statement(source, key, fragment):
+    # A short provider value may omit the future intent. Recover that intent
+    # only from a complete affirmative clause in this same cited event.
+    source = normalize(source)
+    if re.search(r"如果|假如|也许|可能|说[：:]|[「“]", source):
+        return None
+    for sentence, ending in SENTENCE.findall(source):
+        if "?" in ending:
+            continue
+        for clause in re.split(r"[,、]", sentence):
+            clause = clause.strip()
+            match = FUTURE_TOPIC.fullmatch(clause)
+            if not match or len(clause) > 60 or fragment not in clause:
+                continue
+            topic = match["topic"]
+            if (key in topic and topic not in {"这个", "那个", "这个话题", "什么", "一下"}
+                    and not re.search(r"不要|不想|别聊|慢一点|快一点|[吗呢么]$", topic)
+                    and safe_text(clause)):
+                return clause
+    return None
+
+
 def validate(candidate, evidence):
     key = normalize(candidate.key)
     value = candidate.value.strip()
@@ -83,13 +105,12 @@ def validate(candidate, evidence):
     if any(normalize(value) not in normalize(evidence[event_id]["input_text"]) for event_id in ids):
         return None
     kind = candidate.type
-    future = FUTURE_TOPIC.fullmatch(normalize(value).rstrip("。.!"))
-    supported = all(supports_statement(evidence[event_id]["input_text"], value) for event_id in ids)
-    if (future and supported and key in future["topic"]
-            and future["topic"] not in {"这个", "那个", "这个话题", "什么", "一下"}
-            and not re.search(r"不要|不想|别聊|如果|也许|可能|[吗呢么]$", future["topic"])
-            and all(not re.search(r"如果|也许|假如|可能|说[：:]|[「“]", evidence[i]["input_text"]) for i in ids)):
+    supported = all(supports_statement(evidence[i]["input_text"], value) for i in ids)
+    statements = {future_statement(evidence[i]["input_text"], key, normalize(value).rstrip("。.!")) for i in ids}
+    if len(statements) == 1 and None not in statements:
+        value = statements.pop()
         kind = "OPEN_TOPIC"
+        supported = True
     elif kind == "OPEN_TOPIC":
         return None
     rule = EXPLICIT[kind]

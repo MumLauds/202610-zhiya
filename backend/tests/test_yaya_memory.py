@@ -522,3 +522,12 @@ def test_successor_keeps_original_interest_source(memory_env):
                           (original["interactionEventId"],)).fetchone()
         db.execute("UPDATE story_versions SET status='WITHDRAWN' WHERE id=11")
         assert not interests()
+
+
+def test_future_intent_is_recovered_from_the_cited_clause():
+    candidate = validator.Candidate(type="INTERACTION_PREFERENCE", key="雨伞", value="雨伞",
+                                    evidence_event_ids=[5], confidence=.95, explicit=True)
+    result = validator.validate(candidate, {5: {"input_text": "下次我们继续聊雨伞。"}})
+    assert (result.kind, result.value, result.status) == ("OPEN_TOPIC", "下次我们继续聊雨伞", "ACTIVE")
+    result = validator.validate(candidate, {5: {"input_text": "如果下次聊雨伞就好了。"}})
+    assert result is None or result.status == "PENDING_REVIEW"
