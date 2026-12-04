@@ -35,6 +35,14 @@ int main(void)
     assert(!voice_wire_ask(&p,1,0,"one",V_NO_QUESTION));
     assert(!voice_wire_ask(&p,DEVICE_MAX_ID+1,0,"one",V_WHO));
     assert(voice_wire_tts(&p,1,2,3,"speech1") && !strcmp(p.key,"speech1"));
+    const unsigned char ca[]="fixture";
+    char url[192];
+    device_request_t request;
+    assert(voice_wire_request(&p,"https://192.168.2.5","fixture",ca,sizeof(ca),1000,999,
+                              url,sizeof(url),NULL,NULL,NULL,&request));
+    assert(request.mode==DEVICE_ISOLATED_VOICE_HTTPS && request.body==p.json &&
+           !strcmp(request.idempotency_key,"speech1") && !request.upload &&
+           !strcmp(url,"https://192.168.2.5/api/v1/devices/me/voice/syntheses"));
     assert(!strcmp(p.json,"{\"readingSessionId\":1,\"pageNumber\":2,\"revision\":3}"));
     assert(voice_wire_receipt(&p,VW_ASK,"one") && p.method==DEVICE_GET && !p.bytes);
     assert(!strcmp(p.path,"/api/v1/devices/me/paid-operations/ask"));
@@ -64,6 +72,10 @@ int main(void)
     assert(voice_buffer_publish(&slot,1)&&voice_buffer_borrow(&slot,1,VOICE_BUFFER_RECORDING));
     assert(voice_wire_asr(&p,1,2,3,"rec1","WireTest",&slot,1));
     assert(!strcmp(p.mime,"multipart/form-data; boundary=WireTest"));
+    assert(voice_wire_request(&p,"https://192.168.2.5","fixture",ca,sizeof(ca),1000,999,
+                              url,sizeof(url),NULL,NULL,NULL,&request));
+    assert(request.upload==voice_wire_upload && request.upload_context==&p && !request.body &&
+           !strcmp(request.multipart_boundary,"WireTest") && request.body_size==p.bytes);
     assert(p.bytes>16044 && p.bytes<400*1024 && !strcmp(p.key,"rec1"));
     unsigned char chunk[32];size_t written;
     assert(voice_multipart_read(&p.multipart,chunk,sizeof(chunk),&written)==VOICE_MULTIPART_DATA);

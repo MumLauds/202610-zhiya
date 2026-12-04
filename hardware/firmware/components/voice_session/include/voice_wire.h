@@ -61,3 +61,14 @@ bool voice_wire_send_body(voice_wire_plan_t *plan, voice_wire_live_fn live,
  * by that request until it returns; no caller reuses the plan on failure. */
 bool voice_wire_upload(void *source, device_upload_live_cb live,
                        device_upload_write_cb sink, void *io);
+
+/* Construct a borrowed H08 request descriptor, not a transport authorization.
+ * origin is the fixed trusted lab origin, never returned by the backend.
+ * plan, url, bearer, CA and stream context remain alive through device_request.
+ * Caller checks an active voice ticket before calling device_request with its
+ * independent cancellation callback and clears plan/url on every exit. */
+bool voice_wire_request(voice_wire_plan_t *plan, const char *origin, const char *bearer,
+                        const unsigned char *ca, size_t ca_size, int64_t deadline_ms,
+                        uint32_t timeout_ms, char *url, size_t url_capacity,
+                        device_stream_headers_cb headers, device_stream_cb stream, void *stream_context,
+                        device_request_t *out);

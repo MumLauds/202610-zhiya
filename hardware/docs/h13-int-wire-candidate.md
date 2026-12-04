@@ -26,3 +26,7 @@ voice_wire_send_body 单次分段发送，512 B 临时块；每块读取前及�
 H08 新增 DEVICE_ISOLATED_VOICE_HTTPS，编译时未定义 ZHIYA_H13_SIMULATION 一律拒绝。无实际固件调用点、没有 CMake 开关或生产部署。测试模式仍要求固定私网 HTTPS origin、公有测试 CA、规范 Bearer、实时 cancel 回调、绝对截止 <=3000 ms；严格区分 ASK JSON、ASR multipart、TTS JSON、原键 receipt GET、audio-32 WAV GET。A 和诊断模式拒绝 B 专属字段。ASR 400KiB multipart 总上限与原 JSON 2048B 分开；上传回调通过既有 H08 send_bytes 实际写入，每片最多512 B，累计 Content-Length 必须精确匹配，取消/失败/短传不补发。audio/wav 要求原有 no-store/nosniff/固定长度 gate、256KiB 独立候选上限。无二 owner。所有 B GET 禁内部重试。
 
 新增宿主选项 `python -B hardware/tests/session/test_session.py --idf $env:IDF_PATH --cc gcc --voice-bridge`：A/B 版本、真实已接受的 Assignment 到 voice_scope、旧 serial、能力清除、8秒 cutoff、录音冻结及取消/分配失败。仍需真实 H07 worker、H08 HTTPS 端到端、UI/访页证明和 IDF 构建。单机编译开关不等于正式授权；B6b 只限合成测试。未执行测试不标 PASS。
+
+## INT-B 第三批：实际 H08 请求描述符与定向 transport 测试
+
+voice_wire_request 将独立计划映射为 H08 借用请求描述符（固定 origin、Bearer、CA、绝对期限、ASR upload 回调、TTS/receipt 原键、WAV stream gate），不直接发网络。H08 shim 新增默认拒绝、显式测试模式的分片上传/短传/取消后 UNKNOWN、原键 GET 和 WAV MIME/限长回归。运行 `python -B hardware/tests/network/test_network.py --idf $env:IDF_PATH --cc gcc` 以及同命令加 `--voice-simulation`。新增模式仅用于宿主 shim，暂无 ESP-IDF 公开构建开关；实际网络 owner 接线待本地编译和授权验证，默认固件仍无法发 B 请求。此前 #175 已被 #179 继承；本轮协议参照 #179，仍是两固定短题和当前页测试音。
