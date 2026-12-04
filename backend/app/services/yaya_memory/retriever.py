@@ -8,6 +8,7 @@ from app.services.yaya_memory.validator import normalize, safe_text
 
 BOOK_REQUEST = re.compile(r"(?:今天|接下来|下次|现在)?\s*(?:我们)?(?:一起)?(?:读|看)(?:什么|哪(?:一)?本)|推荐.{0,6}(?:书|绘本)|想读什么")
 RECALL_REQUEST = re.compile(r"记得.{0,8}(?:喜欢|想聊|兴趣)|我(?:以前|之前)?喜欢什么")
+TOPIC_RECALL = re.compile(r"(?:上次|之前|下次|说好).{0,10}(?:聊|讲|讨论|接着读)(?:的(?:话题|故事))?(?:什么|哪)|(?:之前|上次|说好).{0,8}什么话题")
 TERMS = re.compile(r"[\u3400-\u9fff]+|[a-z0-9]+")
 LIMIT = 4
 
@@ -56,9 +57,12 @@ def retrieve(db, profile_id, agent_generation, text, now):
                    {scoped} AND yaya_memory_search MATCH ? ORDER BY rank LIMIT 100""", (*args, query))}
         candidates.update(fts_matches)
     reading_request = bool(BOOK_REQUEST.search(text) or RECALL_REQUEST.search(text))
+    topic_request = bool(TOPIC_RECALL.search(text))
     scores = []
     input_text = normalize(text)
     for row in candidates.values():
+        if topic_request and row["kind"] != "OPEN_TOPIC":
+            continue
         if not safe_text(row["value"]):
             continue
         subject = row["key"]
@@ -70,6 +74,8 @@ def retrieve(db, profile_id, agent_generation, text, now):
         # Prefer a literal subject match. Two-character Chinese terms still work without FTS5.
         score += sum(len(term) - 1 for term in terms if term in subject)
         if row["id"] in fts_matches and score:
+            score += 1
+        if topic_request:
             score += 1
         if reading_request and row["kind"] in {"STORY_PREFERENCE", "INTEREST", "OPEN_TOPIC"}:
             score += 1

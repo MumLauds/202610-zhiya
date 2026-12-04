@@ -527,6 +527,71 @@ def test_successor_keeps_original_interest_source(memory_env):
         assert not interests()
 
 
+@pytest.mark.parametrize(("source", "topic"), [
+    ("下次聊雨伞", "雨伞"), ("下次我们聊雨伞", "雨伞"), ("我想下次聊雨伞", "雨伞"),
+    ("我们下次聊雨伞", "雨伞"), ("下次请聊雨伞", "雨伞"), ("下次我们继续聊雨伞", "雨伞"),
+    ("明天还想看小兔子的故事", "小兔子的故事"), ("以后我们再聊海洋动物", "海洋动物"),
+    ("下次一起讲讲恐龙", "恐龙"),
+])
+def test_topic_recovers_original_utterance(source, topic):
+    candidate = validator.Candidate(type="INTERACTION_PREFERENCE", key=topic, value=topic,
+                                    evidence_event_ids=[7], confidence=.95, explicit=True)
+    memory, reason = validator.validate_with_reason(candidate, {7: {"input_text": source}})
+    assert (memory.kind, memory.key, memory.value, memory.event_ids, memory.status, reason) == (
+        "OPEN_TOPIC", topic, source, (7,), "ACTIVE", "ACCEPTED")
+
+
+@pytest.mark.parametrize(("source", "reason"), [
+    ("下次不要聊雨伞", "NEGATED_INTENT"), ("下次我们不聊雨伞", "NEGATED_INTENT"),
+    ("下次聊雨伞吗？", "QUESTION"), ("如果下次聊雨伞就好了", "HYPOTHETICAL_INTENT"),
+    ("假如下次聊雨伞", "HYPOTHETICAL_INTENT"), ("我今天正在聊雨伞", "FUTURE_INTENT_NOT_RECOGNIZED"),
+    ("芽芽说：下次聊雨伞", "QUOTED_SPEAKER"), ("我不想再聊雨伞", "NEGATED_INTENT"),
+    ("下次不要再问我问题", "NEGATED_INTENT"),
+])
+def test_topic_rejections_have_safe_reason_codes(source, reason):
+    candidate = validator.Candidate(type="OPEN_TOPIC", key="雨伞", value="雨伞",
+                                    evidence_event_ids=[7], confidence=1., explicit=True)
+    assert validator.validate_with_reason(candidate, {7: {"input_text": source}}) == (None, reason)
+
+
+def test_topic_sources_cannot_lend_each_other_intent():
+    text = "下次请聊雨伞，下次讲恐龙"
+    candidate = validator.Candidate(type="OPEN_TOPIC", key="雨伞", value=text,
+                                    evidence_event_ids=[7], confidence=1., explicit=True)
+    evidence = {7: {"input_text": text}, 9: {"input_text": "现在正在聊雨伞"}}
+    assert validator.validate(candidate, evidence).value == "下次请聊雨伞"
+    assert validator.validate(candidate.model_copy(update={"key": "恐龙"}), evidence).value == "下次讲恐龙"
+    assert not validator.validate(candidate.model_copy(update={"evidence_event_ids": [7, 9]}), evidence)
+    evidence[9]["input_text"] = "我想下次聊雨伞"
+    abbreviated = candidate.model_copy(update={"value": "下次聊雨伞", "evidence_event_ids": [7, 9]})
+    assert validator.validate(abbreviated, evidence).event_ids == (7, 9)
+
+
+def test_topic_merge_recall_and_redacted_diagnostics(memory_env, caplog):
+    client, _, _, agent, calls = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    for _ in range(2):
+        first = session(client, profile, headers)
+        event(client, headers, first, 1, "下次继续聊雨伞")
+        finish(client, headers, first, 2)
+        with caplog.at_level("INFO", logger="zhiya.yaya_memory"):
+            assert asyncio.run(worker.run_once(agent))
+    item, = [row for row in memories(client, base) if row["type"] == "OPEN_TOPIC"]
+    assert len({src["eventId"] for src in item["sources"]}) == 2
+    diagnostic = [rec.getMessage() for rec in caplog.records if "accepted_types=" in rec.getMessage()]
+    assert len(diagnostic) == 2 and all("OPEN_TOPIC" in msg and "雨伞" not in msg for msg in diagnostic)
+    new = session(client, profile, headers)
+    reply = event(client, headers, new, 1, "芽芽，你还记得我们下次要聊什么吗？", route="questions")
+    assert json.loads(calls[-1]["context_text"])["孩子长期记忆"]["条目"][0]["类型"] == "OPEN_TOPIC"
+    assert "雨伞" in reply["outputText"]
+    assert client.patch(base + "/memory-settings", headers=headers, json={"paused": True}).is_success
+    event(client, headers, new, 2, "我们上次说好下次聊什么？", route="questions")
+    assert "孩子长期记忆" not in json.loads(calls[-1]["context_text"])
+    assert client.delete(base + "/memory-consent", headers=headers).is_success
+    assert memories(client, base) == []
+
+
 def test_future_intent_is_recovered_from_the_cited_clause():
     candidate = validator.Candidate(type="INTERACTION_PREFERENCE", key="雨伞", value="雨伞",
                                     evidence_event_ids=[5], confidence=.95, explicit=True)
@@ -555,3 +620,27 @@ def test_compound_interest_quote_requires_a_direct_matching_clause():
     for unsafe in ("如果我喜欢森林冒险。", "我喜欢森林冒险吗？", "我不喜欢森林冒险。", "小兔说：我喜欢森林冒险。"):
         result = validator.validate(candidate, {45: {"input_text": unsafe}})
         assert result is None or result.status == "PENDING_REVIEW"
+
+
+def test_extraction_diagnostics_omit_private_values(caplog, monkeypatch):
+    from app.services.yaya_memory import extractor
+
+    async def generate(**kwargs):
+        candidate = dict(type="OPEN_TOPIC", key="雨伞", value="下次聊雨伞", evidence_event_ids=[8],
+                         confidence=1., explicit=True)
+        return ModelReply(json.dumps({"memories": [candidate]}), "provider-test", 8, 11)
+
+    gateway = SimpleNamespace(generate_detailed=generate)
+    with caplog.at_level("INFO", logger="zhiya.yaya_memory"):
+        _, result = asyncio.run(extractor.extract(gateway, {8: {"input_text": "假如下次聊雨伞"}}, "synthetic"))
+    assert result == []
+    message = caplog.records[-1].getMessage()
+    assert "OPEN_TOPIC.HYPOTHETICAL_INTENT" in message and "rejected=1" in message
+    assert "雨伞" not in message and "synthetic" not in message
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("diagnostics unavailable")
+
+    monkeypatch.setattr(extractor.logger, "info", unavailable)
+    _, result = asyncio.run(extractor.extract(gateway, {8: {"input_text": "下次聊雨伞"}}, "synthetic"))
+    assert len(result) == 1 and result[0].status == "ACTIVE"

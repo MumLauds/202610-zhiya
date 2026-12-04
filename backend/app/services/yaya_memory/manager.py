@@ -11,6 +11,9 @@ POSITIVE = re.compile(r"(?:我)?(?:最喜欢|很喜欢|喜欢|更想读|想看)"
 
 
 def same_preference(row, memory):
+    if memory.kind == "OPEN_TOPIC" and row["status"] == memory.status:
+        # The caller already scoped this row to the same kind and verified topic key.
+        return True
     if normalize(row["value"]) == normalize(memory.value):
         return True
     if (memory.kind not in {"INTEREST", "STORY_PREFERENCE"} or memory.status != "ACTIVE"
@@ -36,8 +39,8 @@ def merge(db, profile_id, generation, memory, evidence, now):
                      AND fingerprint=? AND created_at>=?""",
                   (profile_id, fingerprint(memory.kind, memory.key, generation), observed_at)).fetchone():
         return
-    existing = db.execute("""SELECT * FROM yaya_memories WHERE profile_id=? AND kind=? AND key=?
-                             ORDER BY observed_at DESC, id DESC""", (profile_id, memory.kind, memory.key)).fetchall()
+    existing = db.execute("""SELECT * FROM yaya_memories WHERE profile_id=? AND consent_generation=? AND kind=? AND key=?
+                             ORDER BY observed_at DESC, id DESC""", (profile_id, generation, memory.kind, memory.key)).fetchall()
     if any(row["corrected"] for row in existing):
         return
     identical = next((row for row in existing if same_preference(row, memory)
@@ -61,8 +64,8 @@ def merge(db, profile_id, generation, memory, evidence, now):
              observed_at, now)).fetchone()[0]
     if status == "ACTIVE":
         db.execute("""UPDATE yaya_memories SET status='ARCHIVED', updated_at=?, revision=revision+1
-                      WHERE profile_id=? AND kind=? AND key=? AND status='ACTIVE' AND id<>? AND observed_at<?""",
-                   (now, profile_id, memory.kind, memory.key, memory_id, observed_at))
+                      WHERE profile_id=? AND consent_generation=? AND kind=? AND key=? AND status='ACTIVE' AND id<>? AND observed_at<?""",
+                   (now, profile_id, generation, memory.kind, memory.key, memory_id, observed_at))
     db.executemany("""INSERT INTO yaya_memory_sources(memory_id,event_id,profile_id,consent_generation)
                       VALUES(?,?,?,?) ON CONFLICT(memory_id,event_id) DO NOTHING""",
                    [(memory_id, event_id, profile_id, generation) for event_id in memory.event_ids])

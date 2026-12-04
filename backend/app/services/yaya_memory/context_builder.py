@@ -3,7 +3,8 @@
 import json
 import re
 
-from .retriever import BOOK_REQUEST, RECALL_REQUEST, stable_terms
+from .retriever import BOOK_REQUEST, RECALL_REQUEST, TOPIC_RECALL, stable_terms
+from .validator import FUTURE_TOPIC, normalize
 
 RULES = "仅用于回忆和推荐；页面事实只取自本页证据。"
 BYTE_BUDGET = 300  # Conservative upper bound for mixed Chinese and ASCII.
@@ -24,6 +25,17 @@ def grounded_reply(reply, followup, question, entries, quotes):
     """Return a verified replacement, or None to keep a page-supported reply."""
     personal = next((item for item in entries if item["类型"] in
                      {"INTEREST", "STORY_PREFERENCE", "INTERACTION_PREFERENCE", "OPEN_TOPIC"}), None)
+    if personal and personal["类型"] == "OPEN_TOPIC" and TOPIC_RECALL.search(question):
+        statement = personal["内容"]
+        verified = FUTURE_TOPIC.fullmatch(normalize(statement).rstrip("。.!"))
+        if verified:
+            # Keep the provider's own recollection when it only attributes the
+            # verified topic to the earlier plan. Do not add unverified page facts.
+            topic = re.escape(verified["topic"])
+            recall = rf"(?:记得(?:呀|啊|哦|呢)?[，,！!。 ]*)?(?:你|我们|咱们)?(?:上次|之前)?(?:说过|说好|约好|想|说)?(?:了|要|想)?(?:下次|以后|再|一起|继续|接着|要|想)*(?:聊聊|聊|讲讲|讲|看|读)(?:的是|的)?{topic}(?:呢|呀|哦)?[。！! ]*"
+            if not followup and re.fullmatch(recall, reply):
+                return None
+        return f"你上次说过「{statement}」。"
     if personal and (BOOK_REQUEST.search(question) or RECALL_REQUEST.search(question)):
         memory = f'之前共读时记下了「{personal["内容"]}」。'
         if BOOK_REQUEST.search(question):

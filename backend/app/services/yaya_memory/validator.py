@@ -13,11 +13,10 @@ EXPLICIT = {
     "INTEREST": r"(?:我)?(?:最喜欢|很喜欢|喜欢|对.+感兴趣|不再喜欢|不喜欢)",
     "STORY_PREFERENCE": r"(?:我)?(?:最喜欢|很喜欢|喜欢|更想读|想看|不再喜欢|不喜欢)",
     "INTERACTION_PREFERENCE": r"(?:我)?(?:希望|喜欢|更喜欢|不喜欢|请|想让芽芽)",
-    "OPEN_TOPIC": r"(?:我想|我们|芽芽[，, ]*)?(?:下次|明天|以后)(?:我们|我想|想|请|再|接着|继续|还想|一起)*",
 }
 SENTENCE = re.compile(r"([^。.!;?]+)([。.!;?]*)")
 FUTURE_TOPIC = re.compile(
-    r"(?:下次|明天|以后)(?:我们|我|还想|希望|想|再|继续|接着|一起)*"
+    r"(?:我想|我们)?(?:下次|明天|以后)(?:我们|我|还想|希望|想|请|再|继续|接着|一起)*"
     r"(?:聊聊|聊|讲讲|讲|读读|读|看看|看)(?P<topic>[\u3400-\u9fff]{1,24})"
 )
 KEY_CHARS = re.compile(r"[a-zA-Z\u3400-\u9fff][a-zA-Z\u3400-\u9fff0-9 ]{0,47}")
@@ -74,25 +73,36 @@ def supports_statement(source, value):
 
 
 def future_statement(source, key, fragment):
-    # A short provider value may omit the future intent. Recover that intent
-    # only from a complete affirmative clause in this same cited event.
     source = normalize(source)
-    if re.search(r"如果|假如|也许|可能|说[：:]|[「“]", source):
-        return None
-    for sentence, ending in SENTENCE.findall(source):
-        if "?" in ending:
+    for pattern, reason in (
+        (r"说[：:]|[「“‘\"]|(?:他|她|角色|小兔|芽芽)说", "QUOTED_SPEAKER"),
+        (r"如果|假如|也许|可能|要是|要不", "HYPOTHETICAL_INTENT"),
+        (r"不要|不聊|不想|不再|别聊|别讲|别说|不看|不读|不讲", "NEGATED_INTENT"),
+        (r"[?]|是不是|要不要|好不好|[吗呢][。! ]*$", "QUESTION"),
+    ):
+        if re.search(pattern, source):
+            return None, reason
+
+    candidate_clause = FUTURE_TOPIC.fullmatch(fragment)
+    matches = {}
+    for clause in re.split(r"[。.!;,、]", source):
+        clause = clause.strip()
+        match = FUTURE_TOPIC.fullmatch(clause)
+        if not match:
             continue
-        for clause in re.split(r"[,、]", sentence):
-            clause = clause.strip()
-            match = FUTURE_TOPIC.fullmatch(clause)
-            if not match or len(clause) > 60 or fragment not in clause:
-                continue
-            topic = match["topic"]
-            if (key in topic and topic not in {"这个", "那个", "这个话题", "什么", "一下"}
-                    and not re.search(r"不要|不想|别聊|慢一点|快一点|[吗呢么]$", topic)
-                    and safe_text(clause)):
-                return clause
-    return None
+        topic = match["topic"]
+        if (topic in {"这个", "那个", "这个话题", "什么", "一下"} or
+                re.search(r"慢一点|快一点|[吗呢么]$", topic)):
+            return None, "FUTURE_TOPIC_AMBIGUOUS"
+        # A whole-event quote may cover two topics. Only use this clause
+        # when both the candidate and this event identify its object.
+        keyed = key in topic or (topic in key and key in clause)
+        quoted = fragment in clause or (clause in fragment and fragment in source)
+        if keyed and (quoted or (candidate_clause and candidate_clause["topic"] == topic)) and safe_text(clause):
+            matches[topic] = clause
+    if len(matches) == 1:
+        return next(iter(matches.items())), "ACCEPTED"
+    return None, "FUTURE_TOPIC_AMBIGUOUS" if matches else "FUTURE_INTENT_NOT_RECOGNIZED"
 
 
 def interest_clause(source, key, fragment):
@@ -110,33 +120,43 @@ def interest_clause(source, key, fragment):
     return match
 
 
-def validate(candidate, evidence):
+def validate_with_reason(candidate, evidence):
     key = normalize(candidate.key)
     value = candidate.value.strip()
+    fragment = normalize(value).rstrip("。.!").strip()
     ids = tuple(dict.fromkeys(candidate.evidence_event_ids))
-    if (len(ids) != len(candidate.evidence_event_ids) or not KEY_CHARS.fullmatch(key)
-            or not safe_text(value) or key not in normalize(value) or not set(ids) <= evidence.keys()):
-        return None
-    if any(normalize(value) not in normalize(evidence[event_id]["input_text"]) for event_id in ids):
-        return None
+    if len(ids) != len(candidate.evidence_event_ids) or not set(ids) <= evidence.keys():
+        return None, "UNKNOWN_EVIDENCE_EVENT"
+    if not safe_text(value):
+        return None, "PERSONAL_OR_UNSAFE_TEXT"
+    if not KEY_CHARS.fullmatch(key) or not fragment or key not in normalize(value):
+        return None, "UNSUPPORTED_VALUE"
+    sources = [evidence[i]["input_text"] for i in ids]
     kind = candidate.type
-    supported = all(supports_statement(evidence[i]["input_text"], value) for i in ids)
-    statements = {future_statement(evidence[i]["input_text"], key, normalize(value).rstrip("。.!")) for i in ids}
-    if len(statements) == 1 and None not in statements:
-        value = statements.pop()
+    verified = [future_statement(source, key, fragment) for source in sources]
+    topics = {result[0] for result, _ in verified if result}
+    if len(topics) == 1 and all(result for result, _ in verified):
+        key, value = verified[0][0]
         kind = "OPEN_TOPIC"
         supported = True
     elif kind == "OPEN_TOPIC":
-        return None
-    elif not supported and kind in {"INTEREST", "STORY_PREFERENCE"}:
-        clauses = {interest_clause(evidence[i]["input_text"], key, normalize(value).rstrip("。.!")) for i in ids}
-        if len(clauses) == 1 and None not in clauses:
-            value = clauses.pop()
-            supported = True
-    rule = EXPLICIT[kind]
-    # The provider's claim of explicitness is insufficient for automatic activation.
-    explicit = (candidate.explicit and candidate.confidence >= 0.8
-                and re.match(rule, value) is not None
-                and not re.search(r"也许|可能|好像|猜|如果|故事里|说[：:]|今天|现在|一次|刚才|为什么", value)
-                and supported)
-    return Memory(kind, key, value, ids, candidate.confidence, "ACTIVE" if explicit else "PENDING_REVIEW")
+        return None, next((reason for result, reason in verified if not result), "EVIDENCE_MISMATCH")
+    else:
+        if any(normalize(value) not in normalize(source) for source in sources):
+            return None, "EVIDENCE_MISMATCH"
+        supported = all(supports_statement(source, value) for source in sources)
+        if not supported and kind in {"INTEREST", "STORY_PREFERENCE"}:
+            clauses = {interest_clause(source, key, fragment) for source in sources}
+            if len(clauses) == 1 and None not in clauses:
+                value = clauses.pop()
+                supported = True
+
+    explicit = (supported and candidate.explicit and candidate.confidence >= 0.8
+                and (kind == "OPEN_TOPIC" or re.match(EXPLICIT[kind], value) is not None)
+                and not re.search(r"也许|可能|好像|猜|如果|故事里|说[：:]|今天|现在|一次|刚才|为什么", value))
+    status = "ACTIVE" if explicit else "PENDING_REVIEW"
+    return Memory(kind, key, value, ids, candidate.confidence, status), "ACCEPTED"
+
+
+def validate(candidate, evidence):
+    return validate_with_reason(candidate, evidence)[0]
