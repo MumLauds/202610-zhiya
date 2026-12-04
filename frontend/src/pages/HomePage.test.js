@@ -47,7 +47,7 @@ it('updates the daily and weekly goals at local midnight without a remount', asy
 describe('home featured book', () => {
   it('motion preference: respects reduced motion and live preference changes', async () => {
     vi.useFakeTimers()
-    const preference = { matches: true }
+    const preference = Object.assign(new EventTarget(), { matches: true })
     const matchMedia = vi.fn(() => preference)
     vi.stubGlobal('matchMedia', matchMedia)
     const wrapper = render()
@@ -56,17 +56,25 @@ describe('home featured book', () => {
       expect(matchMedia).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)')
       await vi.advanceTimersByTimeAsync(3600)
       expect(title.text()).toBe('第一本')
+      const toggle = wrapper.get('.home-rotation-toggle')
+      expect(toggle.element.disabled).toBe(true)
+      expect(toggle.attributes('aria-pressed')).toBe('true')
 
       await wrapper.get('.shelf-arrow-hit.next').trigger('click')
       expect(wrapper.emitted('select')?.at(-1)).toEqual(['book-2'])
-      await wrapper.get('.home-rotation-toggle').trigger('click')
       await vi.advanceTimersByTimeAsync(3600)
       expect(title.text()).toBe('第二本')
       preference.matches = false
+      preference.dispatchEvent(new Event('change'))
+      await vi.advanceTimersByTimeAsync(3600)
+      expect(title.text()).toBe('第二本')
+      expect(toggle.element.disabled).toBe(false)
+      await toggle.trigger('click')
       await vi.advanceTimersByTimeAsync(3600)
       expect(title.text()).toBe('第三本')
 
       preference.matches = true
+      preference.dispatchEvent(new Event('change'))
       await vi.advanceTimersByTimeAsync(7200)
       expect(title.text()).toBe('第三本')
     } finally {
@@ -117,15 +125,19 @@ describe('home featured book', () => {
     const title = wrapper.get('.home-info-card h2')
     try {
       expect(toggle.text()).toBe('暂停自动轮播')
+      expect(toggle.attributes('aria-pressed')).toBe('false')
       await toggle.trigger('focusin')
       await toggle.trigger('click')
       await vi.advanceTimersByTimeAsync(7200)
       expect(toggle.text()).toBe('继续自动轮播')
+      expect(toggle.attributes('aria-pressed')).toBe('true')
       expect(title.text()).toBe('第一本')
 
       await toggle.trigger('click')
       await vi.advanceTimersByTimeAsync(3600)
       expect(title.text()).toBe('第二本')
+      expect(wrapper.get('.home-feature-book img').attributes('src')).toBe('/two.png')
+      expect(wrapper.get('.shelf-showcase-book[aria-current="true"]').attributes('aria-label')).toBe('查看《第二本》')
 
       await wrapper.setProps({ selectedBookId: 'book-2' })
       expect(toggle.text()).toBe('继续自动轮播')
@@ -164,5 +176,19 @@ describe('home featured book', () => {
     await vi.advanceTimersByTimeAsync(3600)
     expect(wrapper.get('.hero-book-cover img').attributes('src')).toBe('/two.png')
     wrapper.unmount()
+  })
+
+  it('keeps keyboard focus on the chosen shelf book when it moves into the featured slot', async () => {
+    const wrapper = mount(HomePage, { props: { books, auth: { authenticated: false } }, attachTo: document.body })
+    try {
+      const side = wrapper.get('.shelf-showcase-book.one')
+      side.element.focus()
+      await side.trigger('click')
+      const featured = wrapper.get('.shelf-showcase-book[aria-current="true"]')
+      expect(featured.attributes('aria-label')).toBe('查看《第二本》')
+      expect(document.activeElement).toBe(featured.element)
+    } finally {
+      wrapper.unmount()
+    }
   })
 })

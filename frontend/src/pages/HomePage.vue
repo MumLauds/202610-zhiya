@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readPlan, readingProfileKey, useReadingPlanProgress } from '../data/readingPlan'
 import { bookStatusLabel } from '../data/preview'
 
@@ -16,8 +16,10 @@ const emit = defineEmits(['select', 'detail', 'start', 'navigate'])
 const direction = ref(0)
 const selectedIndex = ref(0)
 const rotationPaused = ref(false)
+const reducedMotion = ref(false)
 const hoveringBooks = ref(false)
 const focusWithin = ref(false)
+const shelf = ref(null)
 let autoTimer = null
 let motionPreference
 const AUTO_BOOK_INTERVAL = 3600
@@ -35,7 +37,7 @@ const shelfBooks = computed(() => {
 })
 
 function advanceAutoBook() {
-  if (motionPreference?.matches || rotationPaused.value || props.books.length < 2 || document.hidden || hoveringBooks.value || focusWithin.value) return
+  if (reducedMotion.value || rotationPaused.value || props.books.length < 2 || document.hidden || hoveringBooks.value || focusWithin.value) return
   selectedIndex.value = (selectedIndex.value + 1) % props.books.length
 }
 
@@ -53,14 +55,23 @@ watch(manualIndex, (index) => {
   rotationPaused.value = true
 }, { immediate: true })
 
+function syncMotionPreference() {
+  reducedMotion.value = Boolean(motionPreference?.matches)
+}
+
 onMounted(() => {
   motionPreference = typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
     : null
+  syncMotionPreference()
+  motionPreference?.addEventListener?.('change', syncMotionPreference)
   autoTimer = window.setInterval(advanceAutoBook, AUTO_BOOK_INTERVAL)
 })
 
-onBeforeUnmount(() => window.clearInterval(autoTimer))
+onBeforeUnmount(() => {
+  window.clearInterval(autoTimer)
+  motionPreference?.removeEventListener?.('change', syncMotionPreference)
+})
 
 function moveShelf(step) {
   if (!props.books.length) return
@@ -70,11 +81,16 @@ function moveShelf(step) {
   window.setTimeout(() => { direction.value = 0 }, 340)
 }
 
-function chooseShelf(book) {
+async function chooseShelf(book, button) {
   if (!book) return
+  const keepFocus = button === document.activeElement
   selectedIndex.value = props.books.indexOf(book)
   rotationPaused.value = true
   emit('select', book.id)
+  if (keepFocus) {
+    await nextTick()
+    shelf.value?.querySelector('[aria-current="true"]')?.focus({ preventScroll: true })
+  }
 }
 
 </script>
@@ -91,8 +107,9 @@ function chooseShelf(book) {
         <div class="home-actions">
           <button class="primary" type="button" @click="emit('navigate', 'library')">去绘本馆 →</button>
           <button v-if="!auth.authenticated" class="secondary" type="button" @click="emit('navigate', 'auth')">登录账号</button>
-          <button v-if="books.length > 1" class="secondary home-rotation-toggle" type="button" @click="rotationPaused = !rotationPaused">
-            {{ rotationPaused ? '继续自动轮播' : '暂停自动轮播' }}
+          <button v-if="books.length > 1" class="secondary home-rotation-toggle" type="button"
+            :disabled="reducedMotion" :aria-pressed="reducedMotion || rotationPaused" @click="rotationPaused = !rotationPaused">
+            {{ reducedMotion ? '已按系统设置暂停轮播' : rotationPaused ? '继续自动轮播' : '暂停自动轮播' }}
           </button>
         </div>
         <p v-if="booksError" class="data-source-note">{{ booksError }}</p>
@@ -106,12 +123,17 @@ function chooseShelf(book) {
       </div>
       <article v-if="selected" class="home-info-card" @mouseenter="hoveringBooks = true" @mouseleave="hoveringBooks = false">
         <span class="pill">{{ bookStatusLabel(selected.status) }} · 亲子共读</span>
-        <h2>{{ selected.title }}</h2>
-        <p class="author">{{ selected.author }}</p>
-        <div class="book-meta">
-          <span>{{ selected.ageLabel }}</span>
-          <span>{{ selected.pageCount }} 页</span>
-          <span>{{ selected.topics.slice(0, 2).join(' · ') }}</span>
+        <div class="home-feature-book">
+          <img :src="selected.cover" alt="" width="84" height="108">
+          <div>
+            <h2>{{ selected.title }}</h2>
+            <p class="author">{{ selected.author }}</p>
+            <div class="book-meta">
+              <span>{{ selected.ageLabel }}</span>
+              <span>{{ selected.pageCount }} 页</span>
+              <span v-if="selected.topics.length">{{ selected.topics.slice(0, 2).join(' · ') }}</span>
+            </div>
+          </div>
         </div>
         <p class="summary">{{ selected.summary }}</p>
         <div class="card-actions">
@@ -132,7 +154,7 @@ function chooseShelf(book) {
             </div>
             <button class="text-button" type="button" @click="emit('navigate', 'library')">查看更多 →</button>
           </div>
-          <div class="shelf-showcase">
+          <div ref="shelf" class="shelf-showcase">
             <button
               v-for="(book, index) in shelfBooks"
               :key="`${book?.id}-${index}`"
@@ -140,7 +162,8 @@ function chooseShelf(book) {
               :class="['previous', 'featured', 'one', 'two', 'three'][index]"
               type="button"
               :aria-label="book ? `查看《${book.title}》` : '暂无绘本'"
-              @click="book && chooseShelf(book)"
+              :aria-current="index === 1 ? 'true' : undefined"
+              @click="book && chooseShelf(book, $event.currentTarget)"
             >
               <img v-if="book" :loading="book.id === selected?.id ? 'eager' : 'lazy'" :src="book.cover" :alt="`${book.title}封面`">
             </button>

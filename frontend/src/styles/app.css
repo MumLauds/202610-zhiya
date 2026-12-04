@@ -340,33 +340,29 @@
     }
 
     .home-page {
-      height: calc(100svh - var(--header-h));
-      min-height: 760px;
-      padding: 0;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      transform: translateY(-20px);
+      padding: 16px 0 26px;
+      display: grid;
+      min-height: calc(100svh - var(--header-h));
+      align-content: center;
+      overflow: clip;
     }
     .home-hero {
-      flex: 0 0 calc(48vh + 24px);
-      min-height: 430px;
+      min-height: clamp(350px, 44vh, 470px);
       display: grid;
-      grid-template-columns: minmax(320px, .92fr) minmax(390px, 1.16fr) minmax(340px, .92fr);
+      grid-template-columns: minmax(235px, .95fr) minmax(0, 1.3fr) minmax(295px, .87fr);
       align-items: center;
-      gap: 24px;
+      gap: clamp(12px, 1.8vw, 28px);
       padding: 0;
     }
     .home-copy {
       padding-left: clamp(12px, 3.2vw, 56px);
       align-self: center;
-      transform: translateY(12px);
     }
     .home-copy h1 {
       margin: 0;
       max-width: 440px;
       font-family: var(--font-story);
-      font-size: clamp(38px, 3.05vw, 43px);
+      font-size: clamp(32px, 3.05vw, 46px);
       font-weight: 500;
       line-height: 1.24;
       letter-spacing: .02em;
@@ -374,20 +370,20 @@
     .home-copy h1 span { display: block; }
     .home-copy p {
       max-width: 340px;
-      margin: 16px 0 0;
-      color: #625f57;
+      margin: 12px 0 0;
+      color: #504a3d;
       font-family: var(--font-story);
       font-size: 14px;
       line-height: 24px;
     }
     .home-copy .primary { margin-top: 22px; border-radius: 999px; padding-inline: 26px; }
     .home-copy .home-actions .primary {
-      min-height: 49px;
-      padding-inline: 31px;
+      min-height: 44px;
+      padding-inline: 24px;
       font-size: 14px;
     }
     .hero-book-stage {
-      min-height: 450px;
+      min-height: clamp(340px, 43vh, 455px);
       position: relative;
       z-index: 1;
       display: grid;
@@ -400,14 +396,14 @@
       object-fit: contain;
       filter: drop-shadow(0 24px 26px rgba(80, 48, 22, .16));
       pointer-events: none;
-      transform: translate(0, 186px) scale(1.41);
+      transform: translateY(32%) scale(1.2);
       transform-origin: center;
     }
     .hero-book-cover {
-      width: clamp(210px, 23vw, 300px);
+      width: min(62%, 288px);
       aspect-ratio: 256 / 298;
       position: absolute;
-      top: calc(50% + 72px);
+      top: 46%;
       left: 50%;
       overflow: hidden;
       border: 0;
@@ -434,20 +430,30 @@
     .home-info-card {
       position: relative;
       z-index: 3;
-      align-self: center;
-      padding: 22px;
+      align-self: start;
+      min-width: 0;
+      margin-top: 16px;
+      padding: clamp(15px, 1.6vw, 23px);
       border-radius: 20px;
       background: rgba(255, 249, 238, .95);
       box-shadow: var(--shadow-md);
     }
     .home-info-card h2 {
-      margin: 13px 0 5px;
+      margin: 0 0 5px;
       font-family: var(--font-story);
-      font-size: 32px;
+      font-size: clamp(22px, 2vw, 31px);
       line-height: 1.25;
       font-weight: 600;
     }
     .home-info-card .author { margin: 0; color: #776f64; font-size: 12px; line-height: 19px; }
+    .home-feature-book {
+      display: grid;
+      grid-template-columns: clamp(61px, 6vw, 94px) minmax(0, 1fr);
+      align-items: center;
+      gap: 13px;
+      margin-top: 11px;
+    }
+    .home-feature-book img { width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 7px; border: 1px solid #e4b77f; }
     .book-meta { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
     .book-meta span {
       padding: 4px 9px;
@@ -470,14 +476,10 @@
     .home-bottom {
       position: relative;
       z-index: 2;
-      flex: 0 0 39vh;
-      min-height: 320px;
-      margin-top: auto;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 278px;
-      gap: 40px;
-      align-items: stretch;
-      padding-bottom: 0;
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 28%);
+      gap: clamp(18px, 3vw, 40px);
+      align-items: end;
     }
     .featured-shelf {
       min-height: 0;
@@ -595,6 +597,7 @@
     .shelf-showcase-book.featured {
       left: calc(var(--shelf-book-start) + var(--shelf-book-width) + var(--shelf-book-gap));
       z-index: 2;
+      border-color: #517451;
     }
     .shelf-showcase-book img { width: 100%; height: 100%; object-fit: cover; }
     .shelf-placeholder {
@@ -643,7 +646,6 @@
     .shelf-arrow-hit.previous { left: 2.61%; }
     .shelf-arrow-hit.next { left: 97.39%; }
     .home-plan {
-      height: 100%;
       min-height: 0;
       padding: 20px;
       display: flex;
@@ -651,11 +653,10 @@
       border-radius: 24px;
       background: var(--cream);
       box-shadow: var(--shadow-md);
-      transform: translateY(-16px);
     }
     .home-plan-kicker { color: var(--brown-soft); font-size: 11px; font-weight: 700; }
     .home-plan-time {
-      margin-top: 19px;
+      margin-top: 10px;
       display: flex;
       align-items: flex-end;
       gap: 7px;
@@ -666,16 +667,15 @@
     }
     .home-plan-time strong {
       font-family: var(--font-story);
-      font-size: 64px;
-      line-height: 52px;
+      font-size: clamp(40px, 5vw, 64px);
+      line-height: .9;
       font-weight: 500;
     }
     .home-plan h2 {
-      min-height: 64px;
-      margin: 8px 0 0;
+      margin: 8px 0 4px;
       font-family: var(--font-story);
-      font-size: 24px;
-      line-height: 33px;
+      font-size: clamp(17px, 1.55vw, 23px);
+      line-height: 1.4;
       font-weight: 600;
     }
     .home-plan blockquote { margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: #6a6055; font-family: var(--font-story); font-size: 13px; line-height: 21px; }
@@ -1688,17 +1688,8 @@
       .brand-button { min-width: 175px; }
       .nav-button { padding-inline: 14px; }
       .header-search { width: 210px; }
-      .home-hero { grid-template-columns: minmax(290px, .85fr) minmax(330px, 1fr); }
-      .home-info-card { grid-column: 1 / -1; max-width: 680px; justify-self: end; }
       .library-top-row { grid-template-columns: 340px minmax(0, 1fr); }
       .account-layout { grid-template-columns: 214px minmax(0, 1fr); }
-    }
-
-    @media (900px < width <= 1180px) {
-      .home-page { height: auto; min-height: 0; overflow: visible; padding-bottom: 28px; }
-      .home-hero { flex: none; }
-      .home-bottom { flex: none; margin-top: 24px; }
-      .home-plan { transform: none; }
     }
 
     @media (max-width: 900px) {
@@ -1713,10 +1704,10 @@
       .home-copy { padding-left: 0; }
       .home-copy h1 { white-space: normal; }
       .home-info-card { max-width: none; justify-self: stretch; }
-      .home-page { height: auto; min-height: 0; display: block; overflow: visible; padding-bottom: 28px; transform: none; }
+      .home-page { min-height: 0; display: block; padding: 0 0 28px; }
       .home-hero { min-height: 0; padding: 20px 0 0; }
-      .home-bottom { height: auto; min-height: 0; margin-top: 22px; padding-bottom: 24px; display: flex; flex-direction: column; }
-      .home-plan { height: auto; min-height: 352px; transform: none; }
+      .home-bottom { margin-top: 18px; display: flex; flex-direction: column; align-items: stretch; }
+      .home-plan { order: -1; }
       .library-page { padding-top: 22px; }
       .library-filter-panel { height: auto; }
       .library-category-row:first-child { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1740,9 +1731,10 @@
       .page-width { width: min(calc(100% - 28px), var(--page-max)); }
       .avatar-button { width: 40px; height: 40px; }
       .home-hero { padding-top: 20px; }
-      .home-copy h1 { font-size: clamp(36px, 11vw, 48px); }
-      .hero-book-stage { min-height: 340px; }
-      .hero-book-cover { width: min(64vw, 260px); }
+      .home-copy h1 { font-size: clamp(32px, 9.4vw, 43px); }
+      .hero-book-stage { min-height: clamp(190px, 65vw, 290px); }
+      .hero-book-base { transform: translateY(28%); }
+      .hero-book-cover { width: min(47vw, 210px); }
       .home-info-card { padding: 18px; }
       .home-info-card h2 { font-size: 27px; }
       .home-plan { padding: 17px; }
