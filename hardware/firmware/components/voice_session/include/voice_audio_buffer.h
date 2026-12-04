@@ -52,6 +52,10 @@ bool voice_buffer_freeze_recording(voice_buffer_t *slot, uint64_t ticket,
                                   const void *pcm, size_t bytes, size_t samples);
 bool voice_buffer_freeze_playback(voice_buffer_t *slot, uint64_t ticket,
                                  const void *wav, size_t bytes, size_t max_samples);
+/* The network owner fills a fixed-size WAV directly in the reserved slot. */
+uint8_t *voice_buffer_download(voice_buffer_t *slot, uint64_t ticket, size_t bytes, size_t limit);
+bool voice_buffer_finish_download(voice_buffer_t *slot, uint64_t ticket, size_t received,
+                                  size_t max_samples, size_t *samples);
 /* Publish only after the producer releases its hardware/transport and resource gate. */
 bool voice_buffer_publish(voice_buffer_t *slot, uint64_t ticket);
 bool voice_buffer_borrow(voice_buffer_t *slot, uint64_t ticket, voice_buffer_kind_t kind);
@@ -60,6 +64,8 @@ bool voice_buffer_size(const voice_buffer_t *slot, uint64_t ticket,
 /* Copies an exact slice of PCM. The consumer owns and must erase its staging bytes. */
 bool voice_buffer_read(const voice_buffer_t *slot, uint64_t ticket, size_t offset,
                        void *dest, size_t bytes);
+/* Read-only PCM loan until the audio worker has joined. */
+const int16_t *voice_buffer_playback(const voice_buffer_t *slot, uint64_t ticket);
 bool voice_buffer_cancel(voice_buffer_t *slot, uint64_t ticket);
 /* Acknowledge after the consumer has stopped and cleared its staging bytes. */
 bool voice_buffer_end(voice_buffer_t *slot, uint64_t ticket);

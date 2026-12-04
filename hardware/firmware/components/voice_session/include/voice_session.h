@@ -31,7 +31,7 @@ typedef struct {
     unsigned actions, paid_kind, queries;
     size_t samples;
     voice_question_t question;
-    bool authorized, clock_fault, reliable, pending;
+    bool authorized, clock_fault, reliable, confirmed, pending;
     char key[65];
 } voice_session_t;
 void voice_init(voice_session_t *s);
@@ -54,6 +54,7 @@ bool voice_recorded(voice_session_t *s, uint64_t now, uint64_t ticket, size_t sa
 bool voice_paid(voice_session_t *s, uint64_t now, unsigned kind, voice_question_t q,
                 const char *key, uint64_t deadline, uint64_t *ticket);
 bool voice_asr_result(voice_session_t *s, uint64_t now, uint64_t ticket, bool reliable, voice_question_t q);
+bool voice_select_fixed(voice_session_t *s, uint64_t now, voice_question_t question);
 bool voice_ask_result(voice_session_t *s, uint64_t now, uint64_t ticket, uint64_t event, uint64_t revision, bool generated);
 /* Adapter proves exact current-visit event/source after a new Assignment. */
 bool voice_answer_verified(voice_session_t *s, uint64_t now, uint64_t event);

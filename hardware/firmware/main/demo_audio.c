@@ -14,6 +14,9 @@
 #endif
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#ifdef ZHIYA_H13_SIMULATION
+#include "h13_voice.h"
+#endif
 
 #ifdef ZHIYA_PRODUCT_UI
 #include "product_device.h"
@@ -154,7 +157,15 @@ static void audio_owner(void *arg)
     bool started = false;
     for (;;) {
         command_t command;
+#ifdef ZHIYA_H13_SIMULATION
+        if (!started && h13_voice_audio_queued()) {
+            h13_voice_audio();
+            continue;
+        }
+        const TickType_t timeout = pdMS_TO_TICKS(20) + 1;
+#else
         const TickType_t timeout = started ? pdMS_TO_TICKS(20) + 1 : portMAX_DELAY;
+#endif
         const bool received = xQueueReceive(queue, &command, timeout) == pdPASS;
         const uint32_t current_page = atomic_load(&reading_page);
         if (page != current_page) {

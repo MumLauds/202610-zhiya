@@ -212,6 +212,11 @@ bool audio_wav_parse(const void *buffer, size_t bytes, const uint8_t **pcm, size
     return true;
 }
 
+bool board_audio_wav_pcm(const void *wav, size_t bytes, const uint8_t **pcm, size_t *samples)
+{
+    return audio_wav_parse(wav, bytes, pcm, samples);
+}
+
 bool board_audio_wav_header(uint8_t header[BOARD_AUDIO_WAV_HEADER_BYTES], size_t samples)
 {
     if (!header || !samples || samples > BOARD_AUDIO_MAX_SAMPLES) {

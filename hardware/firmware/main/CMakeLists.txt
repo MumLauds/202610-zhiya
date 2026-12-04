@@ -32,6 +32,7 @@ if(h11_online)
 endif()
 
 if(h13_simulation)
+    list(APPEND sources h13_voice.c)
     list(APPEND deps voice_session)
 endif()
 

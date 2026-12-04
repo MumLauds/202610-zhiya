@@ -54,6 +54,12 @@ esp_err_t board_audio_set_adc_gain(unsigned db);
 esp_err_t board_audio_set_dac_gain(int db);
 /* Keep input readable until the snapshot has neither pending nor playing. */
 esp_err_t board_audio_play_pcm(const int16_t *samples, size_t count);
+/* Guard runs before starting and between I2S blocks on the codec worker.
+ * Its context and playback PCM remain valid through owner release. */
+typedef bool (*board_audio_live_fn)(void *context);
+esp_err_t board_audio_record_guarded(board_audio_live_fn live, void *context);
+esp_err_t board_audio_play_pcm_guarded(const int16_t *samples, size_t count,
+                                        board_audio_live_fn live, void *context);
 esp_err_t board_audio_play_wav(const void *buffer, size_t bytes);
 esp_err_t board_audio_record(void);
 esp_err_t board_audio_stop(void);
@@ -76,3 +82,4 @@ esp_err_t board_audio_export_recording(size_t expected_samples, size_t max_sampl
 esp_err_t board_audio_set_volume(unsigned percent);
 esp_err_t board_audio_set_mute(bool muted);
 bool board_audio_wav_header(uint8_t header[BOARD_AUDIO_WAV_HEADER_BYTES], size_t samples);
+bool board_audio_wav_pcm(const void *wav, size_t bytes, const uint8_t **pcm, size_t *samples);
