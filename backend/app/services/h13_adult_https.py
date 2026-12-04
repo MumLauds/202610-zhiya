@@ -120,25 +120,35 @@ class AdultTurn:
         try:
             if not self.check() or self.state != "ASR_RUNNING":
                 return
+            print("H13 ASR_STARTED", flush=True)
             result = await self.speech.transcribe(audio=recording, media_type="audio/wav")
             question = select_question(result.text)
             if self.check() and self.state == "ASR_RUNNING":
                 self.question = QUESTIONS.index(question) + 1
                 self.state = "CONFIRM"
+                print("H13 ASR_MATCHED", flush=True)
         except asyncio.CancelledError:
             raise
-        except (DemoRejected, ServiceError, ValueError):
+        except DemoRejected:
             if self.state == "ASR_RUNNING":
+                print("H13 ASR_NOT_MATCHED", flush=True)
+                self.discard("FAILED")
+        except (ServiceError, ValueError):
+            if self.state == "ASR_RUNNING":
+                print("H13 ASR_FAILED", flush=True)
                 self.discard("FAILED")
         except Exception:
             if self.state == "ASR_RUNNING":
+                print("H13 ASR_FAILED", flush=True)
                 self.discard("FAILED")
 
     async def answer(self, question):
+        stage = "AGENT"
         try:
             if not self.check() or self.state != "ANSWER_RUNNING":
                 return
             req = prepared_demo(QUESTIONS[question - 1])
+            print("H13 AGENT_STARTED", flush=True)
             reply = await self.model.generate_detailed(
                 input_text=req.question, context_text=req.context_text, system_prompt=DEVICE_PROMPT,
                 json_schema=device_turn_schema(), require_model_match=True,
@@ -149,19 +159,24 @@ class AdultTurn:
                 raise DemoRejected("MODEL_OUTPUT_REJECTED")
             if not self.check() or self.state != "ANSWER_RUNNING":
                 return
+            stage = "TTS"
+            print("H13 TTS_STARTED", flush=True)
             raw = await self.speech.synthesize(text=text)
             wav = canonical_device_wav(raw)
             if self.check() and self.state == "ANSWER_RUNNING":
                 self.audio = wav
                 self.audio_until = min(self.deadline, self.clock() + AUDIO_SECONDS)
                 self.state = "AUDIO_READY"
+                print("H13 AUDIO_READY", flush=True)
         except asyncio.CancelledError:
             raise
         except (DemoRejected, ServiceError, ValueError):
             if self.state == "ANSWER_RUNNING":
+                print("H13 " + stage + "_FAILED", flush=True)
                 self.discard("FAILED")
         except Exception:
             if self.state == "ANSWER_RUNNING":
+                print("H13 " + stage + "_FAILED", flush=True)
                 self.discard("FAILED")
 
     async def maintenance(self):
@@ -339,8 +354,14 @@ def main():
         return 1
     try:
         asyncio.run(serve(args))
-    except (DemoRejected, ValueError, OSError, ServiceError):
-        print("DEMO_SERVER_FAILED")
+    except DemoRejected:
+        print("DEMO_CONFIG_REQUIRED")
+        return 1
+    except ValueError:
+        print("DEMO_STARTUP_CONFIG_INVALID")
+        return 1
+    except (OSError, ServiceError):
+        print("DEMO_STARTUP_DEPENDENCY_FAILED")
         return 1
     return 0
 
