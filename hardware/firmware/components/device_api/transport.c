@@ -139,6 +139,19 @@ static bool voice_contract_allowed(const device_request_t *r, const device_url_t
                         r->body_size <= 400U * 1024U &&
                         b64url_segment(r->multipart_boundary, 1, 70);
     const bool no_upload = !r->upload_read && !r->upload_context && !r->multipart_boundary;
+    if (r->adult_demo_contract) {
+        if (r->voice_contract) { return false; }
+        if (r->kind == DEVICE_JSON_RESPONSE) {
+            if (r->method == DEVICE_POST) {
+                if (!strcmp(url->path, "/h13-demo/recording")) { return key && upload; }
+                return no_upload && !r->idempotency_key &&
+                    (!strcmp(url->path, "/h13-demo/confirm") || !strcmp(url->path, "/h13-demo/cancel"));
+            }
+            return no_upload && !r->idempotency_key && !r->body && !strcmp(url->path, "/h13-demo/status");
+        }
+        return no_upload && !r->idempotency_key && !r->body && r->method == DEVICE_GET &&
+            r->stream_headers && r->stream_limit <= 480044U && !strcmp(url->path, "/h13-demo/audio");
+    }
     if (r->kind == DEVICE_JSON_RESPONSE) {
         if (r->method == DEVICE_POST) {
             if (!strcmp(url->path, "/api/v1/devices/me/voice/transcriptions")) {
@@ -169,7 +182,7 @@ static bool contract_allowed(const device_request_t *r, const device_url_t *url)
         (r->method == DEVICE_GET && r->body_size)) {
         return false;
     }
-    if (r->voice_contract) {
+    if (r->voice_contract || r->adult_demo_contract) {
         return b64url_segment(r->bearer, 43, 43) && strchr("AEIMQUYcgkosw048", r->bearer[42]) &&
                voice_contract_allowed(r, url);
     }
@@ -390,7 +403,7 @@ device_result_t device_request(const device_request_t *request, char *buffer, si
         (request->method == DEVICE_POST && (!request->body_size ||
             (request->upload_read ? (request->body || request->body_size > 400U * 1024U) :
                                    (!request->body || request->body_size > DEVICE_WRITE_MAX)))) ||
-        ((request->voice_contract || request->idempotency_key || request->multipart_boundary ||
+        ((request->voice_contract || request->adult_demo_contract || request->idempotency_key || request->multipart_boundary ||
           request->upload_read || request->upload_context) && request->mode != DEVICE_ISOLATED_HTTPS) ||
         (request->mock_scenario && !device_header_token(request->mock_scenario, 48)) ||
         ((request->demo_ca != NULL) != (request->demo_ca_size != 0))) {
