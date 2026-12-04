@@ -71,6 +71,16 @@ class StoragePolicyTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 storage.preview_candidates({}, set())
 
+    def test_release_and_docker_share_one_device_and_containerd_has_its_own(self):
+        docker_root = self.root / "docker"
+        containerd = Path("/var/lib/containerd")
+        devices = {self.root: 11, docker_root: 11, containerd: 12}
+        with patch.object(storage, "output", return_value=str(docker_root)), \
+                patch.object(Path, "is_dir", return_value=True), \
+                patch.object(Path, "stat", lambda path: SimpleNamespace(st_dev=devices[path])):
+            paths = storage.storage_paths()
+            self.assertEqual(sorted(devices[Path(path)] for path in paths), [11, 12])
+
     def test_disk_threshold_and_existing_recovery(self):
         with patch.object(storage, "storage_paths", return_value=[self.root]), \
                 patch.object(storage.shutil, "disk_usage", return_value=SimpleNamespace(free=4 * 1024**3)), \

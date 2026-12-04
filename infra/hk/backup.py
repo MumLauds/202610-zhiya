@@ -17,11 +17,16 @@ def attempt_directory(live, attempt):
     return live.parent / (".before-release-" + attempt)
 
 
-def discard_backup(live, attempt, saved):
+def backup_identity(saved):
+    directory, file = saved.parent.stat(), saved.lstat()
+    return f"{directory.st_dev}:{directory.st_ino}:{file.st_dev}:{file.st_ino}:{file.st_ctime_ns}"
+
+
+def discard_backup(live, attempt, saved, identity):
     directory = attempt_directory(live, attempt)
     if (saved != directory / "before.sqlite3" or directory.resolve() != directory
             or saved.is_symlink() or not saved.is_file() or saved.stat().st_nlink != 1
-            or list(directory.iterdir()) != [saved]):
+            or list(directory.iterdir()) != [saved] or backup_identity(saved) != identity):
         raise ValueError("Cannot confirm attempt backup ownership; retained for inspection")
     saved.unlink()
     directory.rmdir()
@@ -101,10 +106,11 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["create"]:
         print(create_backup(live))
     elif len(sys.argv) == 3 and sys.argv[1] == "create":
-        print(create_backup(live, sys.argv[2]))
-    elif len(sys.argv) == 4 and sys.argv[1] == "discard":
-        discard_backup(live, sys.argv[2], Path(sys.argv[3]))
+        saved = create_backup(live, sys.argv[2])
+        print(saved, backup_identity(saved), sep="\n")
+    elif len(sys.argv) == 5 and sys.argv[1] == "discard":
+        discard_backup(live, sys.argv[2], Path(sys.argv[3]), sys.argv[4])
     elif len(sys.argv) == 3 and sys.argv[1] == "verify":
         verify_history(live, Path(sys.argv[2]).resolve())
     else:
-        sys.exit("expected create [attempt], discard <attempt> <backup>, or verify <backup>")
+        sys.exit("expected create [attempt], discard <attempt> <backup> <identity>, or verify <backup>")

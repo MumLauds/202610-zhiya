@@ -88,7 +88,7 @@ INVENTORY
 sudo journalctl -u zhiya-deploy.service --no-pager -g 'storage|sampled peak|Retired image|backup'
 ```
 
-备份前后各执行一次 `before-cutover`，每个不同文件系统均须保有 4 GiB。SQLite 在线副本通过完整性和外键检查后，部署入口重新核对 main 和对应的运行，再做最后一次空间检查。检查失败时保持当前容器、卷、镜像和既有备份。新备份目录独占绑定本次 SHA、run 和 attempt，只有数据库文件身份、目录、文件名及内容清单符合预期才移除本次副本。路径异常时 journal 记录保留位置。写入 `pending` 后，原有恢复流程继续使用该副本。
+备份前后各执行一次 `before-cutover`，每个不同文件系统均须保有 4 GiB。SQLite 在线副本通过完整性和外键检查后，部署入口重新核对 main 和对应的运行，再做最后一次空间检查。检查失败时保持当前容器、卷、镜像和既有备份。新备份目录独占绑定本次 SHA、run 和 attempt，只在原库身份、备份目录与文件的设备号和 inode、备份文件状态变更时间、路径及目录内容均匹配时移除本次副本。同路径文件被替换后保留现场供检查。路径异常时 journal 记录保留位置。写入 `pending` 后，原有恢复流程继续使用该副本。
 
 `30-release-storage.conf` 的 `ExecStartPre` 失败会阻止启动部署。已有 `pending` 时先交给原恢复入口。清理用的 `ExecStartPost=-` 独立记录异常，发布结果以原有回执和校验为准。
 

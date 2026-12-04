@@ -13,7 +13,7 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from backup import create_backup, discard_backup, verify_history
+from backup import backup_identity, create_backup, discard_backup, verify_history
 from receipt import check_receipt
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -120,18 +120,25 @@ class ReleaseTests(unittest.TestCase):
                 db.execute("create table samples(id)")
             key = "a" * 40 + "-10-1"
             saved = create_backup(live, key)
+            fingerprint = backup_identity(saved)
             historical = create_backup(live)
             with self.assertRaises(FileExistsError):
                 create_backup(live, key)
             for token, other in [(key, historical), (key, live), ("../../oops", saved)]:
                 with self.assertRaises(ValueError):
-                    discard_backup(live, token, other)
+                    discard_backup(live, token, other, fingerprint)
             extra = saved.parent / "unknown"
             extra.touch()
             with self.assertRaises(ValueError):
-                discard_backup(live, key, saved)
+                discard_backup(live, key, saved, fingerprint)
             extra.unlink()
-            discard_backup(live, key, saved)
+            replacement = saved.with_suffix(".replacement")
+            replacement.write_bytes(historical.read_bytes())
+            replacement.replace(saved)
+            with self.assertRaises(ValueError):
+                discard_backup(live, key, saved, fingerprint)
+            self.assertTrue(saved.exists())
+            discard_backup(live, key, saved, backup_identity(saved))
             self.assertTrue(historical.is_file() and live.is_file())
             self.assertFalse(saved.parent.exists())
 

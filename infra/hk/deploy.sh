@@ -143,14 +143,19 @@ attempt="$release/attempt-$run"
 # Claim this attempt before writing to the production volume, even on failure.
 printf 'backup-started\n' > "$attempt"
 backup_key="$sha-$run"
-backup=$(docker exec -i "$backend" python - create "$backup_key" < backup.py)
-[[ -n $backup ]]
+backup_result=$(docker exec -i "$backend" python - create "$backup_key" < backup.py)
+mapfile -t saved_backup <<< "$backup_result"
+[[ ${#saved_backup[@]} == 2 && -n ${saved_backup[0]} && ${saved_backup[1]} =~ ^[0-9]+(:[0-9]+){4}$ ]] || {
+    echo "Unrecognized backup identity for $run; preserving backup for inspection" >&2
+    exit 1
+}
+backup=${saved_backup[0]}
 printf '%s\n' "$backup" "$old_api" "$old_web" "$previous" > "$attempt"
 # Before pending is committed, this attempt's validated backup is disposable.
 # If the volume changed or ownership is uncertain, leave it for inspection.
 discard_uncommitted_backup() {
     if [[ ! -e pending && ! -e history-hold ]] && same_db "$file_id" &&
-        docker exec -i "$backend" python - discard "$backup_key" "$backup" < backup.py; then
+        docker exec -i "$backend" python - discard "$backup_key" "$backup" "${saved_backup[1]}" < backup.py; then
         echo "Discarded uncommitted backup for $run" >&2
     else
         echo "Could not confirm cleanup of backup for $run: $backup" >&2

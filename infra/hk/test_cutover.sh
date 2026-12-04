@@ -62,10 +62,10 @@ fixture_docker() {
             echo backup >> "$fixture/backups"
             if [[ $scenario == failure ]]; then return 1; fi
             if [[ $scenario == cancel ]]; then touch "$fixture/cancelled"; fi
-            echo /fixture/backup ;;
+            printf '%s\n' /fixture/backup 1:2:3:4:5 ;;
         *"python - discard "*)
             if [[ $scenario == post-backup-low ]]; then
-                ZHIYA_DB_PATH="$fixture/live.sqlite3" command python3 - discard "$sha-$run_id" "${!#}"
+                ZHIYA_DB_PATH="$fixture/live.sqlite3" command python3 - discard "${@: -3}"
             fi ;;
         "compose "*)
             [[ -f "$fixture/pending" ]]
