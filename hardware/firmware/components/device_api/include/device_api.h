@@ -20,7 +20,8 @@ typedef enum {
     DEVICE_UNAVAILABLE, DEVICE_OUTCOME_UNKNOWN, DEVICE_REQUEST_IN_PROGRESS,
 } device_status_t;
 
-typedef enum { DEVICE_DEMO_HTTP, DEVICE_DEMO_HTTPS, DEVICE_FORMAL_HTTPS, DEVICE_ISOLATED_HTTPS } device_mode_t;
+typedef enum { DEVICE_DEMO_HTTP, DEVICE_DEMO_HTTPS, DEVICE_FORMAL_HTTPS,
+    DEVICE_ISOLATED_HTTPS, DEVICE_ISOLATED_VOICE_HTTPS } device_mode_t;
 typedef enum { DEVICE_GET, DEVICE_POST } device_method_t;
 typedef enum { DEVICE_JSON_RESPONSE, DEVICE_STREAM_RESPONSE } device_response_kind_t;
 
@@ -71,6 +72,13 @@ typedef struct {
  * must return promptly, and must discard incomplete streams when the result fails. */
 typedef bool (*device_stream_cb)(const void *bytes, size_t size, void *context);
 typedef bool (*device_cancel_cb)(void *context);
+/* A synchronous one-shot body producer on the existing network owner.
+ * No retained callbacks or automatic rewind. The transport sink enforces
+ * total Content-Length, cancellation and deadline before actual TLS writes. */
+typedef bool (*device_upload_live_cb)(void *io);
+typedef bool (*device_upload_write_cb)(void *io, const void *bytes, size_t size);
+typedef bool (*device_upload_cb)(void *source, device_upload_live_cb live,
+                                 device_upload_write_cb write, void *io);
 
 /* Optional fixed-length stream gate. Called once on the HTTP owner task before
  * any body bytes, after the existing HTTP status, MIME and size guards.
@@ -100,6 +108,13 @@ typedef struct {
     /* Only the explicit private-LAN contract mode accepts these fields. */
     const char *bearer;
     int64_t deadline_ms; /* Absolute ESP monotonic deadline, including dispatch. */
+    /* H13 isolated test mode only. The firmware caller supplies a trusted fixed
+     * origin; never derive it from a reply or user text. No production enable. */
+    const char *voice_origin;
+    const char *idempotency_key;
+    const char *multipart_boundary;
+    device_upload_cb upload;
+    void *upload_context;
 } device_request_t;
 
 /* There is one network owner. None of these functions may block the LVGL task.

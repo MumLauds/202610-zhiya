@@ -251,31 +251,81 @@ static device_status_t send_bytes(esp_tls_t *tls, const device_url_t *url, const
     return DEVICE_OK;
 }
 
+typedef struct {
+    esp_tls_t *tls;
+    const device_url_t *url;
+    const timing_t *timing;
+    device_result_t *result;
+    size_t remaining;
+    device_status_t status;
+} upload_io_t;
+
+static bool upload_live(void *context)
+{
+    upload_io_t *io = context;
+    if (io->status != DEVICE_OK) return false;
+    io->status = check(io->timing);
+    return io->status == DEVICE_OK;
+}
+
+static bool upload_write(void *context, const void *bytes, size_t size)
+{
+    upload_io_t *io = context;
+    if (!upload_live(io)) return false;
+    if (!bytes || !size || size > 512 || size > io->remaining) {
+        io->status = DEVICE_LIMIT;
+        return false;
+    }
+    io->status = send_bytes(io->tls, io->url, io->timing, bytes, size, io->result);
+    if (io->status != DEVICE_OK) return false;
+    io->remaining -= size;
+    return true;
+}
+
 static device_status_t exchange(esp_tls_t *tls, const device_url_t *url, const device_request_t *request,
                                  const timing_t *timing, device_http_t *http)
 {
     char headers[768];
-    char content[96] = "", scenario[80] = "", auth[72] = "";
+    char content[160] = "", scenario[80] = "", auth[72] = "", key[96] = "";
     if (request->bearer) {
         snprintf(auth, sizeof(auth), "Authorization: Bearer %s\r\n", request->bearer);
     }
     if (request->method == DEVICE_POST) {
-        snprintf(content, sizeof(content), "Content-Type: application/json\r\nContent-Length: %u\r\n",
-                 (unsigned)request->body_size);
+        if (request->multipart_boundary) {
+            snprintf(content, sizeof(content), "Content-Type: multipart/form-data; boundary=%s\r\nContent-Length: %u\r\n",
+                     request->multipart_boundary, (unsigned)request->body_size);
+        } else {
+            snprintf(content, sizeof(content), "Content-Type: application/json\r\nContent-Length: %u\r\n",
+                     (unsigned)request->body_size);
+        }
+    }
+    if (request->idempotency_key) {
+        snprintf(key, sizeof(key), "Idempotency-Key: %s\r\n", request->idempotency_key);
     }
     if (request->mock_scenario) {
         snprintf(scenario, sizeof(scenario), "X-Mock-Error: %s\r\n", request->mock_scenario);
     }
     const int bytes = snprintf(headers, sizeof(headers),
-        "%s %s HTTP/1.1\r\nHost: %s:%u\r\nConnection: close\r\nAccept: %s\r\n%s%s%s\r\n",
+        "%s %s HTTP/1.1\r\nHost: %s:%u\r\nConnection: close\r\nAccept: %s\r\n%s%s%s%s\r\n",
         request->method == DEVICE_POST ? "POST" : "GET", url->path, url->host, url->port,
-        http->stream_mode ? "*/*" : "application/json", content, scenario, auth);
+        http->stream_mode ? "*/*" : "application/json", content, scenario, auth, key);
     if (request->bearer) { wipe(auth, sizeof(auth)); }
+    if (request->mode == DEVICE_ISOLATED_VOICE_HTTPS) {
+        wipe(key, sizeof(key));
+        wipe(content, sizeof(content));
+    }
     device_status_t status = bytes < 0 || (size_t)bytes >= sizeof(headers) ? DEVICE_LIMIT :
                              send_bytes(tls, url, timing, headers, (size_t)bytes, http->result);
     if (request->bearer) { wipe(headers, sizeof(headers)); }
     if (status == DEVICE_OK && request->method == DEVICE_POST) {
-        status = send_bytes(tls, url, timing, request->body, request->body_size, http->result);
+        if (request->upload) {
+            upload_io_t io = {tls, url, timing, http->result, request->body_size, DEVICE_OK};
+            const bool produced = request->upload(request->upload_context, upload_live, upload_write, &io);
+            status = io.status != DEVICE_OK ? io.status :
+                     !produced ? DEVICE_CANCELED : io.remaining ? DEVICE_HTTP_PROTOCOL : check(timing);
+        } else {
+            status = send_bytes(tls, url, timing, request->body, request->body_size, http->result);
+        }
     }
     char block[1024];
     while (status == DEVICE_OK && !http->complete) {
@@ -292,7 +342,9 @@ static device_status_t exchange(esp_tls_t *tls, const device_url_t *url, const d
             status = DEVICE_READ;
         }
     }
-    if (request->mode == DEVICE_ISOLATED_HTTPS) { wipe(block, sizeof(block)); }
+    if (request->mode == DEVICE_ISOLATED_HTTPS || request->mode == DEVICE_ISOLATED_VOICE_HTTPS) {
+        wipe(block, sizeof(block));
+    }
     if (status == DEVICE_OK) { status = check(timing); }
     if (status != DEVICE_OK) { return status; }
     const device_status_t parsed = device_http_result(http);
@@ -312,23 +364,38 @@ device_result_t device_request(const device_request_t *request, char *buffer, si
 {
     device_result_t result = {.status = DEVICE_INVALID};
     device_url_t url;
-    if (!request || (unsigned)request->mode > DEVICE_ISOLATED_HTTPS ||
+    if (!request || (unsigned)request->mode > DEVICE_ISOLATED_VOICE_HTTPS ||
         (unsigned)request->method > DEVICE_POST || (unsigned)request->kind > DEVICE_STREAM_RESPONSE ||
         !device_url(request->url, request->mode, &url) ||
         request->timeout_ms == 0 || request->timeout_ms > REQUEST_MAX_MS ||
         (request->kind == DEVICE_JSON_RESPONSE && (!buffer || !capacity || capacity > DEVICE_BODY_MAX)) ||
         (request->kind == DEVICE_STREAM_RESPONSE && (!request->stream || !request->stream_limit)) ||
         (request->stream_headers && request->kind != DEVICE_STREAM_RESPONSE) ||
-        (request->method == DEVICE_POST && (!request->body || !request->body_size ||
-                                           request->body_size > DEVICE_WRITE_MAX)) ||
+        (request->method == DEVICE_POST && !request->upload &&
+            (!request->body || !request->body_size || request->body_size > DEVICE_WRITE_MAX)) ||
         (request->mock_scenario && !device_header_token(request->mock_scenario, 48)) ||
         ((request->demo_ca != NULL) != (request->demo_ca_size != 0))) {
         return result;
     }
-    if (request->mode == DEVICE_ISOLATED_HTTPS) {
-        if (!contract_allowed(request, &url)) { return result; }
-    } else if (request->bearer || request->deadline_ms) {
+    if (request->mode == DEVICE_ISOLATED_VOICE_HTTPS) {
+#if defined(ZHIYA_H13_SIMULATION)
+        /* No public/production call site. The caller must supply a live
+         * coordinator cancellation guard and the pinned private test origin. */
+        if (!cancel || !lan_ipv4(url.host) || !device_voice_request_allowed(request, &url)) {
+            return result;
+        }
+#else
+        result.status = DEVICE_NOT_AUTHORIZED;
         return result;
+#endif
+    } else {
+        if (request->voice_origin || request->idempotency_key || request->multipart_boundary ||
+            request->upload || request->upload_context) return result;
+        if (request->mode == DEVICE_ISOLATED_HTTPS) {
+            if (!contract_allowed(request, &url)) { return result; }
+        } else if (request->bearer || request->deadline_ms) {
+            return result;
+        }
     }
     if (request->mode == DEVICE_FORMAL_HTTPS &&
         (request->demo_ca || request->mock_scenario || !device_authorize_formal())) {

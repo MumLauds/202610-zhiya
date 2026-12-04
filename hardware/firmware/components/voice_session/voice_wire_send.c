@@ -38,3 +38,9 @@ bool voice_wire_send_body(voice_wire_plan_t *plan, voice_wire_live_fn live,
     voice_buffer_erase(plan, sizeof(*plan));
     return ok;
 }
+
+bool voice_wire_upload(void *source, device_upload_live_cb live,
+                       device_upload_write_cb sink, void *io)
+{
+    return voice_wire_send_body(source, live, sink, io);
+}

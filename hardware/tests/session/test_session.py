@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--idf", type=Path, default=os.environ.get("IDF_PATH"))
     parser.add_argument("--wire-library", type=Path, help="Build the H11-INT loopback decoder library")
     parser.add_argument("--lvgl", type=Path, help="Also compile the JPEG probe using the pinned LVGL checkout")
+    parser.add_argument("--voice-bridge", action="store_true", help="Exercise the isolated H13 scope/export bridge")
     args = parser.parse_args()
     if not args.idf:
         parser.error("Pass the ESP-IDF v5.5.5 directory")
@@ -28,6 +29,18 @@ def main():
         (work / "sha_config.h").write_text("#define MBEDTLS_SHA256_C\n#define MBEDTLS_PLATFORM_C\n", encoding="ascii")
         exe = args.wire_library or work / "session_test.exe"
         driver = "session_wire_probe.c" if args.wire_library else "session_test.c"
+        bridge = []
+        if args.voice_bridge:
+            if args.wire_library:
+                parser.error("--voice-bridge is a host scenario, not a wire library")
+            voice = COMPONENTS / "voice_session"
+            audio = COMPONENTS / "board_audio"
+            (work / "esp_err.h").write_text(
+                "typedef int esp_err_t;\n#define ESP_OK 0\n#define ESP_ERR_INVALID_STATE 259\n", encoding="ascii")
+            bridge = ["-DZHIYA_H13_BRIDGE_TEST=1", f"-I{voice / 'include'}", f"-I{audio}",
+                      f"-I{audio / 'include'}", str(voice / "voice_bridge.c"),
+                      str(voice / "voice_session.c"), str(voice / "voice_audio_buffer.c"),
+                      str(audio / "audio_pcm.c")]
         jpeg = []
         if args.lvgl:
             if not args.wire_library:
@@ -48,8 +61,8 @@ def main():
             str(cjson / "cJSON.c"), str(mbed / "library/sha256.c"), str(mbed / "library/platform_util.c"),
             str(api / "dto.c"), str(session / "assignment.c"), str(session / "pairing.c"),
             str(session / "session.c"), str(HERE / driver),
-            *jpeg,
-            *(["-shared"] if args.wire_library else []), "-o", str(exe),
+            *jpeg, *bridge,
+            *(["-shared"] if args.wire_library else []), "-o", str(exe), "-lm",
         ], check=True)
         if not args.wire_library:
             subprocess.run([str(exe)], check=True)

@@ -20,3 +20,9 @@
 H07 新增可选 worker export 命令：在 RECORDED、无 pending 且样本匹配时提交有界回调，原 PCM 只在 worker 回调期间借用，回调结束擦除原录音；提交失败不消费。保持原录音、播放及默认15秒限制；H13 适配应传160000样本上限。voice_bridge_export 复用单槽冻结，取消检查在复制前后；slot 访问必须序列化，worker 完成后音频 owner 先释放硬件与门，再 publish。不能在隐私协调任务等待复制/释放。当前未把该回调注册到实际产品音频 owner，也未做 IDF 编译或物理录音验收。
 
 voice_wire_send_body 单次分段发送，512 B 临时块；每块读取前及送出前核 live，失败擦除 staging 和 plan，不自动重试；TLS sink 必须在实际写入时再次检查 live/deadline，音频 lease 仍由 owner 在静默后释放。当前仅提供可复用回调边界，未扩展 H08 正式传输路径，也未实际发 HTTP。新增 H11 版本回归、wire pump 断言；本轮源码验证结果以 PR 实测为准。未注册 B 能力、未批准自然语言、未调用供应商。
+
+## INT-B 第二批：H08 隔离传输候选及 bridge 回归
+
+H08 新增 DEVICE_ISOLATED_VOICE_HTTPS，编译时未定义 ZHIYA_H13_SIMULATION 一律拒绝。无实际固件调用点、没有 CMake 开关或生产部署。测试模式仍要求固定私网 HTTPS origin、公有测试 CA、规范 Bearer、实时 cancel 回调、绝对截止 <=3000 ms；严格区分 ASK JSON、ASR multipart、TTS JSON、原键 receipt GET、audio-32 WAV GET。A 和诊断模式拒绝 B 专属字段。ASR 400KiB multipart 总上限与原 JSON 2048B 分开；上传回调通过既有 H08 send_bytes 实际写入，每片最多512 B，累计 Content-Length 必须精确匹配，取消/失败/短传不补发。audio/wav 要求原有 no-store/nosniff/固定长度 gate、256KiB 独立候选上限。无二 owner。所有 B GET 禁内部重试。
+
+新增宿主选项 `python -B hardware/tests/session/test_session.py --idf $env:IDF_PATH --cc gcc --voice-bridge`：A/B 版本、真实已接受的 Assignment 到 voice_scope、旧 serial、能力清除、8秒 cutoff、录音冻结及取消/分配失败。仍需真实 H07 worker、H08 HTTPS 端到端、UI/访页证明和 IDF 构建。单机编译开关不等于正式授权；B6b 只限合成测试。未执行测试不标 PASS。

@@ -61,7 +61,8 @@ esp_err_t board_audio_cancel(void);
 esp_err_t board_audio_replay(void);
 esp_err_t board_audio_clear(void);
 /* Optional bounded export for the audio owner. On accepted queue submission,
- * the callback runs once on the audio worker, with stable read-only PCM16 LE.
+ * the callback runs at most once on the audio worker (only if still matching),
+ * with stable read-only PCM16 LE.
  * It must return promptly, not call board_audio APIs, not retain the pointer,
  * and may reject (e.g. canceled ticket/allocation failure). The worker erases
  * the original recording after export attempt, including rejection. Caller
