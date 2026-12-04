@@ -5,6 +5,9 @@
 #include <string.h>
 #include "board_boot.h"
 #include "h08_diagnostics.h"
+#ifdef ZHIYA_H13_ADULT_DEMO
+#include "h13_adult.h"
+#endif
 #ifdef ZHIYA_H12_MOCK_MEDIA
 #include "product_media.h"
 #endif
@@ -108,6 +111,12 @@ static void network(void *ignored)
     (void)ignored;
     for (;;) {
         job_t job;
+#ifdef ZHIYA_H13_ADULT_DEMO
+        if (h13_adult_owner_step()) {
+            vTaskDelay(pdMS_TO_TICKS(20)+1);
+            continue;
+        }
+#endif
 #ifdef ZHIYA_H11_ONLINE
         if (h11_online_owner_step()) {
             vTaskDelay(1);
@@ -382,6 +391,41 @@ static void command(char *line)
     }
     if (!argc) { return; }
     const char *cmd = argv[0];
+#ifdef ZHIYA_H13_ADULT_DEMO
+    /* The adult demo owns the existing H08 task; forbid other audio and HTTP
+     * commands in this build. Token entry is hidden and immediately erased. */
+    if (argc==2 && !strcmp(cmd,"h13")) {
+        if (!strcmp(argv[1],"setup")) {
+            if (!jobs || !device_wifi_clock_ready() || !h13_adult_idle()) {
+                puts("[H13 adult] join, wait for clock and finish previous turn first");
+                return;
+            }
+            char token[44]={0};
+            fputs("[H13 adult] one-turn token (hidden): ",stdout);
+            const bool ok=read_line(token,sizeof(token)) && h13_adult_setup(token);
+            mbedtls_platform_zeroize(token,sizeof(token));
+            puts(ok?"[H13 adult] setup queued":"[H13 adult] setup rejected");
+        } else if (!strcmp(argv[1],"status")) {
+            h13_adult_status();
+        } else if (!strcmp(argv[1],"cancel")) {
+            h13_adult_cancel();
+        } else {
+            puts(h13_adult_command(argv[1])?"[H13 adult] queued":"[H13 adult] command unavailable");
+        }
+        return;
+    }
+    if (argc==1&&!strcmp(cmd,"join")&&!h13_adult_idle()) {
+        puts("[H13 adult] cancel the active turn before joining");
+        return;
+    }
+    if (argc==1&&(!strcmp(cmd,"cancel")||!strcmp(cmd,"leave"))) {
+        if (jobs) { h13_adult_cancel(); }
+    }
+    if (argc!=1 || (strcmp(cmd,"join")&&strcmp(cmd,"status")&&strcmp(cmd,"cancel")&&strcmp(cmd,"leave"))) {
+        puts("[H13 adult] join | status | leave | h13 setup | h13 record | h13 stop | h13 send | h13 confirm | h13 play | h13 cancel | h13 status");
+        return;
+    }
+#endif
 #ifdef ZHIYA_H11_ONLINE
     if (argc == 1 && strcmp(cmd, "pair") == 0) {
         char public_pair[H11_PUBLIC_CAPACITY];
