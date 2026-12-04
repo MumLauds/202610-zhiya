@@ -442,7 +442,32 @@ def _review_page_entries(db: sqlite3.Connection, version: sqlite3.Row | dict,
         raise MediaDependencyError("Page image storage is unavailable") from exc
 
 
+def is_team_original_book(db, book_id):
+    return db.execute("""SELECT 1 FROM story_versions v JOIN storybooks b ON b.id=v.storybook_id
+                         WHERE b.source_type='LIBRARY' AND b.id=? AND v.source_ref=? LIMIT 1""",
+                      (book_id, SEED_COVER_SOURCE_REF)).fetchone() is not None
+
+
+def is_legacy_published_edition(version):
+    return (version["version_no"] > 1 and version["source_ref"] is None
+            and version["status"] in ("PUBLISHED", "RETIRED", "WITHDRAWN")
+            and version["reviewed_at"] is not None and version["reviewed_by_id"] is not None)
+
+
 def pin_version_media(db: sqlite3.Connection, version_row: sqlite3.Row | dict, *,
+                      source_type: str | None = None, pages: list[sqlite3.Row] | None = None,
+                      db_path: Path | None = None, backfill: bool = False) -> dict:
+    manifest = _version_media_snapshot(db, version_row, source_type=source_type, pages=pages,
+                                       db_path=db_path, backfill=backfill)
+    # Old generic publications have no separate cover. Project the original pinned
+    # first page as the cover without rewriting a historical manifest or media file.
+    if (manifest["cover"] is None and manifest["identity"]["sourceType"] == "LIBRARY" and is_legacy_published_edition(version_row)
+            and is_team_original_book(db, version_row["storybook_id"])):
+        return {**manifest, "cover": manifest["pages"].get("1")}
+    return manifest
+
+
+def _version_media_snapshot(db: sqlite3.Connection, version_row: sqlite3.Row | dict, *,
                       source_type: str | None = None, pages: list[sqlite3.Row] | None = None,
                       db_path: Path | None = None, backfill: bool = False) -> dict:
     """Reserve imported covers while a version is editable; freeze its pages once released."""
@@ -465,7 +490,7 @@ def pin_version_media(db: sqlite3.Connection, version_row: sqlite3.Row | dict, *
         if src_type == "LIBRARY" and version_row["source_ref"] == SEED_COVER_SOURCE_REF:
             # Library covers were bound at import. Keep that binding when page approval is saved in SQLite.
             draft = dict(version_row, status="DRAFT", approved_page_media_json=None)
-            cover = pin_version_media(db, draft, source_type=src_type, db_path=db_path, backfill=backfill)["cover"]
+            cover = _version_media_snapshot(db, draft, source_type=src_type, db_path=db_path, backfill=backfill)["cover"]
         return {"identity": identity, "cover": cover, "pages": json.loads(version_row["approved_page_media_json"])}
     draft = version_row["status"] in ("DRAFT", "CHECK_FAILED", "PENDING_REVIEW")
     has_seed_cover = src_type == "LIBRARY" and version_row["source_ref"] == SEED_COVER_SOURCE_REF

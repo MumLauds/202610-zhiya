@@ -136,6 +136,20 @@ def test_wrong_path_or_empty_file_cannot_be_initialized(tmp_path, monkeypatch):
     assert path.read_bytes() == b""
 
 
+def test_sqlite_renamed_foreign_key_identifier_survives_restart(business_db):
+    from app.db.library_edition_migration import migrate
+    migrate()
+    with closing(sqlite3.connect(business_db)) as db, db:
+        db.execute("INSERT INTO library_edition_reviews(version_id,quality_grade) VALUES(87,'B')")
+        db.execute("ALTER TABLE story_versions RENAME TO renamed_story_versions")
+        db.execute("ALTER TABLE renamed_story_versions RENAME TO story_versions")
+        sql, = db.execute("SELECT sql FROM sqlite_schema WHERE name='library_edition_reviews'").fetchone()
+        assert 'REFERENCES "story_versions"' in sql
+    before = business_db.read_bytes()
+    migrate()
+    assert business_db.read_bytes() == before
+
+
 @pytest.mark.parametrize("installed", [False, True])
 def test_read_only_database_cannot_be_migrated(business_db, monkeypatch, installed):
     from app.db import library_edition_migration as migration

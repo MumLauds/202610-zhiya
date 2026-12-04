@@ -52,20 +52,23 @@
         "method": "POST",
         "path": "/api/v1/admin/storybooks",
         "upgrade": {
-          "previousVersionId": "required current version of a team-original storybookId",
+          "previousVersionId": "current team edition, or a previously published WITHDRAWN edition of this book for recovery",
+          "expectedCurrentVersionId": "omitted for normal creation; explicit null requires no published edition and a withdrawn source",
           "coverRef": "controlled media source"
         }
       },
       "adminDetail": {
         "isTeamOriginal": "server-owned book identity",
-        "upgradeCoverRef": "editable source on published team detail",
-        "pages[].sourceImageRef": "editable page source on published team detail"
+        "isLegacyPublishedEdition": "true for a historically published generic v2+ edition of a team book without the upgrade source marker",
+        "isRecoveryDraft": "true for a recovery draft identified by its transactional CREATE_RECOVERY_DRAFT audit entry",
+        "upgradeCoverRef": "editable source on published or withdrawn team detail",
+        "pages[].sourceImageRef": "editable page source on published or withdrawn team detail"
       },
       "publishUpgrade": {
         "method": "PATCH",
         "path": "/api/v1/admin/story-versions/{id}",
         "requires": [
-          "linked current predecessor",
+          "linked current predecessor, or withdrawn predecessor in an explicitly confirmed empty catalogue slot",
           "A",
           "REVIEW",
           "reviewNotes",
@@ -74,7 +77,7 @@
         "body": {
           "status": "PUBLISHED",
           "reviewedPageNumbers": "all actual page numbers exactly once, at most 200",
-          "expectedCurrentVersionId": "current version shown in admin UI"
+          "expectedCurrentVersionId": "current version shown in admin UI; explicit null for recovery"
         }
       },
       "rollback": {
@@ -82,9 +85,9 @@
         "path": "/api/v1/admin/story-versions/{id}",
         "body": {
           "status": "PUBLISHED",
-          "expectedCurrentVersionId": "required for RETIRED target"
+          "expectedCurrentVersionId": "required for RETIRED target; explicit null asserts no published version"
         },
-        "requires": "previously published, readable cover and pages; v2+ retains a same-book predecessor and a saved A / REVIEW assessment with notes"
+        "requires": "previously published, verified cover and pages. Upgrade editions require a same-book predecessor. Legacy generic editions use the approved first page as thumbnail. All v2+ targets and all empty-slot restorations require a saved A / REVIEW assessment with notes. WITHDRAWN cannot be republished."
       }
     },
     "adminStoryVersionList": {

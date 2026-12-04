@@ -16,9 +16,14 @@ logger = logging.getLogger(__name__)
 _SQL_TOKENS = re.compile(r"""'(?:''|[^'])*'|"(?:""|[^"])*"|--[^\n]*|/\*.*?\*/|\w+|[^\s]""", re.DOTALL)
 
 
-def _definition(sql: str) -> list[str]:
-    tokens = [token if token.startswith(("'", '"')) else token.lower()
-              for token in _SQL_TOKENS.findall(sql) if not token.startswith(("--", "/*"))]
+def _definition(sql: str, identifiers: set[str]) -> list[str]:
+    tokens = []
+    for token in _SQL_TOKENS.findall(sql):
+        if token.startswith(("--", "/*")):
+            continue
+        if token.startswith('"') and token[1:-1].lower() in identifiers:
+            token = token[1:-1]
+        tokens.append(token if token.startswith(("'", '"')) else token.lower())
     return tokens[tokens.index("("):] if "(" in tokens else []
 
 
@@ -36,7 +41,14 @@ def migrate() -> None:
                 # The shipped migration contains exactly one CREATE statement. execute rejects batches.
                 db.execute(ddl)
                 stored = db.execute("SELECT type, sql FROM main.sqlite_schema WHERE name=?", (TABLE,)).fetchone()
-            if stored is None or stored["type"] != "table" or _definition(stored["sql"]) != _definition(ddl):
+            # ALTER TABLE can quote identifiers in persisted SQL. Only normalize names
+            # SQLite actually resolves as columns or FK targets, never quoted CHECK values.
+            identifiers = {r["name"].lower() for r in db.execute("PRAGMA main.table_xinfo(library_edition_reviews)")}
+            for fk in db.execute("PRAGMA main.foreign_key_list(library_edition_reviews)"):
+                identifiers.add(fk["table"].lower())
+                if fk["to"]:
+                    identifiers.add(fk["to"].lower())
+            if stored is None or stored["type"] != "table" or _definition(stored["sql"], identifiers) != _definition(ddl, identifiers):
                 raise RuntimeError(f"{TABLE}: incompatible columns, defaults, constraints or STRICT declaration")
             if not created:
                 # SQLite may accept BEGIN IMMEDIATE on a read-only file. This write probe touches zero rows.

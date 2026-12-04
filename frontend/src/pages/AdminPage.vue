@@ -82,13 +82,16 @@ const rollbackHint = computed(() => {
   const book = bookDetail.value
   if (!book?.isTeamOriginal || book.status !== 'RETIRED') return ''
   if (unsavedReview.value) return '请先保存已修改的审核记录。'
-  if (book.versionNumber > 1 && (!book.editionReview?.previousVersionId || !reviewReady.value)) return '回切升级版须具备升级来源、A 级、审核中及审核说明。'
+  if (book.versionNumber > 1 && !book.isLegacyPublishedEdition && !book.editionReview?.previousVersionId) return '升级来源缺失，请核对版本记录。'
+  if ((book.versionNumber > 1 || !currentEdition.value) && !reviewReady.value) return '请先保存 A 级、审核中及审核说明。'
   return ''
 })
 const publishHint = computed(() => {
   if (!upgradeDraft.value || historyError.value) return ''
   const saved = bookDetail.value.editionReview
-  if (!saved?.previousVersionId || saved.previousVersionId !== currentEdition.value?.storyVersionId) return '升级来源已失效，请从当前发布版重新建稿。'
+  const source = history.value.find(v => v.storyVersionId === saved?.previousVersionId)
+  if (!currentEdition.value && !bookDetail.value.isRecoveryDraft) return '请从已撤回版本创建恢复草稿并重新审核。'
+  if (!source || source.status !== (currentEdition.value ? 'PUBLISHED' : 'WITHDRAWN')) return '升级来源已变化，请重新核对版本历史。'
   if (!reviewReady.value) return '发布前须保存 A 级、审核中及审核说明。'
   if (unsavedReview.value) return '请先保存已修改的审核记录。'
   if (checkedPages.value.length !== bookDetail.value.pages.length) return `已确认 ${checkedPages.value.length} / ${bookDetail.value.pages.length} 页，请逐页核对正文和插画。`
@@ -180,13 +183,15 @@ async function saveReview() {
 function confirmEditionChange(rollback) {
   const book = bookDetail.value
   const current = currentEdition.value
-  if (!current || props.admin.busy) return
-  const verification = { expectedCurrentVersionId: current.storyVersionId }
+  if (historyError.value || !history.value.length || props.admin.busy) return
+  const verification = { expectedCurrentVersionId: current?.storyVersionId ?? null }
   if (!rollback) verification.reviewedPageNumbers = [...checkedPages.value]
   confirmAction.value = {
-    label: rollback ? '回切版本' : '审核并发布',
-    resource: `《${book.title}》将由 v${current.versionNumber}（#${current.storyVersionId}）切换为 v${book.versionNumber}（#${book.storyVersionId}）。`,
-    source: '当前版将归档；已有阅读会话继续使用原版本。',
+    label: current ? (rollback ? '回切版本' : '审核并发布') : '恢复上架',
+    resource: current
+      ? `《${book.title}》将由 v${current.versionNumber}（#${current.storyVersionId}）切换为 v${book.versionNumber}（#${book.storyVersionId}）。`
+      : `《${book.title}》当前没有发布版，将上架 v${book.versionNumber}（#${book.storyVersionId}）。`,
+    source: current ? '当前版将归档；已有阅读会话继续使用原版本。' : '此前撤回的版本继续下架。',
     run: async () => {
       const saved = await props.setStoryStatusAction(book.storyVersionId, 'PUBLISHED', verification)
       if (saved && bookDetail.value?.storyVersionId === book.storyVersionId) await inspectBook(book)
@@ -202,7 +207,7 @@ function newEdition() {
   Object.assign(storyForm, {
     source: book.isTeamOriginal ? {
       title: book.title, versionNumber: book.versionNumber, previousVersionId: book.storyVersionId,
-      pageBreak,
+      pageBreak, recovering: book.status === 'WITHDRAWN',
     } : null,
     coverRef: book.isTeamOriginal ? book.upgradeCoverRef || '' : '',
     storybookId: book.storybookId, title: book.title, ageBand: book.ageBand || 'AGE_4_5',
@@ -273,7 +278,10 @@ async function createStory() {
   }
   const payload = {
     ...(storyForm.storybookId ? { storybookId: storyForm.storybookId } : {}),
-    ...(storyForm.source ? { upgrade: { previousVersionId: storyForm.source.previousVersionId, coverRef: storyForm.coverRef.trim() } } : {}),
+    ...(storyForm.source ? { upgrade: {
+      previousVersionId: storyForm.source.previousVersionId, coverRef: storyForm.coverRef.trim(),
+      ...(storyForm.source.recovering ? { expectedCurrentVersionId: null } : {}),
+    } } : {}),
     title: storyForm.title.trim(),
     ageBand: storyForm.ageBand,
     topics: splitList(storyForm.topics),
@@ -532,12 +540,14 @@ async function saveRevision() {
                     @click="inspectBook({ ...bookDetail, storyVersionId: version.storyVersionId })">v{{ version.versionNumber }} · {{ adminStatuses[version.status] }}</button>
           </li></ul>
           <p v-if="!historyError && rollbackHint" class="management-muted">{{ rollbackHint }}</p>
-          <button v-if="bookDetail.isTeamOriginal && bookDetail.status === 'RETIRED' && currentEdition" type="button" class="primary"
-                  :disabled="admin.busy || reviewBusy || !!rollbackHint" @click="confirmEditionChange(true)">回切到此版本</button>
+          <button v-if="bookDetail.isTeamOriginal && !historyError && bookDetail.status === 'RETIRED'" type="button" class="primary"
+                  :disabled="admin.busy || reviewBusy || !!rollbackHint" @click="confirmEditionChange(true)">{{ currentEdition ? '回切到此版本' : '恢复上架此版本' }}</button>
           <p v-if="publishHint" class="management-muted">{{ publishHint }}</p>
           <button v-if="upgradeDraft && !historyError" type="button" class="primary" :disabled="admin.busy || reviewBusy || !!publishHint"
                   @click="confirmEditionChange(false)">审核并发布新版</button>
           <button v-if="!bookDetail.isTeamOriginal || (!historyError && bookDetail.status === 'PUBLISHED')" type="button" class="primary" :disabled="admin.busy || reviewBusy" @click="newEdition">以此版本创建草稿</button>
+          <button v-if="bookDetail.isTeamOriginal && !historyError && !currentEdition && bookDetail.status === 'WITHDRAWN' && bookDetail.reviewedAt != null"
+                  type="button" class="primary" :disabled="admin.busy || reviewBusy" @click="newEdition">创建恢复草稿</button>
         </template>
       </section>
     </div>

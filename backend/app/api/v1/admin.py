@@ -11,13 +11,14 @@ from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.api.v1.auth import authorized_db, error, no_store_response
-from app.api.v1.storybooks import AGES, MAX_ID, AgeBand, admin_story_object, is_team_original_book
+from app.api.v1.storybooks import AGES, MAX_ID, AgeBand, admin_story_object
 from app.errors import ServiceError
 from app.services.reading_agent import SENSITIVE
 from app.services.guardian_deletion import next_id
 from app.services.story_media import (
     MediaDependencyError, SEED_COVER_SOURCE_REF, cover_ref_from_manifest, freeze_approval_page_media,
-    library_cover_source, page_image_ref_from_manifest, pin_version_media, readable_library_image,
+    is_legacy_published_edition, is_team_original_book, library_cover_source,
+    page_image_ref_from_manifest, pin_version_media, readable_library_image,
 )
 
 router = APIRouter(prefix="/api/v1/admin")
@@ -49,6 +50,7 @@ class StoryBranch(EditorialInput):
 class EditionSource(EditorialInput):
     previousVersionId: Id
     coverRef: Text
+    expectedCurrentVersionId: Id | None = None
 
 
 class EditionReview(EditorialInput):
@@ -210,14 +212,26 @@ def review_original_edition(payload: EditionReview, request: Request, version_id
     return admin_request(request, update, payload=payload, audit=("GRADE", "STORY_VERSION", "storyVersionId"))
 
 
-def reviewed_upgrade(db, version):
+def check_current_edition(db, book_id, expected):
+    current = db.execute("SELECT id FROM story_versions WHERE storybook_id=? AND status='PUBLISHED'", (book_id,)).fetchone()
+    if (current[0] if current else None) != expected:
+        conflict("当前版本已变化，请刷新后重新核对")
+
+
+def recovery_draft(db, version_id):
+    return db.execute("""SELECT 1 FROM admin_audit_events WHERE resource_type='STORY_VERSION'
+                         AND resource_id=? AND action='CREATE_RECOVERY_DRAFT' LIMIT 1""", (version_id,)).fetchone() is not None
+
+
+def reviewed_upgrade(db, version, *, require_source=True):
     edition = db.execute("""SELECT e.*, source.status AS source_status FROM library_edition_reviews e
-                            JOIN story_versions source ON source.id=e.previous_version_id
-                            WHERE e.version_id=? AND source.storybook_id=?""",
-                         (version["id"], version["storybook_id"])).fetchone()
-    if not edition or version["source_ref"] != SEED_COVER_SOURCE_REF:
+                            LEFT JOIN story_versions source ON source.id=e.previous_version_id AND source.storybook_id=?
+                            WHERE e.version_id=?""", (version["storybook_id"], version["id"])).fetchone()
+    if (require_source or (edition and edition["previous_version_id"] is not None)) and (
+        not edition or not edition["source_status"] or version["source_ref"] != SEED_COVER_SOURCE_REF
+    ):
         conflict("缺少升级来源，请从当前发布版本重新建稿")
-    if (edition["work_stage"] != "REVIEW" or edition["quality_grade"] != "A"
+    if (not edition or edition["work_stage"] != "REVIEW" or edition["quality_grade"] != "A"
             or not edition["review_notes"].strip()):
         conflict("新版须保存审核说明，进入审核阶段并达到 A 级")
     return edition
@@ -258,6 +272,8 @@ def validate_story_paths(pages, branches):
 
 @router.post("/storybooks", status_code=201)
 def create_story(payload: LibraryDraft, request: Request):
+    restoring = (payload.upgrade is not None and "expectedCurrentVersionId" in payload.upgrade.model_fields_set
+                 and payload.upgrade.expectedCurrentVersionId is None)
     def create(db, admin_id):
         validate_story_paths([p.model_dump() for p in payload.pages], [b.model_dump() for b in payload.branches])
         now = int(time.time() * 1000)
@@ -265,7 +281,16 @@ def create_story(payload: LibraryDraft, request: Request):
         source = None
         if payload.upgrade:
             source = team_original(db, payload.upgrade.previousVersionId)
-            if source["storybook_id"] != book or source["status"] != "PUBLISHED":
+            expected = source["id"]
+            if "expectedCurrentVersionId" in payload.upgrade.model_fields_set:
+                expected = payload.upgrade.expectedCurrentVersionId
+            if source["storybook_id"] != book:
+                conflict("原版本与书目不匹配")
+            check_current_edition(db, book, expected)
+            if expected is None:
+                if source["status"] != "WITHDRAWN" or source["reviewed_at"] is None or source["reviewed_by_id"] is None:
+                    conflict("恢复草稿须来自本书曾发布并已撤回的版本")
+            elif source["id"] != expected or source["status"] != "PUBLISHED":
                 conflict("原版本已变化，请重新核对书目和当前版本")
             if not readable_library_image(payload.upgrade.coverRef):
                 invalid("请选择素材库中可读取的已授权封面图片")
@@ -291,7 +316,7 @@ def create_story(payload: LibraryDraft, request: Request):
                        VALUES(?,?,?,?,'PENDING')""", [(version, b.fromPageNumber, b.nextPageNumber, b.choiceLabel) for b in payload.branches])
         return admin_story_object(db, library_version(db, version), page_details=True)
     return admin_request(request, create, payload=payload, created=True,
-                         audit=("CREATE_DRAFT", "STORY_VERSION", "storyVersionId"))
+                         audit=("CREATE_RECOVERY_DRAFT" if restoring else "CREATE_DRAFT", "STORY_VERSION", "storyVersionId"))
 
 
 @router.patch("/story-versions/{version_id}")
@@ -299,11 +324,10 @@ def set_story_status(payload: StoryStatus, request: Request, version_id: int = P
     def update(db, admin_id):
         row = library_version(db, version_id)
         expected = payload.expectedCurrentVersionId
-        if expected is not None and not db.execute(
-            "SELECT 1 FROM story_versions WHERE id=? AND storybook_id=? AND status='PUBLISHED'",
-            (expected, row["storybook_id"]),
-        ).fetchone():
-            conflict("当前版本已变化，请刷新后重新核对")
+        has_expectation = "expectedCurrentVersionId" in payload.model_fields_set
+        if has_expectation:
+            check_current_edition(db, row["storybook_id"], expected)
+        restoring = has_expectation and expected is None
         if row["status"] == payload.status:
             return admin_story_object(db, row, page_details=True)
         if payload.status == "WITHDRAWN":
@@ -312,23 +336,27 @@ def set_story_status(payload: StoryStatus, request: Request, version_id: int = P
             db.execute("UPDATE story_versions SET status='WITHDRAWN' WHERE id=?", (version_id,))
         elif row["status"] == "RETIRED":
             team_original(db, version_id)
-            if expected is None or row["reviewed_at"] is None or row["reviewed_by_id"] is None:
+            if not has_expectation or row["reviewed_at"] is None or row["reviewed_by_id"] is None:
                 conflict("回切须指定当前版本和已审核的归档版本")
-            if row["version_no"] > 1:
-                reviewed_upgrade(db, row)
+            legacy = is_legacy_published_edition(row)
+            if row["version_no"] > 1 or restoring:
+                reviewed_upgrade(db, row, require_source=row["version_no"] > 1 and not legacy)
             manifest = pin_version_media(db, row, source_type="LIBRARY")
             pages = db.execute("SELECT page_no FROM story_pages WHERE version_id=?", (version_id,)).fetchall()
-            if (not cover_ref_from_manifest(version_id, manifest) or not pages or
+            if (not pages or not cover_ref_from_manifest(version_id, manifest) or
                     any(not page_image_ref_from_manifest(version_id, p[0], manifest) for p in pages)):
                 invalid("归档版封面或页图不可用")
-            db.execute("UPDATE story_versions SET status='RETIRED' WHERE id=?", (expected,))
+            if expected is not None:
+                db.execute("UPDATE story_versions SET status='RETIRED' WHERE id=?", (expected,))
             db.execute("UPDATE story_versions SET status='PUBLISHED' WHERE id=?", (version_id,))
         else:
             if row["status"] not in ("DRAFT", "PENDING_REVIEW"):
                 conflict("当前版本不能发布")
             data = admin_story_object(db, row, page_details=True)
             if data["isTeamOriginal"] and row["version_no"] > 1:
-                if reviewed_upgrade(db, row)["source_status"] != "PUBLISHED":
+                if restoring and not recovery_draft(db, version_id):
+                    conflict("请从已撤回版本创建恢复草稿并重新审核")
+                if reviewed_upgrade(db, row)["source_status"] != ("WITHDRAWN" if restoring else "PUBLISHED"):
                     conflict("升级基线已变化，请重新建稿")
                 if sorted(payload.reviewedPageNumbers or []) != sorted(p["pageNumber"] for p in data["pages"]):
                     invalid("请逐页核对并确认全部正文和插画")
@@ -361,8 +389,10 @@ def inspect_story(request: Request, version_id: int = Path(ge=1, le=MAX_ID)):
         if data["isTeamOriginal"] and db.execute(
             "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='library_edition_reviews'"
         ).fetchone():
-            if row["status"] == "PUBLISHED":
+            if row["status"] in ("PUBLISHED", "WITHDRAWN"):
                 data["upgradeCoverRef"] = library_cover_source(db, row)
+            if row["status"] in ("DRAFT", "PENDING_REVIEW") and recovery_draft(db, version_id):
+                data["isRecoveryDraft"] = True
             review = db.execute("""SELECT quality_grade AS qualityGrade, work_stage AS workStage,
                 previous_version_id AS previousVersionId, review_notes AS reviewNotes
                 FROM library_edition_reviews WHERE version_id=?""", (version_id,)).fetchone()

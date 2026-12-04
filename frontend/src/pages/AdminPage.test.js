@@ -211,3 +211,55 @@ it('requires the archived upgrade to have a saved A review before offering rollb
     view.unmount()
   }
 })
+
+it('restores a reviewed legacy edition only after confirming that there is no published version', async () => {
+  const review = { qualityGrade: 'A', workStage: 'REVIEW', reviewNotes: '已复核', previousVersionId: null }
+  const archived = { storybookId: 7, storyVersionId: 8, versionNumber: 2, status: 'RETIRED', isTeamOriginal: true,
+    isLegacyPublishedEdition: true, title: '小桥', pages: [], topics: [], branches: [], editionReview: review }
+  vi.spyOn(adminApi, 'readAdmin').mockImplementation(async path => path === 'original-editions'
+    ? { items: [{ ...archived, ...review }] } : archived)
+  const setStoryStatusAction = vi.fn().mockResolvedValue(true)
+  const view = mount(AdminPage, { props: { admin: { storyVersions: [archived] }, setStoryStatusAction,
+    createStoryAction: vi.fn(), createKnowledgeAction: vi.fn(), updateKnowledgeAction: vi.fn() } })
+  try {
+    await view.get('tbody button').trigger('click')
+    await flushPromises()
+    await view.findAll('button').find(b => b.text() === '恢复上架此版本').trigger('click')
+    expect(view.get('[role="dialog"]').text()).toContain('当前没有发布版')
+    expect(setStoryStatusAction).not.toHaveBeenCalled()
+    await view.get('[role="dialog"] button.primary').trigger('click')
+    expect(setStoryStatusAction).toHaveBeenCalledWith(8, 'PUBLISHED', { expectedCurrentVersionId: null })
+  } finally { view.unmount() }
+})
+
+it('creates a separate recovery draft from a withdrawn book and publishes with an explicit empty baseline', async () => {
+  const old = { storybookId: 7, storyVersionId: 8, versionNumber: 1, status: 'WITHDRAWN', isTeamOriginal: true,
+    reviewedAt: 1, title: '小桥', topics: ['观察'], licenseNote: '原创', branches: [],
+    upgradeCoverRef: 'cover.png', pages: [{ pageNumber: 1, text: '小桥', sourceImageRef: 'page.png' }] }
+  const review = { previousVersionId: 8, qualityGrade: 'A', workStage: 'REVIEW', reviewNotes: '已核对' }
+  const draft = { ...old, storyVersionId: 9, versionNumber: 2, status: 'DRAFT', isRecoveryDraft: true, editionReview: review,
+    pages: [{ ...old.pages[0], imageRef: 'asset-9-page-1' }] }
+  vi.spyOn(adminApi, 'readAdmin').mockImplementation(async path => path === 'original-editions'
+    ? { items: [old, { ...draft, ...review }] } : path.endsWith('/8') ? old : draft)
+  const createStoryAction = vi.fn().mockResolvedValue(true)
+  const setStoryStatusAction = vi.fn().mockResolvedValue(true)
+  const view = mount(AdminPage, { props: { admin: { storyVersions: [old, draft] }, createStoryAction, setStoryStatusAction,
+    createKnowledgeAction: vi.fn(), updateKnowledgeAction: vi.fn() } })
+  try {
+    await view.get('tbody button').trigger('click')
+    await flushPromises()
+    await view.findAll('button').find(b => b.text() === '创建恢复草稿').trigger('click')
+    await view.get('.admin-form').trigger('submit')
+    expect(createStoryAction).toHaveBeenCalledWith(expect.objectContaining({
+      upgrade: { previousVersionId: 8, coverRef: 'cover.png', expectedCurrentVersionId: null },
+    }))
+    await flushPromises()
+    await view.findAll('tbody tr')[1].get('button').trigger('click')
+    await flushPromises()
+    await view.get('.admin-pages img').trigger('load')
+    await view.get('.edition-page-review input').setValue(true)
+    await view.findAll('button').find(b => b.text() === '审核并发布新版').trigger('click')
+    await view.get('[role="dialog"] button.primary').trigger('click')
+    expect(setStoryStatusAction).toHaveBeenCalledWith(9, 'PUBLISHED', { expectedCurrentVersionId: null, reviewedPageNumbers: [1] })
+  } finally { view.unmount() }
+})

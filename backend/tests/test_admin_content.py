@@ -431,3 +431,102 @@ def test_team_edition_review_publish_and_rollback(editorial, monkeypatch):
     assert admin.patch(uri(second), json=rollback, headers=auth(admin)).is_success
     assert admin.patch(uri(first), json={**rollback, "expectedCurrentVersionId": second}, headers=auth(admin)).is_success
     assert parent.get(f"/api/v1/media/asset-{first}-cover").content == (media / "page.png").read_bytes()
+
+
+def test_recover_withdrawn_original_without_a_current_version(editorial, monkeypatch):
+    admin, parent, path, media = editorial
+    def create(payload):
+        return admin.post(ADMIN + "/storybooks", json=payload, headers=auth(admin))
+
+    def status(version, state="PUBLISHED", **fields):
+        return admin.patch(f"{ADMIN}/story-versions/{version}", json={"status": state, **fields}, headers=auth(admin))
+
+    def grade(version):
+        response = admin.put(f"{ADMIN}/original-editions/{version}/review", headers=auth(admin),
+                             json={"qualityGrade": "A", "workStage": "REVIEW", "reviewNotes": "重新核对正文和图像"})
+        assert response.status_code == 200
+
+    first = create(BOOK).json()["data"]
+    book, v1 = first["storybookId"], first["storyVersionId"]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET source_ref=? WHERE id=?", (SEED_COVER_SOURCE_REF, v1))
+    mapping = media.parent / "covers.json"
+    mapping.write_text(json.dumps([{"storybook_id": book, "cover_path": "page.png"}]))
+    monkeypatch.setenv("ZHIYA_COVER_MAPPING_PATH", str(mapping))
+    assert status(v1).status_code == 200
+    draft = {**BOOK, "storybookId": book, "upgrade": {"previousVersionId": v1, "coverRef": "page.png"}}
+    stale = create(draft).json()["data"]["storyVersionId"]
+    grade(stale)
+    assert status(v1, "WITHDRAWN").is_success
+    assert status(stale, expectedCurrentVersionId=None, reviewedPageNumbers=[1]).status_code == 409
+    assert create(draft).status_code == 409
+    draft["upgrade"]["expectedCurrentVersionId"] = None
+    recovery = create(draft)
+    assert recovery.status_code == 201, recovery.text
+    replacement = recovery.json()["data"]["storyVersionId"]
+    assert admin.get(f"{ADMIN}/story-versions/{replacement}").json()["data"]["isRecoveryDraft"]
+    grade(replacement)
+    assert status(replacement, reviewedPageNumbers=[1]).status_code == 409
+    assert status(replacement, expectedCurrentVersionId=None).status_code == 422
+    assert status(replacement, expectedCurrentVersionId=None, reviewedPageNumbers=[1]).is_success
+    assert status(v1, expectedCurrentVersionId=replacement).status_code == 409
+    assert parent.get(f"/api/v1/story-versions/{v1}").status_code == 404
+    assert create(draft).status_code == 409
+    assert status(v1, expectedCurrentVersionId=None).status_code == 409
+    followup = create({**draft, "upgrade": {"previousVersionId": replacement, "coverRef": "page.png"}})
+    current = followup.json()["data"]["storyVersionId"]
+    grade(current)
+    assert status(current, expectedCurrentVersionId=replacement, reviewedPageNumbers=[1]).is_success
+    assert status(current, "WITHDRAWN").is_success
+    assert status(replacement).status_code == 409
+    assert status(replacement, expectedCurrentVersionId=None).is_success
+
+
+def test_legacy_published_edition_can_be_reviewed_and_restored(editorial):
+    admin, parent, path, media = editorial
+    def draft(book=None):
+        payload = {**BOOK, "storybookId": book}
+        return admin.post(ADMIN + "/storybooks", json=payload, headers=auth(admin)).json()["data"]
+
+    def publish(version, **fields):
+        return admin.patch(f"{ADMIN}/story-versions/{version}", headers=auth(admin),
+                           json={"status": "PUBLISHED", **fields})
+
+    first = draft()
+    book = first["storybookId"]
+    ids = [first["storyVersionId"]]
+    for number in (1, 2, 3):
+        if number > 1:
+            ids.append(draft(book)["storyVersionId"])
+        assert publish(ids[-1]).is_success
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET source_ref=? WHERE id=?", (SEED_COVER_SOURCE_REF, ids[0]))
+    _, archived, current = ids
+    detail = admin.get(f"{ADMIN}/story-versions/{archived}").json()["data"]
+    assert detail["isLegacyPublishedEdition"]
+    cover_url = "/api/v1/media/" + detail["coverRef"]
+    page_url = "/api/v1/media/" + detail["pages"][0]["imageRef"]
+    original = (media / "page.png").read_bytes()
+    assert admin.get(cover_url).content == admin.get(page_url).content == original
+    assert parent.get(cover_url).status_code == 404
+    assert publish(archived, expectedCurrentVersionId=current).status_code == 409
+    assert admin.put(f"{ADMIN}/original-editions/{archived}/review", headers=auth(admin),
+                     json={"qualityGrade": "A", "workStage": "REVIEW", "reviewNotes": "已复核历史归档"}).is_success
+    assert publish(archived, expectedCurrentVersionId=current).is_success
+    data = parent.get(f"/api/v1/story-versions/{archived}").json()["data"]
+    assert data["coverRef"] == detail["coverRef"]
+    assert parent.get(cover_url).content == parent.get(page_url).content == original
+    profile = parent.post("/api/v1/child-profiles", headers=auth(parent), json={
+        "ageBand": "AGE_4_5", "preferredMinutes": 10}).json()["data"]["childProfileId"]
+    session = parent.post("/api/v1/reading-sessions", headers=auth(parent), json={
+        "childProfileId": profile, "storyVersionId": archived, "mode": "PARENT_CHILD"}).json()["data"]["readingSessionId"]
+    uri = f"/api/v1/reading-sessions/{session}"
+    assert parent.post(uri + "/events", headers=auth(parent), json={
+        "eventType": "STARTED", "pageNumber": 1, "expectedRevision": 0, "clientEventId": "read"}).is_success
+    assert parent.post(uri + "/completions", headers=auth(parent), json={
+        "reason": "USER_FINISH", "expectedRevision": 1, "clientEventId": "finish"}).is_success
+    assert admin.put(f"{ADMIN}/original-editions/{current}/review", headers=auth(admin),
+                     json={"qualityGrade": "A", "workStage": "REVIEW", "reviewNotes": "复核第三版"}).is_success
+    assert publish(current, expectedCurrentVersionId=archived).is_success
+    assert parent.get(cover_url).content == original
+    assert parent.get(page_url).status_code == 404
