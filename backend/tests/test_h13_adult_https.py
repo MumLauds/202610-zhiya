@@ -4,7 +4,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from app.services.h13_adult_https import build_demo_app, private_bind, SESSION_SECONDS, MAX_TURNS
+from app.services.h13_adult_https import build_demo_app, private_bind, SESSION_SECONDS, MAX_TURNS, AUDIO_SECONDS
 from app.services.device_paid_draft import QUESTIONS
 from test_h13_adult_demo import Speech, Model, wav, PAGE
 
@@ -127,6 +127,7 @@ def test_failed_turn_recovery_and_hard_limit():
     with TestClient(build_demo_app(speech=speech, model=model, token=TOKEN)) as client:
         assert upload(client).status_code == 202
         wait_state(client, "FAILED")
+        assert MAX_TURNS == 50
         for generation in range(1, MAX_TURNS + 1):
             reset = client.post("/h13-demo/cancel", headers=AUTH, json={"turnId": generation})
             assert reset.status_code == 200
@@ -144,7 +145,7 @@ def test_audio_expiry_only_expires_turn():
         assert client.post("/h13-demo/confirm", headers=AUTH,
                            json={"questionCode": 1, "turnId": 1}).status_code == 202
         wait_state(client, "AUDIO_READY")
-        now[0] += 61
+        now[0] += AUDIO_SECONDS + 1
         wait_state(client, "FAILED")
         assert client.get("/h13-demo/audio", headers=AUTH).status_code == 404
         assert client.post("/h13-demo/cancel", headers=AUTH, json={"turnId": 1}).status_code == 200
