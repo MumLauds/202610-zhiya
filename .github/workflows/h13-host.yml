@@ -1,0 +1,49 @@
+name: H13 isolated host validation
+
+on:
+  push:
+    branches:
+      - feat/hw-h13-voice-integration
+  pull_request:
+    branches:
+      - feat/hw-reading-sync-integration
+    paths:
+      - 'hardware/**'
+      - '.github/workflows/h13-host.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: H07 audio and safe recording export
+        run: python3 hardware/tests/audio/test_audio.py
+      - name: H13 state machine
+        run: python3 hardware/tests/voice_session/test_voice_session.py
+      - name: H13 multipart and WAV
+        run: python3 hardware/tests/voice_session/test_voice_audio.py
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: espressif/esp-idf
+          ref: v5.5.5
+          path: .h13-idf
+          persist-credentials: false
+      - name: Prepare pinned HTTP parser and cJSON
+        run: |
+          cd .h13-idf
+          git submodule update --init --recursive -- components/http_parser components/json
+      - name: H08 H11 H13 network regressions
+        run: python3 hardware/tests/network/test_network.py --idf .h13-idf
