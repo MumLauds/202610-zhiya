@@ -338,10 +338,29 @@ def main():
         app = f.create_app(f.Settings(), f.SpeechSettings(), yaya_settings=f.YayaSettings(),
                            isolated_device_routes=True)
         media_fault = []
+        from h14_specialized import FaultControl
+        special = FaultControl()
+        if args.guided:
+            mp.setattr(f, "h14_fault", special, raising=False)
         if args.console:
             @app.middleware("http")
             async def fault_next_authorized_picture(request, call_next):
                 response = await call_next(request)
+                if (request.method == "GET" and request.url.path == f.ASSIGNMENT
+                        and response.status_code == 200 and special.assignment_blocked()):
+                    import uuid
+                    rid = getattr(request.state, "request_id", None) or uuid.uuid4().hex
+                    return JSONResponse({"error": {"code": "DEPENDENCY_UNAVAILABLE",
+                        "message": "Isolated H14 fault", "retryable": True}, "requestId": rid},
+                        status_code=503, headers={"Cache-Control": "private, no-store",
+                        "X-Content-Type-Options": "nosniff", "X-Request-ID": rid})
+                if (request.method == "GET" and request.url.path.startswith(f.MEDIA)
+                        and response.status_code == 200 and special.consume_slow()):
+                    try:
+                        await asyncio.sleep(4)
+                    finally:
+                        special.finish_slow()
+                    return response
                 if (media_fault and request.method == "GET" and request.url.path.startswith(f.MEDIA)
                         and response.status_code == 200):
                     fault = media_fault.pop()

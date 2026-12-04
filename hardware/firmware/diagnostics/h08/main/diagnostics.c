@@ -26,6 +26,7 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_task.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -404,7 +405,8 @@ static void command(char *line)
         }
         const h11_online_timing_t timing = h11_online_timing();
         printf("[H11] assignment_started_ms=%" PRIu64 " visible_until_ms=%" PRIu64
-               " lvgl_detached_ms=%" PRIu64 "\n", timing.started_ms, timing.until_ms, timing.detached_ms);
+               " lvgl_detached_ms=%" PRIu64 " now_ms=%" PRIu64 "\n", timing.started_ms, timing.until_ms, timing.detached_ms,
+               (uint64_t)esp_timer_get_time() / 1000);
         return;
     }
     if (h11_online_selected() && (strcmp(cmd, "shelf") == 0 || strcmp(cmd, "detail") == 0 ||

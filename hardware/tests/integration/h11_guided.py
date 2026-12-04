@@ -28,6 +28,10 @@ class Lab:
         self.results['normal_image_page2'] = {'status':'NOT_RUN','evidence':{}}
         self.results['resume'] = {'status':'NOT_RUN','evidence':{}}
         self.results['harness'] = {'status':'NOT_RUN','evidence':{}}
+        self.results['privacy_internal'] = {'status':'NOT_RUN','evidence':{}}
+        self.results['privacy_physical'] = {'status':'NOT_RUN','evidence':{}}
+        self.results['privacy_recovery'] = {'status':'NOT_RUN','evidence':{}}
+        self.results['slow_touch_internal'] = {'status':'NOT_RUN','evidence':{}}
         self.results['slow_touch_response'] = {'status':'NOT_RUN','evidence':{'reason':'Requires separate physical interaction test; no automated proof.'}}
 
     def mark(self, key, status, **evidence):
@@ -125,6 +129,10 @@ class Lab:
                       note='Early page turn; initial snapshot missed' if early else 'Assignment HTTP itself is not intercepted.')
             if start != (1,1) and not early:
                 return
+            if self.scenario in ('privacy','touch'):
+                from h14_specialized import run_privacy, run_touch
+                (run_privacy if self.scenario == 'privacy' else run_touch)(self,browser,f)
+                return
             if self.scenario == 'faults':
                 if not self.fault('media404', media_fault, '第1页是否出现图片占位且正文仍在'):
                     return
@@ -193,10 +201,12 @@ def main():
     p.add_argument('--lab-ca-dir',required=True,type=Path)
     p.add_argument('--lan',required=True,type=ipaddress.IPv4Address)
     p.add_argument('--port',type=int,default=8443)
-    p.add_argument('--scenario',choices=('faults','normal'),default='faults')
+    p.add_argument('--scenario',choices=('faults','normal','privacy','touch'),default='faults')
     p.add_argument('--report',required=True,type=Path)
     p.add_argument('--serial-port',help='Exclusive USB serial port, e.g. COM5; omit for manual mode')
     a=p.parse_args()
+    if a.scenario in ('privacy','touch') and not a.serial_port:
+        p.error('H14 specialized scenarios require exclusive serial port')
     if a.report.exists() or not a.report.parent.is_dir():
         p.error('report must be a new file in an existing directory')
     if not sys.stdin.isatty() or not sys.stdout.isatty():
@@ -229,6 +239,9 @@ def main():
         print('Report saved:',a.report)
     required={'harness'} | (set(CASES)-({'media404','mediaslow'} if a.scenario=='normal' else set()))
     if a.scenario=='normal': required.update(('normal_image','normal_image_page2','resume'))
+    if a.scenario in ('privacy','touch'):
+        required={'harness','pairing','initial_state','revoke'}
+        required.update(('privacy_internal','privacy_physical','privacy_recovery') if a.scenario=='privacy' else ('slow_touch_internal','slow_touch_response'))
     return 0 if all(lab.results[k]['status']=='PASS' for k in required) else 1
 
 if __name__=='__main__':
