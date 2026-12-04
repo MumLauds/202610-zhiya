@@ -1,0 +1,47 @@
+#pragma once
+#include "voice_session.h"
+#include "voice_multipart.h"
+#include "device_api.h"
+
+/* B6a host-only candidate. No credentials, transport registration or authority
+ * decisions. The coordinator must check its live ticket/scope before sending
+ * any bytes and again before publishing any decoded result. */
+typedef enum { VW_ASK, VW_ASR, VW_TTS, VW_RECEIPT, VW_AUDIO } voice_wire_kind_t;
+enum { VW_TEXT_MAX = 768, VW_AUDIO_MAX = 256 * 1024 };
+typedef struct {
+    voice_wire_kind_t kind;
+    device_method_t method;
+    char path[sizeof("/api/v1/devices/me/media/audio-") + 32];
+    char key[65]; /* Header only for ASR/TTS/receipt. ASK key is in JSON. */
+    char mime[128], json[384];
+    size_t bytes;
+    voice_multipart_t multipart;
+} voice_wire_plan_t;
+typedef enum { VW_NO_RESULT, VW_RESULT, VW_FAILED } voice_wire_receipt_t;
+typedef enum { VW_GENERATED, VW_FALLBACK, VW_BLOCKED } voice_wire_answer_t;
+typedef struct {
+    voice_wire_receipt_t receipt;
+    voice_wire_answer_t answer;
+    uint64_t event, revision, expires_utc_ms;
+    bool reliable;
+    voice_question_t question;
+    char text[VW_TEXT_MAX + 1];
+    char audio_path[sizeof("/api/v1/devices/me/media/audio-") + 32];
+} voice_wire_reply_t;
+
+/* Only the two existing B6a questions; natural language expansion needs a
+ * separately approved backend contract. TTS B6a only accepts current page. */
+bool voice_wire_ask(voice_wire_plan_t *p, uint64_t page, uint64_t revision,
+                    const char *key, voice_question_t question);
+bool voice_wire_asr(voice_wire_plan_t *p, uint64_t session, uint64_t page,
+                    uint64_t revision, const char *key, const char *boundary,
+                    const voice_buffer_t *slot, uint64_t capture_ticket);
+bool voice_wire_tts(voice_wire_plan_t *p, uint64_t session, uint64_t page,
+                    uint64_t revision, const char *key);
+bool voice_wire_receipt(voice_wire_plan_t *p, voice_wire_kind_t original, const char *key);
+bool voice_wire_audio(voice_wire_plan_t *p, const char *relative_path);
+/* Read-only parsing of a complete successful response. For receipt pass the
+ * original operation and receipt=true. No HTTP failure proves no charge.
+ * The caller owns and erases body; output is erased on any failure. */
+bool voice_wire_decode(voice_wire_reply_t *out, voice_wire_kind_t original, bool receipt,
+                       unsigned http_status, const char *body, size_t size);
