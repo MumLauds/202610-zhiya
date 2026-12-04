@@ -182,6 +182,7 @@ def setup_guardian(context, origin):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", required=True, type=Path, help="isolated QA database, opened read-only")
+    parser.add_argument("--dist", type=Path, default=ROOT / "frontend/dist", help="public frontend build")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--books", nargs="+", type=int)
     parser.add_argument("--versions", type=Path, help="expected version, historic session and media manifest from verify.py")
@@ -201,7 +202,7 @@ def main():
         from app.main import create_app
         from app.config import Settings
         app = create_app(Settings())
-        app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True))
+        app.mount("/", StaticFiles(directory=args.dist, html=True))
         cert, key = folder / "cert.pem", folder / "key.pem"
         openssl = shutil.which("openssl") or r"C:/Program Files/Git/usr/bin/openssl.exe"
         subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key),

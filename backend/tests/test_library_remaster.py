@@ -56,6 +56,8 @@ def test_remaster_preserves_old_media_text_voice_and_current_book(editorial, mon
         prepare({**detail, "upgradeCoverRef": "unrelated.png"})
     with pytest.raises(ValueError):
         prepare({**detail, "topics": ["其他主题"]})
+    with pytest.raises(ValueError, match="授权说明"):
+        prepare({**detail, "licenseNote": "仅限内部线下使用"})
     changed_page = {**old_page, "sourceImageRef": detail["pages"][1]["sourceImageRef"]}
     with pytest.raises(ValueError):
         prepare({**detail, "pages": [changed_page, *detail["pages"][1:]]})

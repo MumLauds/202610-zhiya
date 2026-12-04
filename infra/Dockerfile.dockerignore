@@ -13,6 +13,8 @@
 !data
 !data/seed
 !data/seed/*.json
+!data/seed/library_upgrades
+!data/seed/library_upgrades/*.json
 !knowledge-base_v2.5
 !knowledge-base_v2.5/图片
 !knowledge-base_v2.5/图片/*.png

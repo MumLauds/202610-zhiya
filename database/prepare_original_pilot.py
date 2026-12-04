@@ -26,10 +26,12 @@ def prepare(detail: dict) -> dict:
                     for p in pages if p["version_id"] == original["id"]]
         expected_cover = book["cover_path"]
         expected_topics = original["topics_json"]
+        expected_license = original["license_note"]
     elif version == 2 and pilot:
         expected = [(p["pageNumber"], p["text"], p["defaultNextPageNumber"], p["imageRef"]) for p in pilot["pages"]]
         expected_cover = pilot["coverRef"]
         expected_topics = pilot["topics"]
+        expected_license = pilot["licenseNote"]
     else:
         raise ValueError("没有适用于此底本的下一版资料")
 
@@ -41,6 +43,8 @@ def prepare(detail: dict) -> dict:
             raise ValueError("没有适用于此底本的升级资料")
         target = json.loads(pack.read_text(encoding="utf-8"))
     observed = [(p["pageNumber"], p["text"], p["defaultNextPageNumber"], p["sourceImageRef"]) for p in detail["pages"]]
+    if detail.get("licenseNote") != expected_license:
+        raise ValueError("底本授权说明已变化，请重新核实使用范围")
     if (expected != observed or detail["branches"] or detail["ageBand"] != target["ageBand"]
             or sorted(detail["topics"]) != sorted(expected_topics)
             or target["title"] != detail["title"] or detail.get("upgradeCoverRef") != expected_cover):

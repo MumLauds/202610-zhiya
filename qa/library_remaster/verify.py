@@ -46,10 +46,17 @@ def media_digest(parent, ref):
     return hashlib.sha256(response.content).hexdigest()
 
 
-def compare_media(parent, version, package):
-    book = data(parent.get(f"/api/v1/story-versions/{version}"))
+def compare_media(parent, version, package, *, preview=False):
+    book = detail(parent, version) if preview else data(parent.get(f"/api/v1/story-versions/{version}"))
+    if preview:
+        assert book["status"] == "DRAFT"
+        assert book["editionReview"]["previousVersionId"] == package["upgrade"]["previousVersionId"]
+        assert book["storybookId"] == package["storybookId"]
+        for field in ("title", "ageBand", "topics", "licenseNote"):
+            assert book[field] == package[field], field
     assert len(book["pages"]) == len(package["pages"])
-    pairs = [(book["coverRef"], package["coverRef"])]
+    cover = package["upgrade"]["coverRef"] if preview else package["coverRef"]
+    pairs = [(book["coverRef"], cover)]
     for actual, expected in zip(book["pages"], package["pages"], strict=True):
         for field in ("pageNumber", "text", "defaultNextPageNumber"):
             assert actual[field] == expected[field], (book["title"], actual["pageNumber"], field)
@@ -71,8 +78,9 @@ def install(admin, old):
     created = post(201)
     version = created["storyVersionId"]
     assert version == post(200)["storyVersionId"] and created["storybookId"] == old["storybookId"]
+    compare_media(admin, version, draft, preview=True)
     data(admin.put(f"{ADMIN}/original-editions/{version}/review", headers=auth(admin), json={
-        "qualityGrade": "A", "workStage": "REVIEW", "reviewNotes": "隔离验收，全页媒体、顺序与正文核对。"}))
+        "qualityGrade": "A", "workStage": "REVIEW", "reviewNotes": "隔离演练：草稿元数据、全页正文及图片字节已核对。此记录仅用于测试。"}))
     switch(admin, version, old["storyVersionId"], [p["pageNumber"] for p in draft["pages"]])
     return version
 
