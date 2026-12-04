@@ -422,7 +422,7 @@ static void command(char *line)
         if (jobs) { h13_adult_cancel(); }
     }
     if (argc!=1 || (strcmp(cmd,"join")&&strcmp(cmd,"status")&&strcmp(cmd,"cancel")&&strcmp(cmd,"leave"))) {
-        puts("[H13 adult] join | status | leave | h13 setup | h13 record | h13 stop | h13 send | h13 confirm | h13 play | h13 cancel | h13 status");
+        puts("[H13 adult] join | status | leave | h13 setup | h13 record | h13 stop | h13 send | h13 confirm | h13 play | h13 abort | h13 retry | h13 cancel | h13 status");
         return;
     }
 #endif
