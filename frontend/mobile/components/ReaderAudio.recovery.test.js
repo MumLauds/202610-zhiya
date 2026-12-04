@@ -187,8 +187,7 @@ describe('Reader audio recovery', () => {
     expect(wrapper.getComponent(PageAudioPlayer).props('src')).toBe('/fresh.mp3')
   })
 
-  it.each([1, 2])('plays a restored question at revision %s on demand', async (revision) => {
-    const media = stubAudio()
+  it.each([1, 2])('restores the question text at revision %s without audio', async (revision) => {
     const synthesizeInteraction = vi.fn().mockResolvedValue({ data: { audioUrl: '/answer.mp3' } })
     const submitGuidance = await openReader({
       snapshot: { ...inProgress, revision: 2 },
@@ -198,10 +197,7 @@ describe('Reader audio recovery', () => {
 
     expect(wrapper.get('.reader-conversation li p').text()).toBe(question.outputText)
     expect(synthesizeInteraction).not.toHaveBeenCalled()
-    await clickButton('播放回答音频')
-    expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith({ interactionEventId: question.interactionEventId, replayEvent: true, signal: expect.any(AbortSignal) })
-    expect(media[0].src).toBe('/answer.mp3')
-    expect(media[0].paused).toBe(false)
+    expect(getButton('播放回答音频')).toBeUndefined()
     expect(submitGuidance).not.toHaveBeenCalled()
   })
 

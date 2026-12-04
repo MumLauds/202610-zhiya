@@ -141,27 +141,12 @@ function playingSources(media) {
 }
 
 describe('Reader audio playback and recording exclusion', () => {
-  it('plays only the selected source when switching in either direction', async () => {
-    const { media, play } = stubAudio()
-    await openReaderWithPageAudio()
-    expect(playingSources(media)).toEqual([])
-    expect(play).not.toHaveBeenCalled()
-
-    await playPage()
-    expect(playingSources(media)).toEqual(['/page.mp3'])
-    await clickButton('播放回答音频')
-    expect(playingSources(media)).toEqual(['/answer.mp3'])
-    await playPage()
-    expect(playingSources(media)).toEqual(['/page.mp3'])
-  })
-
-  it.each(['page', 'answer'])('stops %s audio before microphone permission resolves', async (source) => {
+  it('stops page narration before microphone permission resolves', async () => {
     const { media } = stubAudio()
     const { permission, getUserMedia, start } = stubRecorder()
     await openReaderWithPageAudio()
-    if (source === 'page') await playPage()
-    else await clickButton('播放回答音频')
-    expect(playingSources(media)).toEqual([`/${source}.mp3`])
+    await playPage()
+    expect(playingSources(media)).toEqual(['/page.mp3'])
 
     await clickButton('录音或编辑回答')
     await clickButton('开始录音')
@@ -176,41 +161,9 @@ describe('Reader audio playback and recording exclusion', () => {
     expect(playingSources(media)).toEqual([])
   })
 
-  it.each(['requesting', 'recording'])('ignores an earlier answer synthesis while %s', async (phase) => {
-    const { media, play } = stubAudio()
-    const { permission, getUserMedia, start } = stubRecorder()
-    const synthesis = deferred()
-    const synthesizeInteraction = vi.fn().mockReturnValue(synthesis.promise)
-    await openReaderWithPageAudio(synthesizeInteraction)
-    await clickButton('播放回答音频')
-    expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      interactionEventId: question.interactionEventId,
-      signal: expect.any(AbortSignal),
-    }))
-    const [{ signal }] = synthesizeInteraction.mock.calls[0]
-    expect(signal.aborted).toBe(false)
-
-    await clickButton('录音或编辑回答')
-    await clickButton('开始录音')
-    expect(getUserMedia).toHaveBeenCalledTimes(1)
-    expect(signal.aborted).toBe(true)
-    if (phase === 'recording') {
-      permission.resolve({ getTracks: () => [] })
-      await flushPromises()
-      expect(start).toHaveBeenCalledTimes(1)
-    } else {
-      expect(start).not.toHaveBeenCalled()
-    }
-
-    synthesis.resolve({ data: { audioUrl: '/answer.mp3' } })
-    await flushPromises()
-
-    expect(playingSources(media)).toEqual([])
-    expect(play).not.toHaveBeenCalled()
-  })
 })
 
-it('reads aloud a child’s explicit story answer only when the child taps play', async () => {
+it('shows a child’s story answer without synthesizing it and keeps page narration available', async () => {
   const { media, play } = stubAudio()
   const submitQuestion = vi.fn().mockResolvedValue({ data: {
     status: 'GENERATED', strategyType: 'CONCRETE_RECALL', interactionEventId: 71,
@@ -229,17 +182,15 @@ it('reads aloud a child’s explicit story answer only when the child taps play'
   expect(play).not.toHaveBeenCalled()
 
   await playPage()
-  await clickButton('播放芽芽的回答')
-  expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith({
-    interactionEventId: 71, signal: expect.any(AbortSignal),
-  })
-  expect(playingSources(media)).toEqual(['/story-answer.mp3'])
+  expect(getButton('播放芽芽的回答')).toBeUndefined()
+  expect(synthesizeInteraction).not.toHaveBeenCalled()
+  expect(playingSources(media)).toEqual(['/page.mp3'])
 })
 
 describe('child reading authorization deadline', () => {
   const savedAnswer = { ...question, eventType: 'ASK', interactionEventId: 71 }
 
-  it.each(['page', 'answer'])('stops and unloads %s audio at expiry', async (source) => {
+  it('stops and unloads page narration at expiry', async () => {
     const { media } = stubAudio()
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     const expiresAt = new Date(Date.now() + 5000).toISOString()
@@ -247,8 +198,7 @@ describe('child reading authorization deadline', () => {
     const synthesizeInteraction = vi.fn().mockResolvedValue({ data: { audioUrl: '/story-answer.mp3' } })
     await openReader({ synthesizePage, synthesizeInteraction }, { mode: 'CHILD_SOLO', expiresAt, events: [question, savedAnswer] })
 
-    if (source === 'page') await playPage()
-    else await clickButton('播放芽芽的回答')
+    await playPage()
     expect(playingSources(media)).toHaveLength(1)
 
     await vi.advanceTimersByTimeAsync(5000)

@@ -4,16 +4,30 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
-export async function createYaya(host, state, sampleVoice, onLost) {
-  const renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-  let asset, face, eyeMaterials
+let modelBytes
+function modelData() {
+  modelBytes ??= fetch('/assets/mascot/yaya-reading.glb').then(response => {
+    if (!response.ok) throw new Error('芽芽模型加载失败')
+    return response.arrayBuffer()
+  }).catch(error => { modelBytes = null; throw error })
+  return modelBytes
+}
+
+export async function createYaya(host, state, onLost, isCurrent) {
+  const data = await modelData()
+  if (!isCurrent()) return null
+  let renderer, asset, face, eyeMaterials
   try {
-    asset = await new GLTFLoader().loadAsync('/assets/mascot/yaya-reading.glb')
+    asset = await new GLTFLoader().parseAsync(data, '/assets/mascot/')
+    let primitive
     asset.scene.traverse(node => {
-      if (node.morphTargetDictionary?.MouthOpen !== undefined) face = node
+      const association = asset.parser.associations.get(node)
+      const mesh = asset.parser.json.meshes[association?.meshes]?.primitives[association?.primitives]
+      if (mesh?.extensions?.KHR_materials_variants) {
+        face = node
+        primitive = mesh
+      }
     })
-    const { meshes, primitives } = asset.parser.associations.get(face)
-    const primitive = asset.parser.json.meshes[meshes].primitives[primitives]
     const { mappings } = primitive.extensions.KHR_materials_variants
     const variants = asset.parser.json.extensions.KHR_materials_variants.variants
     eyeMaterials = [face.material, ...await Promise.all([25, 50, 75, 100].map(closure => {
@@ -21,21 +35,23 @@ export async function createYaya(host, state, sampleVoice, onLost) {
       const mapping = mappings.find(item => item.variants.includes(variant))
       return asset.parser.getDependency('material', mapping.material)
     }))]
-  }
-  catch (error) { renderer.dispose(); throw error }
+    if (!isCurrent()) { disposeModel(); return null }
+    renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
+  } catch (error) { disposeModel(); throw error }
   const scene = new Scene()
   scene.add(asset.scene, new HemisphereLight(0xfffaf1, 0xeadfcd, 1.85))
   const light = new DirectionalLight(0xfff5e4, 1.05)
   light.position.set(-2, 4, 4)
   scene.add(light)
-  const halfHeight = state.compact ? .32 : .525
-  const center = state.compact ? .74 : .50
+  const halfHeight = .55
+  const center = .50
   const camera = new OrthographicCamera(-.5, .5, halfHeight, -halfHeight, .1, 8)
   camera.position.set(.13, center + .06, 2.5)
   camera.lookAt(0, center, 0)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.setClearColor(0, 0)
   host.appendChild(renderer.domElement)
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)')
   function resize() {
     const { clientWidth: width, clientHeight: height } = host
     if (!width || !height) return
@@ -43,6 +59,7 @@ export async function createYaya(host, state, sampleVoice, onLost) {
     camera.right = -camera.left
     camera.updateProjectionMatrix()
     renderer.setSize(width, height, false)
+    if (still.matches && !document.hidden) renderer.render(scene, camera)
   }
   const observer = new ResizeObserver(resize)
   observer.observe(host)
@@ -53,15 +70,31 @@ export async function createYaya(host, state, sampleVoice, onLost) {
   const idle = mixer.clipAction(asset.animations.find(clip => clip.name === 'Idle')).play()
   const hello = mixer.clipAction(asset.animations.find(clip => clip.name === 'Wave'))
   hello.setLoop(LoopOnce, 1)
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)')
   function wave() {
-    if (!hello.isRunning()) hello.reset().play()
+    if (!still.matches && !hello.isRunning()) hello.reset().play()
   }
   const clock = new Clock()
   let time = 0, nextBlink = 2, lastRender = -1, visible = true
-  let jaw = 0, rounding = 0, attentionTilt = 0
-  const visibility = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting })
-  visibility.observe(host)
+  let attentionTilt = 0
+  let contextLost = false
+  function updateLoop() {
+    clock.start()
+    const onScreen = !contextLost && visible && !document.hidden
+    renderer.setAnimationLoop(onScreen && !still.matches ? draw : null)
+    if (onScreen && still.matches) {
+      hello.stop()
+      head.quaternion.copy(animatedHead)
+      face.material = eyeMaterials[0]
+      renderer.render(scene, camera)
+    }
+  }
+  const visibility = window.IntersectionObserver && new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting
+    updateLoop()
+  })
+  visibility?.observe(host)
+  document.addEventListener('visibilitychange', updateLoop)
+  still.addEventListener('change', updateLoop)
   function draw() {
     const delta = Math.min(clock.getDelta(), .1)
     if (!visible || document.hidden) return
@@ -79,7 +112,7 @@ export async function createYaya(host, state, sampleVoice, onLost) {
     head.quaternion.copy(animatedHead)
     mixer.update(step)
     animatedHead.copy(head.quaternion)
-    const attention = state.listening ? -.12 : state.thinking ? .085 : 0
+    const attention = still.matches ? 0 : state.listening ? -.12 : state.thinking ? .085 : 0
     attentionTilt += (attention * (1 - greetingWeight) - attentionTilt) * Math.min(1, step * 7)
     if (attentionTilt) head.rotateZ(attentionTilt)
     const dt = time - nextBlink
@@ -88,41 +121,52 @@ export async function createYaya(host, state, sampleVoice, onLost) {
     const eyelid = still.matches || phase < 0 ? 0 : phase * phase * (3 - 2 * phase)
     if (dt > .235) nextBlink = time + 2.7 + Math.random() * 2.1
     face.material = eyeMaterials[Math.round(eyelid * (eyeMaterials.length - 1))]
-    const mouth = sampleVoice()
-    const active = state.media || state.speaking
-    jaw = active ? jaw + (mouth.open - jaw) * (1 - Math.exp(-step * 21)) : 0
-    rounding = active ? rounding + (mouth.round - rounding) * (1 - Math.exp(-step * 15)) : 0
-    face.morphTargetInfluences[face.morphTargetDictionary.MouthOpen] = jaw
-    face.morphTargetInfluences[face.morphTargetDictionary.MouthRound] = rounding
     renderer.render(scene, camera)
   }
-  function lost() { renderer.setAnimationLoop(null); renderer.domElement.hidden = true; onLost() }
+  function lost() {
+    contextLost = true
+    updateLoop()
+    renderer.domElement.hidden = true
+    onLost()
+  }
+  function disposeModel() {
+    const materials = new Set(eyeMaterials)
+    const textures = new Set()
+    asset?.scene.traverse(node => {
+      if (!node.isMesh) return
+      node.geometry.dispose()
+      node.skeleton?.dispose()
+      for (const material of [node.material].flat()) materials.add(material)
+    })
+    for (const material of materials) {
+      for (const value of Object.values(material)) if (value?.isTexture) textures.add(value)
+      material.dispose()
+    }
+    const bitmaps = new Set()
+    for (const texture of textures) {
+      bitmaps.add(texture.source.data)
+      texture.dispose()
+    }
+    for (const bitmap of bitmaps) bitmap?.close?.()
+  }
   renderer.domElement.addEventListener('webglcontextlost', lost)
-  if (!still.matches) wave()
-  renderer.setAnimationLoop(draw)
+  updateLoop()
   return {
     wave,
+    ready: () => !contextLost,
     dispose() {
       renderer.setAnimationLoop(null)
       renderer.domElement.removeEventListener('webglcontextlost', lost)
-      visibility.disconnect()
+      visibility?.disconnect()
+      document.removeEventListener('visibilitychange', updateLoop)
+      still.removeEventListener('change', updateLoop)
       observer.disconnect()
       mixer.stopAllAction()
       mixer.uncacheRoot(asset.scene)
-      asset.scene.traverse(node => {
-        if (!node.isMesh) return
-        node.geometry.dispose()
-        node.skeleton?.dispose()
-      })
-      for (const material of eyeMaterials) {
-        for (const texture of new Set([material.map, material.emissiveMap])) {
-          texture?.source.data?.close?.()
-          texture?.dispose()
-        }
-        material.dispose()
-      }
+      disposeModel()
       renderer.domElement.remove()
       renderer.dispose()
+      renderer.forceContextLoss()
     },
   }
 }

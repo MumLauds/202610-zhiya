@@ -25,7 +25,12 @@
       "childSolo": {"events": "API-015 ANSWER 只允许单枚合法儿童表情或一枚表情与一个完全匹配本页审核选项的文字段。固定选项最长 200 字，表情不占选项字数。纯固定选项沿用 inputText。", "questions": "API-016 沿用 CHILD_QUESTIONS，仅接受原固定短问题。", "history": "API-013 历史与事件重放仅在当前页、同一儿童授权下投影自己的已校验表情、组合固定选项及确定性回复。"},
       "requestAlternative": {"segments": [{"type": "text", "text": "我也有点害怕"}, {"type": "sticker", "sticker_code": "hug", "sameMessage": true}]},
       "limits": "亲子共读与 inputText 互斥，最多两个文字段和一个表情段。含表情标签和分隔符的文本投影最多 200 字。",
-      "receipt": "家长回执与历史可含 segments、芽芽可选 sticker_code。脱敏或拦截时省略原始消息段。"
+      "receipt": "家长回执与历史可含 segments、芽芽可选 sticker_code。脱敏或拦截时省略原始消息段。",
+      "replyPresentation": {
+        "appliesTo": ["API-013", "API-015 ANSWER", "API-016", "API-017 INITIAL"],
+        "emotion": ["neutral", "happy", "curious", "thinking", "surprised", "encouraging", "empathetic", "excited"],
+        "stickerId": "服务端按 yaya_<emotion>_01 生成。两个字段可省略，缺失或无效情绪按 neutral 展示。仅描述芽芽。"
+      }
     },
     "adminWrites": {
       "appliesTo": ["API-027", "API-028", "API-030", "API-031"],

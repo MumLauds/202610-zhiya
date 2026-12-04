@@ -492,6 +492,9 @@ def session_event_object(event: sqlite3.Row, *, include_answer: bool, child_gran
             data["segments"] = json.loads(event["segments"])
         if event["sticker_code"]:
             data["sticker_code"] = event["sticker_code"]
+    if (include_answer and event["saved_id"] == event["id"] and event["emotion"] is not None
+            and (data.get("replyText") or data.get("outputText"))):
+        data.update(yaya.reply_presentation(event["emotion"]))
     return data
 
 
@@ -558,6 +561,7 @@ def get_session(request: Request, response: Response, session_id: int = Path(ge=
                                     json_extract(response_json, '$.data.segments') AS segments,
                                     json_extract(response_json, '$.soloGrantId') AS solo_grant_id,
                                     json_extract(response_json, '$.data.sticker_code') AS sticker_code,
+                                    json_extract(response_json, '$.data.emotion') AS emotion,
                                     json_extract(response_json, '$.data.agentReceipt') AS agent_receipt,
                                     json_extract(response_json, '$.data.interactionEventId') AS saved_id
                              FROM interaction_events WHERE session_id = ?"""
@@ -591,6 +595,8 @@ def get_session(request: Request, response: Response, session_id: int = Path(ge=
                                 item.pop("agentReceipt", None)
                                 item.pop("segments", None)
                                 item.pop("sticker_code", None)
+                                item.pop("emotion", None)
+                                item.pop("stickerId", None)
                                 if event["input_text"] is not None:
                                     item["inputText"] = event["input_text"]
                 else:
@@ -1165,6 +1171,7 @@ def finalize_answer_reply(request: Request, session_id: int, payload: ReadingEve
                 reply_text, followup = reply
             finalized = {**response, "data": {**response["data"], "replyText": reply_text}}
             if isinstance(reply, yaya.Outcome):
+                finalized["data"].update(yaya.reply_presentation(reply.emotion))
                 if reply.sticker_code:
                     finalized["data"]["sticker_code"] = reply.sticker_code
                 if reply.reason == "SAFETY_BLOCK":
