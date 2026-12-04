@@ -16,6 +16,8 @@ static io_mode_t io_mode;
 static const char *expected_host;
 static const unsigned char *expected_ca;
 static const char *expected_auth;
+static const char *expected_content;
+static const char *expected_key;
 static char wire[512];
 static char body[DEVICE_BODY_MAX + 1];
 
@@ -125,6 +127,8 @@ ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *bytes, size_t size)
         memcpy(request, bytes, size);
         request[size] = 0;
         assert(strstr(request, expected_auth) && !strstr(request, "Cookie:"));
+        if (expected_content) { assert(strstr(request, expected_content)); }
+        if (expected_key) { assert(strstr(request, expected_key)); }
     }
     ++writes;
     return (ssize_t)size;
@@ -169,6 +173,8 @@ static void reset(void)
     expected_host = "mock.test";
     expected_ca = NULL;
     expected_auth = NULL;
+    expected_content = NULL;
+    expected_key = NULL;
     response(200, "{\"data\":{},\"requestId\":\"transport\"}");
 }
 
@@ -406,6 +412,91 @@ static void isolated_contract(void)
     puts("PASS H11 isolated allowlist, TLS, bearer scope, HTTP headers and deadline");
 }
 
+static bool upload_fixture(void *context, void *dest, size_t capacity, size_t *written)
+{
+    size_t *remaining = context;
+    assert(capacity && capacity <= 1024 && *remaining >= capacity);
+    memset(dest, 7, capacity);
+    *written = capacity;
+    *remaining -= capacity;
+    return true;
+}
+
+static bool upload_abort(void *context, void *dest, size_t capacity, size_t *written)
+{
+    (void)context; (void)dest; (void)capacity;
+    *written = 0;
+    return false;
+}
+
+static device_status_t accept_audio(unsigned status, const char *mime, uint64_t length, void *context)
+{
+    (void)context;
+    assert(status == 200 && strcmp(mime, "audio/wav") == 0 && length == 3);
+    ++stream_header_calls;
+    return DEVICE_OK;
+}
+
+static void isolated_voice(void)
+{
+    reset();
+    const unsigned char pem[] = "fixture CA";
+    const char bearer[] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    size_t remaining = 3500;
+    device_request_t request = {
+        .url = "https://192.168.2.5/api/v1/devices/me/voice/transcriptions",
+        .mode = DEVICE_ISOLATED_HTTPS, .method = DEVICE_POST,
+        .voice_contract = true, .bearer = bearer, .demo_ca = pem, .demo_ca_size = sizeof(pem),
+        .timeout_ms = 3000, .deadline_ms = 2999,
+        .body_size = 3500, .idempotency_key = "original-01",
+        .multipart_boundary = "ZhiyaBoundary", .upload_read = upload_fixture,
+        .upload_context = &remaining,
+    };
+    expected_host = "192.168.2.5";
+    expected_ca = pem;
+    expected_auth = "Authorization: Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\r\n";
+    expected_content = "Content-Type: multipart/form-data; boundary=ZhiyaBoundary\r\nContent-Length: 3500\r\n";
+    expected_key = "Idempotency-Key: original-01\r\n";
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                 "Cache-Control: private, no-store\r\nContent-Length: 2\r\n\r\n{}");
+    assert(perform(&request).status == DEVICE_OK && remaining == 0 && writes == 5);
+    request.voice_contract = false;
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.voice_contract = true;
+    request.idempotency_key = "bad\r\nCookie";
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.idempotency_key = "original-01";
+    request.multipart_boundary = "bad boundary";
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.multipart_boundary = "ZhiyaBoundary";
+    request.body_size = 400U * 1024U + 1;
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.body_size = 3500;
+    request.upload_read = upload_abort;
+    device_result_t aborted = perform(&request);
+    assert(aborted.status == DEVICE_OUTCOME_UNKNOWN && aborted.cause == DEVICE_CANCELED && aborted.attempts == 1);
+
+    request = (device_request_t){
+        .url = "https://192.168.2.5/api/v1/devices/me/media/audio-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        .mode = DEVICE_ISOLATED_HTTPS, .method = DEVICE_GET, .kind = DEVICE_STREAM_RESPONSE,
+        .voice_contract = true, .bearer = bearer, .demo_ca = pem, .demo_ca_size = sizeof(pem),
+        .stream = accept_bytes, .stream_headers = accept_audio, .stream_limit = 480044,
+        .timeout_ms = 3000, .deadline_ms = 2999,
+    };
+    stream_header_calls = stream_body_calls = 0;
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
+                 "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\n"
+                 "Content-Length: 3\r\n\r\nabc");
+    assert(perform(&request).status == DEVICE_HTTP_PROTOCOL && !stream_header_calls && !stream_body_calls);
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n"
+                 "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\n"
+                 "Content-Length: 3\r\n\r\nabc");
+    assert(perform(&request).status == DEVICE_OK && stream_header_calls == 1 && stream_body_calls == 1);
+    request.stream_limit++;
+    assert(perform(&request).status == DEVICE_INVALID);
+    puts("PASS isolated voice multipart, original key, cancel ambiguity and scoped WAV gate");
+}
+
 int main(void)
 {
     timeout_and_resolve();
@@ -413,6 +504,7 @@ int main(void)
     disconnect_reconnect_and_retries();
     streamed_response();
     isolated_contract();
+    isolated_voice();
     vQueueDelete(dns_requests);
     vQueueDelete(dns_answers);
     return 0;
