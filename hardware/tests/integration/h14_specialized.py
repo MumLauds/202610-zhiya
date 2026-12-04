@@ -65,7 +65,7 @@ def privacy_result(before, after, denied):
 def physical_result(elapsed_ms, uncertainty_ms, limit_ms):
     if not all(math.isfinite(v) for v in (elapsed_ms, uncertainty_ms, limit_ms)):
         return 'BLOCKED'
-    if uncertainty_ms < 0 or limit_ms <= 0:
+    if elapsed_ms < 0 or uncertainty_ms < 0 or limit_ms <= 0:
         return 'BLOCKED'
     if elapsed_ms + uncertainty_ms <= limit_ms:
         return 'PASS'
@@ -94,7 +94,9 @@ def run_privacy(lab, browser, f):
         denied = fault.denied_count()
         status = privacy_result(before, after, denied)
         lab.mark('privacy_internal',status,before=list(before),after=list(after),denied=denied,
-                 detached_from_request_ms=after[2]-after[0] if after[2] else None)
+                 detached_from_request_ms=after[2]-after[0] if after[2] else None,
+                 fault='authorized_assignment_response_replaced_503',
+                 note='Explicit recover may hide early; not independent hard-guard branch coverage')
         seen = lab.confirm('在不操作开发板的情况下，私人正文与图片是否均消失')
         if status == 'PASS' and seen == 'PASS':
             lab.mark('privacy_physical','BLOCKED',visual_clear=seen,remaining_lower_bound_ms=remaining,
@@ -138,6 +140,8 @@ def run_touch(lab, browser, f):
         else:
             state=elapsed=None
             status='BLOCKED'
+        if seen == 'FAIL':
+            status = 'FAIL'
         lab.mark('slow_touch_internal',status,media_state=state,release_to_render_ms=elapsed,
                  candidate_budget_ms=200,visual_home=seen)
         lab.mark('slow_touch_response','FAIL' if seen=='FAIL' else 'BLOCKED',visual_home=seen,
@@ -145,4 +149,7 @@ def run_touch(lab, browser, f):
     finally:
         fault.disarm()
     # Restore the authorized view before the standard revoke observation.
-    lab.confirm('重新进入在线阅读，确认恢复第2页，随后执行撤销')
+    reopened=lab.confirm('重新进入在线阅读，确认恢复第2页，随后执行撤销')
+    if reopened != 'PASS':
+        lab.mark('slow_touch_response','FAIL' if reopened=='FAIL' else 'BLOCKED',
+                 visual_home=seen,reason='Authorized view not restored before revoke')

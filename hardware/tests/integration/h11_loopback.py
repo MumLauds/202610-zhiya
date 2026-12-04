@@ -350,6 +350,7 @@ def main():
                         and response.status_code == 200 and special.assignment_blocked()):
                     import uuid
                     rid = getattr(request.state, "request_id", None) or uuid.uuid4().hex
+                    print("H14 Assignment fault: authorized response replaced with 503", flush=True)
                     return JSONResponse({"error": {"code": "DEPENDENCY_UNAVAILABLE",
                         "message": "Isolated H14 fault", "retryable": True}, "requestId": rid},
                         status_code=503, headers={"Cache-Control": "private, no-store",
