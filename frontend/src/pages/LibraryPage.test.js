@@ -10,6 +10,12 @@ it('shows the applied filter independently of the open category and clears its s
     const selectedOption = () => wrapper.get('.library-option-chip.active[aria-pressed="true"]').text()
     expect(selectedOption()).toBe('4–5 岁')
     expect(wrapper.text()).toContain('当前筛选：4–5 岁')
+    const disclosure = wrapper.get('.library-filter-toggle')
+    expect(disclosure.attributes('aria-expanded')).toBe('true')
+    await disclosure.trigger('click')
+    expect(disclosure.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.text()).toContain('当前筛选：4–5 岁')
+    await disclosure.trigger('click')
 
     const [clear, , topic] = wrapper.findAll('.library-category-chip')
     await topic.trigger('click')
