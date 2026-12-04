@@ -1,6 +1,6 @@
 <script setup>
 import YayaLoading from './components/YayaLoading.vue'
-import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import AuthPage from './pages/AuthPage.vue'
 import HomePage from './pages/HomePage.vue'
@@ -32,8 +32,9 @@ const onboarding = provideOnboarding({
   page: () => state.route.name === 'account' && state.route.section === 'children' ? 'profile' : state.route.name,
   navigate: page => zhiyaActions.navigate(page === 'growth' ? 'account/growth' : page),
 })
-watch(() => [state.route.name, state.currentSession, state.currentSession?.status, state.activeProfileId],
-  ([page, session]) => { if (page === 'reader' && !state.route.childSetup) onboarding.observeSession(session) })
+watchEffect(() => {
+  if (state.route.name === 'reader' && !state.route.childSetup) onboarding.observeSession(state.currentSession)
+})
 const guardianAvatar = ref('')
 const childAvatars = ref({})
 watch(avatarKey, key => { guardianAvatar.value = readProfileAvatar(key) }, { immediate: true })

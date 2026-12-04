@@ -1,6 +1,6 @@
 <script setup>
 import YayaLoading from '../../src/components/YayaLoading.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import InteractionCard from './InteractionCard.vue'
 import DevicePairingPanel from '../../src/components/DevicePairingPanel.vue'
 import { devicePairingUiEnabled } from '../../src/api/devicePairing'
@@ -682,8 +682,9 @@ function exitReading() {
   answerAudio.stop()
   emit('exit')
 }
-watch(() => [guidedSession.value?.readingSessionId, guidedSession.value?.status],
-  () => { if (props.mode === 'live') onboarding?.observeSession(guidedSession.value) }, { immediate: true })
+watchEffect(() => {
+  if (props.mode === 'live') onboarding?.observeSession(guidedSession.value)
+})
 </script>
 
 <template>

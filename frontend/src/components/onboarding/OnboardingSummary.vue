@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, ref, watchEffect } from 'vue'
 import { useOnboarding } from '../../composables/useOnboarding'
 import OnboardingProgress from './OnboardingProgress.vue'
 import yayaComplete from '../../assets/yaya-onboarding/complete.webp'
@@ -8,8 +8,7 @@ import './onboarding.css'
 const props = defineProps({ session: Object, report: Object, target: Object })
 const flow = useOnboarding()
 const compact = ref(false)
-watch(() => [props.session?.readingSessionId, props.session?.status, props.report?.status],
-  () => flow?.observeReport(props.session, props.report), { immediate: true })
+watchEffect(() => flow?.observeReport(props.session, props.report))
 async function viewReport() {
   compact.value = true
   await nextTick()
