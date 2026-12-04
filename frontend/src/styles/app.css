@@ -1335,15 +1335,6 @@
     .reader-card-icon--book { color: #506c49; background: #edf0dc; }
     .reader-card-icon--question { color: #88561e; background: #f7e3bb; font-weight: 700; }
     .reader-card-icon--tip { color: #70543c; background: #f2e6d3; }
-    .reader-chat-heading { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: space-between; align-items: center; }
-    .reader-chat-heading h2 { margin: 0; }
-    .reader-autoplay { display: flex; gap: 7px; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: #546350; font: inherit; font-size: .79rem; cursor: pointer; }
-    .reader-autoplay-track { display: flex; align-items: center; width: 32px; height: 18px; padding: 2px; border-radius: 99px; background: #8e8779; }
-    .reader-autoplay-track::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: #fffdf7; }
-    .reader-autoplay[aria-checked="true"] .reader-autoplay-track { justify-content: flex-end; background: #437451; }
-    .reader-chat-intro { margin: 9px 0 11px; color: #695340; font-size: .91rem; }
-    .reader-chat-body { display: flex; align-items: flex-start; gap: 9px; }
-    .reader-chat-body .reader-conversation { flex: 1; min-width: 0; }
     .reader-mascot { flex: 0 0 auto; }
     .reader-mascot .yaya-avatar { width: 46px; height: 50px; }
     .reader-mode-options { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(7px, .8vw, 14px); }

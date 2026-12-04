@@ -7,6 +7,7 @@ const props = defineProps({
   speaking: Boolean,
   listening: Boolean,
   thinking: Boolean,
+  compact: Boolean,
 })
 const host = ref(null)
 const ready = ref(false)
@@ -29,7 +30,7 @@ function place(left, top, { width, height }) {
 }
 
 function startDrag(event) {
-  if (grab || event.button !== 0) return
+  if (props.compact || grab || event.button !== 0) return
   grab = { id: event.pointerId, x: event.clientX, y: event.clientY, rect: host.value.getBoundingClientRect() }
   dragged = false
   host.value.setPointerCapture(event.pointerId)
@@ -56,6 +57,7 @@ function wave(event) {
 }
 
 function moveWithKeys(event) {
+  if (props.compact) return
   const offsets = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }
   const offset = offsets[event.key]
   if (!offset) return
@@ -109,9 +111,9 @@ onBeforeUnmount(() => {
     :style="{ width: floatingStyle.width, height: floatingStyle.height }"></span>
   <button
     ref="host" v-bind="$attrs" class="yaya-avatar" type="button"
-    :class="{ 'yaya-avatar--floating': position, 'yaya-avatar--dragging': dragging }"
-    :style="floatingStyle" aria-label="芽芽，可拖动，按方向键移动"
-    title="拖动芽芽，轻点挥手"
+    :class="{ 'yaya-avatar--floating': position, 'yaya-avatar--dragging': dragging, 'yaya-avatar--compact': compact }"
+    :style="floatingStyle" :aria-label="compact ? '让芽芽挥手' : '芽芽，可拖动，按方向键移动'"
+    :title="compact ? '轻点让芽芽挥手' : '拖动芽芽，轻点挥手'"
     @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag"
     @pointercancel="endDrag" @lostpointercapture="endDrag"
     @click="wave" @keydown="moveWithKeys"
@@ -125,6 +127,9 @@ onBeforeUnmount(() => {
 .yaya-avatar-space { display: block; }
 .yaya-avatar.yaya-avatar--floating { position: fixed; right: auto; bottom: auto; max-width: none; z-index: 35; }
 .yaya-avatar.yaya-avatar--dragging { cursor: grabbing; }
+.yaya-avatar.yaya-avatar--compact { flex: none; width: 55px; height: 56px; overflow: hidden; cursor: pointer; touch-action: manipulation; }
+.yaya-avatar--compact::before { content: none; }
+.yaya-avatar--compact img { height: auto; object-position: center top; }
 .yaya-avatar::before { content: ''; position: absolute; inset: auto 19% 1.8%; height: 6%; background: radial-gradient(ellipse, #5f512e36, transparent 70%); }
 .yaya-avatar:focus-visible { outline: 2px solid #397c52; border-radius: 24px; }
 .yaya-avatar img, .yaya-avatar :deep(canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

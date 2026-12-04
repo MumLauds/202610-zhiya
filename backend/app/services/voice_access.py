@@ -39,6 +39,7 @@ class VoiceSnapshot:
     event_id: int | None = None
     session_created_at: int | None = None
     read_reply: bool = False
+    replay_event: bool = False
 
 
 def _deny():
@@ -47,7 +48,8 @@ def _deny():
 
 def read_voice_source(principal: VoicePrincipal, *, session_id: int | None = None,
                       page_number: int | None = None, revision: int | None = None,
-                      event_id: int | None = None, visit_scoped: bool = False, read_reply: bool = False) -> VoiceSnapshot:
+                      event_id: int | None = None, visit_scoped: bool = False, read_reply: bool = False,
+                      replay_event: bool = False) -> VoiceSnapshot:
     try:
         with closing(sqlite3.connect(f"{database_path().as_uri()}?mode=ro", uri=True, timeout=1)) as db:
             db.row_factory = sqlite3.Row
@@ -56,6 +58,7 @@ def read_voice_source(principal: VoicePrincipal, *, session_id: int | None = Non
             if event_id is not None:
                 event = db.execute("""SELECT *, json_extract(response_json, '$.data.replyText') AS reply,
                     json_extract(response_json, '$.data.agentReceipt.action') AS action,
+                    json_extract(response_json, '$.data.agentReceipt.reason') AS reason,
                     json_extract(response_json, '$.data.agentReceipt.version') AS agent_version
                     FROM interaction_events WHERE id=?""", (event_id,)).fetchone()
                 if event is None:
@@ -98,8 +101,20 @@ def read_voice_source(principal: VoicePrincipal, *, session_id: int | None = Non
                     raise _deny()
                 text = event["reply"] if read_reply else event["output_text"]
                 if (event["version_id"] != row["version_id"] or event["event_type"] not in ("ASK", "QUESTION", "ANSWER", "FEEDBACK")
+                        or event["strategy_type"] in ("SAFETY_BLOCK", "SKIP") or event["reason"] == "SAFETY_BLOCK"
                         or event["result_status"] not in ("SUCCESS", "FALLBACK") or not isinstance(text, str) or not text.strip()):
                     raise _deny()
+                # Replay is a guardian operation on a saved event, independent of today's page revision.
+                if replay_event:
+                    if principal.child_grant_id is not None or row["mode"] != "PARENT_CHILD":
+                        raise _deny()
+                    if page_number is None or revision is None or revision > row["revision"]:
+                        raise _deny()
+                    if not db.execute("SELECT 1 FROM story_pages WHERE version_id=? AND page_no=?",
+                                      (row["version_id"], page_number)).fetchone():
+                        raise _deny()
+                    return VoiceSnapshot(session_id, row["version_id"], page_number, revision, text, event_id,
+                                         row["created_at"], read_reply, True)
                 visit_scoped = event["event_type"] == "ASK"
             if visit_scoped:
                 visit_revision = db.execute(
@@ -127,6 +142,6 @@ def recheck_source(principal: VoicePrincipal, snapshot: VoiceSnapshot) -> None:
     current = read_voice_source(principal, session_id=snapshot.session_id,
                                page_number=snapshot.page_number, revision=snapshot.revision,
                                event_id=snapshot.event_id, visit_scoped=snapshot.session_created_at is not None,
-                               read_reply=snapshot.read_reply)
+                               read_reply=snapshot.read_reply, replay_event=snapshot.replay_event)
     if current != snapshot:
         raise ServiceError("SESSION_CONFLICT", "朗读内容已变化，请刷新后重试", 409)

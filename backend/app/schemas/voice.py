@@ -18,10 +18,11 @@ class SynthesisRequest(BaseModel):
     revision: StrictInt | None = Field(default=None, ge=0, le=MAX_ID)
     preload: StrictBool = False
     read_reply: StrictBool = Field(default=False, alias="readReply")
+    replay_event: StrictBool = Field(default=False, alias="replayEvent")
 
     @model_validator(mode="after")
     def exactly_one_source(self):
-        if self.model_fields_set - {"read_reply"} == {"interaction_event_id"} and self.interaction_event_id is not None:
+        if self.model_fields_set - {"read_reply", "replay_event"} == {"interaction_event_id"} and self.interaction_event_id is not None:
             return self
         if self.model_fields_set - {"preload"} == {"reading_session_id", "page_number", "revision"} and all(
                 value is not None for value in (self.reading_session_id, self.page_number, self.revision)):

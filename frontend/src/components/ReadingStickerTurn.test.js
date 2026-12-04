@@ -78,6 +78,6 @@ it('renders optional assistant art and preserves text for a reply without art', 
       replyText: '我看到你的笑脸啦。', sticker_code: 'happy_smile' },
     { interactionEventId: 2, eventType: 'ASK', outputText: '我们继续看。' },
   ] } })
-  expect(wrapper.findAll('img').map(img => img.attributes('alt'))).toEqual(['开心', '开心微笑'])
+  expect(wrapper.findAll('img[alt]:not([alt=""])').map(img => img.attributes('alt'))).toEqual(['开心', '开心微笑'])
   expect(wrapper.findAll('li').at(-1).text()).toContain('我们继续看。')
 })

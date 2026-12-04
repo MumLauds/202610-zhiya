@@ -1975,7 +1975,7 @@ function onlyInitialAdvancedSession(initial, expectedRevision, { session, events
     && latest?.eventType === 'QUESTION' && latest.pageNumber === session.currentPage && latest.revision === session.revision
 }
 
-async function writeReading(operation) {
+async function writeReading(operation, receive) {
   const initial = operation.kind === 'guidance' && operation.payload.feedback === 'INITIAL'
   if (state.sessionBusy || (initial && activeInitialGuidance)) return false
   const epoch = authEpoch
@@ -1995,6 +1995,7 @@ async function writeReading(operation) {
   try {
     const result = await readingRequest(operation)
     if (!isCurrent()) return false
+    if (chat) receive?.(result.interactionEventId)
     if (operation.kind === 'finish') {
       state.currentSession = { ...state.currentSession, ...result.session }
       state.currentReport = result.report
@@ -2056,7 +2057,7 @@ async function writeReading(operation) {
           // Only the automatic question won. Reapply the user's action to its confirmed revision.
           state.sessionBusy = false
           if (skip) return await requestGuidance('SKIPPED')
-          if (chat) return await submitReadingText(operation.payload.segments ?? operation.payload.inputText, operation.kind)
+          if (chat) return await submitReadingText(operation.payload.segments ?? operation.payload.inputText, operation.kind, receive)
           if (operation.kind === 'branch') return await chooseBranch(operation.payload.branchId)
           if (operation.kind === 'finish') return await completeReading()
           return await recordPageChange(operation.payload.pageNumber)
@@ -2178,7 +2179,7 @@ async function requestGuidance(feedback = 'INITIAL') {
   })
 }
 
-async function submitReadingText(inputText, kind) {
+async function submitReadingText(inputText, kind, receive) {
   const session = state.currentSession
   const input = readingInput(inputText)
   if (!session || session.preview || session.status !== 'IN_PROGRESS'
@@ -2196,7 +2197,13 @@ async function submitReadingText(inputText, kind) {
       expectedRevision: session.revision,
       clientEventId: createClientEventId(kind),
     },
-  })
+  }, receive)
+}
+
+async function submitConversation(inputText, kind) {
+  let interactionEventId
+  const saved = await submitReadingText(inputText, kind, id => { interactionEventId = id })
+  return saved ? { interactionEventId } : false
 }
 
 async function chooseBranch(branchId) {
@@ -2396,6 +2403,7 @@ export const zhiyaActions = {
   requestGuidance,
   submitAnswer: text => submitReadingText(text, 'answer'),
   askQuestion: text => submitReadingText(text, 'ask'),
+  submitConversation,
   chooseBranch,
   completeReading,
   removeReadingSession,

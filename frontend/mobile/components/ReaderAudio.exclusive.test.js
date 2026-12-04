@@ -69,6 +69,7 @@ function stubAudio() {
   vi.stubGlobal('Audio', class extends EventTarget {
     currentTime = 0
     duration = 20
+    readyState = 3
     paused = true
 
     constructor() {

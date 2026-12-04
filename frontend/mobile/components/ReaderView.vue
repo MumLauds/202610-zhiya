@@ -8,6 +8,9 @@ import { latestArrivalIsDevice } from '../../src/data/devicePairing'
 import ReadingStickerPicker from '../../src/components/ReadingStickerPicker.vue'
 import { useChildTurn } from '../../src/composables/useChildTurn'
 import ReaderConversation from '../../src/components/ReaderConversation.vue'
+import ReaderChatHeading from '../../src/components/ReaderChatHeading.vue'
+import { useConversationReplies, useReplyAutoplay } from '../../src/composables/useConversationReplies'
+import { childAvatarKey, readProfileAvatar } from '../../src/data/profileAvatar'
 import '../../src/styles/readerComposer.css'
 import YayaAvatar from '../../src/components/YayaAvatar.vue'
 import PageAudioPlayer from './PageAudioPlayer.vue'
@@ -27,6 +30,8 @@ const props = defineProps({
   sessionApi: { type: Object, required: true },
   voiceApi: { type: Object, required: true },
   childProfileId: { type: Number, default: 1 },
+  avatarAccountId: Number,
+  profiles: { type: Array, default: () => [] },
   storyVersionId: { type: Number, required: true },
   initialSessionId: { type: Number, default: null },
   initialSnapshot: { type: Object, default: null },
@@ -163,6 +168,18 @@ const canSkip = computed(() => !foregroundBusy.value && !session.state.syncRequi
   (!pending.value && interactionResult.value?.strategyType !== 'SKIP' && interactionResult.value?.feedback !== 'SKIPPED')))
 const revision = computed(() => session.state.session?.revision ?? 0)
 const sessionId = computed(() => session.state.session?.readingSessionId ?? null)
+const chatProfileId = computed(() => session.state.session?.childProfileId ?? props.childProfileId)
+const chatNickname = computed(() => props.profiles.find(profile => profile.childProfileId === chatProfileId.value)?.nickname)
+const chatAvatar = computed(() => readProfileAvatar(childAvatarKey(props.avatarAccountId, chatProfileId.value)))
+const chatVoiceEnabled = computed(() => isParentReading.value && session.state.session?.status === 'IN_PROGRESS'
+  && !session.state.syncRequired && !showAnswerDialog.value && !recording.value)
+const chat = useConversationReplies(() => [sessionId.value, currentPageNumber.value, visitIndex.value, session.state.session?.status,
+  session.state.session?.mode].join(':'), {
+  request: async (source, signal) => (await props.voiceApi.synthesizeInteraction({ ...source, signal })).data,
+  stopOther: stopOtherReadingAudio,
+  canPlay: () => chatVoiceEnabled.value,
+})
+const { enabled: autoplayReplies, toggle: toggleReplyAutoplay } = useReplyAutoplay(chat.stopAutomatic)
 const childDeadline = computed(() => {
   const current = session.state.session
   if (props.mode !== 'live' || current?.mode !== 'CHILD_SOLO') return null
@@ -195,7 +212,10 @@ function sendInline(sticker = null) {
   const text = answerDraft.value.trim()
   if (!canShare.value || (!text && !sticker)) return
   if (props.mode !== 'live') return submitAnswerText(text, false)
-  if (queue(text, sticker, inlineIntent.value === 'ask')) answerDraft.value = ''
+  if (queue(text, sticker, inlineIntent.value === 'ask')) {
+    chat.stage(queuedSegments.value)
+    answerDraft.value = ''
+  }
 }
 const textCanPlay = computed(() => !navigationPending.value && !showAnswerDialog.value
   && (activePageKey.value || (props.mode === 'demo' && pageAudioSrc.value)))
@@ -246,6 +266,12 @@ async function retryInitialize() {
   await initializeReader()
 }
 
+function stopOtherReadingAudio() {
+  cancelPageAudioRequest()
+  pagePlayer.value?.stop()
+  stopAnswerAudio()
+}
+
 function stopAnswerAudio() {
   answerAudioRequest?.abort()
   answerAudioRequest = null
@@ -275,6 +301,7 @@ function checkChildAuthorization() {
   if (childDeadline.value === null || Date.now() < childDeadline.value) return false
   if (!childAuthorizationExpired.value) {
     childAuthorizationExpired.value = true
+    chat.clear()
     pagePlayer.value?.stop()
     resetAudio()
     showAnswerDialog.value = false
@@ -316,6 +343,7 @@ async function syncReading() {
   try {
     const recovered = await session.restore()
     if (!active) return
+    if (!session.state.syncRequired && chat.turn.value?.state === 'failed') chat.turn.value = null
     historyIndex.value = null
     restorePageQuestion()
     if (recovered?.confirmedAnswer) {
@@ -415,6 +443,7 @@ async function refreshChildOptions() {
 }
 
 async function openAnswerDialog(question = false) {
+  chat.interrupt()
   if (isChildMode.value || session.state.syncRequired) return
   if (pageAudioLoading.value) cancelPageAudioRequest()
   asking.value = question
@@ -454,25 +483,42 @@ async function submitAnswerText(text, question, queued = false) {
   if (!queued && !isChildMode.value && typeof text === 'string') draft.value = text
   const generation = requestGeneration
   const isCurrent = () => active && generation === requestGeneration
-  if (isParentReading.value) {
+  const parent = isParentReading.value
+  const previousId = session.state.events.at(-1)?.interactionEventId ?? 0
+  const type = question ? 'ASK' : 'ANSWER'
+  if (parent) {
+    chat.stop()
+    cancelPageAudioRequest()
+  }
+  const current = parent ? chat.begin(Array.isArray(text) ? text : [{ type: 'text', text }], type, previousId) : null
+  if (current) current.input = text
+  if (parent || asking.value) {
     submittingQuestion.value = question
     replyProgress.start()
   }
   try {
-    if (question) await session.askQuestion(text)
-    else {
-      await session.answer(text)
-      if (!isCurrent()) return
-      if (!isParentReading.value) lastAnswerText.value = typeof text === 'string' ? text : ''
-    }
+    const result = question ? await session.askQuestion(text) : await session.answer(text)
     if (!isCurrent()) return
+    showAnswerDialog.value = false
+    if (!parent && !question) lastAnswerText.value = typeof text === 'string' ? text : ''
+    if (current) {
+      const id = result?.result?.interactionEventId ?? result?.interactionEventId
+      const event = session.state.events.findLast(item => item.eventType === type
+        && (id ? item.interactionEventId === id : item.interactionEventId > previousId))
+      if (event) chat.settle(current, event, () => autoplayReplies.value
+        && event.interactionEventId === session.state.events.at(-1)?.interactionEventId
+        && event.agentReceipt?.decision !== 'FALLBACK' && !pagePlayer.value?.playingElement)
+      else if (chat.turn.value === current) chat.turn.value = null
+    }
     if (!queued) draft.value = ''
     if (queued) inlineIntent.value = 'answer'
-    showAnswerDialog.value = false
     return true
   } catch {
     // Keep a rejected draft on this visit; uncertain writes must use the original receipt.
-    if (isCurrent() && (session.state.syncRequired || session.notice.value)) showAnswerDialog.value = false
+    if (isCurrent()) {
+      if (current) chat.settle(current, null)
+      if (session.state.syncRequired || session.notice.value) showAnswerDialog.value = false
+    }
   } finally {
     if (isCurrent()) replyProgress.stop()
   }
@@ -481,6 +527,14 @@ async function submitAnswerText(text, question, queued = false) {
 function closeAnswerDialog() {
   showAnswerDialog.value = false
   if (asking.value) questionDraft.value = ''
+}
+
+function retryChat(event) {
+  if (!canShare.value) return
+  if (event) return retryReadingTurn()
+  if (turnFailed.value) return retryQueued()
+  const current = chat.turn.value
+  if (current?.state === 'failed') return submitAnswerText(current.input, current.type === 'ASK')
 }
 
 function retryReadingTurn() {
@@ -498,7 +552,7 @@ async function askShortQuestion(text) {
 }
 
 async function loadPageAudio(silent = false) {
-  if (checkChildAuthorization() || !activePageKey.value || pageAudioLoading.value || showAnswerDialog.value) return
+  if (checkChildAuthorization() || !activePageKey.value || pageAudioLoading.value || showAnswerDialog.value || chat.preparing.value) return
   const page = currentPageNumber.value
   const controller = new AbortController()
   pageAudioRequest = controller
@@ -541,7 +595,8 @@ async function loadPageAudio(silent = false) {
 }
 
 function playPageText() {
-  if (!textCanPlay.value || checkChildAuthorization()) return
+  if (!textCanPlay.value || checkChildAuthorization() || chat.preparing.value) return
+  chat.stop()
   if (pageAudioSrc.value) {
     void pagePlayer.value?.toggle()
     return
@@ -576,6 +631,7 @@ async function playAnswerAudio(result = interactionResult.value, readReply = fal
   }
   const page = currentPageNumber.value
   const generation = pageRequestGeneration
+  chat.stop()
   pagePlayer.value?.stop()
   const controller = new AbortController()
   answerAudioRequest = controller
@@ -611,6 +667,7 @@ watch([() => interactionResult.value?.interactionEventId, () => storyAnswer.valu
 })
 
 function exitReading() {
+  chat.stop()
   answerAudio.stop()
   emit('exit')
 }
@@ -669,7 +726,7 @@ function exitReading() {
             <span class="page-scene">{{ currentPage.scene || `第 ${currentPageIndex + 1} 幕` }}</span>
           </div>
           <div class="page-reading">
-            <YayaAvatar v-if="!isParentReading || reviewing" class="mobile-yaya" :media="answerAudio.playingElement.value || pagePlayer?.playingElement" :thinking="pending" :listening="recording" />
+            <YayaAvatar v-if="!isParentReading" class="mobile-yaya" :media="answerAudio.playingElement.value || pagePlayer?.playingElement" :thinking="pending" :listening="recording" />
             <div v-if="currentPage.tokens.some((token) => token.pinyin)" class="page-heading">
               <p class="eyebrow">逐字拼音 · {{ showPinyin ? '已显示' : '已隐藏' }}</p>
               <button class="text-button" type="button" @click="showPinyin = !showPinyin">
@@ -700,7 +757,7 @@ function exitReading() {
               :tokens="currentPage.tokens"
               :mode="mode"
               @media-error="discardPageAudio"
-              @before-play="stopAnswerAudio"
+              @before-play="chat.stop(); stopAnswerAudio()"
               @highlight="highlightIndex = $event"
             />
           </div>
@@ -708,7 +765,11 @@ function exitReading() {
 
         <template v-if="reviewing">
           <p class="inline-notice">正在回看已读页，回到当前进度后可继续互动。</p>
-          <ReaderConversation v-if="isParentReading" :events="currentPageEvents" :visit-key="visitIndex" />
+          <section v-if="isParentReading" class="reader-history-chat">
+            <ReaderChatHeading :media="chat.media.value || pagePlayer?.playingElement" />
+            <ReaderConversation :events="currentPageEvents" :visit-key="visitIndex" :replies="chat"
+              :child-avatar="chatAvatar" :child-nickname="chatNickname" :voice-enabled="chatVoiceEnabled" />
+          </section>
         </template>
         <InteractionCard v-else :key="isChildMode ? activePageKey : 'reading'"
           :result="displayedQuestion"
@@ -733,32 +794,33 @@ function exitReading() {
           @skip="submitFeedback('SKIPPED')"
           @play-answer="playAnswerAudio()"
         >
-          <template v-if="isParentReading" #avatar>
-            <YayaAvatar class="mobile-chat-yaya" :media="answerAudio.playingElement.value || pagePlayer?.playingElement" :thinking="pending" :listening="recording" />
+          <template v-if="isParentReading" #heading>
+            <ReaderChatHeading title-id="interaction-title" :media="chat.media.value || pagePlayer?.playingElement"
+              :thinking="Boolean(chat.turn.value?.state === 'waiting_text' || chat.preparing.value || pendingFeedback)"
+              :listening="recording" :autoplay="autoplayReplies" :show-autoplay="mode === 'live'" @toggle-autoplay="toggleReplyAutoplay" />
           </template>
-          <ReaderConversation v-if="isParentReading" :pending="queuedSegments" :events="currentPageEvents" :visit-key="activePageKey" />
+          <ReaderConversation v-if="isParentReading" :events="currentPageEvents" :visit-key="activePageKey"
+            :replies="chat" :child-avatar="chatAvatar" :child-nickname="chatNickname" :voice-enabled="chatVoiceEnabled"
+            :retry-disabled="!canShare" @retry="retryChat" />
           <ReaderConversation v-if="isChildMode" :pending="activePageKey ? soloPending : []"
-            :events="currentPageEvents.filter(event => event.eventType === 'ANSWER' && event.segments)" :visit-key="activePageKey" />
+            :events="currentPageEvents.filter(event => event.eventType === 'ANSWER' && event.segments)" :visit-key="activePageKey"
+            :child-avatar="chatAvatar" :child-nickname="chatNickname" />
           <p v-if="!isParentReading && confirmedAnswerText" class="answer-confirmation">
             <strong>{{ isChildMode ? '已提交回答：' : previousAnswer ? '上一轮回答：' : '家长确认文本：' }}</strong>{{ confirmedAnswerText }}
           </p>
           <div v-if="isParentReading">
             <p v-if="interactionResult?.strategyType === 'SKIP'" class="answer-confirmation" role="status">已跳过本页互动。</p>
             <p v-else-if="interactionResult && !interactionResult.outputText && !savedAnswer" class="answer-confirmation">本次没有生成可展示的文字。</p>
-            <p v-if="replyProgressMessage && !showAnswerDialog" class="answer-confirmation" role="status">{{ replyProgressMessage }}</p>
-            <button v-if="questionReady && displayedQuestion?.eventType !== 'ANSWER' && displayedQuestion?.interactionEventId && displayedQuestion.revision === revision"
-              type="button" class="button button-ghost" :disabled="pending || answerAudioLoading" @click="playAnswerAudio()">播放回答音频</button>
-            <button v-if="canPlayYayaReply(savedAnswer, revision, session.state.events.at(-1)?.interactionEventId)" type="button" class="button button-ghost" :disabled="pending || answerAudioLoading" @click="playAnswerAudio(savedAnswer, true)">播放芽芽的回应</button>
-            <p v-if="answerStatus && (!replyProgressMessage || submittingQuestion)" class="answer-confirmation" role="status">{{ answerStatus }}</p>
-            <p v-if="storyAnswer && describeYayaReceipt(storyAnswer.agentReceipt)" class="answer-confirmation">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
-            <button v-if="storyAnswer?.interactionEventId && storyAnswer.strategyType !== 'SAFETY_BLOCK' && !isYayaTimeout(storyAnswer)" class="button button-ghost" type="button" :disabled="answerAudioLoading" @click="playAnswerAudio(storyAnswer)">播放芽芽的回答</button>
+            <p v-if="answerStatus && !chat.turn.value && !chat.preparing.value" class="answer-confirmation" role="status">{{ answerStatus }}</p>
+            <p v-if="storyAnswer && !chat.turn.value && !chat.preparing.value && describeYayaReceipt(storyAnswer.agentReceipt)"
+               class="answer-confirmation">{{ describeYayaReceipt(storyAnswer.agentReceipt) }}</p>
             <label v-if="mode === 'live'" class="mobile-turn-intent reader-answer-intent">发送方式
               <select v-model="inlineIntent" :disabled="!canShare || collecting">
                 <option value="answer">分享想法</option><option value="ask">向芽芽提问</option>
               </select>
             </label>
             <p v-if="turnError" role="alert">{{ turnError }}</p>
-            <div v-if="turnFailed"><button type="button" @click="retryQueued">重新发送</button> <button type="button" @click="discardQueued">取消发送</button></div>
+            <button v-if="turnFailed" type="button" class="text-button" @click="discardQueued(); chat.turn.value = null">取消发送</button>
             <form class="mobile-reader-composer" @submit.prevent="sendInline()">
               <button type="button" class="button button-soft" :disabled="!canShare || collecting" aria-label="录音或编辑回答" @click="openAnswerDialog()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -767,13 +829,15 @@ function exitReading() {
                 </svg>
               </button>
               <div class="reader-composer-field">
-                <textarea v-model="answerDraft" class="reader-composer-text" rows="2" maxlength="200" aria-label="输入孩子的回答" placeholder="说说你的想法……" :disabled="!canShare"></textarea>
+                <textarea v-model="answerDraft" class="reader-composer-text" rows="2" maxlength="200" aria-label="输入孩子的回答" placeholder="说说想法，问问芽芽" :disabled="!canShare"></textarea>
                 <ReadingStickerPicker v-if="mode === 'live'" :disabled="!canShare || sending || turnFailed" @select="sendInline" />
               </div>
-              <button type="submit" class="button button-primary" :disabled="!canShare || sending || turnFailed || !answerDraft.trim()">告诉芽芽</button>
+              <button type="submit" class="button button-primary mobile-chat-send" aria-label="告诉芽芽" :disabled="!canShare || sending || turnFailed || !answerDraft.trim()">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
+              </button>
             </form>
           </div>
-          <button v-if="retryableTurn" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
+          <button v-if="retryableTurn && !chat.entries.has(session.state.events.at(-1)?.interactionEventId)" class="button button-soft" type="button" :disabled="navigationPending || session.state.syncRequired || showAnswerDialog" @click="retryReadingTurn">再试一次</button>
           <template v-if="isParentReading" #actions>
             <button class="button button-ghost" type="button" :disabled="collecting || pending || session.state.syncRequired" @click="openAnswerDialog(true)">问问芽芽</button>
             <details v-if="questionReady && !quietAnswer" class="mobile-reader-feedback">
@@ -863,12 +927,13 @@ function exitReading() {
 
 <style scoped>
 .mobile-yaya { float: right; width: 82px; height: 96px; }
-.reader-view :deep(.mobile-chat-yaya) { width: 44px; height: 52px; }
-.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(78px, max-content); align-items: center; gap: 6px; margin-top: 8px; }
+.mobile-reader-composer { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; margin-top: 8px; padding-bottom: env(safe-area-inset-bottom); }
 .mobile-reader-composer .button { min-width: 44px; min-height: 44px; padding: 4px 9px; white-space: nowrap; }
 .mobile-reader-composer .button-soft { padding: 0; border-radius: 50%; color: #315940; background: #e9eddc; }
 .mobile-reader-composer .button-soft svg { width: 20px; height: 20px; }
 .mobile-reader-composer .button-primary { color: #fffaf3; background: #3f6345; }
+.mobile-chat-send { border-radius: 50%; }
+.mobile-chat-send svg { width: 20px; height: 20px; }
 .mobile-reader-feedback summary { cursor: pointer; color: #45634a; }
 .mobile-reader-feedback p { margin: 10px 0 0; }
 </style>

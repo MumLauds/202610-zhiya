@@ -35,13 +35,14 @@ function sendChoice(option = null) {
 
 <template>
   <section class="interaction-card" aria-labelledby="interaction-title">
-    <div class="section-heading">
+    <div v-if="!$slots.heading" class="section-heading">
       <div>
         <h2 id="interaction-title">{{ conversation ? '和芽芽聊聊' : '一起说一说' }}</h2>
       </div>
-      <slot name="avatar" />
       <span v-if="demo" class="mode-tag">演示结果</span>
     </div>
+
+    <slot name="heading" />
 
     <div v-if="!conversation && !quiet && result && !followup" class="agent-answer">
       <div class="answer-chips">

@@ -542,6 +542,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
     />
   </main>
   <ReaderView v-else-if="readerConfig" :key="readerConfig.key" :book="readerConfig.book" :mode="readerConfig.mode" :session-api="readerConfig.sessionApi" :voice-api="readerConfig.voiceApi" :child-profile-id="readerConfig.childProfileId" :story-version-id="readerConfig.storyVersionId" :initial-session-id="readerConfig.initialSessionId" :initial-snapshot="readerConfig.initialSnapshot"
+    :profiles="profiles" :avatar-account-id="avatarAccountId"
     :exit-label="readerOrigin === 'original' ? '返回创作工坊' : '返回绘本馆'" @exit="exitReader" @session="rememberReadingRoute"
     @finished="handleReadingFinished" @continue-story="openWorkshopContinuation" />
 

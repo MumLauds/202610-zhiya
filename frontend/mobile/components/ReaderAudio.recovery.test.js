@@ -76,6 +76,7 @@ function stubAudio() {
   vi.stubGlobal('Audio', class extends EventTarget {
     currentTime = 0
     duration = 20
+    readyState = 3
     paused = true
 
     constructor() {
@@ -186,28 +187,29 @@ describe('Reader audio recovery', () => {
     expect(wrapper.getComponent(PageAudioPlayer).props('src')).toBe('/fresh.mp3')
   })
 
-  it('can synthesize audio for a restored question at the current revision', async () => {
+  it.each([1, 2])('plays a restored question at revision %s on demand', async (revision) => {
     const media = stubAudio()
     const synthesizeInteraction = vi.fn().mockResolvedValue({ data: { audioUrl: '/answer.mp3' } })
     const submitGuidance = await openReader({
       snapshot: { ...inProgress, revision: 2 },
-      events: [question],
+      events: [{ ...question, revision }],
       voiceApi: { synthesizeInteraction },
     })
 
     expect(wrapper.get('.reader-conversation li p').text()).toBe(question.outputText)
+    expect(synthesizeInteraction).not.toHaveBeenCalled()
     await clickButton('播放回答音频')
-    expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith({ interactionEventId: question.interactionEventId, signal: expect.any(AbortSignal) })
+    expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith({ interactionEventId: question.interactionEventId, replayEvent: true, signal: expect.any(AbortSignal) })
     expect(media[0].src).toBe('/answer.mp3')
     expect(media[0].paused).toBe(false)
     expect(submitGuidance).not.toHaveBeenCalled()
   })
 
-  it.each([undefined, 1])('keeps restored question text without offering audio for revision %s', async (revision) => {
+  it('keeps restored question text without offering audio when the revision is missing', async () => {
     const synthesizeInteraction = vi.fn()
     await openReader({
       snapshot: { ...inProgress, revision: 2 },
-      events: [{ ...question, revision }],
+      events: [{ ...question, revision: undefined }],
       voiceApi: { synthesizeInteraction },
     })
 

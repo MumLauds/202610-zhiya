@@ -480,3 +480,26 @@ def test_saved_yaya_reply_is_distinct_from_followup_and_rechecked(setup):
     assert client.get(url).status_code == 404
     assert client.post("/api/v1/voice/syntheses", json=source).status_code == 404
     assert client.post("/api/v1/voice/syntheses", json={**PAGE, "readReply": True}).status_code == 422
+
+
+def test_guardian_can_replay_saved_reply_after_turning_a_page(setup):
+    client, app, auth, path = setup
+    change(path, """UPDATE interaction_events SET event_type='ANSWER', output_text='你还看到了什么？',
+              response_json='{"data":{"replyText":"像一把小伞呀。","agentReceipt":{"action":"RESPOND","version":"2.0"}}}' WHERE id=100""")
+    change(path, "UPDATE reading_sessions SET revision=5,current_page_no=2 WHERE id=10")
+    event = {"interactionEventId": 100, "readReply": True}
+    assert client.post("/api/v1/voice/syntheses", json=event).status_code == 409
+    assert client.post("/api/v1/voice/syntheses", json={**PAGE, "replayEvent": True}).status_code == 422
+    history = {**event, "replayEvent": True}
+    response = client.post("/api/v1/voice/syntheses", json=history)
+    assert response.status_code == 201
+    url = response.json()["data"]["audioUrl"]
+    app.state.voice_gateway.synthesize.assert_awaited_once_with(
+        text="像一把小伞呀。", voice_id="wenhuaiqing_v3.1", speech_rate="NORMAL")
+    assert client.get(url).status_code == 200
+    auth.principal = VoicePrincipal(2)
+    assert client.post("/api/v1/voice/syntheses", json=history).status_code == 404
+    assert client.get(url).status_code == 404
+    auth.principal = VoicePrincipal(1)
+    change(path, "UPDATE interaction_events SET strategy_type='SAFETY_BLOCK' WHERE id=100")
+    assert client.get(url).status_code == 404

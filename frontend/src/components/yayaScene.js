@@ -28,9 +28,11 @@ export async function createYaya(host, state, sampleVoice, onLost) {
   const light = new DirectionalLight(0xfff5e4, 1.05)
   light.position.set(-2, 4, 4)
   scene.add(light)
-  const camera = new OrthographicCamera(-.5, .5, .525, -.525, .1, 8)
-  camera.position.set(.13, .56, 2.5)
-  camera.lookAt(0, .50, 0)
+  const halfHeight = state.compact ? .32 : .525
+  const center = state.compact ? .74 : .50
+  const camera = new OrthographicCamera(-.5, .5, halfHeight, -halfHeight, .1, 8)
+  camera.position.set(.13, center + .06, 2.5)
+  camera.lookAt(0, center, 0)
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
   renderer.setClearColor(0, 0)
   host.appendChild(renderer.domElement)

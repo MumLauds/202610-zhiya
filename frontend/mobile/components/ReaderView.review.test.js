@@ -188,13 +188,13 @@ describe('ReaderView session recovery and interaction', () => {
       },
     })
     expect(wrapper.text()).toContain(oldAnswer.outputText)
-    expect(wrapper.text()).toContain('播放芽芽的回答')
+    expect(wrapper.find('button[aria-label="播放故事回答"]').exists()).toBe(true)
 
     await clickButton('下一页 →')
     await clickButton('回到第一页')
     expect(wrapper.get('.page-scene').text()).toBe('第一页')
     expect(wrapper.text()).not.toContain(oldAnswer.outputText)
-    expect(wrapper.text()).not.toContain('播放芽芽的回答')
+    expect(wrapper.find('button[aria-label="播放故事回答"]').exists()).toBe(false)
 
     await clickButton('问问芽芽')
     await clickButton('改用文字输入')
@@ -202,7 +202,7 @@ describe('ReaderView session recovery and interaction', () => {
     await clickButton('确认提问')
     expect(api.submitQuestion).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain(newAnswer.outputText)
-    expect(wrapper.text()).toContain('播放芽芽的回答')
+    expect(wrapper.find('button[aria-label="语音暂不可用，点击重试"]').exists()).toBe(true)
 
     await clickButton('上一页')
     expect(wrapper.get('.page-scene').text()).toBe('第二页')
@@ -211,7 +211,7 @@ describe('ReaderView session recovery and interaction', () => {
     expect(wrapper.get('.reader-conversation').text()).toContain(oldAnswer.outputText)
     expect(wrapper.text()).not.toContain(newAnswer.outputText)
     expect(wrapper.find('.mobile-reader-composer').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('播放芽芽的回答')
+    expect(wrapper.find('button[aria-label="播放故事回答"]').exists()).toBe(true)
     await clickButton('下一页 →')
     await clickButton('下一页 →')
     expect(wrapper.get('.reader-conversation').text()).toContain(newAnswer.outputText)
@@ -355,6 +355,7 @@ describe('ReaderView session recovery and interaction', () => {
   it('waits for a narration tap, plays the requested page when ready, and preloads silently after that', async () => {
     const play = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('Audio', class extends EventTarget {
+      readyState = 3
       play = play
       pause() {}
       removeAttribute() {}
@@ -508,6 +509,7 @@ describe('ReaderView session recovery and interaction', () => {
   it('synthesizes and plays the first answer audio from a current result', async () => {
     const play = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('Audio', class extends EventTarget {
+      readyState = 3
       play = play
       pause() {}
       removeAttribute() {}
@@ -518,7 +520,7 @@ describe('ReaderView session recovery and interaction', () => {
     await clickButton('请芽芽起个头')
 
     await clickButton('播放回答音频')
-    expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith({ interactionEventId: 22, signal: expect.any(AbortSignal) })
+    expect(synthesizeInteraction).toHaveBeenCalledExactlyOnceWith({ interactionEventId: 22, replayEvent: true, signal: expect.any(AbortSignal) })
     expect(play).toHaveBeenCalledTimes(1)
     expect(play.mock.contexts[0].src).toBe('/answer.mp3')
   })
@@ -822,7 +824,7 @@ describe('guardian answer follow-ups', () => {
     await clickButton('确认回答')
 
     const dialog = wrapper.get('[role="dialog"]')
-    expect(dialog.get('[role="status"]').text()).toBe('正在接收孩子的表达…')
+    expect(wrapper.get('.reader-waiting').attributes('aria-label')).toBe('芽芽正在准备回复')
     const confirm = dialog.get('.dialog-actions .button-primary')
     expect(confirm.element.disabled).toBe(true)
     await confirm.trigger('click')
