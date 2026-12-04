@@ -187,9 +187,10 @@ def check_turns(origin, client, profile, voice, wires, screenshots):
             expect(bubbles).to_have_count(before + sum(not s.get("sameMessage") for s in parts))
             last = page.locator(".reader-conversation li").last
             expect(last).to_contain_text(reply)
-            expect(last.locator("img")).to_have_count(int(code is not None))
+            expect(last.locator("img.reader-message-avatar")).to_have_count(1)
+            art = last.locator(".reader-message-body img")
+            expect(art).to_have_count(int(code is not None))
             if code:
-                art = last.locator("img")
                 expect(art).to_have_js_property("complete", True)
                 assert art.evaluate("img => img.naturalWidth > 0")
             if screenshots and index in (1, 3):
