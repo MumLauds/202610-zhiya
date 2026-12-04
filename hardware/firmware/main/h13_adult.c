@@ -306,7 +306,7 @@ static bool refresh(remote_t *out)
     return accept_remote(out,started,state==CONFIGURING);
 }
 
-static bool remote_cancel(void)
+static bool remote_cancel(bool end_session)
 {
     char json[513]={0},body[48];
     device_result_t result={0};
@@ -314,10 +314,11 @@ static bool remote_cancel(void)
     const uint64_t started=now_ms(),previous=turn_id;
     bool ok=false;
     if (valid_token(bearer) && previous && device_wifi_clock_ready() && (!session_until||started<session_until)) {
-        snprintf(body,sizeof(body),"{\"turnId\":%" PRIu64 "}",previous);
+        snprintf(body,sizeof(body),end_session?"{\"turnId\":%" PRIu64 ",\"endSession\":true}":"{\"turnId\":%" PRIu64 "}",previous);
         ok=json_call("cancel",DEVICE_POST,body,NULL,NULL,true,json,sizeof(json)-1,&result)&&
             result.http_status==200&&decode_status(json,result.body_size,&remote)&&
-            remote.state==R_READY&&remote.generation==previous+1&&accept_remote(&remote,started,true);
+            (end_session?remote.state==R_CANCELLED:
+             remote.state==R_READY&&remote.generation==previous+1&&accept_remote(&remote,started,true));
         if (!ok) { printf("[H13 adult] turn reset not ready transport=%d http=%u; h13 retry\n",(int)result.status,(unsigned)result.http_status); }
     }
     voice_buffer_erase(json,sizeof(json));
@@ -330,7 +331,7 @@ static void finish(state_t final,bool notify)
     clear_record();
     clear_play();
     const bool explicit_cancel=atomic_load(&cancel_requested);
-    const bool ready=notify && remote_cancel();
+    const bool ready=notify && remote_cancel(explicit_cancel);
     if (explicit_cancel) {
         voice_buffer_erase(bearer,sizeof(bearer));
         session_until=turn_id=0;
@@ -342,7 +343,7 @@ static void finish(state_t final,bool notify)
     intent=NONE;
     voice_buffer_erase(offered_token,sizeof(offered_token));
     atomic_store(&cancel_requested,false);
-    const state_t next=released&&ready&&!explicit_cancel?ARMED:(released?final:FAILED);
+    const state_t next=released&&ready&&!explicit_cancel?ARMED:FAILED;
     const bool changed=state!=next;
     state=next;
     atomic_store(&visible_state,(unsigned)next);
@@ -394,7 +395,7 @@ static bool send_recording(void)
     voice_buffer_erase(&body,sizeof(body));
     voice_buffer_erase(json,sizeof(json));
     clear_record();
-    /* A lost POST is never retried. Poll the same one-turn server instead. */
+    /* A lost POST is never retried. Poll the same numbered turn instead. */
     return prepared&&(accepted||result.sent);
 }
 
@@ -494,7 +495,7 @@ bool h13_adult_owner_step(void)
         if (!valid_token(bearer)) { puts("[H13 adult] session token required; h13 setup"); return true; }
         set_state(CONFIGURING);
         remote_t remote;
-        if (!refresh(&remote) || (remote.state!=R_READY && !remote_cancel())) { finish(FAILED,false); }
+        if (!refresh(&remote) || (remote.state!=R_READY && !remote_cancel(false))) { finish(FAILED,false); }
         else { set_state(ARMED); }
         return true;
     }
