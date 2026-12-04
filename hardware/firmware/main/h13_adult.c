@@ -22,7 +22,7 @@
 
 enum { CAPTURE_MS=6000, STATUS_MS=1000, AUTH_WINDOW_MS=8000,
        RECORD_MAX=320044, AUDIO_MAX=480044, SESSION_MAX_MS=300000 };
-typedef enum { IDLE, ARMED, STARTING, RECORDING, STOPPING, CAPTURED,
+typedef enum { IDLE, CONFIGURING, ARMED, STARTING, RECORDING, STOPPING, CAPTURED,
     WAIT_ASR, CONFIRM, WAIT_ANSWER, AUDIO_READY, PLAY_STARTING, PLAYING, DONE, FAILED } state_t;
 typedef enum { NONE, SETUP, RECORD, STOP, SEND, ACCEPT, PLAY } action_t;
 typedef enum { R_READY, R_READING, R_ASR, R_CONFIRM, R_ANSWER, R_AUDIO,
@@ -49,7 +49,7 @@ static voice_buffer_t recorded;
 static uint8_t *play_wav;
 static size_t play_bytes, play_samples;
 static const char *const state_names[] = {
-    "IDLE","ARMED","STARTING","RECORDING","STOPPING","CAPTURED","WAIT_ASR",
+    "IDLE","CONFIGURING","ARMED","STARTING","RECORDING","STOPPING","CAPTURED","WAIT_ASR",
     "CONFIRM","WAIT_ANSWER","AUDIO_READY","PLAY_STARTING","PLAYING","DONE","FAILED",
 };
 
@@ -131,6 +131,8 @@ static action_t take_intent(void)
     if (action==SETUP) {
         memcpy(bearer,offered_token,sizeof(bearer));
         voice_buffer_erase(offered_token,sizeof(offered_token));
+        state=CONFIGURING;
+        atomic_store(&visible_state,(unsigned)state);
     }
     taskEXIT_CRITICAL(&input_lock);
     return action;
@@ -306,8 +308,12 @@ static void finish(state_t final,bool notify)
     intent=NONE;
     voice_buffer_erase(offered_token,sizeof(offered_token));
     atomic_store(&cancel_requested,false);
-    set_state(released?final:FAILED);
+    const state_t next=released?final:FAILED;
+    const bool changed=state!=next;
+    state=next;
+    atomic_store(&visible_state,(unsigned)next);
     taskEXIT_CRITICAL(&input_lock);
+    if (changed) { printf("[H13 adult] state=%s\n",state_names[next]); }
 }
 
 static bool freeze_recording(void)
@@ -443,7 +449,7 @@ bool h13_adult_owner_step(void)
     const action_t action=take_intent();
     if (action==SETUP) {
         remote_t remote;
-        if (!terminal(state)||!refresh(&remote)||remote.state!=R_READY) { finish(FAILED,false); }
+        if (state!=CONFIGURING||!refresh(&remote)||remote.state!=R_READY) { finish(FAILED,false); }
         else { set_state(ARMED); }
         return true;
     }
@@ -452,9 +458,13 @@ bool h13_adult_owner_step(void)
         remote_t remote;
         if (!refresh(&remote)||remote.state!=R_READY||!open_audio()) { finish(FAILED,true); }
         else {
-            capture_until=min64(status_until,now_ms()+CAPTURE_MS);
-            record_issued=false;
-            set_state(STARTING);
+            const uint64_t now=now_ms();
+            if (status_until<=now+1200) { finish(FAILED,true); }
+            else {
+                capture_until=min64(status_until-700,now+CAPTURE_MS);
+                record_issued=false;
+                set_state(STARTING);
+            }
         }
         return true;
     }
@@ -484,6 +494,9 @@ bool h13_adult_owner_step(void)
             remote_t remote;
             if (!refresh(&remote)||remote.state!=R_READY||!send_recording()) { finish(FAILED,true); }
             else { next_poll=now_ms(); set_state(WAIT_ASR); }
+        } else if (now_ms()>=next_poll) {
+            remote_t remote;
+            if (!refresh(&remote)||remote.state!=R_READY) { finish(FAILED,true); }
         }
         return true;
     }
