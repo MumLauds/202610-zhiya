@@ -95,7 +95,7 @@ def test_remaster_preserves_old_media_text_voice_and_current_book(editorial, mon
     new_reading = start_reading(parent, profile, new)
 
     state = parent.app.state
-    monkeypatch.setattr(state, "speech_settings", SpeechSettings(api_key="synthetic", tts_api_url="https://example.test/tts"))
+    monkeypatch.setitem(state._state, "speech_settings", SpeechSettings(api_key="synthetic", tts_api_url="https://example.test/tts"))
     synth = AsyncMock(return_value=wav(24000))
     monkeypatch.setattr(state.voice_gateway, "synthesize", synth)
     guided = AsyncMock(return_value=ModelGenerateResult(success=True, text="我们再看看这一页。"))
