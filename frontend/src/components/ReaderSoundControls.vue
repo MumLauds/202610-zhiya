@@ -10,7 +10,8 @@ const settings = props.sound.settings
     <summary>声音与形象</summary>
     <div class="sound-settings">
       <label><input v-model="settings.muted" type="checkbox"> 总静音</label>
-      <label><input v-model="settings.ambientEnabled" type="checkbox"> 开启环境音</label>
+      <label><input :checked="settings.ambientEnabled" type="checkbox"
+        @change="sound.setAmbientEnabled($event.target.checked)"> 开启环境音</label>
       <label class="sound-row">
         <span>环境音场景</span>
         <select v-model="settings.scene" :disabled="!settings.ambientEnabled">

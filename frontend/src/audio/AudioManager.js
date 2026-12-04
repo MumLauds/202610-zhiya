@@ -138,6 +138,13 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
     fx.play().catch(() => {})
   }
 
+  function setAmbientEnabled(enabled) {
+    settings.ambientEnabled = enabled
+    ambientError.value = false
+    // Start an explicitly enabled loop inside the checkbox's user gesture.
+    syncAmbient()
+  }
+
   function unlock(event) {
     if (!event.isTrusted || !toValue(active)) return
     if (!unlocked || ambientError.value) {
@@ -189,5 +196,5 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
     stopTrack()
     stopEffects()
   })
-  return { settings, speaking, ambientError, volume, configure }
+  return { settings, speaking, ambientError, volume, configure, setAmbientEnabled }
 }
