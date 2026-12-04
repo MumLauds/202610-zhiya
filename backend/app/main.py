@@ -37,6 +37,7 @@ from app.services.voice_auth import GuardianVoiceAuthenticator
 from app.services.voice_media import VoiceMediaStore
 from app.services.reading_reports import recover_pending_reports
 from app.services.device_operations import maintain_devices
+from app.services.device_release import approved_a_route_registration
 from app.services import workshop_jobs
 from app.services.yaya_agent import YayaAgent
 from app.services.yaya_agent_config import YayaSettings
@@ -46,7 +47,9 @@ logger = logging.getLogger("zhiya.http")
 
 def create_app(settings: Settings | None = None, speech_settings: SpeechSettings | None = None,
                *, voice_auth: VoiceAuthenticator | None = None, yaya_settings: YayaSettings | None = None,
-               isolated_device_routes: bool = False) -> FastAPI:
+               isolated_device_routes: bool = False, sealed_device_b_routes: bool = False) -> FastAPI:
+    if sealed_device_b_routes and not isolated_device_routes:
+        raise ValueError("sealed B routes require explicit isolated A factory")
     config = settings if settings is not None else Settings.from_env()
     speech_config = speech_settings if speech_settings is not None else SpeechSettings.from_env()
     yaya_config = yaya_settings if yaya_settings is not None else YayaSettings.from_env()
@@ -89,7 +92,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
                 while True:
                     await asyncio.sleep(30)
                     app.state.voice_media.expire()
-                    if isolated_device_routes:
+                    if app.state.device_routes_registered:
                         await asyncio.to_thread(maintain_devices)
             expiry_task = asyncio.create_task(expire_audio())
             workshop_task = asyncio.create_task(workshop_jobs.worker(app))
@@ -113,6 +116,9 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     app.state.voice_media = VoiceMediaStore()
     app.state.speech_settings = speech_config
     app.state.isolated_device_routes = isolated_device_routes
+    app.state.sealed_device_b_routes = sealed_device_b_routes is True
+    # No automatic gate enable, schema install, or B route registration.
+    app.state.device_routes_registered = isolated_device_routes or approved_a_route_registration()
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
@@ -132,7 +138,8 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
             path = request.scope.get("path", "")
             device_path = path == "/api/v1/devices" or path.startswith("/api/v1/devices/")
             passive_sync = route_path == "/api/v1/reading-sessions/{session_id}" and request.query_params.get("view") == "device-sync"
-            if device_path or passive_sync:
+            device_consent_path = path.startswith('/api/v1/child-profiles/') and '/device-consents' in path
+            if device_path or passive_sync or device_consent_path:
                 response.headers["Cache-Control"] = "private, no-store"
                 if path.startswith("/api/v1/devices/me/media/"):
                     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -163,6 +170,11 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
         logger.info("http_request request_id=%s route=%s status=%d duration_ms=%d",
                     request.state.request_id, getattr(route, "path", "<unmatched>"),
                     response.status_code, int((perf_counter() - started) * 1000))
+        performance = getattr(request.state, "performance", None)
+        if performance:
+            logger.info("http_performance request_id=%s status=%d bytes=%s %s", request.state.request_id,
+                        response.status_code, response.headers.get("Content-Length", "0"),
+                        " ".join(f"{key}={value}" for key, value in performance.items()))
         return response
 
     @app.exception_handler(ServiceError)
@@ -195,10 +207,16 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     app.include_router(reading_sessions_router)
     app.include_router(reading_history_router)
     app.include_router(guidance_router)
-    # Only explicit test/demo factory callers can mount; normal module app is unchanged.
-    if isolated_device_routes:
+    # Default public app is unchanged; A release registration needs separate
+    # explicit approval and usable keys. B routes remain unregistered.
+    if app.state.device_routes_registered:
         from app.api.v1.devices import router as device_router
         app.include_router(device_router)
+    if app.state.sealed_device_b_routes:
+        from app.api.v1.device_paid import router as paid_device_router
+        app.include_router(paid_device_router)
+        from app.api.v1.device_guardian_consents import router as guardian_device_consent_router
+        app.include_router(guardian_device_consent_router)
 
     return app
 

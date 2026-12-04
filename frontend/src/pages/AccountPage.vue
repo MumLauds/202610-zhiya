@@ -8,6 +8,8 @@ import AccountReadingCard from '../components/AccountReadingCard.vue'
 import ProfileAvatar from '../components/ProfileAvatar.vue'
 import ProfileAvatarDialog from '../components/ProfileAvatarDialog.vue'
 import YayaConsentPanel from '../components/YayaConsentPanel.vue'
+import DeviceConsentPanel from '../components/DeviceConsentPanel.vue'
+import { deviceConsentUiEnabled } from '../api/deviceConsents'
 import GuardianDeletionPanel from '../components/GuardianDeletionPanel.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { describeApiError } from '../api/client'
@@ -494,6 +496,7 @@ async function confirmDelete() {
                 </button>
               </div>
               <YayaConsentPanel v-if="auth.authenticated" :key="auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId" compact />
+              <DeviceConsentPanel v-if="deviceConsentUiEnabled && auth.authenticated && auth.role === 'GUARDIAN'" :key="'device-' + auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId" />
               <div class="card-actions">
                 <button class="secondary" type="button" :disabled="saving" @click="openEdit(profile)"><AccountIcon name="edit" />编辑档案</button>
                 <button v-if="saveChildAvatarAction" class="secondary" type="button" aria-haspopup="dialog"

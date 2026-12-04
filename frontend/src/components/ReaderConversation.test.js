@@ -37,12 +37,12 @@ it('keeps the history position while reading up and follows new turns at the bot
   wrapper.unmount()
 })
 
-it('ends audio waiting on a bounded timeout and discards requests when leaving the visit', async () => {
+it.each(['visit', 'session', 'profile'])('ends audio waiting on a bounded timeout and discards requests on %s change', async (changed) => {
   vi.useFakeTimers()
   const scope = effectScope()
-  const visit = ref(1)
+  const reading = ref({ visit: 1, session: 1, profile: 1 })
   const request = vi.fn(() => new Promise(() => {}))
-  const chat = scope.run(() => useConversationReplies(() => visit.value,
+  const chat = scope.run(() => useConversationReplies(() => Object.values(reading.value).join(':'),
     { request, stopOther: vi.fn(), canPlay: () => true }))
   const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。' }
   try {
@@ -52,7 +52,7 @@ it('ends audio waiting on a bounded timeout and discards requests when leaving t
     chat.settle(chat.begin([], 'ASK', 2), { ...event, interactionEventId: 3 })
     await vi.advanceTimersByTimeAsync(0)
     const signal = request.mock.calls.at(-1)[1]
-    visit.value = 2
+    reading.value[changed] = 2
     expect(signal.aborted).toBe(true)
     expect(chat.entries.size).toBe(0)
     expect(chat.media.value).toBeNull()

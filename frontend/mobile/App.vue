@@ -13,6 +13,8 @@ import ProfileAvatar from '../src/components/ProfileAvatar.vue'
 import MobileProfilePicker from './components/MobileProfilePicker.vue'
 import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
 import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
+import DeviceConsentPanel from '../src/components/DeviceConsentPanel.vue'
+import { deviceConsentUiEnabled } from '../src/api/deviceConsents'
 import demoBooks from './data/demo-books.json'
 import ReaderView from './components/ReaderView.vue'
 import ReadingSummary from './components/ReadingSummary.vue'
@@ -90,6 +92,26 @@ const historyRequest = shallowRef(null)
 let historyGeneration = 0
 const liveFilteredBooks = computed(() => liveBooks.value.filter((book) =>
   book.title.toLowerCase().includes(searchQuery.value.trim().toLowerCase())))
+let coverObserver
+const vLoadCover = {
+  mounted(image, { value: eager }) {
+    if (eager || typeof IntersectionObserver === 'undefined') {
+      image.src = image.dataset.cover
+      return
+    }
+    coverObserver ??= new IntersectionObserver((entries, observer) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue
+        target.src = target.dataset.cover
+        observer.unobserve(target)
+      }
+    }, { rootMargin: '200px 0px' })
+    coverObserver.observe(image)
+  },
+  unmounted(image) {
+    coverObserver?.unobserve(image)
+  },
+}
 const displayedBooks = computed(() => activeTab.value === 'home' ? liveBooks.value : liveFilteredBooks.value)
 const recordCount = computed(() => mode.value === 'live' ? liveRecords.value.length : demoRecords.value.length)
 const shelfIds = ref(loadShelf())
@@ -341,6 +363,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', syncAccount)
 })
 onUnmounted(() => {
+  coverObserver?.disconnect()
   window.removeEventListener('popstate', applyRoute)
   window.removeEventListener('hashchange', applyRoute)
   window.removeEventListener('focus', syncAccount)
@@ -604,9 +627,11 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <YayaLoading v-if="booksPending" :mode="liveBooks.length ? 'inline' : 'book'" label="正在准备绘本……" />
         <EmptyState v-else-if="!displayedBooks.length && !booksError" title="暂无可展示的绘本。" />
         <div class="library-phone-grid">
-          <article v-for="book in displayedBooks" :key="book.storyVersionId">
+          <article v-for="(book, index) in displayedBooks" :key="book.storyVersionId">
             <button class="library-phone-card" type="button" :disabled="readerPending || !activeProfile" @click="startLive({ versionId: book.storyVersionId })">
-              <img :key="book.cover" :src="book.cover" :alt="book.title" @error="imageFallback"><strong>{{ book.title }}</strong>
+              <img :key="book.cover" v-load-cover="index === 0" :data-cover="book.cover" :alt="book.title"
+                   :loading="index === 0 ? 'eager' : 'lazy'" :fetchpriority="index === 0 ? 'high' : 'auto'"
+                   decoding="async" @error="imageFallback"><strong>{{ book.title }}</strong>
               <small>{{ book.age }}<template v-if="book.author"> · {{ book.author }}</template></small>
             </button>
             <a class="text-button" :href="`#book/${book.storyVersionId}`" :aria-label="`查看《${book.title}》详情`" @click.prevent="openBookDetail(book)">详情</a>
@@ -709,6 +734,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
           </div>
         </article>
         <YayaConsentPanel v-if="mode === 'live' && activeProfile" :key="activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
+        <DeviceConsentPanel v-if="deviceConsentUiEnabled && mode === 'live' && avatarAccountId && activeProfile" :key="'device-' + avatarAccountId + '-' + activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
         <section class="settings-list">
           <button v-if="mode === 'demo'" class="setting-row" type="button" @click="selectTab('shelf')"><span>我的书架</span><b>{{ shelfBooks.length }} 本 →</b></button>
           <button class="setting-row" type="button" @click="selectTab('growth')"><span>阅读记录</span><b>{{ mode === 'demo' ? `${recordCount} 条 →` : '查看 →' }}</b></button>

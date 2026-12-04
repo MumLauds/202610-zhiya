@@ -95,6 +95,11 @@ jobs:
           backend/tests/test_device_b_http_simulation.py
           backend/tests/test_device_capability_draft.py
           backend/tests/test_device_b_final_recovery.py
+          backend/tests/test_device_release_foundation.py
+          backend/tests/test_device_paid_release_boundary.py
+          backend/tests/test_device_guardian_consents.py
+          backend/tests/test_device_voice_accounting.py
+          backend/tests/test_virtual_esp32.py
           database/tests/test_database.py
       - name: Initialize and verify a disposable database
         shell: bash

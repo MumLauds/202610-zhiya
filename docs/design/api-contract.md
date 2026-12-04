@@ -67,6 +67,12 @@
 | API-031 | PATCH /api/v1/admin/knowledge-items/{knowledge_id} | 内容管理员 |
 | API-032 | GET /api/v1/health | 匿名 |
 
+### 目录、书架与图片交付（API-008、API-012、API-024）
+
+- API-008 接受 `view=summary`。响应仍使用 `data.items/page/pageSize`，包含绘本和版本 ID、版本号、书名、状态、作者、年龄、主题、页数、封面引用和最多 120 个字符的首段简介。详情与分支通过 API-009 读取。省略 `view` 或传 `view=full` 返回现有完整结构。两种视图使用相同的访问范围。
+- API-012 支持可选 `childProfileId`，在当前家长的可见会话内增加档案筛选。其他家长的档案返回空页。带筛选的会话项包含其 `childProfileId`。既有不带筛选的家庭分页继续有效。
+- API-024 的绘本图片响应使用 `Cache-Control: private, no-cache`、`Vary: Cookie` 和按响应字节生成的 ETag。仅在重新确认身份、授权、绘本版本和原图完整性后才比较 `If-None-Match` 并可返回 304。缩略图和阅读图使用各自的实际响应字节。未审核的预览图和音频继续采用 `private, no-store`。
+
 ### 分组阅读历史（API-012a、API-012b）
 
 两个查询均支持 `page`（从 1 开始）、`pageSize`（默认 12，范围 1–50）、`childProfileId` 和 `status`（CREATED、IN_PROGRESS、FINISHED、INTERRUPTED）。默认查询整个家庭。服务端在同一授权快照中先筛选会话；档案不可访问返回 404。书内没有可见会话时返回空页。儿童身份返回 403。响应带 `Cache-Control: private, no-store`。
@@ -132,7 +138,7 @@ API-008/009 的绘本版本对象提供 `ageMin` 与 `ageMax`（整数，包含�
 
 数据库的 `story_pages.image_ref` 保持 `TEXT NOT NULL`。API-008/009 校验版本访问权后，按版本和页号解析该字段。仅当引用能解析为该版本中已核验可用的图片时，`imageRef` 才返回受控媒体键。种子中的 `/assets/placeholder.png`、旧版页面的画面描述，以及确认缺少素材的引用，都序列化为 `imageRef=null`。解析依赖暂不可用时返回下表的 503。API-024 仍逐次核验版本和资源访问权，过期或不可访问的资源键按现有规则处理。
 
-API-024 处理图片时，`thumbnail` 和 `reading` 分别尝试生成最长边不超过 480 和 1280 像素的 WebP，保持宽高比且不放大。服务端仅在转码后更小时发送派生图。省略参数、动图或转码失败时返回原图。响应沿用 `private, no-store`，音频响应沿用现有规则。
+API-024 的 `thumbnail` 和 `reading` 分别将静态图片最长边限制在 480 和 1280 像素，保持宽高比。原图尺寸已在范围内时，仅在 WebP 字节数更少时发送派生图。省略参数、动图或转码失败时返回原图。草稿封面和内页预览均使用 `private, no-store`。
 
 ### DCL-006 结束并发与幂等
 

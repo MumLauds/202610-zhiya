@@ -27,7 +27,7 @@ from app.services.device_execution_capability_draft import bind_execution, check
 from app.services.device_b_recovery_draft import recover_abandoned
 
 
-def build_simulation_app(*, db_path, config, settings, ask_policy, voice_policy, clock):
+def build_simulation_app(*, db_path, config, settings, ask_policy, voice_policy, clock, simulation_cost_limits=None):
     transcripts=asr.TranscriptCache()
     audio=tts.AudioCache()
 
@@ -228,7 +228,8 @@ def build_simulation_app(*, db_path, config, settings, ask_policy, voice_policy,
         scope=voice_scope(fields,h)
         with transaction(True) as db:
             cap=snapshot(db,h,"asr")
-            marker=asr.begin_asr(db,config,key=original,audio=fields["file"],**scope)
+            marker=asr.begin_asr(db,config,key=original,audio=fields["file"],
+                                 simulation_cost_limits=simulation_cost_limits,**scope)
             bind_execution(db,marker.execution_id,cap)
         with transaction(True) as db:
             h=headers(request)
@@ -255,7 +256,8 @@ def build_simulation_app(*, db_path, config, settings, ask_policy, voice_policy,
         h=headers(request)
         with transaction(True) as db:
             cap=snapshot(db,h,"tts")
-            marker=tts.begin_tts(db,config,key=original,body=body,policy=voice_policy,**h)
+            marker=tts.begin_tts(db,config,key=original,body=body,policy=voice_policy,
+                                 simulation_cost_limits=simulation_cost_limits,**h)
             bind_execution(db,marker.execution_id,cap)
         with transaction(True) as db:
             h=headers(request)

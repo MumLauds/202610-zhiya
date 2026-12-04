@@ -138,7 +138,8 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
             with page.expect_response(is_write(route + "/events", "ANSWER")) as answered:
                 page.get_by_role("button", name="告诉芽芽", exact=True).click()
             receipt = require_receipt(answered.value, action)
-            expect(reply_text.last).to_contain_text(displayed)
+            # The final text shares the media-readiness gate with the audio bar.
+            expect(reply_text.last).to_contain_text(displayed, timeout=25_000)
             result["browser_response_ms_local"].append(round(1000 * (time.perf_counter() - before), 1))
             return receipt
 
@@ -174,7 +175,7 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
         with page.expect_response(is_write(route + "/questions")) as spoken_question:
             page.get_by_role("button", name="告诉芽芽", exact=True).click()
         require_receipt(spoken_question.value, "RESPOND")
-        expect(reply_text.last).to_have_text(REPLY)
+        expect(reply_text.last).to_have_text(REPLY, timeout=25_000)
         assert wires[-1].endswith(TRANSCRIPT)
         result["voice"].append("asr_error_empty_and_confirmed_text_into_agent")
 

@@ -3,11 +3,12 @@ import { flushPromises } from '@vue/test-utils'
 import { mountApp } from '../tests/mountApp'
 import { ApiError } from './api/client'
 import { listProfiles } from './api/profiles'
+import { currentIdentity } from './api/auth'
 import { getStoryVersion, listStorybooks } from './api/storybooks'
 import { createReadingSession, getReadingSession } from './api/reading'
 import { previewBooks } from './data/preview'
 
-vi.mock('./api/auth', () => ({ checkHealth: vi.fn(), currentIdentity: async () => ({ role: 'GUARDIAN', accountId: 1 }) }))
+vi.mock('./api/auth', () => ({ checkHealth: vi.fn(), currentIdentity: vi.fn() }))
 vi.mock('./api/profiles', () => ({ listProfiles: vi.fn(async () => []) }))
 vi.mock('./api/storybooks', () => ({ getStoryVersion: vi.fn(), listStorybooks: vi.fn() }))
 vi.mock('./api/reading', () => ({ createReadingSession: vi.fn(), getReadingSession: vi.fn() }))
@@ -49,6 +50,8 @@ function holdShelfPage() {
 beforeEach(() => {
   vi.resetModules()
   vi.clearAllMocks()
+  currentIdentity.mockReset().mockResolvedValue({ role: 'GUARDIAN', accountId: 1 })
+  listProfiles.mockReset().mockResolvedValue([])
   listStorybooks.mockReset()
   getStoryVersion.mockReset()
   localStorage.clear()
@@ -82,14 +85,14 @@ it('keeps the preview chosen on the loading homepage through details and reading
   expect(createReadingSession).not.toHaveBeenCalled()
 })
 
-it('opens the online version from a cold detail link when the shelf returns 503', async () => {
+it('opens the online version when the background shelf request fails', async () => {
   localStorage.setItem(selectionKey, 'version-63')
   listStorybooks.mockRejectedValue(new ApiError('书架暂不可用', { status: 503 }))
   getStoryVersion.mockResolvedValue(book(1001))
 
   await open('detail/1001')
 
-  expect(listStorybooks).toHaveBeenCalledTimes(1)
+  expect(listStorybooks).toHaveBeenCalledOnce()
   expect(getStoryVersion).toHaveBeenCalledWith(1001)
   expect(wrapper.get('.detail-card h1').text()).toBe(book(1001).title)
 })
@@ -106,19 +109,19 @@ it.each([1001, 88])('keeps online version %s while retrying a failed identity ch
     visitedPageNumbers: [],
     revision: 1,
   }
-  listProfiles.mockRejectedValueOnce(new ApiError('档案暂不可用', { status: 503 }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('身份暂不可用', { status: 503 }))
   listStorybooks.mockResolvedValue([onlineBook])
   getStoryVersion.mockResolvedValue(onlineBook)
   createReadingSession.mockResolvedValueOnce(session)
   getReadingSession.mockResolvedValueOnce({ session, events: [] })
 
   await open('detail/api/' + storyVersionId)
-  expect(listProfiles).toHaveBeenCalledTimes(1)
+  expect(currentIdentity).toHaveBeenCalledTimes(1)
   expect(wrapper.get('.detail-card h1').text()).toBe(onlineBook.title)
-  listProfiles.mockRejectedValueOnce(new ApiError('档案仍暂不可用', { status: 503 }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('身份仍暂不可用', { status: 503 }))
   await button('重试身份核验').trigger('click')
   await flushPromises()
-  expect(listProfiles).toHaveBeenCalledTimes(2)
+  expect(currentIdentity).toHaveBeenCalledTimes(2)
   expect(button('重试身份核验').element.disabled).toBe(false)
 
   expect(window.location.hash).toBe('#detail/api/' + storyVersionId)
@@ -129,7 +132,7 @@ it.each([1001, 88])('keeps online version %s while retrying a failed identity ch
   listProfiles.mockResolvedValueOnce([profile])
   await button('重试身份核验').trigger('click')
   await flushPromises()
-  expect(listProfiles).toHaveBeenCalledTimes(3)
+  expect(currentIdentity).toHaveBeenCalledTimes(3)
   expect(wrapper.get('.detail-card h1').text()).toBe(onlineBook.title)
   expect(createReadingSession).not.toHaveBeenCalled()
   await clickRoute(button('开始阅读'))
@@ -152,7 +155,7 @@ it('legacy detail keeps the online book through identity recovery and reading', 
     visitedPageNumbers: [],
     revision: 1,
   }
-  listProfiles.mockRejectedValueOnce(new ApiError('档案暂不可用', { status: 503 }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('身份暂不可用', { status: 503 }))
   listProfiles.mockResolvedValueOnce([{ childProfileId: 7 }])
   listStorybooks.mockResolvedValue([onlineBook])
   getStoryVersion.mockResolvedValue(onlineBook)
@@ -167,7 +170,7 @@ it('legacy detail keeps the online book through identity recovery and reading', 
 
   await button('重试身份核验').trigger('click')
   await flushPromises()
-  expect(listProfiles).toHaveBeenCalledTimes(2)
+  expect(currentIdentity).toHaveBeenCalledTimes(2)
   expect(window.location.hash).toBe('#detail/1001')
   expect(wrapper.get('.detail-card h1').text()).toBe(onlineBook.title)
   await clickRoute(button('开始阅读'))
@@ -181,8 +184,8 @@ it('legacy detail keeps the online book through identity recovery and reading', 
 
 it('legacy detail offers identity retry in place when the online book request also fails', async () => {
   const onlineBook = book(1001)
-  listProfiles.mockRejectedValueOnce(new ApiError('档案暂不可用', { status: 503 }))
-  listProfiles.mockRejectedValueOnce(new ApiError('档案仍暂不可用', { status: 503 }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('身份暂不可用', { status: 503 }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('身份仍暂不可用', { status: 503 }))
   listStorybooks.mockResolvedValue([onlineBook])
   getStoryVersion.mockRejectedValue(new ApiError('正文暂不可用', { status: 503 }))
 
@@ -193,7 +196,7 @@ it('legacy detail offers identity retry in place when the online book request al
 
   await button('重试身份核验').trigger('click')
   await flushPromises()
-  expect(listProfiles).toHaveBeenCalledTimes(2)
+  expect(currentIdentity).toHaveBeenCalledTimes(2)
   expect(window.location.hash).toBe('#detail/1001')
   expect(button('重试身份核验').element.disabled).toBe(false)
   expect(createReadingSession).not.toHaveBeenCalled()
@@ -201,7 +204,7 @@ it('legacy detail offers identity retry in place when the online book request al
 
 it.each([200, 404])('legacy detail preserves its online source when identity recovery finds an empty catalog and detail returns %s', async (status) => {
   const onlineBook = book(1001)
-  listProfiles.mockRejectedValueOnce(new ApiError('档案暂不可用', { status: 503 }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('身份暂不可用', { status: 503 }))
   listProfiles.mockResolvedValueOnce([{ childProfileId: 7 }])
   listStorybooks.mockResolvedValue([])
   getStoryVersion.mockResolvedValueOnce(onlineBook)
@@ -212,7 +215,7 @@ it.each([200, 404])('legacy detail preserves its online source when identity rec
   }
 
   await open('detail/1001')
-  expect(listProfiles).toHaveBeenCalledTimes(1)
+  expect(currentIdentity).toHaveBeenCalledTimes(1)
   expect(listStorybooks).not.toHaveBeenCalled()
   expect(getStoryVersion).toHaveBeenCalledExactlyOnceWith(1001)
   expect(wrapper.get('.detail-card h1').text()).toBe(onlineBook.title)
@@ -220,8 +223,8 @@ it.each([200, 404])('legacy detail preserves its online source when identity rec
   await button('重试身份核验').trigger('click')
   await flushPromises()
 
-  expect(listProfiles).toHaveBeenCalledTimes(2)
-  expect(listStorybooks).toHaveBeenCalled()
+  expect(currentIdentity).toHaveBeenCalledTimes(2)
+  expect(listStorybooks).toHaveBeenCalledOnce()
   expect(getStoryVersion.mock.calls).toEqual([[1001], [1001]])
   expect(window.location.hash).toBe('#detail/1001')
   if (status === 404) {

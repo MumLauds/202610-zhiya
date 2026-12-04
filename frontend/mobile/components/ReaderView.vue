@@ -173,7 +173,7 @@ const chatNickname = computed(() => props.profiles.find(profile => profile.child
 const chatAvatar = computed(() => readProfileAvatar(childAvatarKey(props.avatarAccountId, chatProfileId.value)))
 const chatVoiceEnabled = computed(() => isParentReading.value && session.state.session?.status === 'IN_PROGRESS'
   && !session.state.syncRequired && !showAnswerDialog.value && !recording.value)
-const chat = useConversationReplies(() => [sessionId.value, currentPageNumber.value, visitIndex.value, session.state.session?.status,
+const chat = useConversationReplies(() => [sessionId.value, chatProfileId.value, currentPageNumber.value, visitIndex.value, session.state.session?.status,
   session.state.session?.mode].join(':'), {
   request: async (source, signal) => (await props.voiceApi.synthesizeInteraction({ ...source, signal })).data,
   stopOther: stopOtherReadingAudio,

@@ -176,6 +176,7 @@ defineExpose({
           :alt="`${title} · 第 ${page.pageNumber} 页`"
           :class="{ 'flip-image-ready': settledImages.get(windowStart + index) === page.imageRef }"
           :fetchpriority="windowStart + index === startPage ? 'high' : 'low'"
+          decoding="async"
           draggable="false"
           @load="settleImage(windowStart + index, page.imageRef)"
           @error="settleImage(windowStart + index, page.imageRef, true)"

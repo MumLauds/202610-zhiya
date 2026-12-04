@@ -55,26 +55,33 @@ def migrate_device_b_receipts(db):
         raise sqlite3.OperationalError("B receipt migration requires idle FK-enabled connection")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='yaya_agent_calls' AND type='table'").fetchone():
-            raise sqlite3.OperationalError("Agent ledger schema required")
-        # Replace the earlier isolated trigger atomically on repeated migration.
-        db.execute('DROP TRIGGER IF EXISTS draft_paid_privacy_delete')
-        ddl=RECEIPT_DDL+LINK_DDL+RESULT_DDL+EXECUTION_CAPABILITY_DDL+PRIVACY_DDL
-        if "REFERENCES accounts(id)" not in RECEIPT_DDL or "FOREIGN KEY(session_id,version_id)" not in RECEIPT_DDL:
-            raise sqlite3.OperationalError("receipt DDL anchors changed")
-        ddl=ddl.replace("CREATE TABLE draft_","CREATE TABLE IF NOT EXISTS draft_")
-        ddl=ddl.replace("CREATE UNIQUE INDEX draft_","CREATE UNIQUE INDEX IF NOT EXISTS draft_")
-        ddl=ddl.replace("CREATE INDEX draft_","CREATE INDEX IF NOT EXISTS draft_")
-        statement=""
-        for line in ddl.splitlines(keepends=True):
-            statement+=line
-            if sqlite3.complete_statement(statement):
-                db.execute(statement)
-                statement=""
-        if statement.strip():
-            raise sqlite3.OperationalError("incomplete receipt DDL")
-        parents={r[2] for r in db.execute("PRAGMA foreign_key_list(draft_device_paid_receipts)")}
-        if parents!={"accounts","reading_sessions","story_versions","story_pages","interaction_events"}:
-            raise sqlite3.OperationalError("legacy draft receipt layout; refuse promotion")
-        if db.execute("PRAGMA foreign_key_check").fetchone():
-            raise sqlite3.IntegrityError("receipt migration foreign key violation")
+        install_device_b_receipts_in_transaction(db)
+
+
+def install_device_b_receipts_in_transaction(db):
+    """Internal schema installer; caller owns the atomic migration transaction."""
+    if not db.in_transaction or db.execute("PRAGMA foreign_keys").fetchone()[0]!=1:
+        raise sqlite3.OperationalError("B schema installer requires FK-enabled transaction")
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='yaya_agent_calls' AND type='table'").fetchone():
+        raise sqlite3.OperationalError("Agent ledger schema required")
+    # Replace the earlier isolated trigger atomically on repeated migration.
+    db.execute('DROP TRIGGER IF EXISTS draft_paid_privacy_delete')
+    ddl=RECEIPT_DDL+LINK_DDL+RESULT_DDL+EXECUTION_CAPABILITY_DDL+PRIVACY_DDL
+    if "REFERENCES accounts(id)" not in RECEIPT_DDL or "FOREIGN KEY(session_id,version_id)" not in RECEIPT_DDL:
+        raise sqlite3.OperationalError("receipt DDL anchors changed")
+    ddl=ddl.replace("CREATE TABLE draft_","CREATE TABLE IF NOT EXISTS draft_")
+    ddl=ddl.replace("CREATE UNIQUE INDEX draft_","CREATE UNIQUE INDEX IF NOT EXISTS draft_")
+    ddl=ddl.replace("CREATE INDEX draft_","CREATE INDEX IF NOT EXISTS draft_")
+    statement=""
+    for line in ddl.splitlines(keepends=True):
+        statement+=line
+        if sqlite3.complete_statement(statement):
+            db.execute(statement)
+            statement=""
+    if statement.strip():
+        raise sqlite3.OperationalError("incomplete receipt DDL")
+    parents={r[2] for r in db.execute("PRAGMA foreign_key_list(draft_device_paid_receipts)")}
+    if parents!={"accounts","reading_sessions","story_versions","story_pages","interaction_events"}:
+        raise sqlite3.OperationalError("legacy draft receipt layout; refuse promotion")
+    if db.execute("PRAGMA foreign_key_check").fetchone():
+        raise sqlite3.IntegrityError("receipt migration foreign key violation")

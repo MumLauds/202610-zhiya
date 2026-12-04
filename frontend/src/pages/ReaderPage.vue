@@ -45,7 +45,7 @@ const props = defineProps({
   enterChildModeAction: { type: Function, default: async () => false },
 })
 
-const emit = defineEmits(['back', 'library', 'retry-start', 'retry-load', 'continue-story'])
+const emit = defineEmits(['back', 'library', 'retry-start', 'retry-load', 'continue-story', 'load-child-books'])
 const flipBook = ref(null)
 const completionOpen = ref(false)
 const completionDialog = ref(null)
@@ -200,7 +200,8 @@ const canCompose = computed(() => mediaAllowed.value && props.session?.mode !== 
 const recordingBusy = computed(() => ['starting', 'recording', 'processing'].includes(voiceState.value))
 const chatVoiceEnabled = computed(() => showParentFollowup.value && props.session?.status === 'IN_PROGRESS'
   && !props.loading && !props.syncRequired && !recordingBusy.value)
-const chat = useConversationReplies(() => [answerViewKey.value, props.authenticated, props.accountId, props.session?.status, props.loading].join(':'),
+const chat = useConversationReplies(() => [answerViewKey.value, props.authenticated, props.accountId,
+  props.session?.childProfileId, props.session?.mode, props.session?.status, props.loading].join(':'),
   { request: synthesize, stopOther: stopOtherReadingAudio, canPlay: () => chatVoiceEnabled.value })
 const { enabled: autoplayReplies, toggle: toggleReplyAutoplay } = useReplyAutoplay(chat.stopAutomatic)
 const inlineAnswer = computed(() => childAnswerDraft.value?.text ?? '')
@@ -754,6 +755,7 @@ function openChildMode() {
   childMinutes.value = 10
   childAllowedVersions.value = props.book?.storyVersionId ? [props.book.storyVersionId] : []
   childModeOpen.value = true
+  emit('load-child-books')
 }
 
 function toggleChildBook(versionId) {

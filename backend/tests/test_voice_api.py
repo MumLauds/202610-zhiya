@@ -496,10 +496,37 @@ def test_guardian_can_replay_saved_reply_after_turning_a_page(setup):
     url = response.json()["data"]["audioUrl"]
     app.state.voice_gateway.synthesize.assert_awaited_once_with(
         text="像一把小伞呀。", voice_id="wenhuaiqing_v3.1", speech_rate="NORMAL")
-    assert client.get(url).status_code == 200
+    audio = client.get(url)
+    assert audio.status_code == 200
+    assert audio.headers["Cache-Control"] == "private, no-store"
+    assert client.post("/api/v1/voice/syntheses", json=history).json()["data"]["audioUrl"] == url
     auth.principal = VoicePrincipal(2)
     assert client.post("/api/v1/voice/syntheses", json=history).status_code == 404
     assert client.get(url).status_code == 404
     auth.principal = VoicePrincipal(1)
-    change(path, "UPDATE interaction_events SET strategy_type='SAFETY_BLOCK' WHERE id=100")
+    change(path, "UPDATE story_versions SET status='WITHDRAWN' WHERE id=1")
+    assert client.post("/api/v1/voice/syntheses", json=history).status_code == 404
     assert client.get(url).status_code == 404
+    change(path, "UPDATE story_versions SET status='PUBLISHED' WHERE id=1")
+    change(path, "UPDATE interaction_events SET result_status='FAILED' WHERE id=100")
+    assert client.post("/api/v1/voice/syntheses", json=history).status_code == 404
+    assert client.get(url).status_code == 404
+    change(path, "UPDATE interaction_events SET result_status='SUCCESS' WHERE id=100")
+    change(path, "UPDATE interaction_events SET strategy_type='SAFETY_BLOCK' WHERE id=100")
+    assert client.post("/api/v1/voice/syntheses", json=history).status_code == 404
+    assert client.get(url).status_code == 404
+    app.state.voice_gateway.synthesize.assert_awaited_once()
+
+
+def test_child_voice_grant_cannot_use_guardian_replay(setup):
+    client, app, auth, path = setup
+    now = int(time.time() * 1000)
+    change(path, "INSERT INTO auth_sessions (id,account_id,token_digest,expires_at) VALUES (1,1,'token',?)", (now + 600_000,))
+    change(path, "INSERT INTO child_grants VALUES (5,1,1,'child',?,?,NULL)", (now - 1000, now + 60_000))
+    change(path, "INSERT INTO child_grant_books VALUES (5,1)")
+    change(path, "UPDATE reading_sessions SET mode='CHILD_SOLO',grant_id=5 WHERE id=10")
+    auth.principal = VoicePrincipal(1, 5)
+    source = {"interactionEventId": 100}
+    assert client.post("/api/v1/voice/syntheses", json=source).status_code == 201
+    assert client.post("/api/v1/voice/syntheses", json={**source, "replayEvent": True}).status_code == 404
+    app.state.voice_gateway.synthesize.assert_awaited_once()

@@ -3,12 +3,12 @@ import { flushPromises } from '@vue/test-utils'
 import { growthHistoryResponse } from '../tests/growthHistoryFixture'
 import { mountApp } from '../tests/mountApp'
 import { ApiError } from './api/client'
-import { login, parentUnlock } from './api/auth'
+import { currentIdentity, login, parentUnlock } from './api/auth'
 import { deleteProfile, listProfiles } from './api/profiles'
 import { getStoryVersion, listStorybooks, recommendStorybooks } from './api/storybooks'
 import { addReadingEvent, createReadingSession, deleteReadingSession, getDeletionStatus, getReadingSession, listReadingSessions, updateReadingMode } from './api/reading'
 
-vi.mock('./api/auth', () => ({ checkHealth: vi.fn(), currentIdentity: async () => ({ role: 'GUARDIAN', accountId: 1 }), login: vi.fn(), logout: vi.fn(), parentUnlock: vi.fn(), register: vi.fn() }))
+vi.mock('./api/auth', () => ({ checkHealth: vi.fn(), currentIdentity: vi.fn(), login: vi.fn(), logout: vi.fn(), parentUnlock: vi.fn(), register: vi.fn() }))
 vi.mock('./api/profiles', () => ({ listProfiles: vi.fn(async () => []), deleteProfile: vi.fn() }))
 vi.mock('./api/storybooks', () => ({ getStoryVersion: vi.fn(), listStorybooks: vi.fn(), recommendStorybooks: vi.fn() }))
 vi.mock('./api/reading', () => ({ getReadingSession: vi.fn(), addReadingEvent: vi.fn(), createReadingSession: vi.fn(), deleteReadingSession: vi.fn(), getDeletionStatus: vi.fn(), listReadingSessions: vi.fn(), updateReadingMode: vi.fn() }))
@@ -29,7 +29,7 @@ const book = { storyVersionId: 88, title: '书架上的绘本', status: 'PUBLISH
 const firstPage = Array.from({ length: 30 }, (_, i) => ({ ...book, storyVersionId: i + 1, title: '绘本' + (i + 1) }))
 const missing = () => new ApiError('资源不可用', { status: 404, code: 'RESOURCE_NOT_FOUND' })
 const uncertainDelete = () => new ApiError('连接中断', { code: 'REQUEST_OUTCOME_UNKNOWN' })
-const historyRow = (readingSessionId, visitedPageNumbers) => ({ readingSessionId, storyVersionId: 88, status: 'FINISHED', mode: 'PARENT_CHILD', visitedPageNumbers, revision: 2 })
+const historyRow = (readingSessionId, visitedPageNumbers) => ({ readingSessionId, storyVersionId: 88, childProfileId: 7, status: 'FINISHED', mode: 'PARENT_CHILD', visitedPageNumbers, revision: 2 })
 let wrapper
 
 function holdBookshelfPage(pageToHold) {
@@ -61,12 +61,14 @@ beforeEach(() => {
   vi.resetAllMocks()
   localStorage.clear()
   sessionStorage.clear()
+  currentIdentity.mockResolvedValue({ role: 'GUARDIAN', accountId: 1 })
   listStorybooks.mockResolvedValue([book])
+  getStoryVersion.mockResolvedValue(book)
   recommendStorybooks.mockResolvedValue([])
   listReadingSessions.mockResolvedValue([])
   historyRead.mockResolvedValue([])
   historySummary.mockResolvedValue([])
-  listProfiles.mockImplementation(async () => location.hash === '#account/growth' ? [{ childProfileId: 7 }] : [])
+  listProfiles.mockImplementation(async () => ['#account/growth', '#account/shelf'].includes(location.hash) ? [{ childProfileId: 7 }] : [])
   getDeletionStatus.mockResolvedValue(false)
 })
 afterEach(() => {
@@ -87,12 +89,12 @@ it('reaches growth through the four main entries and six account sections', asyn
   expect(location.hash).toBe('#account/growth')
 })
 
-it('opens cold-start growth history before the saved bookshelf selection is restored', async () => {
-  const releaseFirstPage = holdBookshelfPage(1)
+it('opens cold-start growth history without restoring a hidden bookshelf', async () => {
+  holdBookshelfPage(1)
   historyRead.mockResolvedValue([historyRow(11, [1])])
   await open('account/growth')
 
-  expect(listStorybooks.mock.calls.map(([query]) => query.page)).toEqual([1])
+  expect(listStorybooks).not.toHaveBeenCalled()
   expect(wrapper.get('.top-nav [aria-current="page"]').text()).toBe('个人中心')
   expect(wrapper.get('.top-nav').text()).not.toContain('成长记录')
   const growthNav = wrapper.findAll('.account-nav button').find(button => button.text() === '成长记录')
@@ -101,9 +103,7 @@ it('opens cold-start growth history before the saved bookshelf selection is rest
   expect(wrapper.get('.family-history-table tbody tr').text()).toContain('#11')
   expect(historyRead).toHaveBeenCalledTimes(1)
 
-  releaseFirstPage()
-  await flushPromises()
-  expect(listStorybooks.mock.calls.map(([query]) => query.page)).toEqual([1, 2, 3])
+  expect(listStorybooks).not.toHaveBeenCalled()
   expect(historyRead).toHaveBeenCalledTimes(1)
 })
 
@@ -188,7 +188,7 @@ it('keeps the children’s avatar presets and saved images separate from a guard
 it('opens cold-start book details after identity verification while the bookshelf restores', async () => {
   const releaseSecondPage = holdBookshelfPage(2)
   let verifyIdentity
-  listProfiles.mockReturnValue(new Promise((resolve) => { verifyIdentity = resolve }))
+  currentIdentity.mockReturnValueOnce(new Promise((resolve) => { verifyIdentity = resolve }))
   getStoryVersion.mockResolvedValue(book)
   await open('detail/88')
 
@@ -197,7 +197,7 @@ it('opens cold-start book details after identity verification while the bookshel
   expect(wrapper.find('.detail-page .empty-state').exists()).toBe(false)
   expect(getStoryVersion).not.toHaveBeenCalled()
 
-  verifyIdentity([])
+  verifyIdentity({ role: 'GUARDIAN', accountId: 1 })
   await flushPromises()
   expect(listStorybooks.mock.calls.map(([query]) => query.page)).toEqual([1, 2])
   expect(wrapper.get('.detail-card h1').text()).toBe(book.title)
@@ -830,7 +830,7 @@ it('allows an explicitly labelled local preview to open without fetching API det
 it('shows that the reader is restoring while guardian identity is checked on refresh', async () => {
   localStorage.setItem('zhiya.account', 'parent-a')
   let finishIdentityCheck
-  listProfiles.mockReturnValueOnce(new Promise((resolve) => { finishIdentityCheck = resolve }))
+  currentIdentity.mockReturnValueOnce(new Promise((resolve) => { finishIdentityCheck = resolve }))
   getReadingSession.mockResolvedValue(handoffSession('PARENT_CHILD'))
   getStoryVersion.mockResolvedValue(book)
 
@@ -840,7 +840,7 @@ it('shows that the reader is restoring while guardian identity is checked on ref
   expect(loading).not.toContain('阅读会话暂时不可用')
   expect(getReadingSession).not.toHaveBeenCalled()
 
-  finishIdentityCheck([{ childProfileId: 7 }])
+  finishIdentityCheck({ role: 'GUARDIAN', accountId: 1 })
   await flushPromises()
   expect(wrapper.get('.reader-heading').text()).toContain(book.title)
   expect(wrapper.text()).not.toContain('正在恢复阅读会话')
@@ -904,9 +904,10 @@ it('lets the user explicitly start again if a terminal 504 left the session in C
 })
 
 it('routes a child credential to the restricted handoff even from the home route', async () => {
-  listProfiles.mockRejectedValue(new ApiError('需要儿童授权', { status: 403, code: 'FORBIDDEN' }))
+  currentIdentity.mockResolvedValue({ role: 'CHILD' })
   await open('home')
-  expect(listProfiles).toHaveBeenCalled()
+  expect(currentIdentity).toHaveBeenCalled()
+  expect(listProfiles).not.toHaveBeenCalled()
   await vi.waitFor(() => expect(location.hash).toBe('#child'))
   expect(wrapper.find('.child-handoff-page').exists()).toBe(true)
   expect(wrapper.find('.site-header').exists()).toBe(false)
@@ -922,7 +923,7 @@ it('routes a guardian credential away from a stale child handoff link', async ()
 
 it('restores the remembered child handoff when an old child link is reopened', async () => {
   sessionStorage.setItem('zhiya.childHandoffSessionId', '55')
-  listProfiles.mockRejectedValue(new ApiError('需要儿童授权', { status: 403, code: 'FORBIDDEN' }))
+  currentIdentity.mockResolvedValue({ role: 'CHILD' })
   getReadingSession.mockResolvedValueOnce({
     session: {
       readingSessionId: 55,
@@ -950,7 +951,7 @@ it.each([
   ['home', 'localStorage', '55'],
 ])('allows a guardian to unlock after the reading time expires on #%s (%s)', async (path, storage, id) => {
   if (storage) window[storage].setItem('zhiya.childHandoffSessionId', id)
-  listProfiles.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
   parentUnlock.mockResolvedValueOnce({ accountId: 7 })
   await open(path)
   expect(location.hash).toBe('#child/' + id)
@@ -970,7 +971,7 @@ it.each([
 })
 
 it('restores the guardian view on focus after another tab unlocks it', async () => {
-  listProfiles.mockRejectedValueOnce(new ApiError('仅限家长操作', { status: 403, code: 'FORBIDDEN' }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('仅限家长操作', { status: 403, code: 'FORBIDDEN' }))
   await open('child')
   expect(wrapper.find('.site-header').exists()).toBe(false)
   window.dispatchEvent(new Event('focus'))
@@ -984,7 +985,7 @@ it('restores a finished reader route reached while login is pending', async () =
   vi.stubEnv('MODE', 'public')
   try {
     const finished = { ...historyRow(55, [1]), currentPage: 1, mode: 'PARENT_CHILD' }
-    listProfiles.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
+    currentIdentity.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
     getReadingSession.mockResolvedValue({ session: finished, events: [], report: { status: 'READY', summary: '今天读完了这本绘本' } })
     let completeLogin
     login.mockReturnValueOnce(new Promise((resolve) => { completeLogin = resolve }))
@@ -1016,7 +1017,7 @@ it('restores a finished reader route reached while login is pending', async () =
 it('loads growth history after reaching it while login is pending', async () => {
   vi.stubEnv('MODE', 'public')
   try {
-    listProfiles.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
+    currentIdentity.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
     historyRead.mockResolvedValue([historyRow(55, [1])])
     let completeLogin
     login.mockReturnValueOnce(new Promise((resolve) => { completeLogin = resolve }))
@@ -1047,7 +1048,7 @@ it('loads growth history after reaching it while login is pending', async () => 
 })
 
 it('keeps a fresh anonymous visit on login and offers unlock if the server identifies a child device', async () => {
-  listProfiles.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
   login.mockRejectedValueOnce(new ApiError('请先通过家长解锁退出儿童模式', { status: 403, code: 'FORBIDDEN' }))
   await open('auth')
   const form = wrapper.get('.auth-card')
@@ -1060,7 +1061,7 @@ it('keeps a fresh anonymous visit on login and offers unlock if the server ident
 })
 
 it('keeps the login form and its error visible when credentials are rejected', async () => {
-  listProfiles.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
   login.mockRejectedValueOnce(new ApiError('账号或密码错误', { status: 401, code: 'INVALID_CREDENTIALS' }))
   await open('auth')
   const form = wrapper.get('.auth-card')
@@ -1075,7 +1076,7 @@ it('keeps the login form and its error visible when credentials are rejected', a
 it('restricts an open guardian tab when another tab enters child mode', async () => {
   await open('account/children')
   localStorage.setItem('zhiya.childHandoffSessionId', '55')
-  listProfiles.mockRejectedValueOnce(new ApiError('仅限家长操作', { status: 403, code: 'FORBIDDEN' }))
+  currentIdentity.mockRejectedValueOnce(new ApiError('仅限家长操作', { status: 403, code: 'FORBIDDEN' }))
   getReadingSession.mockResolvedValueOnce({ session: { readingSessionId: 55, storyVersionId: 88 }, events: [] })
   getStoryVersion.mockResolvedValueOnce(book)
   window.dispatchEvent(new Event('focus'))
@@ -1085,11 +1086,10 @@ it('restricts an open guardian tab when another tab enters child mode', async ()
   expect(wrapper.find('.child-handoff-unlock').exists()).toBe(true)
 })
 
-it('closes a completed deletion before the reads finish and retries only failed history', async () => {
-  let finishProfiles, failHistory
+it('closes a completed deletion before refreshing the visible profiles', async () => {
+  let finishProfiles
   listProfiles.mockResolvedValueOnce([{ childProfileId: 7, nickname: '小芽' }])
   listProfiles.mockReturnValueOnce(new Promise(resolve => { finishProfiles = resolve }))
-  listReadingSessions.mockReturnValueOnce(new Promise((_, reject) => { failHistory = reject }))
   await open('account/children')
   await wrapper.get('.child-card button.danger').trigger('click')
   await wrapper.get('[role="dialog"] button.danger').trigger('click')
@@ -1098,14 +1098,9 @@ it('closes a completed deletion before the reads finish and retries only failed 
   expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   expect(wrapper.find('.child-card').exists()).toBe(false)
   finishProfiles([])
-  failHistory(new ApiError('服务暂不可用', { status: 503 }))
-  await flushPromises()
-  const alert = wrapper.get('.account-data-error')
-  expect(alert.text()).toContain('阅读记录暂未更新')
-  await alert.get('button').trigger('click')
   await flushPromises()
   expect(wrapper.find('.account-data-error').exists()).toBe(false)
-  expect(listReadingSessions).toHaveBeenCalledTimes(2)
+  expect(listReadingSessions).not.toHaveBeenCalled()
   expect(listProfiles).toHaveBeenCalledTimes(2)
   expect(deleteProfile).toHaveBeenCalledOnce()
 })
@@ -1184,6 +1179,25 @@ it.each(deletionCases)('only queries after an uncertain $kind deletion until its
   expect(wrapper.findAll(row)).toHaveLength(1)
 })
 
+it('shows retry controls instead of a deleted overview record when refresh fails', async () => {
+  const previous = [historyRow(11, [1])]
+  listProfiles.mockResolvedValue([{ childProfileId: 7 }])
+  historyRead.mockResolvedValueOnce(previous).mockRejectedValueOnce(offline())
+  historySummary.mockResolvedValueOnce(previous).mockRejectedValueOnce(offline())
+  await open('account/overview')
+  await wrapper.get('.hub-sessions button.danger').trigger('click')
+  await wrapper.get('[role="dialog"] button.danger').trigger('click')
+  await flushPromises()
+  expect(deleteReadingSession).toHaveBeenCalledOnce()
+  expect(wrapper.find('.hub-sessions').exists()).toBe(false)
+  expect(wrapper.get('.hub-highlights [role=alert]').text()).toContain('阅读统计暂未更新')
+  const retry = wrapper.findAll('[role=alert]').find(item => item.text().includes('阅读记录暂未更新'))
+  await retry.get('button').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('.hub-highlights [role=alert]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('这个档案还没有阅读记录')
+})
+
 it('retries homepage totals for the surviving child after profile deletion', async () => {
   const section = 'overview'
   const survivors = [historyRow(12, [1, 2])]
@@ -1239,14 +1253,14 @@ it.each(['child', 'guardian'])('reconciles a lost mode-change response and resto
   expect(addReadingEvent).not.toHaveBeenCalled()
   expect(wrapper.find('[aria-labelledby="child-mode-title"]').exists()).toBe(true)
   updateReadingMode.mockRejectedValueOnce(uncertainDelete())
-  listProfiles.mockRejectedValueOnce(offline())
+  currentIdentity.mockRejectedValueOnce(offline())
   await wrapper.get('[aria-labelledby="child-mode-title"] button.primary').trigger('click')
   await flushPromises()
   expect(location.hash).toBe('#child/55')
   expect(wrapper.find('.site-header').exists()).toBe(false)
   expect(wrapper.find('.child-handoff-unlock').exists()).toBe(false)
   expect(wrapper.get('.child-handoff-loading').text()).toContain('重新核对设备身份')
-  if (role === 'child') listProfiles.mockRejectedValueOnce(childOnly())
+  if (role === 'child') currentIdentity.mockRejectedValueOnce(childOnly())
   getReadingSession.mockResolvedValue(handoffSession(role === 'child' ? 'CHILD_SOLO' : 'PARENT_CHILD'))
   await wrapper.get('.child-handoff-loading button').trigger('click')
   await flushPromises()
@@ -1259,7 +1273,7 @@ it.each(['child', 'guardian'])('reconciles a lost mode-change response and resto
 })
 
 it.each(['child', 'guardian'])('reconciles a lost unlock response using only reads before restoring the %s', async role => {
-  listProfiles.mockRejectedValueOnce(childOnly())
+  currentIdentity.mockRejectedValueOnce(childOnly())
   getReadingSession.mockResolvedValue(handoffSession('CHILD_SOLO'))
   getStoryVersion.mockResolvedValue(book)
   await open('child/55')
@@ -1270,22 +1284,19 @@ it.each(['child', 'guardian'])('reconciles a lost unlock response using only rea
     if (role === 'guardian') document.cookie = 'zhiya_csrf=fixture-after-unlock; path=/'
     throw uncertainDelete()
   })
-  listProfiles.mockRejectedValueOnce(offline())
+  currentIdentity.mockRejectedValueOnce(offline())
   await form.trigger('submit')
   await flushPromises()
   expect(wrapper.find('.child-handoff-unlock').exists()).toBe(false)
   expect(wrapper.get('.child-handoff-loading').text()).toContain('服务暂不可用')
-  let finishShelf
-  if (role === 'child') listProfiles.mockRejectedValueOnce(childOnly())
-  else listStorybooks.mockReturnValueOnce(new Promise(resolve => { finishShelf = resolve }))
+  if (role === 'child') currentIdentity.mockRejectedValueOnce(childOnly())
   await wrapper.get('.child-handoff-loading button').trigger('click')
   await flushPromises()
   if (role === 'guardian') {
     document.cookie = 'zhiya_csrf=; Max-Age=0; path=/'
     expect(wrapper.find('.child-handoff-unlock').exists()).toBe(false)
     expect(wrapper.get('.account-person').text()).toContain('parent-a')
-    finishShelf([book])
-    await flushPromises()
+    expect(listStorybooks).not.toHaveBeenCalled()
   }
   expect(location.hash).toBe(role === 'child' ? '#child/55' : '#account/overview')
   expect(wrapper.find('.child-handoff-unlock').exists()).toBe(role === 'child')

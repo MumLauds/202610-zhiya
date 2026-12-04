@@ -20,14 +20,20 @@ def test_guardian_history_returns_session_timestamps_only_for_owned_sessions(sta
     assert result.status_code == 200
     item, = result.json()["data"]["items"]
     with closing(sqlite3.connect(path)) as db:
-        created, started = db.execute(
-            "SELECT created_at, started_at FROM reading_sessions WHERE id = ?", (sid,)
+        created, started, profile_id = db.execute(
+            "SELECT created_at, started_at, profile_id FROM reading_sessions WHERE id = ?", (sid,)
         ).fetchone()
     assert item["readingSessionId"] == sid
     assert item["createdAt"] == iso_utc(created)
     assert item["startedAt"] == iso_utc(started)
     assert item["endedAt"] is None
     assert second.get(url).json()["data"]["items"] == []
+    another_profile = first.post("/api/v1/child-profiles", headers=headers,
+                                  json={"ageBand": "AGE_4_5", "preferredMinutes": 10}).json()["data"]["childProfileId"]
+    profile_filter = {"childProfileId": profile_id, "pageSize": 20}
+    assert first.get(url, params=profile_filter).json()["data"]["items"] == [item | {"childProfileId": profile_id}]
+    assert first.get(url, params={"childProfileId": another_profile}).json()["data"]["items"] == []
+    assert second.get(url, params=profile_filter).json()["data"]["items"] == []
 
     complete = first.post(f"{url}/{sid}/completions", headers=headers, json={
         "reason": "USER_FINISH", "expectedRevision": item["revision"], "clientEventId": "history-finish",

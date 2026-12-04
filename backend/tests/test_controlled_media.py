@@ -109,6 +109,8 @@ def test_seed_cover_resolution_and_private_media_delivery(media_env):
             (SEED_COVER_SOURCE_REF,))
         db.execute("INSERT INTO story_pages (version_id, page_no, body_text, image_ref) VALUES (2, 1, '下雨了', '/assets/placeholder.png')")
 
+    cold_catalog = first.get("/api/v1/storybooks?view=summary").json()["data"]["items"]
+    assert cold_catalog[0]["coverRef"] == "asset-2-cover"
     detail = first.get("/api/v1/story-versions/2")
     assert detail.status_code == 200
     data = detail.json()["data"]
@@ -124,7 +126,7 @@ def test_seed_cover_resolution_and_private_media_delivery(media_env):
     expected_bytes = (REPO_ROOT / "knowledge-base_v2.5" / "图片" / "PIC-B01_小狐狸的雨伞.png").read_bytes()
     assert resp.status_code == 200
     assert resp.headers["content-type"] == "image/png"
-    assert resp.headers["cache-control"] == "private, no-store"
+    assert resp.headers["cache-control"] == "private, no-cache"
     assert resp.headers["x-content-type-options"] == "nosniff"
     assert resp.content == expected_bytes
 
@@ -225,6 +227,28 @@ def test_page_image_refs_access_control_child_scope_withdrawn_and_traversal(medi
     assert second.get("/api/v1/media/asset-100-page-1").status_code == 404
 
 
+def test_summary_list_preserves_access_and_does_not_pin_pages(media_env, monkeypatch):
+    first, other, db_path, _ = media_env
+    _library_book(db_path, 2, 2, 1, ["p1.png", "p2.png"])
+    original = first.get("/api/v1/storybooks").json()["data"]["items"][0]
+    assert len(original["pages"]) == 2
+
+    def reject_pin(*args, **kwargs):
+        raise AssertionError("listing summaries must not pin or validate every page")
+
+    monkeypatch.setattr(story_media, "_pin_page_asset", reject_pin)
+    monkeypatch.setattr(story_media, "page_image_ref_from_manifest", reject_pin)
+    summary = first.get("/api/v1/storybooks?view=summary").json()["data"]["items"][0]
+    assert summary["storyVersionId"] == original["storyVersionId"]
+    assert summary["pageCount"] == 2
+    assert summary["coverRef"] == original["coverRef"]
+    assert "pages" not in summary and "branches" not in summary
+
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE story_versions SET status='WITHDRAWN' WHERE id=2")
+    assert other.get("/api/v1/storybooks?view=summary").json()["data"]["items"] == []
+
+
 def test_media_image_variants_preserve_original_and_recheck_access(media_env, monkeypatch):
     owner, other_guardian, db_path, tmp_path = media_env
     original = _make_png(width=1600, height=800)
@@ -241,19 +265,43 @@ def test_media_image_variants_preserve_original_and_recheck_access(media_env, mo
     response = owner.get(url)
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/png"
-    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["cache-control"] == "private, no-cache"
     assert response.content == original
 
     for variant, size in variants.items():
         response = owner.get(url, params={"variant": variant})
         assert response.status_code == 200
         assert response.headers["content-type"] == "image/webp"
-        assert response.headers["cache-control"] == "private, no-store"
+        assert response.headers["cache-control"] == "private, no-cache"
         assert len(response.content) < len(original)
         with Image.open(BytesIO(response.content)) as image:
             image.load()
             assert image.format == "WEBP"
             assert image.size == size
+
+    # Reuse the persisted variant, then detect corruption and serve the verified original when encoding fails.
+    variant_url = f"{url}?variant=thumbnail"
+    cached = owner.get(variant_url)
+    etag = cached.headers["etag"]
+    assert cached.headers["vary"] == "Cookie"
+    assert other_guardian.get(variant_url, headers={"If-None-Match": etag}).status_code == 404
+    result = owner.get(variant_url, headers={"If-None-Match": f'"elsewhere", W/{etag}'})
+    assert result.status_code == 304 and not result.content
+    cache = next(tmp_path.rglob("variants/*/thumbnail/*.cache"))
+    with monkeypatch.context() as patch:
+        original_save = Image.Image.save
+
+        def fail_encode(image, file, format=None, **kwargs):
+            if format == "WEBP":
+                raise OSError("encoder unavailable")
+            return original_save(image, file, format=format, **kwargs)
+
+        patch.setattr(Image.Image, "save", fail_encode)
+        assert owner.get(variant_url).content == cached.content
+        cache.write_bytes(b"invalid cache entry")
+        assert owner.get(variant_url).content == original
+    assert owner.get(variant_url).content == cached.content
+    assert cache.stat().st_size > len(b"invalid cache entry")
 
     with TestClient(app, base_url="https://testserver") as anonymous:
         for variant in variants:
@@ -263,7 +311,7 @@ def test_media_image_variants_preserve_original_and_recheck_access(media_env, mo
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute("UPDATE story_versions SET status='WITHDRAWN' WHERE id=20")
     for variant in variants:
-        assert owner.get(url, params={"variant": variant}).status_code == 404
+        assert owner.get(url, params={"variant": variant}, headers={"If-None-Match": "*"}).status_code == 404
 
 
 def test_media_dependency_unavailable_returns_retryable_503(media_env, monkeypatch):

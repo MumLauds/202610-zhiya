@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from threading import Lock
 
 from app.services import device_paid_draft as paid
+from app.db.device_voice_accounting import begin_costed_simulation,finish_costed_simulation
 from app.services.device_auth import require_transaction
 from app.services.device_voice_draft import inspect_voice, fail
 
@@ -18,6 +19,7 @@ class ASRMarker:
     visit: object = field(repr=False)
     key: str = field(repr=False)
     deadline: int
+    cost_call_id: str | None = field(default=None,repr=False)
 
 
 @dataclass(frozen=True)
@@ -61,21 +63,27 @@ class TranscriptCache:
             self._entries.clear()
 
 
-def begin_asr(db,config,*,key,audio,now_ms,**scope):
+def begin_asr(db,config,*,key,audio,now_ms,simulation_cost_limits=None,**scope):
     require_transaction(db)
     key=paid.request_key(key)
     visit=inspect_voice(db,config,operation="asr",now_ms=now_ms,**scope)
     digest=paid.transcription_request(audio,scope["session"],scope["page"],scope["revision"])
-    row,created=paid.reserve(db,visit.binding,"asr",key,digest,now_ms)
-    if not created:
-        if row["state"]=="UNKNOWN":
-            fail(504,"REQUEST_OUTCOME_UNKNOWN")
-        if row["state"]=="SUCCEEDED":
-            fail(409,"PAID_RESULT_UNAVAILABLE")
-        fail(409,"REQUEST_IN_PROGRESS" if row["state"] in ("RESERVED","DISPATCHED") else "SESSION_CONFLICT")
-    if not paid.simulate_dispatch(db,row["execution_id"],now_ms):
-        fail(503,"DEPENDENCY_UNAVAILABLE")
-    return ASRMarker(row["execution_id"],visit,key,min(now_ms+10_000,visit.expires_at))
+    db.execute("SAVEPOINT draft_asr_begin")
+    try:
+        row,created=paid.reserve(db,visit.binding,"asr",key,digest,now_ms)
+        if not created:
+            if row["state"]=="UNKNOWN":
+                fail(504,"REQUEST_OUTCOME_UNKNOWN")
+            if row["state"]=="SUCCEEDED":
+                fail(409,"PAID_RESULT_UNAVAILABLE")
+            fail(409,"REQUEST_IN_PROGRESS" if row["state"] in ("RESERVED","DISPATCHED") else "SESSION_CONFLICT")
+        call_id=begin_costed_simulation(db,row["execution_id"],"asr",now_ms,simulation_cost_limits)
+    except BaseException:
+        db.execute("ROLLBACK TO draft_asr_begin")
+        db.execute("RELEASE draft_asr_begin")
+        raise
+    db.execute("RELEASE draft_asr_begin")
+    return ASRMarker(row["execution_id"],visit,key,min(now_ms+10_000,visit.expires_at),call_id)
 
 
 def finish_asr(db,marker,config,*,now_ms,outcome="SUCCEEDED",**scope):
@@ -96,7 +104,7 @@ def finish_asr(db,marker,config,*,now_ms,outcome="SUCCEEDED",**scope):
                 outcome="FAILED"
         except DeviceAuthError:
             outcome="FAILED"
-    if not paid.finish_simulation(db,marker.execution_id,outcome):
+    if not finish_costed_simulation(db,marker.execution_id,"asr",marker.cost_call_id,now_ms,outcome):
         fail(503,"DEPENDENCY_UNAVAILABLE")
     if outcome!="SUCCEEDED":
         return None

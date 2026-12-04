@@ -30,6 +30,7 @@ MESSAGES = {
     'VALIDATION_ERROR':'请求参数不符合要求','DEVICE_CONTENT_UNSUPPORTED':'当前内容不适合设备显示',
     'REQUEST_TOO_LARGE':'请求体超过限制','RATE_LIMITED':'请求过于频繁，请稍后再试',
     'DEPENDENCY_UNAVAILABLE':'服务暂不可用','REQUEST_OUTCOME_UNKNOWN':'请求结果未知，请先读取会话',
+    'CAPABILITY_UNAVAILABLE':'暂不可用，请家长在网页查看',
     'PAID_BUDGET_EXHAUSTED':'本次使用额度已用完','PAID_SOURCE_UNRESOLVED':'原请求结果尚未确认',
     'PAID_RESULT_UNAVAILABLE':'原请求结果暂不可取','REQUEST_IN_PROGRESS':'原请求正在处理',
 }
@@ -262,4 +263,10 @@ async def events(request:Request):
 
 @router.get("/me/media/{resource_key}")
 async def media(request:Request,resource_key:str):
+    # Exact disjoint audio namespace (38 chars vs A's 43-char image key).
+    # Do not intercept legitimate A image keys with an audio-like prefix.
+    if (getattr(request.app.state,"sealed_device_b_routes",False)
+            and re.fullmatch(r"audio-[A-Za-z0-9_-]{32}",resource_key)):
+        from app.api.v1.device_paid import deny_audio
+        return await deny_audio(request)
     return await reading_dispatch(request,"media",resource_key)
