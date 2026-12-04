@@ -1,5 +1,7 @@
 import unittest
-from h14_specialized import FaultControl, privacy_result, physical_result
+from types import SimpleNamespace
+from unittest.mock import patch
+from h14_specialized import FaultControl, privacy_result, physical_result, run_privacy, run_touch
 from h14_video_evidence import privacy_video_result, evaluate
 
 class H14Tests(unittest.TestCase):
@@ -52,5 +54,38 @@ class H14Tests(unittest.TestCase):
         self.assertEqual(evaluate(r,{**a,'continuous_video_reviewed':False})[0],'BLOCKED')
         with self.assertRaises(ValueError):
             evaluate(r,{**a,'report_utc':'different'})
+
+    def test_privacy_observation_is_not_physical_timing_pass(self):
+        fault=FaultControl()
+        samples=iter(((100,8100,0,200,7),(100,8100,8000,9200,7),(9300,17300,0,9400,8)))
+        results={}
+        def timing():
+            if fault.block: fault.assignment_blocked()
+            return next(samples)
+        lab=SimpleNamespace(confirm=lambda _: 'PASS', say=lambda _: None, ask=lambda _: '',
+                            serial=SimpleNamespace(timing=timing),
+                            mark=lambda key,status,**evidence:results.update({key:(status,evidence)}))
+        with patch('h14_specialized.time.sleep'):
+            run_privacy(lab,None,SimpleNamespace(h14_fault=fault))
+        self.assertEqual(results['privacy_internal'][0],'PASS')
+        self.assertEqual(results['privacy_physical'][0],'BLOCKED')
+        self.assertEqual(results['privacy_recovery'][0],'PASS')
+
+    def test_touch_observation_is_not_physical_timing_pass(self):
+        fault=FaultControl()
+        results={}
+        samples=[]
+        def post(*args,**kwargs):
+            self.assertTrue(fault.consume_slow())
+            fault.finish_slow()
+            samples.append({'kind':'back','values':['1','100']})
+            return SimpleNamespace(status_code=201)
+        lab=SimpleNamespace(confirm=lambda _: 'PASS', say=lambda _: None, ask=lambda _: '',
+                            serial=SimpleNamespace(evidence=lambda:list(samples)),
+                            mark=lambda key,status,**evidence:results.update({key:(status,evidence)}))
+        f=SimpleNamespace(h14_fault=fault, guardian_headers=lambda:{}, turn_body=lambda **kw:kw)
+        run_touch(lab,SimpleNamespace(post=post),f)
+        self.assertEqual(results['slow_touch_internal'][0],'PASS')
+        self.assertEqual(results['slow_touch_response'][0],'BLOCKED')
 
 if __name__=='__main__': unittest.main()
