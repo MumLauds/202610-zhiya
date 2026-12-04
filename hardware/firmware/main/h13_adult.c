@@ -206,6 +206,10 @@ static bool build_request(device_request_t *r,char url[160],const char *path,dev
     if (n<=0 || n>=160) { return false; }
     uint64_t end=now_ms()+3000;
     if (session_until) { end=min64(end,session_until); }
+    if (strcmp(path,"status") && strcmp(path,"cancel")) {
+        if (!status_until) { return false; }
+        end=min64(end,status_until);
+    }
     if (end<=now_ms()) { return false; }
     *r=(device_request_t){.url=url,.mode=DEVICE_ISOLATED_HTTPS,.method=method,
         .adult_demo_contract=true,.bearer=bearer,.demo_ca=ca_begin,
@@ -330,7 +334,7 @@ static bool freeze_recording(void)
         free(wav);
     }
     const bool released=release_audio();
-    ok=ok&&released&&!canceled(NULL)&&voice_buffer_publish(&recorded,ticket);
+    ok=ok&&released&&!canceled(NULL)&&now_ms()<status_until&&voice_buffer_publish(&recorded,ticket);
     if (!ok) { clear_record(); }
     return ok;
 }
