@@ -111,6 +111,9 @@ bool device_voice_request_allowed(const device_request_t *r, const device_url_t 
         !r->demo_ca || !r->demo_ca_size || r->mock_scenario || r->deadline_ms <= 0 ||
         !r->timeout_ms || r->timeout_ms > 3000 || !voice_segment(r->bearer, 43, 43) ||
         !strchr("AEIMQUYcgkosw048", r->bearer[42])) return false;
+#ifdef ZHIYA_H13_LAB_ORIGIN
+    if (strcmp(r->voice_origin, ZHIYA_H13_LAB_ORIGIN)) return false;
+#endif
     const bool key = voice_segment(r->idempotency_key, 1, 64);
     const bool no_upload = !r->upload && !r->upload_context && !r->multipart_boundary;
     if (r->method == DEVICE_GET) {
