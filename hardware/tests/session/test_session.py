@@ -40,19 +40,47 @@ def main():
             media = COMPONENTS.parent / "media_player"
             jpeg = [*flags, "-DZHIYA_WIRE_JPEG=1", f"-I{tjpgd}", f"-I{media}", f"-I{media / 'include'}",
                     str(media / "media_jpeg.c"), str(decoder)]
-        subprocess.run([
+        compile_session = [
             args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-finput-charset=UTF-8",
             '-DMBEDTLS_CONFIG_FILE="sha_config.h"',
             *[f"-I{include}" for include in (work, cjson, mbed / "include", mbed / "library",
                                             session / "include", api / "include")],
             str(cjson / "cJSON.c"), str(mbed / "library/sha256.c"), str(mbed / "library/platform_util.c"),
             str(api / "dto.c"), str(session / "assignment.c"), str(session / "pairing.c"),
-            str(session / "session.c"), str(HERE / driver),
+            str(session / "session.c"),
+        ]
+        subprocess.run([
+            *compile_session, str(HERE / driver),
             *jpeg,
             *(["-shared"] if args.wire_library else []), "-o", str(exe),
         ], check=True)
         if not args.wire_library:
             subprocess.run([str(exe)], check=True)
+            # Run the production coordinator with a deterministic scheduler and IO.
+            headers = {
+                "esp_err.h": "typedef int esp_err_t;",
+                "esp_heap_caps.h": "#define MALLOC_CAP_SPIRAM 1\n#define MALLOC_CAP_INTERNAL 2\n"
+                                   "#define MALLOC_CAP_8BIT 4\nvoid *heap_caps_malloc(size_t, unsigned);",
+                "esp_random.h": "void esp_fill_random(void *, size_t);",
+                "esp_timer.h": "int64_t esp_timer_get_time(void);",
+                "freertos/FreeRTOS.h": "typedef int portMUX_TYPE;\n#define portMUX_INITIALIZER_UNLOCKED 0\n"
+                                       "#define taskENTER_CRITICAL(lock) ((void)(lock))\n"
+                                       "#define taskEXIT_CRITICAL(lock) ((void)(lock))\n"
+                                       "#define pdMS_TO_TICKS(ms) (ms)\n#define pdPASS 1",
+                "freertos/task.h": "int xTaskCreate(void (*)(void *), const char *, unsigned, void *, int, void *);\n"
+                                   "void vTaskDelay(unsigned);\n#define uxTaskGetStackHighWaterMark(task) 0U",
+            }
+            (work / "freertos").mkdir()
+            for name, content in headers.items():
+                (work / name).write_text("#pragma once\n" + content + "\n", encoding="ascii")
+            firmware = COMPONENTS.parent
+            navigation = work / "online_navigation_test.exe"
+            subprocess.run([
+                *compile_session, "-std=gnu11", '-DZHIYA_H11_LAB_ORIGIN="https://192.168.1.2"',
+                f"-I{firmware / 'main'}", f"-I{firmware / 'media_player/include'}",
+                str(HERE / "online_navigation_test.c"), "-o", str(navigation),
+            ], check=True)
+            subprocess.run([str(navigation)], check=True)
 
 
 if __name__ == "__main__":

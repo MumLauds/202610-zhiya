@@ -526,8 +526,8 @@ static void handle(action_t action)
         return;
     case REPAIR_ONLINE:
         if (scene != ONLINE || online_display.visible) { return; }
-        h11_online_enter();
-        break;
+        h11_online_retry();
+        return;
 #endif
     case FIRST_BOOK:
     case SECOND_BOOK: {

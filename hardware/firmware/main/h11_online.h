@@ -16,8 +16,11 @@ typedef struct {
 
 bool h11_online_start(void);
 bool h11_online_available(void);
+/* Navigation retires the private view without ending an active RAM authorization. */
 void h11_online_enter(void);
 void h11_online_leave(void);
+/* Ask for a new binding only after the coordinator observes an invalid authorization. */
+void h11_online_retry(void);
 bool h11_online_selected(void);
 bool h11_online_claim(const char *code);
 void h11_online_next(uint64_t generation, uint64_t revision);
