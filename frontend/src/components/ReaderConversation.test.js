@@ -93,7 +93,7 @@ it('keeps one avatar and one row from text through playable audio, then replays 
     const avatar = row.querySelector('img')
     expect(wrapper.get('.reader-child-avatar .profile-avatar-preset')).toBeDefined()
     const answer = {
-      interactionEventId: 2, revision: 2, eventType: 'ANSWER', segments: parts,
+      interactionEventId: 2, eventType: 'ANSWER', segments: parts,
       replyText: '它像一把小伞。', agentReceipt: { version: '2.0', action: 'RESPOND' },
     }
     events.value = [answer]

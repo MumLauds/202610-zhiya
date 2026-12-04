@@ -7,7 +7,7 @@ export function replyText(event) {
 }
 
 export function voiceSource(event) {
-  if (!Number.isSafeInteger(event?.interactionEventId) || !Number.isSafeInteger(event.revision)
+  if (!Number.isSafeInteger(event?.interactionEventId)
       || !replyText(event)?.trim()
       || event.feedback === 'SKIPPED' || event.status === 'BLOCKED'
       || ['SAFETY_BLOCK', 'SKIP'].includes(event.strategyType)
@@ -15,6 +15,8 @@ export function voiceSource(event) {
   if (event.eventType === 'ANSWER' && (event.agentReceipt?.version !== '2.0'
       || !['RESPOND', 'ASK_FOLLOWUP'].includes(event.agentReceipt.action))) return null
   if (!['ANSWER', 'ASK', 'QUESTION', 'FEEDBACK'].includes(event.eventType)) return null
+  // The progress API projects a finalized ANSWER with its receipt and replyText, but omits revision.
+  if (event.eventType !== 'ANSWER' && !Number.isSafeInteger(event.revision)) return null
   return { interactionEventId: event.interactionEventId, ...(event.eventType === 'ANSWER' ? { readReply: true } : {}), replayEvent: true }
 }
 
