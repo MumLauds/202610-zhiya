@@ -30,7 +30,7 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
   let ambient = null
   let track = null
   let fx = null
-  let frame = 0
+  let fadeTimer
 
   function volume(channel) {
     return settings.muted ? 0 : settings[channel]
@@ -51,7 +51,7 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
   }
 
   function pauseTrack() {
-    cancelAnimationFrame(frame)
+    clearInterval(fadeTimer)
     track = null
     if (!ambient) return
     ambient.onerror = null
@@ -71,16 +71,17 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
   }
 
   function fade(node, target, done) {
-    cancelAnimationFrame(frame)
+    clearInterval(fadeTimer)
     const start = performance.now()
     const from = node.volume
-    function step(now) {
-      const ratio = Math.min(1, (now - start) / 280)
+    fadeTimer = setInterval(() => {
+      const ratio = Math.min(1, (performance.now() - start) / 280)
       node.volume = from + (target - from) * ratio
-      if (ratio < 1) frame = requestAnimationFrame(step)
-      else done?.()
-    }
-    frame = requestAnimationFrame(step)
+      if (ratio === 1) {
+        clearInterval(fadeTimer)
+        done?.()
+      }
+    }, 25)
   }
 
   function syncAmbient() {
