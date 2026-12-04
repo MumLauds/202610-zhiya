@@ -27,13 +27,4 @@ export class VoiceApi {
       timeoutMs: 30000,
     })
   }
-
-  synthesizeInteraction({ interactionEventId, readReply, replayEvent, signal }) {
-    return this.request('/api/v1/voice/syntheses', {
-      method: 'POST',
-      body: { interactionEventId, readReply: readReply || undefined, replayEvent: replayEvent || undefined },
-      signal,
-      timeoutMs: 30000,
-    })
-  }
 }
