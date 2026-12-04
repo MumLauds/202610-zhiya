@@ -408,7 +408,7 @@ static void command(char *line)
         } else if (!strcmp(argv[1],"status")) {
             h13_adult_status();
         } else if (!strcmp(argv[1],"cancel")) {
-            h13_adult_cancel();
+            if (jobs) { h13_adult_cancel(); }
         } else {
             puts(h13_adult_command(argv[1])?"[H13 adult] queued":"[H13 adult] command unavailable");
         }
