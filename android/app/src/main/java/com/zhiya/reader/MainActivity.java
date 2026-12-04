@@ -7,6 +7,9 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
@@ -26,6 +29,8 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.Arrays;
@@ -37,7 +42,7 @@ public final class MainActivity extends Activity {
     private String entry = HOME;
     private boolean mainLoadFailed;
     private WebView web;
-    private LinearLayout errorPanel;
+    private ScrollView errorPanel;
     private TextView errorText;
     private PermissionRequest pendingMic;
     private boolean micDialogOutstanding;
@@ -87,35 +92,68 @@ public final class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        errorPanel = new LinearLayout(this);
-        errorPanel.setOrientation(LinearLayout.VERTICAL);
-        errorPanel.setGravity(Gravity.CENTER);
-        errorPanel.setPadding(32, 32, 32, 32);
+        // Native resources: this page remains usable even when no website can load.
+        errorPanel = new ScrollView(this);
+        errorPanel.setFillViewport(true);
         errorPanel.setBackgroundColor(Color.rgb(249, 249, 235));
-        errorText = new TextView(this);
-        errorText.setGravity(Gravity.CENTER);
-        errorText.setTextSize(18);
-        errorPanel.addView(errorText);
-        Button retry = new Button(this);
-        retry.setText("重新打开知芽");
-        retry.setOnClickListener(v -> {
-            errorPanel.setVisibility(View.GONE);
-            openEntry(entry); // GET only; do not replay an uncertain write.
-        });
-        errorPanel.addView(retry);
-        Button alternate = new Button(this);
-        alternate.setText("切换知芽备用入口");
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER_VERTICAL);
+        content.setPadding(dp(24), dp(28), dp(24), dp(28));
+        errorPanel.addView(content, new ScrollView.LayoutParams(-1, -2));
+
+        ImageView mascot = new ImageView(this);
+        mascot.setImageResource(R.drawable.yaya_reading);
+        mascot.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        mascot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams mascotParams = new LinearLayout.LayoutParams(dp(104), dp(104));
+        mascotParams.gravity = Gravity.CENTER_HORIZONTAL;
+        content.addView(mascot, mascotParams);
+
+        TextView heading = errorLabel("芽芽暂时连不上啦", 23, Color.rgb(49, 83, 49));
+        heading.setGravity(Gravity.CENTER);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        addErrorRow(content, heading, 14);
+        TextView intro = errorLabel("知芽需要联网才能继续共读。别着急，试试下面的方法。", 15, Color.rgb(76, 87, 67));
+        intro.setGravity(Gravity.CENTER);
+        addErrorRow(content, intro, 8);
+
+        LinearLayout guide = new LinearLayout(this);
+        guide.setOrientation(LinearLayout.VERTICAL);
+        guide.setPadding(dp(16), dp(14), dp(16), dp(14));
+        guide.setBackground(rounded(Color.WHITE, 16));
+        TextView why = errorLabel("可能的原因", 17, Color.rgb(49, 83, 49));
+        why.setTypeface(null, android.graphics.Typeface.BOLD);
+        addErrorRow(guide, why, 0);
+        addErrorRow(guide, errorLabel("• 当前网络不稳定，或域名解析、服务器连接异常。\n• 手机限制了知芽的联网权限，或系统网页组件与浏览器的网络设置不同。", 14, Color.rgb(67, 75, 63)), 6);
+        TextView how = errorLabel("你可以这样做", 17, Color.rgb(49, 83, 49));
+        how.setTypeface(null, android.graphics.Typeface.BOLD);
+        addErrorRow(guide, how, 14);
+        addErrorRow(guide, errorLabel("1. 检查 Wi-Fi 或移动数据，尝试切换网络。\n2. 在手机设置中允许知芽使用 WLAN 和移动数据。\n3. 如果浏览器可以访问，尝试更新系统 Android System WebView；如已配置网络代理，可切换代理状态再试。\n4. 仍无法连接时，可使用下方备用入口或手机浏览器继续阅读。", 14, Color.rgb(67, 75, 63)), 6);
+        addErrorRow(content, guide, 18);
+
+        Button retry = errorButton("重新连接", true);
+        retry.setOnClickListener(v -> openEntry(entry)); // GET only; no uncertain write replay.
+        addErrorRow(content, retry, 18);
+
+        Button alternate = errorButton("切换备用入口", false);
         alternate.setOnClickListener(v -> openEntry(HOME.equals(entry) ? ALTERNATE : HOME));
-        errorPanel.addView(alternate);
-        Button browser = new Button(this);
-        browser.setText("用手机浏览器打开");
+        addErrorRow(content, alternate, 8);
+
+        Button browser = errorButton("用手机浏览器打开", false);
         browser.setOnClickListener(v -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(entry))); }
             catch (ActivityNotFoundException e) {
                 Toast.makeText(this, "未找到浏览器", Toast.LENGTH_SHORT).show();
             }
         });
-        errorPanel.addView(browser);
+        addErrorRow(content, browser, 8);
+
+        errorText = errorLabel("", 12, Color.rgb(92, 99, 83));
+        errorText.setGravity(Gravity.CENTER);
+        errorText.setTextIsSelectable(true);
+        addErrorRow(content, errorText, 16);
         root.addView(errorPanel, new FrameLayout.LayoutParams(-1, -1));
         errorPanel.setVisibility(View.GONE);
         setContentView(root);
@@ -231,6 +269,47 @@ public final class MainActivity extends Activity {
         openEntry(HOME);
     }
 
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radius));
+        return drawable;
+    }
+
+    private TextView errorLabel(String text, int size, int color) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(size);
+        label.setTextColor(color);
+        label.setLineSpacing(dp(3), 1f);
+        return label;
+    }
+
+    private void addErrorRow(LinearLayout parent, View view, int topMargin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(topMargin);
+        parent.addView(view, params);
+    }
+
+    private Button errorButton(String text, boolean primary) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(15);
+        button.setTextColor(primary ? Color.WHITE : Color.rgb(49, 83, 49));
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(12), dp(10), dp(12), dp(10));
+        button.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(0x227D9C57),
+                rounded(primary ? Color.rgb(66, 110, 62) : Color.rgb(226, 237, 207), 12),
+                null));
+        return button;
+    }
+
     private void openEntry(String url) {
         entry = url;
         web.stopLoading();
@@ -251,13 +330,14 @@ public final class MainActivity extends Activity {
             default: reason = "网页加载失败";
         }
         String host = trusted(uri) ? uri.getHost() : "知芽";
-        return reason + "（" + code + "）\\n" + host + "\\n请尝试备用入口或手机浏览器。";
+        return reason + "（" + code + "）\n" + host;
     }
 
     private void showError(String message) {
         denyPendingMic();
         cancelFile();
-        errorText.setText(message);
+        errorText.setText("连接诊断：" + message);
+        if (errorPanel.getVisibility() != View.VISIBLE) errorPanel.scrollTo(0, 0);
         errorPanel.setVisibility(View.VISIBLE);
     }
 

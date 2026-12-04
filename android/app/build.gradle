@@ -7,8 +7,8 @@ android {
         minSdk 24
         // Demo sideload only; retain classic system bars before full edge-to-edge QA.
         targetSdk 34
-        versionCode 2
-        versionName '1.0.1-demo'
+        versionCode 3
+        versionName '1.0.2-demo'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
