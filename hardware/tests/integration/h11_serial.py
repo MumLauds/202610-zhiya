@@ -77,7 +77,9 @@ class SerialLab:
                 self.cv.notify_all()
 
     def send(self, command):
-        self.io.write((command + "\n").encode("utf-8"))
+        data = (command + "\n").encode("utf-8")
+        if self.io.write(data) != len(data):
+            raise RuntimeError("Incomplete serial write")
 
     def query(self, command, key, timeout=3):
         with self.cv:
@@ -91,6 +93,37 @@ class SerialLab:
 
     def status(self):
         return self.query("status", "status")
+
+    def wait_wifi(self, seconds=30):
+        deadline = time.monotonic() + seconds
+        while True:
+            status = self.status()
+            if status[0] == "IP" and status[-1] == "SYNCED":
+                return status
+            if time.monotonic() >= deadline or status[0] in ("DISCONNECTED", "STOPPED"):
+                return status
+            time.sleep(1)
+
+    def join(self, ssid, password, current):
+        # UART command input is hidden by firmware. Never echo or persist credentials.
+        for value, low, high in ((ssid, 1, 32), (password, 0, 63)):
+            if not low <= len(value.encode("utf-8")) <= high or any(ord(c) < 32 or ord(c) == 127 for c in value):
+                raise ValueError("Invalid Wi-Fi input")
+        if password and len(password.encode("utf-8")) < 8:
+            raise ValueError("Wi-Fi password must be blank or 8-63 bytes")
+        if current[0] != "STOPPED":
+            if self.query("leave", "leave") != "ESP_OK":
+                raise RuntimeError("Wi-Fi leave failed")
+            deadline = time.monotonic() + 5
+            while self.status()[0] != "STOPPED":
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Wi-Fi did not stop")
+                time.sleep(0.2)
+        # The three lines follow the firmware's join/read_line protocol.
+        result = self.query("join\n" + ssid + "\n" + password, "join", timeout=15)
+        if result != "ESP_OK":
+            raise RuntimeError("Wi-Fi join failed")
+        return self.wait_wifi(60)
 
     def public_pair(self, seconds=60):
         deadline = time.monotonic() + seconds

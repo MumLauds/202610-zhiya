@@ -4,6 +4,22 @@ import threading
 from h11_serial import SerialLab
 
 class SerialParsingTests(unittest.TestCase):
+    def test_join_wire_and_stop(self):
+        lab=SerialLab.__new__(SerialLab)
+        calls=[]
+        stopped=['STOPPED', '0','0','0','ESP_OK','UNSYNCED']
+        ready=['IP','-56','0','0','ESP_OK','SYNCED']
+        def query(command,key,timeout=3):
+            calls.append((command,key))
+            return 'ESP_OK'
+        lab.query=query
+        lab.status=lambda:stopped
+        lab.wait_wifi=lambda seconds:ready
+        self.assertEqual(lab.join('test','password',ready),ready)
+        self.assertEqual(calls,[('leave','leave'),('join\ntest\npassword','join')])
+        with self.assertRaises(ValueError):
+            lab.join('test\nclaim 12345678','password',ready)
+
     def test_allowlisted_samples(self):
         lab=SerialLab.__new__(SerialLab)
         lab.cv=threading.Condition()

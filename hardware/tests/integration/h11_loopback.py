@@ -129,6 +129,8 @@ def exercise(browser, device, fixtures, firmware):
     assert image.headers["Cache-Control"] == "private, no-store"
     assert image.headers["X-Content-Type-Options"] == "nosniff" and image.content[:2] == b"\xff\xd8"
     assert int(image.headers["Content-Length"]) == len(image.content)
+    assert_visible_jpeg(first_image.content, 1)
+    assert_visible_jpeg(image.content, 2)
     if firmware and hasattr(firmware, "h11_probe_jpeg"):
         assert firmware.h11_probe_jpeg(first_image.content, len(first_image.content))
         assert firmware.h11_probe_jpeg(image.content, len(image.content))
@@ -173,6 +175,16 @@ def install_visible_lab_images(f):
         pages[str(page)] = {"blob": name}
     with f.closing(f.connect()) as db, db:
         db.execute("UPDATE story_versions SET approved_page_media_json=? WHERE id=1", (json.dumps(pages),))
+
+
+def assert_visible_jpeg(data, page):
+    from PIL import Image
+    with Image.open(BytesIO(data)) as image:
+        assert image.format == "JPEG"
+        rgb = image.convert("RGB")
+        r, g, b = rgb.getpixel((rgb.width // 2, rgb.height // 16))
+        assert (b > r + 50 and b > g + 20) if page == 1 else (r > g + 60 and r > b + 60)
+        assert len(rgb.getcolors(rgb.width * rgb.height)) > 4
 
 
 def refresh_lab_guardian(f):

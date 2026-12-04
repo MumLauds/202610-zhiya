@@ -7,6 +7,7 @@ import importlib
 import ipaddress
 import json
 import logging
+import getpass
 from pathlib import Path
 import re
 import secrets
@@ -26,6 +27,7 @@ class Lab:
         self.results['normal_image'] = {'status':'NOT_RUN','evidence':{}}
         self.results['normal_image_page2'] = {'status':'NOT_RUN','evidence':{}}
         self.results['resume'] = {'status':'NOT_RUN','evidence':{}}
+        self.results['harness'] = {'status':'NOT_RUN','evidence':{}}
         self.results['slow_touch_response'] = {'status':'NOT_RUN','evidence':{'reason':'Requires separate physical interaction test; no automated proof.'}}
 
     def mark(self, key, status, **evidence):
@@ -65,9 +67,22 @@ class Lab:
     def run(self, browser, f, media_fault):
         if self.serial:
             status = self.serial.status()
+            if status[0] == 'IP' and status[-1] != 'SYNCED':
+                status = self.serial.wait_wifi()
             if status[0] != 'IP' or status[-1] != 'SYNCED':
-                self.mark('pairing','BLOCKED',reason='Wi-Fi/IP or clock not ready',wifi=status)
-                return
+                self.say(f'Wi-Fi={status[0]}, reason={status[3]}, clock={status[-1]}')
+                if self.confirm('是否允许脚本连接或重连 Wi-Fi（仅 RAM）') != 'PASS':
+                    self.mark('pairing','BLOCKED',reason='Wi-Fi/IP or clock not ready',wifi=status)
+                    return
+                ssid = self.ask('热点名称: ')
+                password = getpass.getpass('热点密码（隐藏，开放热点留空）: ')
+                try:
+                    status = self.serial.join(ssid, password, status)
+                finally:
+                    del ssid, password
+                if status[0] != 'IP' or status[-1] != 'SYNCED':
+                    self.mark('pairing','BLOCKED',reason='Wi-Fi/IP or clock not ready after join',wifi=status)
+                    return
             self.say('在板上进入在线阅读（必要时点重试），脚本将自动读取配对串。')
             public = self.serial.public_pair()
         else:
@@ -118,6 +133,8 @@ class Lab:
                 self.mark('normal_image','BLOCKED' if early else self.confirm('第1页是否显示蓝底白色单圆图案'))
             # Page 2 has an image. Keep page 3 for web-to-device sync.
             self.say('慢图场景：点击下一页后观察加载与占位；不要返回首页或再次翻页。' if self.scenario == 'faults' else '正常场景：保持在线阅读。')
+            if not early and self.scenario == 'normal' and self.snapshot(browser,f) == (2,2):
+                early = True
             if not early:
                 self.ask('在板上点击一次下一页（第2页），然后按 Enter: ')
             actual = self.wait_state(browser,f,(2,2))
@@ -187,7 +204,6 @@ def main():
     from contextlib import nullcontext
     from h11_serial import SerialLab
     loop=importlib.import_module('h11_loopback')
-    serial_context=SerialLab(a.serial_port) if a.serial_port else nullcontext(None)
     lab=Lab(a.scenario)
     quiet=loop.QuietAssignment()
     logger=logging.getLogger('zhiya.http')
@@ -198,16 +214,20 @@ def main():
         loop.pair_at_console=lab.run
         sys.argv=[str(Path(loop.__file__)), '--backend',str(a.backend), '--lab-ca-dir',str(a.lab_ca_dir),
                   '--serve','--console','--guided','--lan',str(a.lan),'--port',str(a.port)]
-        with serial_context as serial:
+        with (SerialLab(a.serial_port) if a.serial_port else nullcontext(None)) as serial:
             lab.serial=serial
             loop.main()
+        lab.mark('harness','PASS')
+    except (OSError, RuntimeError, ValueError, TimeoutError, ImportError) as exc:
+        # Exception text can contain credentials, paths or arbitrary serial bytes.
+        lab.mark('harness','FAIL',error_type=type(exc).__name__)
     finally:
         logger.removeFilter(quiet)
         loop.pair_at_console=original
         sys.argv=old_argv
         lab.save(a.report)
         print('Report saved:',a.report)
-    required=set(CASES)-({'media404','mediaslow'} if a.scenario=='normal' else set())
+    required={'harness'} | (set(CASES)-({'media404','mediaslow'} if a.scenario=='normal' else set()))
     if a.scenario=='normal': required.update(('normal_image','normal_image_page2','resume'))
     return 0 if all(lab.results[k]['status']=='PASS' for k in required) else 1
 

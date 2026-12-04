@@ -81,6 +81,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(refreshed),2)
         self.assertTrue(lab.results['revoke']['evidence']['reauth_retry'])
 
+    def test_auto_pair_does_not_display_claim(self):
+        b=Browser()
+        sent=[]
+        output=[]
+        serial=SimpleNamespace(status=lambda:['IP','-56','0','0','ESP_OK','SYNCED'],
+                               public_pair=lambda:PUBLIC,claim=sent.append)
+        def ask(prompt):
+            if '公开配对串' in prompt: self.fail('Automatic mode requested manual string')
+            if '点击一次' in prompt: b.page=2
+            return 'y'
+        lab=Lab('normal',ask=ask,say=output.append,serial=serial)
+        lab.run(b,F,[])
+        self.assertEqual(sent,['12345678'])
+        self.assertNotIn('12345678',str(output))
+        self.assertEqual(lab.results['resume']['status'],'PASS')
+
     def test_invalid_pair(self):
         b=Browser(); lab=Lab('normal',ask=lambda _: 'invalid',say=lambda _:None)
         with self.assertRaises(ValueError): lab.run(b,F,[])
