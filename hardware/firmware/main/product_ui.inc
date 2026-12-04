@@ -20,6 +20,10 @@ static bool online_display_changed(void)
                          current.generation != online_display.generation ||
                          current.image_visit != online_display.image_visit ||
                          current.revision != online_display.revision;
+    if (!changed && current.visible) {
+        /* The same rendered content may be renewed by a later Assignment. */
+        online_display.assignment_started_ms = current.assignment_started_ms;
+    }
     if (!changed && online_next && current.writable != online_display.writable) {
         lv_obj_set_state(online_next, LV_STATE_DISABLED, !current.writable);
         online_display.writable = current.writable;

@@ -7,7 +7,7 @@ enum { H11_IMAGE_WIDTH = 324, H11_IMAGE_HEIGHT = 236 };
 
 typedef struct {
     h11_state_t state;
-    uint64_t page, revision, generation, visible_until, expires_utc_ms;
+    uint64_t page, revision, generation, visible_until, expires_utc_ms, assignment_started_ms;
     unsigned image_visit; /* Local opaque render token, never an imageRef or credential. */
     bool visible, writable;
     char public_pair[H11_PUBLIC_CAPACITY];
@@ -31,7 +31,7 @@ void h11_online_view(h11_online_view_t *out);
 /* Monotonic diagnostic samples, with no credentials or private content. */
 typedef struct { uint64_t started_ms, until_ms, detached_ms; } h11_online_timing_t;
 h11_online_timing_t h11_online_timing(void);
-void h11_online_note_detached(void);
+void h11_online_note_detached(uint64_t assignment_started_ms);
 /* UI calls request after detaching its previous image and dropping the cache entry. */
 void h11_online_image_request(unsigned visit);
 media_pre_status_t h11_online_image_status(unsigned visit);

@@ -139,6 +139,7 @@ static void publish(const char *public_pair, unsigned epoch)
         published.revision = a->revision;
         published.visible = true;
         published.visible_until = session.visible_until;
+        published.assignment_started_ms = timing.started_ms;
         published.expires_utc_ms = a->expires_utc_ms;
         published.writable = h11_can_write(&session) && !(atomic_load(&input) & ACTION_NEXT);
         published.image_visit = atomic_load(&cancel_picture) ? 0 : image_visit;
@@ -179,11 +180,13 @@ h11_online_timing_t h11_online_timing(void)
     return result;
 }
 
-void h11_online_note_detached(void)
+void h11_online_note_detached(uint64_t assignment_started_ms)
 {
     const uint64_t now = media_now(NULL);
     taskENTER_CRITICAL(&ui_lock);
-    timing.detached_ms = now;
+    if (assignment_started_ms && timing.started_ms == assignment_started_ms) {
+        timing.detached_ms = now;
+    }
     taskEXIT_CRITICAL(&ui_lock);
 }
 
