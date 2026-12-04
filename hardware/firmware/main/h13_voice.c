@@ -812,4 +812,3 @@ bool h13_voice_finish(h11_time_t now, bool current)
     h11_wipe(&net, sizeof(net));
     return unauthorized;
 }
-

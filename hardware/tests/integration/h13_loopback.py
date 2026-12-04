@@ -135,18 +135,18 @@ def exercise(origin, trust, f, fault):
                 if stage not in ("connection.start_tls", "http11.send_request_body"):
                     return
                 if event == "started":
-                    starts[stage] = time.monotonic()
+                    starts[stage] = time.perf_counter_ns()
                 elif event == "complete" and stage in starts:
-                    elapsed = round((time.monotonic() - starts[stage]) * 1000, 1)
+                    elapsed = round((time.perf_counter_ns() - starts[stage]) / 1_000_000, 2)
                     if stage == "connection.start_tls":
                         tls_ms.append(elapsed)
                     elif path == PREFIX + "/voice/transcriptions":
                         asr_send_ms.append(elapsed)
 
-            start = time.monotonic()
+            start = time.perf_counter_ns()
             response = http.request(method, path, extensions={"trace": trace}, **kw)
             route = "/pairing-revoke" if method == "DELETE" else path.removeprefix(PREFIX).split("/audio-")[0]
-            timings.append((route, round((time.monotonic() - start) * 1000)))
+            timings.append((route, round((time.perf_counter_ns() - start) / 1_000_000, 1)))
             return response
 
         guardian = f.guardian_headers()
