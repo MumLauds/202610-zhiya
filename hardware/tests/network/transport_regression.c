@@ -16,6 +16,7 @@ static io_mode_t io_mode;
 static const char *expected_host;
 static const unsigned char *expected_ca;
 static const char *expected_auth;
+static const char *expected_key, *expected_mime;
 static char wire[512];
 static char body[DEVICE_BODY_MAX + 1];
 
@@ -125,6 +126,8 @@ ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *bytes, size_t size)
         memcpy(request, bytes, size);
         request[size] = 0;
         assert(strstr(request, expected_auth) && !strstr(request, "Cookie:"));
+        if (expected_key) assert(strstr(request, expected_key));
+        if (expected_mime) assert(strstr(request, expected_mime));
     }
     ++writes;
     return (ssize_t)size;
@@ -169,6 +172,7 @@ static void reset(void)
     expected_host = "mock.test";
     expected_ca = NULL;
     expected_auth = NULL;
+    expected_key = expected_mime = NULL;
     response(200, "{\"data\":{},\"requestId\":\"transport\"}");
 }
 
@@ -406,6 +410,114 @@ static void isolated_contract(void)
     puts("PASS H11 isolated allowlist, TLS, bearer scope, HTTP headers and deadline");
 }
 
+typedef struct { size_t total; bool stop, short_body; } voice_upload_test_t;
+static bool voice_upload_test(void *source, device_upload_live_cb live,
+                              device_upload_write_cb sink, void *io)
+{
+    voice_upload_test_t *test = source;
+    char data[512] = {0};
+    size_t size = test->short_body ? 1 : test->total;
+    while (size && live(io)) {
+        size_t n = size > sizeof(data) ? sizeof(data) : size;
+        if (!sink(io, data, n)) return false;
+        size -= n;
+        if (test->stop) { cancel_at = clock_ms; return false; }
+    }
+    return !size;
+}
+
+#ifdef ZHIYA_H13_SIMULATION
+static device_status_t accept_wav(unsigned status, const char *type, uint64_t length, void *context)
+{
+    (void)context;
+    assert(status == 200 && !strcmp(type, "audio/wav") && length == 3);
+    ++stream_header_calls;
+    return DEVICE_OK;
+}
+#endif
+
+static void isolated_voice_contract(void)
+{
+    reset();
+    const unsigned char pem[] = "fixture CA";
+    voice_upload_test_t upload = {.total = 4096};
+    device_request_t request = {
+        .url = "https://192.168.2.5/api/v1/devices/me/voice/transcriptions",
+        .voice_origin = "https://192.168.2.5",
+        .mode = DEVICE_ISOLATED_VOICE_HTTPS, .method = DEVICE_POST,
+        .kind = DEVICE_JSON_RESPONSE, .body_size = 4096,
+        .multipart_boundary = "Fixture_One", .idempotency_key = "record1",
+        .upload = voice_upload_test, .upload_context = &upload,
+        .bearer = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        .demo_ca = pem, .demo_ca_size = sizeof(pem), .timeout_ms = 3000, .deadline_ms = 2999,
+    };
+    device_url_t url;
+    assert(device_url(request.url, request.mode, &url));
+    assert(device_voice_request_allowed(&request, &url));
+    request.multipart_boundary = "bad\r\n";
+    assert(!device_voice_request_allowed(&request, &url));
+    request.multipart_boundary = "Fixture_One";
+    request.voice_origin = "https://192.168.2.6";
+    assert(!device_voice_request_allowed(&request, &url));
+    request.voice_origin = "https://192.168.2.5";
+    request.mode = DEVICE_ISOLATED_HTTPS;
+    assert(perform(&request).status == DEVICE_INVALID && !tls_opens);
+    request.mode = DEVICE_ISOLATED_VOICE_HTTPS;
+#ifndef ZHIYA_H13_SIMULATION
+    assert(perform(&request).status == DEVICE_NOT_AUTHORIZED && !tls_opens && !writes);
+    puts("PASS B transport denied by default");
+#else
+    expected_host = "192.168.2.5";
+    expected_ca = pem;
+    expected_auth = "Authorization: Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\r\n";
+    expected_key = "Idempotency-Key: record1\r\n";
+    expected_mime = "Content-Type: multipart/form-data; boundary=Fixture_One\r\nContent-Length: 4096\r\n";
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                 "Cache-Control: private, no-store\r\nContent-Length: 2\r\n\r\n{}");
+    device_result_t result = perform(&request);
+    assert(result.status == DEVICE_OK && result.contract_complete && result.attempts == 1);
+    assert(writes == 9 && tls_opens == 1 && socket_closes == 1);
+    writes = 0;
+    upload.short_body = true;
+    result = perform(&request);
+    assert(result.status == DEVICE_OUTCOME_UNKNOWN && result.cause == DEVICE_HTTP_PROTOCOL && writes == 2);
+    upload.short_body = false;
+    upload.stop = true;
+    writes = 0;
+    result = perform(&request);
+    assert(result.status == DEVICE_OUTCOME_UNKNOWN && result.cause == DEVICE_CANCELED && writes == 2);
+    cancel_at = -1;
+    request.body_size = 400U * 1024U + 1;
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.body_size = 0; request.upload = NULL; request.upload_context = NULL;
+    request.multipart_boundary = NULL; request.method = DEVICE_GET;
+    request.url = "https://192.168.2.5/api/v1/devices/me/paid-operations/asr";
+    expected_mime = NULL;
+    writes = 0;
+    assert(perform(&request).status == DEVICE_OK && writes == 1);
+    request.idempotency_key = NULL;
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.url = "https://192.168.2.5/api/v1/devices/me/media/audio-0123456789abcdefghijklmnopqrstuv";
+    request.kind = DEVICE_STREAM_RESPONSE;
+    request.stream_limit = 256U * 1024U;
+    request.stream_headers = accept_wav;
+    request.stream = accept_bytes;
+    stream_header_calls = stream_body_calls = 0;
+    expected_key = NULL;
+    writes = 0;
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n"
+                 "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\n"
+                 "Content-Length: 3\r\n\r\nabc");
+    assert(perform(&request).status == DEVICE_HTTP_PROTOCOL && !stream_header_calls);
+    strcpy(wire, "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n"
+                 "Cache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\n"
+                 "Content-Length: 3\r\n\r\nabc");
+    assert(perform(&request).status == DEVICE_OK && stream_header_calls == 1 && stream_body_calls == 1);
+    request.stream_limit++;
+    assert(perform(&request).status == DEVICE_INVALID);
+    puts("PASS isolated B upload lengths, cancellation, original receipt, WAV gate");
+#endif
+}
 int main(void)
 {
     timeout_and_resolve();
@@ -413,6 +525,7 @@ int main(void)
     disconnect_reconnect_and_retries();
     streamed_response();
     isolated_contract();
+    isolated_voice_contract();
     vQueueDelete(dns_requests);
     vQueueDelete(dns_answers);
     return 0;

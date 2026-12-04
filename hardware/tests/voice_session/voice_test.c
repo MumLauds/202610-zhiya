@@ -58,6 +58,11 @@ static void asr_confirm(void) {
     voice_cancel(&s,1103); snap(1104); ack();
     assert(voice_paid(&s,1105,V_ASK,V_WHO,"ask",2000,&t));
     ready(V_CAPS); recorded(); assert(voice_paid(&s,1051,V_ASR,V_NO_QUESTION,"asr",3000,&t));
+    assert(voice_asr_result(&s,1100,t,false,V_WHO)); snap(1101);
+    assert(voice_select_fixed(&s,1102,V_WHAT_HAPPENED) && !s.reliable);
+    assert(!voice_paid(&s,1102,V_ASK,V_WHO,"ask",2000,&t));
+    assert(voice_paid(&s,1102,V_ASK,V_WHAT_HAPPENED,"ask",2000,&t));
+    ready(V_CAPS); recorded(); assert(voice_paid(&s,1051,V_ASR,V_NO_QUESTION,"asr",3000,&t));
     assert(voice_asr_result(&s,1100,t,true,V_WHO));
     assert(!voice_paid(&s,1101,V_ASK,V_WHO,"ask",2000,&t)); snap(1102);
     assert(!voice_paid(&s,1103,V_ASK,V_WHAT_HAPPENED,"ask",2000,&t));

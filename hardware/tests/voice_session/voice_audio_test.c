@@ -425,6 +425,36 @@ static void emit(void)
     assert(total == voice_multipart_content_length(&body) && voice_buffer_end(&slot, 1));
 }
 
+static void streamed_playback(void)
+{
+    fake_owner_t owner = {0};
+    voice_buffer_t slot;
+    const size_t bytes = MIN_PCM + 44;
+    size_t samples = 0;
+    voice_buffer_init(&slot, &owner, allocate, release);
+    assert(voice_buffer_begin(&slot, 1, VOICE_BUFFER_PLAYBACK));
+    assert(!voice_buffer_download(&slot, 1, 256 * 1024 + 1, 256 * 1024));
+    uint8_t *storage = voice_buffer_download(&slot, 1, bytes, 256 * 1024);
+    assert(storage && owner.allocations == 1);
+    assert(voice_record_wav_header(storage, 8000, MIN_PCM));
+    memcpy(storage + 44, pcm, MIN_PCM);
+    assert(!voice_buffer_finish_download(&slot, 1, bytes - 1, 8000, &samples));
+    assert(!voice_buffer_playback(&slot, 1));
+    assert(voice_buffer_finish_download(&slot, 1, bytes, 8000, &samples));
+    assert(samples == 8000 && owner.allocations == 1);
+    assert(voice_buffer_publish(&slot, 1));
+    assert(voice_buffer_borrow(&slot, 1, VOICE_BUFFER_PLAYBACK));
+    assert(!memcmp(voice_buffer_playback(&slot, 1), pcm, MIN_PCM));
+    assert(voice_buffer_cancel(&slot, 1));
+    assert(!voice_buffer_playback(&slot, 1) && !owner.releases);
+    assert(voice_buffer_end(&slot, 1) && owner.releases == 1);
+    assert(voice_buffer_begin(&slot, 2, VOICE_BUFFER_PLAYBACK));
+    owner.fail = true;
+    assert(!voice_buffer_download(&slot, 2, bytes, 256 * 1024));
+    assert(voice_buffer_cancel(&slot, 2) && owner.releases == 1);
+    puts("PASS bounded single allocation for streamed WAV, validation, lease and wipe");
+}
+
 int main(int argc, char **argv)
 {
     fill_pcm();
@@ -437,6 +467,7 @@ int main(int argc, char **argv)
     recording_owner();
     owner_failures();
     playback_owner();
+    streamed_playback();
     bad_multipart();
     multipart_collision();
     multipart_chunks();

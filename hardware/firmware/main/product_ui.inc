@@ -246,6 +246,9 @@ static void product_online(void)
             }
         }
         online_next = button("下一页", 600, 410, 176, NEXT_ONLINE, online_display.writable, true);
+#ifdef ZHIYA_H13_SIMULATION
+        button("芽芽问答", 392, 410, 184, OPEN_ONLINE_VOICE, true, false);
+#endif
     } else if (online_display.state == H11_WAIT_PARENT || online_display.state == H11_CLAIMING) {
         product_label(screen, "家长绑定", 24, 77, 752, 38, FOREST, NULL);
         product_label(screen, online_display.public_pair, 48, 155, 704, 115, INK, NULL);
@@ -271,6 +274,137 @@ static void product_online(void)
 }
 #endif
 
+#ifdef ZHIYA_H13_SIMULATION
+static h13_voice_view_t voice_display;
+static lv_obj_t *online_voice_status, *online_voice_transcript, *online_voice_question, *online_voice_answer;
+static lv_obj_t *online_voice_press, *online_voice_who, *online_voice_what, *online_voice_test;
+
+static void product_clear_online_voice(void)
+{
+    h11_wipe(&voice_display, sizeof(voice_display));
+}
+
+static void online_voice_touch(lv_event_t *event)
+{
+    switch (lv_event_get_code(event)) {
+    case LV_EVENT_PRESSED:
+        h13_voice_press();
+        break;
+    case LV_EVENT_RELEASED:
+        h13_voice_release(false);
+        break;
+    case LV_EVENT_PRESS_LOST:
+    case LV_EVENT_INDEV_RESET:
+        if (scene == ONLINE_VOICE) {
+            h13_voice_release(true);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static const char *online_voice_message(void)
+{
+    if (voice_display.notice == H13_NOTICE_UNKNOWN) { return "操作结果未知"; }
+    if (voice_display.notice == H13_NOTICE_ERROR) { return "录音或网络操作未完成，请重试"; }
+    if (voice_display.notice == H13_NOTICE_FAILED) { return "操作失败"; }
+    if (voice_display.notice == H13_NOTICE_RESULT_LOST) { return "操作已完成，结果无法取回"; }
+    if (voice_display.notice == H13_NOTICE_BLOCKED) { return "回答不可显示"; }
+    if (voice_display.notice == H13_NOTICE_AUTH) { return "授权已失效，正在检查"; }
+    if (voice_display.notice == H13_NOTICE_LINK) { return "网络不可用"; }
+    switch (voice_display.state) {
+    case V_DISABLED: return "正在检查家长授权或网络";
+    case V_STARTING: return "正在启动录音";
+    case V_RECORDING: return "正在录音，松手结束";
+    case V_STOPPING:
+    case V_RECORDED:
+    case V_RECOGNIZING: return "正在识别";
+    case V_CONFIRM: return "请选择并确认一个测试问题";
+    case V_ASKING:
+    case V_WAIT_ANSWER: return "芽芽正在思考";
+    case V_SYNTHESIZING:
+    case V_FETCH:
+    case V_DOWNLOADING:
+    case V_PLAY_READY: return "正在准备当前页测试音";
+    case V_PLAYING: return "正在播放当前页测试音";
+    default: return voice_display.notice == H13_NOTICE_TEST_ANSWER ? "芽芽的测试回答" :
+                    "模拟能力就绪";
+    }
+}
+
+static void online_voice_enable(lv_obj_t *button, bool enabled)
+{
+    if (button) {
+        lv_obj_set_state(button, LV_STATE_DISABLED, !enabled);
+    }
+}
+
+static void product_poll_online_voice(void)
+{
+    h13_voice_view_t next;
+    h13_voice_view(&next);
+    const bool changed = next.state != voice_display.state || next.notice != voice_display.notice ||
+                         next.capabilities != voice_display.capabilities || next.question != voice_display.question ||
+                         strcmp(next.transcript, voice_display.transcript) ||
+                         strcmp(next.answer, voice_display.answer);
+    if (changed) {
+        product_clear_online_voice();
+        voice_display = next;
+        if (online_voice_status) {
+            lv_label_set_text_static(online_voice_status, online_voice_message());
+        }
+        if (online_voice_transcript) {
+            lv_label_set_text_static(online_voice_transcript, voice_display.transcript);
+        }
+        if (online_voice_answer) {
+            lv_label_set_text_static(online_voice_answer, voice_display.answer);
+        }
+        if (online_voice_question) {
+            lv_label_set_text_static(online_voice_question, voice_display.question == V_WHO ?
+                "故事里有谁？" : voice_display.question == V_WHAT_HAPPENED ? "这一页发生了什么？" : "");
+        }
+    }
+    h11_wipe(&next, sizeof(next));
+    const bool ready = voice_display.state == V_READY || voice_display.state == V_ANSWER;
+    const bool recording = voice_display.state == V_STARTING || voice_display.state == V_RECORDING;
+    online_voice_enable(online_voice_press, (ready || recording) && (voice_display.capabilities & V_ASR));
+    const bool ask = (ready || voice_display.state == V_CONFIRM) && (voice_display.capabilities & V_ASK);
+    online_voice_enable(online_voice_who, ask);
+    online_voice_enable(online_voice_what, ask);
+    online_voice_enable(online_voice_test, ready && (voice_display.capabilities & V_TTS));
+}
+
+static void product_online_voice(void)
+{
+    status_bar("芽芽语音问答");
+    product_mascot();
+    card(24, 74, 494, 318, PAPER);
+    product_label(screen, "隔离模拟 · 固定问题和测试音", 42, 90, 458, 32, FOREST, NULL);
+    online_voice_status = product_label(screen, "正在检查家长授权或网络", 42, 129, 458, 32, FOREST, NULL);
+    product_label(screen, "模拟转写", 42, 167, 458, 32, FOREST, NULL);
+    online_voice_transcript = product_label(screen, "", 42, 203, 458, 56, INK, NULL);
+    online_voice_question = product_label(screen, "", 42, 235, 458, 30, FOREST, NULL);
+    product_label(screen, "测试回答", 42, 268, 458, 32, FOREST, NULL);
+    online_voice_answer = product_label(screen, "", 42, 304, 458, 78, INK, NULL);
+    if (online_voice_transcript) { lv_label_set_long_mode(online_voice_transcript, LV_LABEL_LONG_WRAP); }
+    if (online_voice_answer) { lv_label_set_long_mode(online_voice_answer, LV_LABEL_LONG_WRAP); }
+    button("返回", 24, 410, 94, CLOSE_ONLINE_VOICE, true, false);
+    online_voice_press = button("按住说话", 128, 410, 136, NO_ACTION, false, true);
+    online_voice_what = button("这一页发生了什么？", 274, 410, 224, ONLINE_VOICE_WHAT, false, false);
+    online_voice_who = button("故事里有谁？", 504, 410, 150, ONLINE_VOICE_WHO, false, false);
+    online_voice_test = button("测试音", 662, 410, 114, ONLINE_VOICE_TEST, false, false);
+    if (online_voice_press) {
+        static const lv_event_code_t events[] = {
+            LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST, LV_EVENT_INDEV_RESET,
+        };
+        for (size_t i = 0; i < sizeof(events) / sizeof(events[0]); ++i) {
+            lv_obj_add_event_cb(online_voice_press, online_voice_touch, events[i], NULL);
+        }
+    }
+}
+#endif
+
 static void product_draw(void)
 {
 #ifdef ZHIYA_H11_ONLINE
@@ -283,6 +417,11 @@ static void product_draw(void)
     status_dirty = true;
 
     switch (scene) {
+#ifdef ZHIYA_H13_SIMULATION
+    case ONLINE_VOICE:
+        product_online_voice();
+        break;
+#endif
     case WELCOME:
         status_bar("绘本共读");
         card(24, 74, 494, 316, PAPER);

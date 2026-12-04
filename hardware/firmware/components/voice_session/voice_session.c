@@ -21,6 +21,7 @@ static void clear(voice_session_t *s) {
     if(s->pending && !s->query_until) s->query_until=after(s->last_ms,10000);
     s->ticket=0; s->deadline=0; s->samples=0; s->answer_event=0; s->answer_revision=0;
     s->media_until=0; s->capture_start=0; s->capture_end=0; s->question=V_NO_QUESTION; s->reliable=false;
+    s->confirmed=false;
     s->fresh_after=s->last_serial;
     s->actions |= V_CLEAR|V_CANCEL_IO|V_DROP_BUFFERS;
     s->actions &= ~V_STOP_CAPTURE;
@@ -119,7 +120,8 @@ bool voice_paid(voice_session_t *s,uint64_t now,unsigned kind,voice_question_t q
     if(s->pending||!fresh(s)||!key_valid(key)||!available(s,kind)||end<=now||end-now>3000||now<s->retry_at) return false;
     voice_state_t next;
     if(kind==V_ASR && s->state==V_RECORDED && q==V_NO_QUESTION) next=V_RECOGNIZING;
-    else if(kind==V_ASK && question(q) && (s->state==V_READY || (s->state==V_CONFIRM && s->reliable && q==s->question))) next=V_ASKING;
+    else if(kind==V_ASK && question(q) && (s->state==V_READY ||
+            (s->state==V_CONFIRM && (s->reliable || s->confirmed) && q==s->question))) next=V_ASKING;
     else if(kind==V_TTS && q==V_NO_QUESTION && (s->state==V_READY || s->state==V_ANSWER)) next=V_SYNTHESIZING;
     else return false;
     if(!start(s,now,end,next,t)) return false;
@@ -130,6 +132,12 @@ bool voice_asr_result(voice_session_t *s,uint64_t now,uint64_t t,bool reliable,v
     voice_tick(s,now); if(!current(s,t,V_RECOGNIZING)) return false;
     forget_pending(s); done(s,V_CONFIRM); s->samples=0; s->actions|=V_DROP_BUFFERS;
     s->reliable=reliable && question(q); s->question=s->reliable?q:V_NO_QUESTION; refresh(s); return true;
+}
+bool voice_select_fixed(voice_session_t *s,uint64_t now,voice_question_t q) {
+    voice_tick(s,now);
+    if(s->state!=V_CONFIRM || !s->authorized || !question(q)) return false;
+    s->question=q; s->confirmed=true;
+    return true;
 }
 bool voice_ask_result(voice_session_t *s,uint64_t now,uint64_t t,uint64_t event,uint64_t rev,bool generated) {
     voice_tick(s,now); if(!current(s,t,V_ASKING)) return false;

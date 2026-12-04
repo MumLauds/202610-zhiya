@@ -21,7 +21,7 @@
 typedef enum {
     COMMAND_RETRY, COMMAND_TONE, COMMAND_PCM, COMMAND_RECORD, COMMAND_REPLAY, COMMAND_PSRAM_TONE,
     COMMAND_STOP, COMMAND_CANCEL, COMMAND_CLEAR, COMMAND_SLOT, COMMAND_ADC_GAIN, COMMAND_DAC_GAIN,
-    COMMAND_VOLUME, COMMAND_MUTE, COMMAND_EXIT,
+    COMMAND_VOLUME, COMMAND_MUTE, COMMAND_EXPORT, COMMAND_EXIT,
 } command_kind_t;
 
 typedef struct {
@@ -30,6 +30,11 @@ typedef struct {
     size_t count;
     unsigned value;
     int gain_db;
+    size_t max_samples;
+    board_audio_export_fn export_copy;
+    void *export_context;
+    board_audio_live_fn live;
+    void *live_context;
 } audio_command_t;
 
 typedef struct {
@@ -50,6 +55,8 @@ typedef struct {
     bool known_tone;
     int64_t deadline;
     bool ready;
+    board_audio_live_fn live;
+    void *live_context;
 } audio_worker_t;
 
 static const char *const TAG = "board_audio";
@@ -166,7 +173,7 @@ static void finish(audio_worker_t *worker, esp_err_t result, bool cancel)
         }
     }
     if (recording) {
-        if (worker->recorded && !cancel) {
+        if (worker->recorded && !cancel && !worker->live) {
             log_signal("record-slot0", &worker->capture[0]);
             log_signal("record-slot1", &worker->capture[1]);
             const audio_signal_t saved = scan_source(worker->recording, worker->recorded);
@@ -186,7 +193,7 @@ static void finish(audio_worker_t *worker, esp_err_t result, bool cancel)
             clear_recording(worker);
         }
     }
-    if (playing) {
+    if (playing && !worker->live) {
         if (worker->playback_kind == COMMAND_REPLAY) {
             log_signal("play-compensated", &worker->compensated);
         }
@@ -202,6 +209,8 @@ static void finish(audio_worker_t *worker, esp_err_t result, bool cancel)
         worker->known_tone = false;
     }
     worker->playback = NULL;
+    worker->live = NULL;
+    worker->live_context = NULL;
     if (stopped != ESP_OK || io_failed) {
         worker->ready = false;
         const esp_err_t cleanup = audio_hw_release();
@@ -253,6 +262,10 @@ static void record_block(audio_worker_t *worker, int16_t *stereo)
         return;
     }
     const esp_err_t err = audio_hw_read(stereo, &frames);
+    if (worker->live && !worker->live(worker->live_context)) {
+        finish(worker, ESP_OK, true);
+        return;
+    }
     if (err != ESP_OK || !frames) {
         finish(worker, err == ESP_OK ? ESP_ERR_TIMEOUT : err, true);
         return;
@@ -308,10 +321,13 @@ static void start_playback(audio_worker_t *worker, const audio_command_t *comman
         worker->playback = worker->recording;
         worker->play_length = TONE_SAMPLES;
     }
-    ESP_LOGI(TAG, "Playback start source=%s target=%zu volume=%u mute=%d",
-             playback_name(command->kind), worker->play_length, worker->status.volume, worker->status.muted);
-    const audio_signal_t source = scan_source(worker->playback, worker->play_length);
-    log_signal("play-before-volume", &source);
+    audio_signal_t source = {0};
+    if (!worker->live) {
+        ESP_LOGI(TAG, "Playback start source=%s target=%zu volume=%u mute=%d",
+                 playback_name(command->kind), worker->play_length, worker->status.volume, worker->status.muted);
+        source = scan_source(worker->playback, worker->play_length);
+        log_signal("play-before-volume", &source);
+    }
     if (command->kind == COMMAND_REPLAY || command->kind == COMMAND_PSRAM_TONE) {
         const audio_signal_t expected = worker->known_tone ? scan_source(NULL, TONE_SAMPLES) :
                                         worker->capture[worker->recorded_slot];
@@ -373,6 +389,10 @@ static void play_block(audio_worker_t *worker, int16_t *stereo)
         stereo[index * 2 + 1] = sample;
     }
     size_t frames = AUDIO_BLOCK_FRAMES;
+    if (worker->live && !worker->live(worker->live_context)) {
+        finish(worker, ESP_OK, true);
+        return;
+    }
     const esp_err_t err = audio_hw_write(stereo, &frames);
     if (frames <= AUDIO_BLOCK_FRAMES) {
         for (size_t index = 0; index < frames; ++index) {
@@ -419,6 +439,18 @@ static void handle_command(audio_worker_t *worker, const audio_command_t *comman
             finish(worker, ESP_OK, command->kind == COMMAND_CANCEL);
         }
         break;
+    case COMMAND_EXPORT: {
+        esp_err_t result = ESP_ERR_INVALID_STATE;
+        if (worker->status.state == BOARD_AUDIO_RECORDED && worker->recording &&
+            worker->recorded == command->count && worker->recorded <= command->max_samples &&
+            worker->recorded >= BOARD_AUDIO_MIN_SAMPLES && command->export_copy) {
+            result = command->export_copy(command->export_context, worker->recording,
+                                          worker->recorded * 2U, worker->recorded);
+        }
+        clear_recording(worker);
+        set_state(worker, worker->ready ? BOARD_AUDIO_IDLE : BOARD_AUDIO_ERROR, result);
+        break;
+    }
     case COMMAND_CLEAR:
         clear_recording(worker);
         set_state(worker, BOARD_AUDIO_IDLE, ESP_OK);
@@ -453,7 +485,8 @@ static void handle_command(audio_worker_t *worker, const audio_command_t *comman
 
 static bool reserves_state(command_kind_t kind)
 {
-    return kind <= COMMAND_PSRAM_TONE || (kind >= COMMAND_CLEAR && kind <= COMMAND_DAC_GAIN);
+    return kind <= COMMAND_PSRAM_TONE || (kind >= COMMAND_CLEAR && kind <= COMMAND_DAC_GAIN) ||
+           kind == COMMAND_EXPORT;
 }
 
 static board_audio_status_t default_status(board_audio_state_t state, esp_err_t error)
@@ -469,6 +502,7 @@ static void audio_task(void *argument)
     (void)argument;
     audio_worker_t worker = {.status = default_status(BOARD_AUDIO_OFFLINE, ESP_OK)};
     int16_t stereo[AUDIO_BLOCK_FRAMES * 2];
+    bool private_audio = false;
     initialize(&worker);
     publish(&worker, false);
 
@@ -478,10 +512,23 @@ static void audio_task(void *argument)
             if (command.kind == COMMAND_EXIT) {
                 break;
             }
+            if (command.live) {
+                private_audio = true;
+                if (!command.live(command.live_context)) {
+                    worker.status.error = ESP_ERR_INVALID_STATE;
+                    publish(&worker, true);
+                    continue;
+                }
+                worker.live = command.live;
+                worker.live_context = command.live_context;
+            }
             handle_command(&worker, &command);
             publish(&worker, reserves_state(command.kind));
         }
-        if (worker.status.state == BOARD_AUDIO_RECORDING) {
+        if (worker.live && !worker.live(worker.live_context)) {
+            finish(&worker, ESP_OK, true);
+            publish(&worker, false);
+        } else if (worker.status.state == BOARD_AUDIO_RECORDING) {
             record_block(&worker, stereo);
             publish(&worker, false);
         } else if (worker.status.state == BOARD_AUDIO_PLAYING) {
@@ -491,6 +538,12 @@ static void audio_task(void *argument)
     }
     release_result = audio_hw_release();
     clear_recording(&worker);
+    if (private_audio) {
+        volatile unsigned char *scratch = (volatile unsigned char *)stereo;
+        for (size_t i = 0; i < sizeof(stereo); ++i) {
+            scratch[i] = 0;
+        }
+    }
     free(worker.recording);
     ESP_LOGI(TAG, "Audio worker stack_free=%u", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     board_4_3c_log_memory();
@@ -577,6 +630,10 @@ static esp_err_t submit(audio_command_t command)
     case COMMAND_CLEAR:
         allowed = idle && state == BOARD_AUDIO_RECORDED;
         break;
+    case COMMAND_EXPORT:
+        allowed = idle && state == BOARD_AUDIO_RECORDED &&
+                  snapshot.samples == command.count && command.count <= command.max_samples;
+        break;
     case COMMAND_PSRAM_TONE:
         allowed = idle && state == BOARD_AUDIO_IDLE;
         break;
@@ -624,12 +681,36 @@ esp_err_t board_audio_stop(void) { return submit((audio_command_t){.kind = COMMA
 esp_err_t board_audio_cancel(void) { return submit((audio_command_t){.kind = COMMAND_CANCEL}); }
 esp_err_t board_audio_clear(void) { return submit((audio_command_t){.kind = COMMAND_CLEAR}); }
 
+esp_err_t board_audio_export_recording(size_t expected_samples, size_t max_samples,
+                                       board_audio_export_fn copy, void *context)
+{
+    if (!copy || expected_samples < BOARD_AUDIO_MIN_SAMPLES ||
+        expected_samples > max_samples || max_samples > BOARD_AUDIO_MAX_SAMPLES) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return submit((audio_command_t){.kind = COMMAND_EXPORT, .count = expected_samples,
+                  .max_samples = max_samples, .export_copy = copy, .export_context = context});
+}
+
 esp_err_t board_audio_play_pcm(const int16_t *samples, size_t count)
+{
+    return board_audio_play_pcm_guarded(samples, count, NULL, NULL);
+}
+
+esp_err_t board_audio_record_guarded(board_audio_live_fn live, void *context)
+{
+    return live ? submit((audio_command_t){.kind = COMMAND_RECORD, .live = live,
+                                           .live_context = context}) : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t board_audio_play_pcm_guarded(const int16_t *samples, size_t count,
+                                        board_audio_live_fn live, void *context)
 {
     if (!samples || !count || count > BOARD_AUDIO_MAX_SAMPLES) {
         return ESP_ERR_INVALID_ARG;
     }
-    return submit((audio_command_t){.kind = COMMAND_PCM, .pcm = (const uint8_t *)samples, .count = count});
+    return submit((audio_command_t){.kind = COMMAND_PCM, .pcm = (const uint8_t *)samples,
+                  .count = count, .live = live, .live_context = context});
 }
 
 esp_err_t board_audio_play_wav(const void *buffer, size_t bytes)

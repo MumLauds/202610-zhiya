@@ -90,6 +90,54 @@ bool device_url(const char *url, device_mode_t mode, device_url_t *out)
     return true;
 }
 
+static bool voice_segment(const char *s, size_t min, size_t max)
+{
+    if (!s) return false;
+    for (size_t i = 0; i <= max; ++i) {
+        unsigned c = (unsigned char)s[i];
+        if (!c) return i >= min;
+        if (!alnum_ascii(c) && c != '-' && c != '_') return false;
+    }
+    return false;
+}
+
+bool device_voice_request_allowed(const device_request_t *r, const device_url_t *url)
+{
+    static const char audio[] = "/api/v1/devices/me/media/audio-";
+    device_url_t origin;
+    if (!r || !url || r->mode != DEVICE_ISOLATED_VOICE_HTTPS ||
+        !url->tls || !r->voice_origin || !device_url(r->voice_origin, r->mode, &origin) ||
+        strcmp(origin.path, "/") || strcmp(origin.host, url->host) || origin.port != url->port ||
+        !r->demo_ca || !r->demo_ca_size || r->mock_scenario || r->deadline_ms <= 0 ||
+        !r->timeout_ms || r->timeout_ms > 3000 || !voice_segment(r->bearer, 43, 43) ||
+        !strchr("AEIMQUYcgkosw048", r->bearer[42])) return false;
+#ifdef ZHIYA_H13_LAB_ORIGIN
+    if (strcmp(r->voice_origin, ZHIYA_H13_LAB_ORIGIN)) return false;
+#endif
+    const bool key = voice_segment(r->idempotency_key, 1, 64);
+    const bool no_upload = !r->upload && !r->upload_context && !r->multipart_boundary;
+    if (r->method == DEVICE_GET) {
+        if (r->body || r->body_size || !no_upload) return false;
+        if (r->kind == DEVICE_JSON_RESPONSE)
+            return key && !r->stream && !r->stream_headers && !r->stream_limit &&
+                (!strcmp(url->path, "/api/v1/devices/me/paid-operations/ask") ||
+                 !strcmp(url->path, "/api/v1/devices/me/paid-operations/asr") ||
+                 !strcmp(url->path, "/api/v1/devices/me/paid-operations/tts"));
+        return r->kind == DEVICE_STREAM_RESPONSE && !r->idempotency_key && r->stream &&
+               r->stream_headers && r->stream_limit && r->stream_limit <= 256U * 1024U &&
+               !strncmp(url->path, audio, sizeof(audio)-1) &&
+               voice_segment(url->path+sizeof(audio)-1, 32, 32);
+    }
+    if (r->method != DEVICE_POST || r->kind != DEVICE_JSON_RESPONSE ||
+        r->stream || r->stream_headers || r->stream_limit || !r->body_size) return false;
+    if (!strcmp(url->path, "/api/v1/devices/me/voice/transcriptions"))
+        return key && r->upload && r->upload_context && !r->body &&
+               voice_segment(r->multipart_boundary, 1, 70) && r->body_size <= 400U * 1024U;
+    if (!no_upload || !r->body || r->body_size > DEVICE_WRITE_MAX) return false;
+    return (!r->idempotency_key && !strcmp(url->path, "/api/v1/devices/me/questions")) ||
+           (key && !strcmp(url->path, "/api/v1/devices/me/voice/syntheses"));
+}
+
 static int fail(device_http_t *http, device_status_t status)
 {
     http->failure = status;
@@ -232,11 +280,13 @@ static int headers_cb(http_parser *parser)
     if (save_header(http)) {
         return -1;
     }
+    const char *contract_mime = http->voice_contract ? "audio/wav" : "image/jpeg";
+    const size_t mime_length = strlen(contract_mime);
     if (parser->status_code < 200 || parser->upgrade ||
         (http->contract && (!http->no_store || (parser->status_code >= 300 && parser->status_code < 400) ||
                             (http->stream_mode && parser->status_code == 200 && (!http->nosniff ||
-                             strlen(http->result->content_type) != sizeof("image/jpeg") - 1 ||
-                             !same_ascii(http->result->content_type, "image/jpeg", sizeof("image/jpeg") - 1)))))) {
+                             strlen(http->result->content_type) != mime_length ||
+                             !same_ascii(http->result->content_type, contract_mime, mime_length)))))) {
         return fail(http, DEVICE_HTTP_PROTOCOL);
     }
     if (parser->nread > HEADER_BYTES_MAX) {
@@ -299,7 +349,9 @@ void device_http_init(device_http_t *http, device_result_t *result, char *body, 
                       const device_request_t *request)
 {
     *http = (device_http_t){.result = result, .body = body, .limit = capacity,
-                            .contract = request->mode == DEVICE_ISOLATED_HTTPS,
+                            .contract = request->mode == DEVICE_ISOLATED_HTTPS ||
+                                        request->mode == DEVICE_ISOLATED_VOICE_HTTPS,
+                            .voice_contract = request->mode == DEVICE_ISOLATED_VOICE_HTTPS,
                             .stream_mode = request->kind == DEVICE_STREAM_RESPONSE,
                             .stream = request->stream, .stream_context = request->stream_context,
                             .stream_headers = request->kind == DEVICE_STREAM_RESPONSE ? request->stream_headers : NULL};
@@ -395,7 +447,7 @@ device_status_t device_gate(bool canceled, bool online, int64_t now, int64_t dea
 bool device_retry_get(const device_result_t *result, const device_request_t *request,
                       int64_t now, int64_t deadline)
 {
-    return request->mode != DEVICE_ISOLATED_HTTPS &&
+    return request->mode != DEVICE_ISOLATED_HTTPS && request->mode != DEVICE_ISOLATED_VOICE_HTTPS &&
            request->method == DEVICE_GET && request->kind == DEVICE_JSON_RESPONSE && result->attempts < 2 &&
            now + DEVICE_RETRY_DELAY_MS < deadline &&
            (result->status == DEVICE_DNS || result->status == DEVICE_CONNECT ||

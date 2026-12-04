@@ -1,5 +1,9 @@
 #include "device_session.h"
 #include "mbedtls/sha256.h"
+#ifdef ZHIYA_H13_BRIDGE_TEST
+#include "voice_bridge.h"
+#include <stdlib.h>
+#endif
 
 #include <assert.h>
 #include <inttypes.h>
@@ -79,11 +83,12 @@ static h11_result_t receive(uint64_t ms)
     return h11_finish_assignment(&session, t(ms), ticket, reply(200, wire));
 }
 
-static void auth(uint64_t ttl)
+static void auth_mode(uint64_t ttl, bool b)
 {
     char public_pair[H11_PUBLIC_CAPACITY];
     h11_claim_payload_t payload;
-    h11_init(&session, crypto);
+    if (b) h11_init_simulated_b(&session, crypto);
+    else h11_init(&session, crypto);
     h11_link(&session, t(0), true, true);
     assert(h11_begin_pair(&session, DEVICE, public_pair));
     assert(h11_prepare_claim(&session, t(0), "00001234", &ticket, &payload));
@@ -93,6 +98,8 @@ static void auth(uint64_t ttl)
     h11_wipe(&payload, sizeof(payload));
     assert(session.state == H11_AUTHORIZED && !h11_view(&session));
 }
+
+static void auth(uint64_t ttl) { auth_mode(ttl, false); }
 
 static void open(uint64_t ttl)
 {
@@ -190,7 +197,7 @@ static void dto_boundary(void)
     snapshot("1", "3", "2", "null");
 
     /* Escaped aliases are duplicates after JSON decoding. */
-    char duplicate[2048];
+    char duplicate[sizeof(wire) + sizeof("{\"\\u0072equestId\":\"extra\",")];
     snprintf(duplicate, sizeof(duplicate), "{\"\\u0072equestId\":\"extra\",%s", wire + 1);
     assert(!h11_decode_assignment(duplicate, strlen(duplicate), &a));
     snapshot_fmt("10,\"generation\":8", "30", "1", "3", "2", "ok", "null", "null", "UNAVAILABLE", EXPIRES);
@@ -620,6 +627,118 @@ static void generation_and_revision(void)
     assert(zeroed(bearer, sizeof(bearer)));
 }
 
+static void b_wire(const char *ask, unsigned cap_rev)
+{
+    snapshot_fmt("10","30","1","3","2","DEMO page","null","null",ask,EXPIRES);
+    char *at = strstr(wire, "\"capabilityRevision\":0");
+    assert(at && cap_rev <= 9);
+    at[strlen("\"capabilityRevision\":")] = (char)('0'+cap_rev);
+}
+static void b_capabilities(void)
+{
+    h11_assignment_t a;
+    h11_b_capability_t cap;
+    b_wire("AVAILABLE",0);
+    assert(!h11_decode_assignment(wire,strlen(wire),&a));
+    assert(h11_decode_assignment_simulated_b(wire,strlen(wire),&a,&cap));
+    assert(cap.bits==H11_B_ASK && cap.revision==0);
+    b_wire("OTHER",1);
+    assert(!h11_decode_assignment_simulated_b(wire,strlen(wire),&a,&cap));
+    assert(zeroed(&cap,sizeof(cap)) && zeroed(&a,sizeof(a)));
+    auth_mode(900000,true);
+    b_wire("AVAILABLE",0);
+    assert(h11_poll(&session,t(0),&ticket) && receive(10)==H11_OK);
+    assert(session.b_snapshot_serial==1 && session.b_capability.bits==H11_B_ASK);
+    h11_take_actions(&session);
+    b_wire("UNAVAILABLE",1);
+    assert(h11_poll(&session,t(3000),&ticket) && receive(3010)==H11_OK);
+    assert(h11_view(&session) && session.revision==3 && session.b_snapshot_serial==2);
+    assert(session.b_capability.revision==1 && !session.b_capability.bits);
+    assert(h11_take_actions(&session)&H11_STOP_AUDIO);
+    b_wire("AVAILABLE",1); /* same version different bits */
+    assert(h11_poll(&session,t(6000),&ticket) && receive(6010)==H11_BAD_REPLY);
+    assert(!h11_view(&session) && session.b_snapshot_serial==2);
+    h11_link(&session,t(6011),false,true);
+    h11_link(&session,t(6012),true,true);
+    b_wire("AVAILABLE",0); /* rollback even across reconnect */
+    assert(h11_poll(&session,t(6012),&ticket) && receive(6013)==H11_BAD_REPLY);
+    assert(!h11_view(&session) && session.b_capability.revision==1);
+    b_wire("AVAILABLE",2);
+    h11_link(&session,t(6014),false,true);
+    h11_link(&session,t(6015),true,true);
+    assert(h11_poll(&session,t(6015),&ticket) && receive(6016)==H11_OK);
+    assert(session.b_snapshot_serial==3 && session.b_capability.revision==2);
+    h11_tick(&session,t(14015));
+    assert(!h11_view(&session));
+    h11_revoke(&session);
+    assert(!session.b_capability.bits && session.b_snapshot_serial==3);
+}
+#ifdef ZHIYA_H13_BRIDGE_TEST
+typedef struct { unsigned checks, stop; bool fail; size_t size, freed; } export_test_t;
+static bool export_live(void *ctx)
+{
+    export_test_t *e=ctx;
+    return ++e->checks != e->stop;
+}
+static void *export_alloc(void *ctx,size_t n)
+{
+    export_test_t *e=ctx;
+    e->size=n;
+    return e->fail?NULL:malloc(n);
+}
+static void export_free(void *ctx,void *data)
+{
+    export_test_t *e=ctx;
+    assert(zeroed(data,e->size));
+    ++e->freed;
+    free(data);
+}
+static void b_bridge(void)
+{
+    voice_scope_t scope;
+    open(900000);
+    assert(!voice_bridge_scope(&session,t(11),1,&scope) && zeroed(&scope,sizeof(scope)));
+    auth_mode(900000,true);
+    b_wire("AVAILABLE",0);
+    assert(h11_poll(&session,t(0),&ticket) && receive(10)==H11_OK);
+    assert(!voice_bridge_scope(&session,t(10),0,&scope));
+    assert(voice_bridge_scope(&session,t(10),9,&scope));
+    assert(scope.caps==V_ASK && scope.serial==1 && scope.until_ms==8000);
+    voice_session_t voice;
+    voice_init(&voice);
+    assert(voice_snapshot(&voice,10,scope));
+    assert(!voice_snapshot(&voice,11,scope)); /* cached snapshot cannot refresh */
+    b_wire("UNAVAILABLE",1);
+    assert(h11_poll(&session,t(3000),&ticket) && receive(3010)==H11_OK);
+    assert(voice_bridge_scope(&session,t(3010),9,&scope) && !scope.caps);
+    assert(voice_snapshot(&voice,3010,scope) && voice.state==V_DISABLED);
+    assert(voice_actions(&voice)&V_CLEAR);
+    assert(!voice_bridge_scope(&session,t(11000),9,&scope));
+    voice_tick(&voice,11000);
+    assert(!voice.authorized);
+    export_test_t e={0};
+    voice_buffer_t slot;
+    static unsigned char pcm[16000];
+    memset(pcm,0x5a,sizeof(pcm));
+    voice_buffer_init(&slot,&e,export_alloc,export_free);
+    voice_export_t capture={&slot,1,export_live,&e};
+    assert(voice_buffer_begin(&slot,1,VOICE_BUFFER_RECORDING));
+    assert(voice_bridge_export(&capture,pcm,sizeof(pcm),8000)==ESP_OK);
+    assert(slot.state==VOICE_BUFFER_FROZEN); /* never publishes while worker owns audio */
+    assert(voice_buffer_cancel(&slot,1) && e.freed==1);
+    capture.ticket=2;
+    e.checks=0; e.stop=2;
+    assert(voice_buffer_begin(&slot,2,VOICE_BUFFER_RECORDING));
+    assert(voice_bridge_export(&capture,pcm,sizeof(pcm),8000)!=ESP_OK);
+    assert(slot.state==VOICE_BUFFER_EMPTY && e.freed==2);
+    capture.ticket=3;
+    e.checks=0; e.stop=0; e.fail=true;
+    assert(voice_buffer_begin(&slot,3,VOICE_BUFFER_RECORDING));
+    assert(voice_bridge_export(&capture,pcm,sizeof(pcm),8000)!=ESP_OK);
+    assert(slot.state==VOICE_BUFFER_EMPTY);
+    voice_buffer_erase(pcm,sizeof(pcm));
+}
+#endif
 int main(void)
 {
     const struct { const char *name; void (*run)(void); } tests[] = {
@@ -638,6 +757,10 @@ int main(void)
         {"504 recovered by authoritative receipt", unknown_confirmed},
         {"same key/body 200, bounded replay and no new-key resend", bounded_replay},
         {"generation and changed-revision isolate pending write", generation_and_revision},
+        {"isolated B capability version, default A denial and rollback", b_capabilities},
+#ifdef ZHIYA_H13_BRIDGE_TEST
+        {"H13 accepted scope, capability revoke and bounded PCM export", b_bridge},
+#endif
     };
     for (size_t i = 0; i < sizeof(tests) / sizeof(*tests); ++i) {
         tests[i].run();

@@ -125,6 +125,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--idf", type=Path, default=os.environ.get("IDF_PATH"))
+    parser.add_argument("--voice-simulation", action="store_true",
+                        help="Compile the host transport shim with the isolated H13 test gate")
     args = parser.parse_args()
     if args.idf is None:
         parser.error("Pass the pinned ESP-IDF directory with --idf or IDF_PATH")
@@ -149,7 +151,8 @@ def main():
 
         def compile_test(name, sources):
             output = scratch / f"{name}.exe"
-            subprocess.run([*command, *map(str, sources), str(HERE / f"{name}.c"), "-lm", "-o", str(output)],
+            flags = ["-DZHIYA_H13_SIMULATION=1"] if args.voice_simulation and name == "transport_regression" else []
+            subprocess.run([*command, *flags, *map(str, sources), str(HERE / f"{name}.c"), "-lm", "-o", str(output)],
                            check=True)
             return output
 

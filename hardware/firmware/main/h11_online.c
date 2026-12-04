@@ -18,6 +18,9 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#ifdef ZHIYA_H13_SIMULATION
+#include "h13_voice.h"
+#endif
 
 enum { OWNER_IDLE, OWNER_OFFER, OWNER_READY, OWNER_SKIP, OWNER_RESULT };
 enum { ACTION_BEGIN = 1, ACTION_NEXT = 2 };
@@ -48,6 +51,9 @@ static struct {
     unsigned image_visit;
     uint64_t image_deadline;
     bool image_unauthorized;
+#ifdef ZHIYA_H13_SIMULATION
+    bool voice;
+#endif
     char image_ref[DEVICE_REF_MAX + 1];
     char request[H11_EVENT_CAPACITY], bearer[H11_PROOF_CHARS + 1];
     char *response;
@@ -229,6 +235,9 @@ void h11_online_image_release(media_pre_image_t *image)
 
 void h11_online_enter(void)
 {
+#ifdef ZHIYA_H13_SIMULATION
+    h13_voice_close();
+#endif
     taskENTER_CRITICAL(&ui_lock);
     h11_wipe(entered_code, sizeof(entered_code));
     h11_wipe(&published, sizeof(published));
@@ -242,6 +251,9 @@ void h11_online_enter(void)
 
 void h11_online_leave(void)
 {
+#ifdef ZHIYA_H13_SIMULATION
+    h13_voice_close();
+#endif
     taskENTER_CRITICAL(&ui_lock);
     atomic_store(&selected, false);
     atomic_store(&cancel_request, true);
@@ -266,6 +278,9 @@ void h11_online_next(uint64_t generation, uint64_t revision)
         published.writable = false;
         published.image_visit = 0;
         atomic_store(&cancel_picture, true);
+#ifdef ZHIYA_H13_SIMULATION
+        h13_voice_interrupt();
+#endif
     }
     taskEXIT_CRITICAL(&ui_lock);
 }
@@ -443,6 +458,11 @@ static bool prepare(h11_time_t now, bool turn, unsigned epoch)
         h11_prepare_replay(&session, now, &operation.ticket);
     }
     if (operation.ticket.kind == H11_NO_REQUEST) {
+#ifdef ZHIYA_H13_SIMULATION
+        if (!turn && (operation.voice = h13_voice_prepare(&session, now))) {
+            return true;
+        }
+#endif
         return !turn && prepare_image(now);
     }
     if (!h11_copy_bearer(&session, now, operation.ticket, operation.bearer)) {
@@ -502,8 +522,22 @@ static void coordinator(void *unused)
         if (begin && now.utc_trusted) {
             begin = !begin_pair(pair);
         }
+#ifdef ZHIYA_H13_SIMULATION
+        h13_voice_tick(&session, now, foreground, (action & ACTION_NEXT) != 0,
+                       atomic_load(&phase) == OWNER_IDLE);
+#endif
         switch (atomic_load(&phase)) {
         case OWNER_RESULT:
+#ifdef ZHIYA_H13_SIMULATION
+            if (operation.voice) {
+                if (h13_voice_finish(now, foreground && operation.epoch == epoch && !canceled(NULL))) {
+                    h11_revoke(&session);
+                }
+                clear_response();
+                atomic_store(&phase, OWNER_IDLE);
+                break;
+            }
+#endif
             if (foreground && operation.epoch == epoch) {
                 finish(now);
             } else {
@@ -534,8 +568,13 @@ static void coordinator(void *unused)
                             now.mono_ms >= p->retry_at && now.mono_ms >= session.page_retry_at;
         const bool poll = now.mono_ms >= session.next_poll && now.mono_ms >= session.assignment_retry_at;
         const bool due = session.bearer[0] && (poll || replay);
+#ifdef ZHIYA_H13_SIMULATION
+        const bool voice_due = h13_voice_network_due(&session, now);
+#else
+        const bool voice_due = false;
+#endif
         atomic_store(&wants_network, foreground && now.utc_trusted &&
-                     (has_code || turn || due || media_deadline(now)));
+                     (has_code || turn || due || voice_due || media_deadline(now)));
         if (foreground && h11_online_selected()) {
             publish(pair, epoch);
         }
@@ -549,7 +588,12 @@ bool h11_online_start(void)
         return false;
     }
     static h11_esp_entropy_t source = {.entropy_ready = rf_entropy};
+#ifdef ZHIYA_H13_SIMULATION
+    h11_init_simulated_b(&session, h11_esp_crypto(&source));
+    h13_voice_init();
+#else
     h11_init(&session, h11_esp_crypto(&source));
+#endif
     const media_pre_config_t config = {
         .allowlist = &current_image, .asset_count = 1, .slots = 1, .private_images = true,
         .now_ms = media_now, .lock = lock_media, .unlock = unlock_media, .wake = wake_media,
@@ -591,6 +635,14 @@ bool h11_online_owner_step(void)
         atomic_store(&phase, OWNER_IDLE);
         return true;
     case OWNER_READY: {
+#ifdef ZHIYA_H13_SIMULATION
+        if (operation.voice) {
+            h13_voice_network(origin, h11_ca_begin, (uintptr_t)h11_ca_end - (uintptr_t)h11_ca_begin, canceled);
+            demo_resource_release(DEMO_RESOURCE_NETWORK);
+            atomic_store(&phase, OWNER_RESULT);
+            return true;
+        }
+#endif
         if (operation.image_visit) {
             media_pre_worker_step(media);
             h11_wipe(operation.image_ref, sizeof(operation.image_ref));

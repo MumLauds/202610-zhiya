@@ -102,9 +102,10 @@ def main():
         line for line in presentation.splitlines() if "title(" in line
     )))
     ascii_chars = "".join(chr(code) for code in range(32, 127))
+    simulated_voice = "故事里有谁？我们一起看看这一页吧。"
     body_glyphs = "".join(
         sorted(set(ascii_chars + catalog_glyphs + names + summaries +
-                   "".join(char for char in presentation + reader if ord(char) >= 128)))
+                   "".join(char for char in presentation + reader + simulated_voice if ord(char) >= 128)))
     )
     heading_glyphs = "".join(sorted(set(ascii_chars + names + headings)))
     for name, symbols, size in (("product_ui_font.c", body_glyphs, 24),

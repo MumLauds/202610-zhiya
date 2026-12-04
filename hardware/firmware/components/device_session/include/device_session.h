@@ -58,6 +58,13 @@ typedef struct {
 h11_result_t h11_classify(h11_response_t response, bool write, uint32_t *retry_seconds);
 bool h11_decode_assignment(const char *body, size_t size, h11_assignment_t *out);
 
+/* Test-only B6b projection. A decoder remains strictly A-only. Bits match
+ * H13 V_ASR/V_ASK/V_TTS; capability revision zero is legal in B. */
+enum { H11_B_ASR = 1, H11_B_ASK = 2, H11_B_TTS = 4 };
+typedef struct { uint64_t revision; unsigned bits; } h11_b_capability_t;
+bool h11_decode_assignment_simulated_b(const char *body, size_t size,
+                                        h11_assignment_t *out, h11_b_capability_t *cap);
+
 typedef enum {
     H11_UNPAIRED, H11_WAIT_PARENT, H11_CLAIMING, H11_AUTHORIZED, H11_READING,
     H11_RECOVERING, H11_EXPIRED, H11_REVOKED,
@@ -114,6 +121,11 @@ typedef struct {
     uint8_t secret[H11_SECRET_BYTES], snapshot_hash[H11_SECRET_BYTES];
     char device_id[H11_KEY_MAX + 1], bearer[H11_PROOF_CHARS + 1];
     bool online, foreground;
+    /* B simulation only: independent of the reading hash/revision. Retained
+     * through temporary hide; never exposed as authority in A mode. */
+    bool simulated_b;
+    h11_b_capability_t b_capability;
+    uint64_t b_snapshot_serial;
     unsigned actions, failures;
     h11_ticket_t active;
     h11_assignment_t view;
@@ -121,6 +133,9 @@ typedef struct {
 } h11_session_t;
 
 void h11_init(h11_session_t *session, h11_crypto_t crypto);
+/* Cold init for isolated host tests ONLY. No firmware call site or transport
+ * registration. Never use this initializer on a production endpoint. */
+void h11_init_simulated_b(h11_session_t *session, h11_crypto_t crypto);
 void h11_reset(h11_session_t *session);
 void h11_tick(h11_session_t *session, h11_time_t now);
 void h11_link(h11_session_t *session, h11_time_t now, bool online, bool foreground);
