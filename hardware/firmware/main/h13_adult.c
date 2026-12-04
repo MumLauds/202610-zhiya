@@ -24,7 +24,7 @@ enum { CAPTURE_MS=6000, STATUS_MS=1000, AUTH_WINDOW_MS=8000,
        RECORD_MAX=320044, AUDIO_MAX=480044, SESSION_MAX_MS=86400000, MAX_TURNS=10, RETAIN_MS=60000 };
 typedef enum { IDLE, CONFIGURING, ARMED, STARTING, RECORDING, STOPPING, CAPTURED,
     WAIT_ASR, CONFIRM, WAIT_ANSWER, AUDIO_READY, PLAY_STARTING, PLAYING, DONE, FAILED } state_t;
-typedef enum { NONE, SETUP, RETRY, RECORD, STOP, SEND, ACCEPT, PLAY } action_t;
+typedef enum { NONE, SETUP, RETRY, ABORT, RECORD, STOP, SEND, ACCEPT, PLAY } action_t;
 typedef enum { R_READY, R_READING, R_ASR, R_CONFIRM, R_ANSWER, R_AUDIO,
     R_FAILED, R_EXPIRED, R_CANCELLED, R_RESETTING, R_EXHAUSTED } remote_state_t;
 typedef struct { remote_state_t state; uint64_t question, remaining, session_remaining, generation; } remote_t;
@@ -106,6 +106,7 @@ bool h13_adult_command(const char *command)
 {
     action_t action=NONE;
     if (!strcmp(command,"retry")) { action=RETRY; }
+    else if (!strcmp(command,"abort")) { action=ABORT; }
     else if (!strcmp(command,"record")) { action=RECORD; }
     else if (!strcmp(command,"stop")) { action=STOP; }
     else if (!strcmp(command,"send")) { action=SEND; }
@@ -114,7 +115,7 @@ bool h13_adult_command(const char *command)
     taskENTER_CRITICAL(&input_lock);
     const state_t s=(state_t)atomic_load(&visible_state);
     const bool ok=intent==NONE && !atomic_load(&cancel_requested) &&
-        ((action==RETRY && s==FAILED) || (action==RECORD && s==ARMED) || (action==STOP && s==RECORDING) ||
+        ((action==RETRY && s==FAILED) || (action==ABORT && s>=STARTING && s<=PLAYING) || (action==RECORD && s==ARMED) || (action==STOP && s==RECORDING) ||
          (action==SEND && s==CAPTURED) || (action==ACCEPT && s==CONFIRM) ||
          (action==PLAY && s==AUDIO_READY));
     if (ok) { intent=action; }
@@ -310,7 +311,7 @@ static bool remote_cancel(bool end_session)
 {
     char json[513]={0},body[48];
     device_result_t result={0};
-    remote_t remote;
+    remote_t remote={0};
     const uint64_t started=now_ms(),previous=turn_id;
     bool ok=false;
     if (valid_token(bearer) && previous && device_wifi_clock_ready() && (!session_until||started<session_until)) {
@@ -319,7 +320,13 @@ static bool remote_cancel(bool end_session)
             result.http_status==200&&decode_status(json,result.body_size,&remote)&&
             (end_session?remote.state==R_CANCELLED:
              remote.state==R_READY&&remote.generation==previous+1&&accept_remote(&remote,started,true));
-        if (!ok) { printf("[H13 adult] turn reset not ready transport=%d http=%u; h13 retry\n",(int)result.status,(unsigned)result.http_status); }
+        if (!ok) {
+            if (result.http_status==200 && remote.state==R_EXHAUSTED && remote.generation==previous) {
+                puts("[H13 adult] session attempt limit reached; restart service deliberately");
+            } else {
+                printf("[H13 adult] turn reset not ready transport=%d http=%u; h13 retry\n",(int)result.status,(unsigned)result.http_status);
+            }
+        }
     }
     voice_buffer_erase(json,sizeof(json));
     return ok;
@@ -500,6 +507,7 @@ bool h13_adult_owner_step(void)
         return true;
     }
     if (terminal(state)) { return true; }
+    if (action==ABORT) { finish(FAILED,true); return true; }
     if (action==RECORD && state==ARMED) {
         remote_t remote;
         if (!refresh(&remote)||remote.state!=R_READY||!open_audio()) { finish(FAILED,true); }
