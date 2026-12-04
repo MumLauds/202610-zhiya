@@ -67,25 +67,32 @@ def migrate_device_b_capabilities(db):
         raise sqlite3.OperationalError("B migration requires idle FK-enabled connection")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        for required in ("device_pairings","child_profiles","reading_sessions"):
-            if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?",(required,)).fetchone():
-                raise sqlite3.OperationalError("A schema required")
-        statement=""
-        ddl=VOICE_DDL.replace("CREATE TABLE draft_device_voice_consents",
-                              "CREATE TABLE IF NOT EXISTS draft_device_voice_consents",1)
-        for line in (ddl+"\n"+CAPABILITY_DDL+"\n").splitlines(keepends=True):
-            statement+=line
-            if sqlite3.complete_statement(statement):
-                db.execute(statement)
-                statement=""
-        if statement.strip():
-            raise sqlite3.OperationalError("incomplete B capability schema")
-        expected={"draft_device_voice_consents":{"profile_id","operation","generation","policy_generation","granted_at","expires_at"},
-                  "draft_device_b_gate":{"operation","enabled","epoch"},
-                  "draft_device_capability_state":{"generation","revision","dependency_tag"},
-                  "draft_device_voice_epochs":{"profile_id","epoch"}}
-        for table,columns in expected.items():
-            if {row[1] for row in db.execute("PRAGMA table_info("+table+")")}!=columns:
-                raise sqlite3.OperationalError("incompatible B capability schema")
-        if db.execute("PRAGMA foreign_key_check").fetchone():
-            raise sqlite3.IntegrityError("B capability migration foreign key violation")
+        install_device_b_capabilities_in_transaction(db)
+
+
+def install_device_b_capabilities_in_transaction(db):
+    """Internal schema installer; caller owns the atomic migration transaction."""
+    if not db.in_transaction or db.execute("PRAGMA foreign_keys").fetchone()[0]!=1:
+        raise sqlite3.OperationalError("B schema installer requires FK-enabled transaction")
+    for required in ("device_pairings","child_profiles","reading_sessions"):
+        if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?",(required,)).fetchone():
+            raise sqlite3.OperationalError("A schema required")
+    statement=""
+    ddl=VOICE_DDL.replace("CREATE TABLE draft_device_voice_consents",
+                          "CREATE TABLE IF NOT EXISTS draft_device_voice_consents",1)
+    for line in (ddl+"\n"+CAPABILITY_DDL+"\n").splitlines(keepends=True):
+        statement+=line
+        if sqlite3.complete_statement(statement):
+            db.execute(statement)
+            statement=""
+    if statement.strip():
+        raise sqlite3.OperationalError("incomplete B capability schema")
+    expected={"draft_device_voice_consents":{"profile_id","operation","generation","policy_generation","granted_at","expires_at"},
+              "draft_device_b_gate":{"operation","enabled","epoch"},
+              "draft_device_capability_state":{"generation","revision","dependency_tag"},
+              "draft_device_voice_epochs":{"profile_id","epoch"}}
+    for table,columns in expected.items():
+        if {row[1] for row in db.execute("PRAGMA table_info("+table+")")}!=columns:
+            raise sqlite3.OperationalError("incompatible B capability schema")
+    if db.execute("PRAGMA foreign_key_check").fetchone():
+        raise sqlite3.IntegrityError("B capability migration foreign key violation")

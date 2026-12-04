@@ -17,6 +17,10 @@ def recover_abandoned(db,now_ms):
         raise ValueError("invalid clock")
     db.execute("SAVEPOINT draft_b_recover")
     try:
+        # Settle the opt-in monetary simulation before the generic receipt recovery.
+        if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='device_voice_costs'").fetchone():
+            from app.db.device_voice_accounting import recover_simulated_voice_costs
+            recover_simulated_voice_costs(db,now_ms)
         reserved=db.execute("""UPDATE draft_device_paid_receipts SET state='FAILED'
             WHERE state='RESERVED' AND created_at<=?""",(now_ms-RESERVATION_DEADLINE_MS,)).rowcount
         # No normal ASK reservation is committed without its dispatch/link;

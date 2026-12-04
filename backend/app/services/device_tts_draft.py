@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from threading import Lock
 
 from app.services import device_paid_draft as paid
+from app.db.device_voice_accounting import begin_costed_simulation,finish_costed_simulation
 from app.services.device_auth import DeviceAuthError, authenticate_device, require_transaction
 from app.services.device_pairing import utc, projectable_text
 from app.services.device_voice_draft import inspect_voice, fail
@@ -32,6 +33,7 @@ class TTSMarker:
     key: str = field(repr=False)
     visit: object = field(repr=False)
     deadline: int
+    cost_call_id: str | None = field(default=None,repr=False)
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ def inspect_tts(db, config, *, body, authorization, cookies, now_ms, policy):
     return inspect_voice(db,config,source_tag=tag,**scope)
 
 
-def begin_tts(db,config,*,key,body,now_ms,**scope):
+def begin_tts(db,config,*,key,body,now_ms,simulation_cost_limits=None,**scope):
     require_transaction(db)
     key=paid.request_key(key)
     visit=inspect_tts(db,config,body=body,now_ms=now_ms,**scope)
@@ -91,14 +93,13 @@ def begin_tts(db,config,*,key,body,now_ms,**scope):
             if row["state"]=="SUCCEEDED":
                 fail(409,"PAID_RESULT_UNAVAILABLE")
             fail(409,"REQUEST_IN_PROGRESS" if row["state"] in ("RESERVED","DISPATCHED") else "SESSION_CONFLICT")
-        if not paid.simulate_dispatch(db,row["execution_id"],now_ms):
-            fail(503,"DEPENDENCY_UNAVAILABLE")
+        call_id=begin_costed_simulation(db,row["execution_id"],"tts",now_ms,simulation_cost_limits)
     except BaseException:
         db.execute("ROLLBACK TO draft_tts_begin")
         db.execute("RELEASE draft_tts_begin")
         raise
     db.execute("RELEASE draft_tts_begin")
-    return TTSMarker(row["execution_id"],key,visit,min(now_ms+10_000,visit.expires_at))
+    return TTSMarker(row["execution_id"],key,visit,min(now_ms+10_000,visit.expires_at),call_id)
 
 
 def finish_tts(db,marker,config,*,now_ms,outcome="SUCCEEDED",**scope):
@@ -124,7 +125,7 @@ def finish_tts(db,marker,config,*,now_ms,outcome="SUCCEEDED",**scope):
             fail(503,"DEPENDENCY_UNAVAILABLE")
         entry=AudioEntry(marker,"audio-"+secrets.token_urlsafe(24),
                          min(now_ms+MEDIA_TTL_MS,marker.visit.expires_at),audio)
-    if not paid.finish_simulation(db,marker.execution_id,outcome):
+    if not finish_costed_simulation(db,marker.execution_id,"tts",marker.cost_call_id,now_ms,outcome):
         fail(503,"DEPENDENCY_UNAVAILABLE")
     return entry
 

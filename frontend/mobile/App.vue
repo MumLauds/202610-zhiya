@@ -13,6 +13,8 @@ import ProfileAvatar from '../src/components/ProfileAvatar.vue'
 import MobileProfilePicker from './components/MobileProfilePicker.vue'
 import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
 import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
+import DeviceConsentPanel from '../src/components/DeviceConsentPanel.vue'
+import { deviceConsentUiEnabled } from '../src/api/deviceConsents'
 import demoBooks from './data/demo-books.json'
 import ReaderView from './components/ReaderView.vue'
 import ReadingSummary from './components/ReadingSummary.vue'
@@ -708,6 +710,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
           </div>
         </article>
         <YayaConsentPanel v-if="mode === 'live' && activeProfile" :key="activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
+        <DeviceConsentPanel v-if="deviceConsentUiEnabled && mode === 'live' && avatarAccountId && activeProfile" :key="'device-' + avatarAccountId + '-' + activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
         <section class="settings-list">
           <button v-if="mode === 'demo'" class="setting-row" type="button" @click="selectTab('shelf')"><span>我的书架</span><b>{{ shelfBooks.length }} 本 →</b></button>
           <button class="setting-row" type="button" @click="selectTab('growth')"><span>阅读记录</span><b>{{ mode === 'demo' ? `${recordCount} 条 →` : '查看 →' }}</b></button>

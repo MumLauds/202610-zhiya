@@ -14,6 +14,7 @@ from app.services.device_voice_draft import VOICE_DDL, VoicePolicy
 from app.services.device_ask_result_draft import RESULT_DDL
 from app.db.device_b_migration import migrate_device_b_capabilities
 from app.db.device_b_receipt_migration import migrate_device_b_receipts
+from app.db.device_voice_accounting import install_voice_costs,SimulationLimits
 from app.services.device_capability_draft import set_simulated_gate
 from app.services.device_execution_capability_draft import EXECUTION_CAPABILITY_DDL
 from device_b_simulation_app import build_simulation_app
@@ -37,14 +38,15 @@ def simulation(authorized):
         migrate_device_b_receipts(db)
     with closing(connect()) as db,db:
         db.execute("BEGIN IMMEDIATE")
+        install_voice_costs(db)
         for operation in ("ask","asr","tts"):
             set_simulated_gate(db,operation,True)
     grant(execution_db,"asr")
     grant(execution_db,"tts")
     ticks=[now]
-    def create():
+    def create(cost_limits=SimulationLimits(1000,1000)):
         return TestClient(build_simulation_app(db_path=path,config=CONFIG,settings=SETTINGS,
-                          ask_policy=POLICY,voice_policy=VOICE,clock=lambda:ticks[0]))
+                          ask_policy=POLICY,voice_policy=VOICE,clock=lambda:ticks[0],simulation_cost_limits=cost_limits))
     return create,{"Authorization":headers[0]},ticks
 
 
@@ -101,6 +103,7 @@ def test_complete_mock_flow_and_restart(simulation):
                       json={"readingSessionId":1,"pageNumber":1,"revision":2}),409,"PAID_RESULT_UNAVAILABLE")
         with closing(connect()) as db:
             assert db.execute("SELECT count(*) FROM draft_device_paid_receipts").fetchone()[0]==3
+            assert [tuple(row) for row in db.execute("SELECT operation,state,actual_micros FROM device_voice_costs ORDER BY operation")]==[("asr","SUCCEEDED",10),("tts","SUCCEEDED",15)]
             assert db.execute("SELECT count(*) FROM yaya_agent_calls").fetchone()[0]==1
             assert db.execute("SELECT count(*) FROM interaction_events WHERE event_type='ASK'").fetchone()[0]==1
     # New app instance means no RAM transcript or audio, but durable receipt remains.
@@ -237,3 +240,17 @@ def test_maintenance_purges_revoked_audio_and_shutdown(simulation):
         http.app.state.maintain()
         assert cache.get(key,ticks[0]) is None
     assert cache.get(key,ticks[0]) is None
+
+
+def test_voice_monetary_limit_rolls_back_new_receipt(simulation):
+    create,headers,ticks=simulation
+    mime,raw=multipart()
+    with create(SimulationLimits(10,10)) as http:
+        data(http.post(PREFIX+"/voice/transcriptions",headers=headers|{"Content-Type":mime,"Idempotency-Key":"cost-asr"},content=raw),200)
+        response=http.post(PREFIX+"/voice/syntheses",headers=headers|{"Idempotency-Key":"cost-tts"},
+                     json={"readingSessionId":1,"pageNumber":1,"revision":1})
+        err(response,429,"PAID_BUDGET_EXHAUSTED")
+        assert response.json()["error"]["retryable"] is False
+        with closing(connect()) as db:
+            assert db.execute("SELECT count(*) FROM draft_device_paid_receipts").fetchone()[0]==1
+            assert tuple(db.execute("SELECT operation,state,actual_micros FROM device_voice_costs").fetchone())==("asr","SUCCEEDED",10)
