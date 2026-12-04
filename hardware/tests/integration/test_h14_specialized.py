@@ -19,13 +19,15 @@ class H14Tests(unittest.TestCase):
         self.assertFalse(f.assignment_blocked())
 
     def test_privacy(self):
-        b=(100,8100,0,200)
-        self.assertEqual(privacy_result(b,(100,8100,8000,9200),2),'PASS')
-        self.assertEqual(privacy_result(b,(100,8100,8101,9200),2),'FAIL')
-        self.assertEqual(privacy_result(b,(100,8100,0,9200),2),'FAIL')
-        self.assertEqual(privacy_result(b,(200,8200,8000,9200),2),'BLOCKED')
-        self.assertEqual(privacy_result(b,(100,8100,8000,9200),0),'BLOCKED')
-        self.assertEqual(privacy_result(b,(100,8200,8000,9200),2),'BLOCKED')
+        b=(100,8100,0,200,7)
+        self.assertEqual(privacy_result(b,(100,8100,8000,9200,7),2),'PASS')
+        self.assertEqual(privacy_result(b,(100,8100,8101,9200,7),2),'FAIL')
+        self.assertEqual(privacy_result(b,(100,8100,0,9200,7),2),'FAIL')
+        self.assertEqual(privacy_result(b,(200,8200,8000,9200,7),2),'BLOCKED')
+        self.assertEqual(privacy_result(b,(100,8100,8000,9200,7),0),'BLOCKED')
+        self.assertEqual(privacy_result(b,(100,8200,8000,9200,7),2),'BLOCKED')
+        self.assertEqual(privacy_result(b,(100,8100,8000,9200,8),2),'BLOCKED')
+        self.assertEqual(privacy_result((100,8100,0,200,0),(100,8100,8000,9200,0),2),'BLOCKED')
 
     def test_physical_bound(self):
         self.assertEqual(physical_result(7900,50,8000),'PASS')

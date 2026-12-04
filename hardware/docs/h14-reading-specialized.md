@@ -5,7 +5,7 @@ Base: #150 after #195. Separate scenarios privacy / touch, normal and faults unc
 ## Privacy
 Start privacy with exclusive COM5, isolated HTTPS and synthetic fixtures. Verify page 1 visible. Start a video of board and terminal (exclude any credentials). Press Enter, do not touch board. Lab suppresses successful Assignment responses with a synthetic 503 until after observation. The final timing must refer to the same successful Assignment as the initial sample; otherwise BLOCKED (race/retry). Internal detach must occur no later than its deadline, which cannot exceed request start + 8000ms. A zero detach after deadline is FAIL. Record actual screen clear separately. Restore responses and verify a strictly newer successful Assignment and visible page.
 
-The detach diagnostic is recorded only if the rendered view's Assignment start matches the current timing record. A concurrent renewal can therefore leave the sample unavailable; treat it as BLOCKED rather than attributing an older view's detach to a newer Assignment.
+The detach diagnostic is recorded only if the rendered view's Assignment ticket matches the current timing record. The host also requires the same nonzero ticket in both samples, even if timestamps coincide. A concurrent renewal can therefore leave the sample unavailable; treat it as BLOCKED rather than attributing an older view's detach to a newer Assignment.
 
 503 may trigger the existing immediate recover/hide path. This is evidence for failure-path visibility within the 8s bound, not independent coverage of a permanently stalled coordinator or the physical panel flush. A separate guard-path fault test is still required if such coverage is a release criterion.
 

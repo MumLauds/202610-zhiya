@@ -155,7 +155,7 @@ void vTaskDelay(unsigned ticks)
     case 1:
         if (view.visible) {
             assert(reads == 1 && claims == 1 && view.image_visit && !strcmp(view.text, "private"));
-            assert(view.assignment_started_ms == h11_online_timing().started_ms);
+            assert(view.assignment_ticket == h11_online_timing().assignment_ticket);
             initial_visit = view.image_visit;
             generation = view.generation;
             h11_online_image_request(initial_visit);
@@ -249,11 +249,11 @@ int main(void)
         coordinator(NULL);
     }
     /* A delayed detach from an older view must not be credited to a renewal. */
-    timing = (h11_online_timing_t){.started_ms = 200, .until_ms = 8200};
+    timing = (h11_online_timing_t){.started_ms = 200, .until_ms = 8200, .assignment_ticket = 2};
     clock_ms = 300;
-    h11_online_note_detached(100);
+    h11_online_note_detached(1);
     assert(h11_online_timing().detached_ms == 0);
-    h11_online_note_detached(200);
+    h11_online_note_detached(2);
     assert(h11_online_timing().detached_ms == 300);
     puts("PASS online return, RAM credential reuse, stale media cancellation, revocation and expiry");
 }

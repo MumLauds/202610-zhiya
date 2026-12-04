@@ -139,7 +139,7 @@ static void publish(const char *public_pair, unsigned epoch)
         published.revision = a->revision;
         published.visible = true;
         published.visible_until = session.visible_until;
-        published.assignment_started_ms = timing.started_ms;
+        published.assignment_ticket = timing.assignment_ticket;
         published.expires_utc_ms = a->expires_utc_ms;
         published.writable = h11_can_write(&session) && !(atomic_load(&input) & ACTION_NEXT);
         published.image_visit = atomic_load(&cancel_picture) ? 0 : image_visit;
@@ -180,11 +180,11 @@ h11_online_timing_t h11_online_timing(void)
     return result;
 }
 
-void h11_online_note_detached(uint64_t assignment_started_ms)
+void h11_online_note_detached(uint64_t assignment_ticket)
 {
     const uint64_t now = media_now(NULL);
     taskENTER_CRITICAL(&ui_lock);
-    if (assignment_started_ms && timing.started_ms == assignment_started_ms) {
+    if (assignment_ticket && timing.assignment_ticket == assignment_ticket) {
         timing.detached_ms = now;
     }
     taskEXIT_CRITICAL(&ui_lock);
@@ -354,7 +354,8 @@ static void finish(h11_time_t now)
         if (h11_finish_assignment(&session, now, operation.ticket, response) == H11_OK) {
             taskENTER_CRITICAL(&ui_lock);
             timing = (h11_online_timing_t){.started_ms = operation.ticket.started_ms,
-                                          .until_ms = session.visible_until};
+                                          .until_ms = session.visible_until,
+                                          .assignment_ticket = operation.ticket.id};
             taskEXIT_CRITICAL(&ui_lock);
         }
         break;

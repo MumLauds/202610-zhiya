@@ -7,7 +7,7 @@ from collections import deque
 STATUS = re.compile(r"\[H08\] wifi=(\w+) ip=[\d.]+ RSSI=(-?\d+) retries=(\d+) reason=(\d+) error=(ESP_\w+) clock=(\w+)")
 MEDIA = re.compile(r"\[H11 media\] state=(\d+) error=(\d+) net_stack_free=(\d+) B")
 ATTACH = re.compile(r"H11 image attached width=(\d+) height=(\d+)")
-TIMING = re.compile(r"\[H11\] assignment_started_ms=(\d+) visible_until_ms=(\d+) lvgl_detached_ms=(\d+) now_ms=(\d+)")
+TIMING = re.compile(r"\[H11\] assignment_started_ms=(\d+) visible_until_ms=(\d+) lvgl_detached_ms=(\d+) now_ms=(\d+) assignment_ticket=(\d+)")
 BACK = re.compile(r"H14 back media_state=(\d+) release_to_render_ms=(\d+)")
 ATTACH_ERROR = re.compile(r"H11 image attach unavailable state=(\d+) error=(\d+)")
 

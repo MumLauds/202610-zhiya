@@ -52,8 +52,8 @@ class FaultControl:
 
 
 def privacy_result(before, after, denied):
-    start, until, detached, now = after
-    if not denied or before[:2] != after[:2] or not start or not until or before[2]:
+    start, until, detached, now, ticket = after
+    if not denied or before[:2] != after[:2] or not ticket or before[4] != ticket or not start or not until or before[2]:
         return 'BLOCKED'
     if not start <= until <= start + 8000 or not start <= now:
         return 'FAIL'

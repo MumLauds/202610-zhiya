@@ -36,6 +36,14 @@ class SerialParsingTests(unittest.TestCase):
         self.assertNotIn('12345678',str(lab.evidence()))
         self.assertNotIn('ZYPAIR',str(lab.evidence()))
 
+    def test_timing_includes_assignment_ticket(self):
+        lab=SerialLab.__new__(SerialLab)
+        lab.cv=threading.Condition()
+        lab.reply={}
+        lab.samples=deque(maxlen=100)
+        lab._line('[H11] assignment_started_ms=100 visible_until_ms=8100 lvgl_detached_ms=0 now_ms=200 assignment_ticket=7')
+        self.assertEqual(lab.reply['timing'],['100','8100','0','200','7'])
+
     def test_first_join_does_not_leave_uninitialized_wifi(self):
         lab=SerialLab.__new__(SerialLab)
         calls=[]

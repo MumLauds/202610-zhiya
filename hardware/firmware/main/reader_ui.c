@@ -806,7 +806,7 @@ static void tick(lv_timer_t *timer)
     if (scene == ONLINE) {
         if (online_display_changed()) {
             const bool was_visible = online_display.visible;
-            const uint64_t detached_assignment = online_display.assignment_started_ms;
+            const uint64_t detached_assignment = online_display.assignment_ticket;
             render();
             if (was_visible && !online_display.visible) {
                 h11_online_note_detached(detached_assignment);
