@@ -27,6 +27,7 @@ from app.adapters.model import ModelAdapter
 from app.config import Settings
 from app.db import yaya_agent as yaya_db
 from app.db import operational_events as operations
+from app.db import library_edition_migration
 from app.errors import ServiceError
 from app.model_gateway import ModelGateway
 from app.speech_config import SpeechSettings
@@ -57,6 +58,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         from app.services import guardian_deletion
+        library_edition_migration.migrate()
         app.state.guardian_deletion_available = guardian_deletion.before_serving()
         # Single-worker first release: settle leftover PENDING reports before serving requests.
         recover_pending_reports()

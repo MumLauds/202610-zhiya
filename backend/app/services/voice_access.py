@@ -60,6 +60,9 @@ def read_voice_source(principal: VoicePrincipal, *, session_id: int | None = Non
                     FROM interaction_events WHERE id=?""", (event_id,)).fetchone()
                 if event is None:
                     raise _deny()
+                if (db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='device_event_origins'").fetchone()
+                        and db.execute("SELECT 1 FROM device_event_origins WHERE interaction_event_id=?", (event_id,)).fetchone()):
+                    raise _deny()
                 session_id = event["session_id"]
             row = db.execute("""SELECT s.*, p.guardian_id, v.status AS version_status,
                 v.reviewed_by_id, v.reviewed_at, b.source_type, b.owner_guardian_id

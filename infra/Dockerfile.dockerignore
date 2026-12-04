@@ -8,6 +8,8 @@
 !database
 !database/*.py
 !database/schema.sql
+!database/migrations
+!database/migrations/library_edition_reviews.sql
 !data
 !data/seed
 !data/seed/*.json

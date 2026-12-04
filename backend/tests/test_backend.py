@@ -46,16 +46,18 @@ def model_response(content="  示例回答  ", *, finish_reason="stop", **messag
 
 
 class ApiTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        database = Path(directory) / "zhiya.sqlite3"
+        schema = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
+        with closing(sqlite3.connect(database)) as connection:
+            connection.executescript(schema.read_text(encoding="utf-8"))
+        self.enterContext(patch.dict("os.environ", {"ZHIYA_DB_PATH": str(database)}))
+
     def test_unconfigured_health_matches_api_032(self):
-        with tempfile.TemporaryDirectory() as directory:
-            database = Path(directory) / "zhiya.sqlite3"
-            schema = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
-            with closing(sqlite3.connect(database)) as connection:
-                connection.executescript(schema.read_text(encoding="utf-8"))
-            with patch.dict("os.environ", {"ZHIYA_DB_PATH": str(database)}):
-                with TestClient(create_app(Settings())) as client:
-                    first = client.get("/api/v1/health")
-                    second = client.get("/api/v1/health")
+        with TestClient(create_app(Settings())) as client:
+            first = client.get("/api/v1/health")
+            second = client.get("/api/v1/health")
 
         self.assertEqual(first.status_code, 200)
         request_id = first.headers["X-Request-ID"]

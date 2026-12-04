@@ -116,7 +116,7 @@ const currentVisitEvents = computed(() => {
 const currentPageEvents = computed(() => reviewing.value && isParentReading.value
   ? pastVisitEvents(session.state.events, session.state.session, currentPageNumber.value, visitIndex.value)
   : currentVisitEvents.value.filter(event => event.pageNumber === currentPageNumber.value))
-const storyAnswer = computed(() => currentPageEvents.value.findLast(event => event.eventType === 'ASK' && event.outputText))
+const storyAnswer = computed(() => currentPageEvents.value.findLast(event => event.eventType === 'ASK' && event.source !== 'DEVICE' && event.outputText))
 const savedAnswer = computed(() => isParentReading.value && !reviewing.value
   ? currentPageEvents.value.findLast(event => event.eventType === 'ANSWER')
   : null)

@@ -111,7 +111,7 @@ class ModelAdapterTests(unittest.IsolatedAsyncioTestCase):
                 gateway.generate.assert_awaited_once()
 
 
-def test_app_exposes_adapter_using_existing_gateway():
+def test_app_exposes_adapter_using_existing_gateway(startup_database):
     with TestClient(create_app(Settings(), SpeechSettings())) as client:
         gateway = client.app.state.model_gateway
         gateway.generate = AsyncMock(return_value="示例回答")

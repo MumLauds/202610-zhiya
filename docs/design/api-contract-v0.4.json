@@ -18,6 +18,86 @@
       "header": "可选 Idempotency-Key，1～64 个可见 ASCII 字符；同一管理员的结果未确认时沿用同键和原请求。",
       "replay": "原子保存成功回执。相同方法、路径和请求体使用原键返回 200 和原数据；同键不同请求返回 409 IDEMPOTENCY_CONFLICT。"
     },
+    "originalLibraryEditions": {
+      "list": {
+        "method": "GET",
+        "path": "/api/v1/admin/original-editions",
+        "query": [
+          "storybookId",
+          "page",
+          "pageSize"
+        ],
+        "fields": [
+          "storybookId",
+          "storyVersionId",
+          "versionNumber",
+          "title",
+          "status",
+          "reviewedAt",
+          "qualityGrade",
+          "workStage",
+          "previousVersionId",
+          "reviewNotes"
+        ]
+      },
+      "grade": {
+        "method": "PUT",
+        "path": "/api/v1/admin/original-editions/{version_id}/review",
+        "qualityGrade": [
+          "A",
+          "B",
+          "C"
+        ],
+        "workStage": [
+          "ASSESSMENT",
+          "SCRIPT",
+          "ART",
+          "REVIEW"
+        ],
+        "reviewNotes": "required, 1..4000"
+      },
+      "createDraft": {
+        "method": "POST",
+        "path": "/api/v1/admin/storybooks",
+        "upgrade": {
+          "previousVersionId": "current team edition, or a previously published WITHDRAWN edition of this book for recovery",
+          "expectedCurrentVersionId": "omitted for normal creation; explicit null requires no published edition and a withdrawn source",
+          "coverRef": "controlled media source"
+        }
+      },
+      "adminDetail": {
+        "isTeamOriginal": "server-owned book identity",
+        "isLegacyPublishedEdition": "true for a historically published generic v2+ edition of a team book without the upgrade source marker",
+        "isRecoveryDraft": "true for a recovery draft identified by its transactional CREATE_RECOVERY_DRAFT audit entry",
+        "upgradeCoverRef": "editable source on published or withdrawn team detail",
+        "pages[].sourceImageRef": "editable page source on published or withdrawn team detail"
+      },
+      "publishUpgrade": {
+        "method": "PATCH",
+        "path": "/api/v1/admin/story-versions/{id}",
+        "requires": [
+          "linked current predecessor, or withdrawn predecessor in an explicitly confirmed empty catalogue slot",
+          "A",
+          "REVIEW",
+          "reviewNotes",
+          "verified cover and pages"
+        ],
+        "body": {
+          "status": "PUBLISHED",
+          "reviewedPageNumbers": "all actual page numbers exactly once, at most 200",
+          "expectedCurrentVersionId": "current version shown in admin UI; explicit null for recovery"
+        }
+      },
+      "rollback": {
+        "method": "PATCH",
+        "path": "/api/v1/admin/story-versions/{id}",
+        "body": {
+          "status": "PUBLISHED",
+          "expectedCurrentVersionId": "required for RETIRED target; explicit null asserts no published version"
+        },
+        "requires": "previously published, verified cover and pages. Upgrade editions require a same-book predecessor. Legacy generic editions use the approved first page as thumbnail. All v2+ targets and all empty-slot restorations require a saved A / REVIEW assessment with notes. WITHDRAWN cannot be republished."
+      }
+    },
     "adminStoryVersionList": {
       "method": "GET",
       "path": "/api/v1/admin/story-versions",

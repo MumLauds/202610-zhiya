@@ -99,6 +99,10 @@ def report_context(db, session, visited, ended_at):
                    FROM interaction_events e LEFT JOIN story_branches b ON b.id=e.branch_id AND b.version_id=e.version_id
                    WHERE e.session_id=? AND e.version_id=? AND e.page_no IN ({params}) ORDER BY e.id""",
                           (session["id"], session["version_id"], *pages)).fetchall()
+    if rows and db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='device_event_origins'").fetchone():
+        device_asks = {r[0] for r in db.execute("""SELECT e.id FROM interaction_events e JOIN device_event_origins o
+            ON o.interaction_event_id=e.id WHERE e.session_id=? AND e.event_type='ASK'""", (session["id"],))}
+        rows = [row for row in rows if row[0] not in device_asks]
     age = db.execute("SELECT age_band FROM child_profiles WHERE id=?", (session["profile_id"],)).fetchone()
     book = db.execute("SELECT storybook_id,title FROM story_versions WHERE id=?", (session["version_id"],)).fetchone()
     started = session["started_at"]
