@@ -57,8 +57,8 @@ typedef bool (*voice_wire_sink_fn)(void *context, const void *bytes, size_t size
 bool voice_wire_send_body(voice_wire_plan_t *plan, voice_wire_live_fn live,
                           voice_wire_sink_fn sink, void *context);
 
-/* Adapter for device_request's upload callback. The plan must remain owned
- * by that request until it returns; no caller reuses the plan on failure. */
+/* Adapter for device_request's upload callback. Consumes the ASR cursor.
+ * The plan still backs the request headers until device_request returns. */
 bool voice_wire_upload(void *source, device_upload_live_cb live,
                        device_upload_write_cb sink, void *io);
 

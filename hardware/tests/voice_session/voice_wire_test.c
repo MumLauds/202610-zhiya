@@ -77,6 +77,11 @@ int main(void)
     assert(request.upload==voice_wire_upload && request.upload_context==&p && !request.body &&
            !strcmp(request.multipart_boundary,"WireTest") && request.body_size==p.bytes);
     assert(p.bytes>16044 && p.bytes<400*1024 && !strcmp(p.key,"rec1"));
+    pump=(pump_t){0};
+    assert(request.upload(request.upload_context,live,sink,&pump) && pump.bytes==request.body_size);
+    assert(!strcmp(request.idempotency_key,"rec1") && !strcmp(request.multipart_boundary,"WireTest"));
+    assert(!request.upload(request.upload_context,live,sink,&pump) && pump.bytes==request.body_size);
+    assert(voice_wire_asr(&p,1,2,3,"rec1","WireTest",&slot,1));
     unsigned char chunk[32];size_t written;
     assert(voice_multipart_read(&p.multipart,chunk,sizeof(chunk),&written)==VOICE_MULTIPART_DATA);
     pump=(pump_t){0};

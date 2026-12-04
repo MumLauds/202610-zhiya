@@ -1,8 +1,8 @@
 #include "voice_wire.h"
 #include <string.h>
 
-bool voice_wire_send_body(voice_wire_plan_t *plan, voice_wire_live_fn live,
-                          voice_wire_sink_fn sink, void *context)
+static bool send_body(voice_wire_plan_t *plan, voice_wire_live_fn live,
+                      voice_wire_sink_fn sink, void *context)
 {
     if (!plan) return false;
     unsigned char staging[512];
@@ -35,12 +35,28 @@ bool voice_wire_send_body(voice_wire_plan_t *plan, voice_wire_live_fn live,
     }
     ok = ok && sent == plan->bytes && live(context);
     voice_buffer_erase(staging, sizeof(staging));
-    voice_buffer_erase(plan, sizeof(*plan));
+    return ok;
+}
+
+bool voice_wire_send_body(voice_wire_plan_t *plan, voice_wire_live_fn live,
+                          voice_wire_sink_fn sink, void *context)
+{
+    const bool ok = send_body(plan, live, sink, context);
+    if (plan) {
+        voice_buffer_erase(plan, sizeof(*plan));
+    }
     return ok;
 }
 
 bool voice_wire_upload(void *source, device_upload_live_cb live,
                        device_upload_write_cb sink, void *io)
 {
-    return voice_wire_send_body(source, live, sink, io);
+    voice_wire_plan_t *plan = source;
+    if (!plan || plan->kind != VW_ASR) {
+        return false;
+    }
+    const bool ok = send_body(plan, live, sink, io);
+    /* Consume the cursor while preserving headers borrowed by device_request. */
+    voice_buffer_erase(&plan->multipart, sizeof(plan->multipart));
+    return ok;
 }

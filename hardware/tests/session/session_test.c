@@ -197,7 +197,7 @@ static void dto_boundary(void)
     snapshot("1", "3", "2", "null");
 
     /* Escaped aliases are duplicates after JSON decoding. */
-    char duplicate[2048];
+    char duplicate[sizeof(wire) + sizeof("{\"\\u0072equestId\":\"extra\",")];
     snprintf(duplicate, sizeof(duplicate), "{\"\\u0072equestId\":\"extra\",%s", wire + 1);
     assert(!h11_decode_assignment(duplicate, strlen(duplicate), &a));
     snapshot_fmt("10,\"generation\":8", "30", "1", "3", "2", "ok", "null", "null", "UNAVAILABLE", EXPIRES);
