@@ -28,6 +28,30 @@ it('lets a guardian revoke existing consent while memory is disabled', async () 
   }
 })
 
+it('separates a service error from intentional closure and supports retry', async () => {
+  const request = vi.fn()
+    .mockRejectedValueOnce(new Error('connection unavailable'))
+    .mockResolvedValueOnce({ data: { enabled: false, deploymentEligible: true, agentConsentReady: true,
+      hasConsent: false, status: 'NOT_GRANTED' } })
+  const wrapper = mount(YayaMemoryHouse, { props: { profileId: 7, nickname: '小禾', request } })
+  try {
+    await flushPromises()
+    expect(wrapper.get('.memory-status').text()).toBe('暂时无法读取设置')
+    expect(wrapper.get('[role="alert"]').text()).toContain('重新读取')
+    expect(wrapper.text()).not.toContain('暂未开放')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('h2').text()).toBe('小禾的共读记忆')
+    expect(wrapper.get('.memory-status').text()).toBe('暂未开放')
+    expect(wrapper.text()).toContain('这个档案已完成智能共读授权')
+    expect(wrapper.text()).toContain('正常绘本阅读和智能共读不受影响')
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.find('.memory-card').exists()).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 it.each([false, true])('hides enrollment when the profile is ineligible (hasConsent=%s)', async (hasConsent) => {
   const request = vi.fn(async (path, options) => {
     if (path.includes('/memories?')) {

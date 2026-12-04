@@ -26,7 +26,7 @@ const canEnroll = computed(() => settings.value?.enabled && settings.value.deplo
 const canGrant = computed(() => canEnroll.value && settings.value.agentConsentReady
   && !['ACTIVE', 'PAUSED'].includes(settings.value.status))
 const statusLabel = computed(() => {
-  if (!settings.value) return '正在读取设置'
+  if (!settings.value) return error.value ? '暂时无法读取设置' : '正在读取设置'
   if (!settings.value.enabled) return '暂未开放'
   if (!canEnroll.value) return '当前档案未参与试运行'
   return consentLabels[settings.value.status]
@@ -136,7 +136,11 @@ onUnmounted(() => lifetime.abort())
       <div>
         <span class="memory-status"><AccountIcon name="sprout" />{{ statusLabel }}</span>
         <h2>{{ canEnroll && !settings.hasConsent ? '让芽芽记住孩子的阅读小发现' : (nickname || '孩子') + '的共读记忆' }}</h2>
-        <p v-if="canEnroll && !settings.hasConsent">芽芽可以记住孩子喜欢的故事、感兴趣的主题，以及希望下次继续聊的话题。</p>
+        <p v-if="settings?.enabled === false || (canEnroll && !settings.hasConsent)">芽芽可以记住孩子喜欢的故事、感兴趣的主题，以及希望下次继续聊的话题。</p>
+        <template v-if="settings?.enabled === false">
+          <p>长期记忆目前尚未开放。<template v-if="settings.agentConsentReady">这个档案已完成智能共读授权。</template>开放后，仍需由家长为当前儿童档案单独确认长期记忆授权。</p>
+          <p>正常绘本阅读和智能共读不受影响。</p>
+        </template>
         <p v-if="canEnroll && !settings.hasConsent">记忆仅用于这个档案的共读。授权最长 {{ settings.durationDays }} 天，到期停止使用。</p>
         <p v-if="canEnroll && settings.hasConsent">你可以查看、修改或删除这个档案的记忆。撤销授权会清空记忆。</p>
         <p v-if="settings?.enabled && !canEnroll && !settings.hasConsent">当前档案暂不能开启长期记忆，正常共读不受影响。</p>

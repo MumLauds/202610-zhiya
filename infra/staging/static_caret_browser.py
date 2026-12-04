@@ -58,9 +58,11 @@ def edit(page, control):
 
 def capture(page, name, target, directory, reference):
     """Click an actual glyph, move the browsing caret and exercise keyboard selection."""
-    target.scroll_into_view_if_needed()
     expect(target).to_be_visible()
+    # A heading can intersect the viewport while the fixed mobile navigation still covers it.
+    target.evaluate("e => e.scrollIntoView({block: 'center', behavior: 'instant'})")
     point = target.evaluate(r"""e => {
+        const bounds = e.getBoundingClientRect()
         const walker = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
         for (let t; (t = walker.nextNode());) {
             const first = t.textContent.search(/\S/)
@@ -68,11 +70,12 @@ def capture(page, name, target, directory, reference):
             const range = new Range()
             range.setStart(t, first); range.setEnd(t, first + 1)
             const r = range.getBoundingClientRect()
-            if (r.width && r.height) return [r.left + r.width * .2, r.top + r.height / 2]
+            if (r.width && r.height) return {x: r.left - bounds.left + r.width * .2,
+                                             y: r.top - bounds.top + r.height / 2}
         }
     }""")
     assert point, name
-    page.mouse.click(*point)
+    target.click(position=point)
     caret = target.evaluate("e => getComputedStyle(e).caretColor")
     assert (caret == CLEAR) == (not reference or name == "home"), (name, caret)
     # Some story text is also a native narration button. Preserve its normal activation.

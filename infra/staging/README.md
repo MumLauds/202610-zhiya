@@ -15,6 +15,14 @@ docker compose --env-file infra/staging/.env -f infra/staging/compose.yaml up -d
 
 使用专用空卷和合成输入。线上账号、凭证、数据卷、备份和模型配置均不得用于此环境。详见 [Staging 计划](../../docs/production-readiness/staging-plan.md) 和 [发布与回滚](../../docs/production-readiness/deployment-and-rollback.md)。
 
+## 长期记忆验收
+
+先保持 `YAYA_MEMORY_ENABLED=false`、`YAYA_AGENT2_MODE=off`，确认候选镜像、回环 HTTPS、独立 SQLite 卷和合成家长档案。登录后，`GET /api/v1/child-profiles/{profile_id}/memory-settings` 应返回 200、`enabled=false` 和 `private, no-store`。等到试运行范围和预算获得批准，独立北京凭证、账本密钥及两份 allowlist 就绪后，才将隔离环境改为 `YAYA_AGENT2_MODE=allowlist`、`YAYA_MEMORY_ENABLED=true`。Compose 固定注入 `YAYA_AGENT2_STAGE=staging`。
+
+从儿童档案查看两种授权，在记忆小屋分别勾选和确认。使用已批准的馆藏合成绘本，读完第一场以排队提取记忆，再创建第二场核对记忆使用。用同家庭的另一档案和另一合成家庭核对隔离。撤回后检查待处理任务、来源关联和记忆检索，同时检查阅读历史保留。
+
+本地可运行 `qa/yaya_memory_self_service.py`。它使用 Chrome、真实 FastAPI 路由、临时 SQLite 和合成模型响应。测试可验证两步授权、Worker 提取及管理流程。香港隔离站开通和百炼真实调用须分别记录对应环境的证据。
+
 ## 候选版本失败后的回滚演练
 
 在有本机 Linux Docker、Compose、curl、jq 和 Python 的环境，从仓库根目录运行下列命令。演练复用 staging 已构建的前后端镜像，另外分配一个 Compose 项目、两个空卷、随机回环端口和临时 TLS 证书。

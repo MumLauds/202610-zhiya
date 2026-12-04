@@ -763,6 +763,49 @@ def test_enabled_memory_requires_agent_and_successful_migration(env, monkeypatch
     assert not app.state.yaya_memory_enabled
 
 
+def test_memory_settings_safe_with_agent_off(env):
+    client, other, _ = env
+    headers, _, base = new_profile(client)
+    response = client.get(base + "/memory-settings")
+    assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
+    settings = response.json()["data"]
+    assert not any(settings[key] for key in ("enabled", "deploymentEligible", "agentConsentReady", "hasConsent"))
+    assert settings["status"] == "NOT_GRANTED"
+    consent = {"confirmed": True, "noticeVersion": store.NOTICE_VERSION}
+    assert client.put(base + "/memory-consent", headers=headers, json=consent).status_code == 404
+    assert other.get(base + "/memory-settings").status_code == 404
+
+
+def test_memory_consent_uses_staging_guardian_and_profile_allowlists(memory_env, monkeypatch):
+    client, outsider, _, agent, _ = memory_env
+    headers, profile, base = new_profile(client)
+    _, _, sibling = new_profile(client)
+    outsider_headers, _, outsider_profile = new_profile(outsider)
+    guardian = client.get("/api/v1/auth/sessions/current").json()["data"]["accountId"]
+    for name, value in {
+        "YAYA_AGENT2_STAGE": "staging", "YAYA_AGENT2_MODE": "allowlist",
+        "YAYA_AGENT2_ALLOWLIST": str(guardian), "YAYA_AGENT2_INPUT_ALLOWLIST": f"{guardian}:{profile}",
+        "YAYA_AGENT2_API_URL": agent.settings.model.model_api_url,
+        "YAYA_AGENT2_API_KEY": "synthetic-memory-staging-only", "YAYA_AGENT2_LEDGER_SECRET": "x" * 32,
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(agent, "settings", YayaSettings.from_env())
+    consent = {"confirmed": True, "noticeVersion": store.NOTICE_VERSION}
+    for owner, csrf, path in ((client, headers, sibling), (outsider, outsider_headers, outsider_profile)):
+        state = owner.get(path + "/memory-settings").json()["data"]
+        assert state["enabled"] and not state["deploymentEligible"] and not state["agentConsentReady"]
+        assert owner.put(path + "/memory-consent", headers=csrf, json=consent).status_code == 409
+    assert client.put(base + "/memory-consent", headers=headers, json=consent).status_code == 409
+    authorize(client, base, headers, memory=False)
+    state = client.get(base + "/memory-settings").json()["data"]
+    assert state["deploymentEligible"] and state["agentConsentReady"] and not state["hasConsent"]
+    first = client.put(base + "/memory-consent", headers=headers, json=consent)
+    second = client.put(base + "/memory-consent", headers=headers, json=consent)
+    assert first.status_code == second.status_code == 200
+    assert first.json()["data"]["expiresAt"] == second.json()["data"]["expiresAt"]
+
+
 def test_default_enrollment_isolated_by_family_and_profile(memory_env):
     client, other, _, agent, calls = memory_env
     profiles = [(owner, *new_profile(owner)) for owner in (client, client, other)]
