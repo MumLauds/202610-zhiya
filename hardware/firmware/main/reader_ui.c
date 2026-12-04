@@ -8,6 +8,9 @@
 #include <string.h>
 #include "h11_online.h"
 #endif
+#ifdef ZHIYA_H13_SIMULATION
+#include "h13_voice.h"
+#endif
 #include "esp_log.h"
 #include "reader_core.h"
 #include "reader_media.h"
@@ -36,6 +39,9 @@ typedef enum {
 #ifdef ZHIYA_H11_ONLINE
     ONLINE,
 #endif
+#ifdef ZHIYA_H13_SIMULATION
+    ONLINE_VOICE,
+#endif
 } scene_t;
 typedef enum { NO_ACTION, ENTER, OPEN_SHELF, BACK, FIRST_BOOK, SECOND_BOOK, SHELF_PREV, SHELF_NEXT,
                START, READ_AGAIN, PREVIOUS, NEXT, TEXT_PREV, TEXT_NEXT, ASK_FINISH, KEEP_READING, FINISH,
@@ -45,6 +51,9 @@ typedef enum { NO_ACTION, ENTER, OPEN_SHELF, BACK, FIRST_BOOK, SECOND_BOOK, SHEL
 #endif
 #ifdef ZHIYA_H11_ONLINE
                OPEN_ONLINE, NEXT_ONLINE, REPAIR_ONLINE,
+#endif
+#ifdef ZHIYA_H13_SIMULATION
+               OPEN_ONLINE_VOICE, CLOSE_ONLINE_VOICE, ONLINE_VOICE_WHO, ONLINE_VOICE_WHAT, ONLINE_VOICE_TEST,
 #endif
 } action_t;
 enum {
@@ -334,6 +343,9 @@ static void render(void)
 {
     render_tick = lv_tick_get();
     touch.target = NULL;
+#ifdef ZHIYA_H13_SIMULATION
+    product_clear_online_voice();
+#endif
 #ifdef ZHIYA_H12_MOCK_MEDIA
     product_media_clear(); /* Invalidate in-flight results before detaching the previous scene. */
 #endif
@@ -528,6 +540,27 @@ static void handle(action_t action)
         if (scene != ONLINE || online_display.visible) { return; }
         h11_online_enter();
         break;
+#endif
+#ifdef ZHIYA_H13_SIMULATION
+    case OPEN_ONLINE_VOICE:
+        if (scene != ONLINE || !online_display.visible) { return; }
+        h13_voice_open();
+        scene = ONLINE_VOICE;
+        break;
+    case CLOSE_ONLINE_VOICE:
+        if (scene != ONLINE_VOICE) { return; }
+        h13_voice_close();
+        scene = ONLINE;
+        break;
+    case ONLINE_VOICE_WHO:
+    case ONLINE_VOICE_WHAT:
+        if (scene == ONLINE_VOICE) {
+            h13_voice_choose(action == ONLINE_VOICE_WHO ? V_WHO : V_WHAT_HAPPENED);
+        }
+        return;
+    case ONLINE_VOICE_TEST:
+        if (scene == ONLINE_VOICE) { h13_voice_test_sound(); }
+        return;
 #endif
     case FIRST_BOOK:
     case SECOND_BOOK: {
@@ -796,6 +829,11 @@ static void tick(lv_timer_t *timer)
 #endif
 #ifdef ZHIYA_PRODUCT_UI
     product_poll();
+#endif
+#ifdef ZHIYA_H13_SIMULATION
+    if (scene == ONLINE_VOICE) {
+        product_poll_online_voice();
+    }
 #endif
 }
 
