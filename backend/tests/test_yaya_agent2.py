@@ -833,3 +833,20 @@ def test_question_fallback_reason_matches_strategy_and_receipt(reason):
     result = question_result(outcome)
     assert result.status == ("BLOCKED" if reason == "SAFETY_BLOCK" else "FALLBACK")
     assert result.strategyType == outcome.public()["reason"] == reason
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    ("neutral", "neutral"), ("happy", "happy"), ("curious", "curious"),
+    ("thinking", "thinking"), ("surprised", "surprised"), ("encouraging", "encouraging"),
+    ("empathetic", "empathetic"), ("excited", "excited"), ("unknown", "neutral"),
+    (["happy"], "neutral"), (None, "neutral"),
+])
+def test_reply_emotion_is_optional_and_normalizes_without_discarding_text(value, expected):
+    from app.services.yaya_agent import reply_presentation
+
+    draft = {"reply": "小熊撑开雨伞。", "next_action": "RESPOND"}
+    if value is not None:
+        draft["emotion"] = value
+    outcome = project(ModelReply(json.dumps(draft)), ())
+    assert outcome.reply == draft["reply"] and outcome.reason is None
+    assert reply_presentation(outcome.emotion) == {"emotion": expected, "stickerId": f"yaya_{expected}_01"}

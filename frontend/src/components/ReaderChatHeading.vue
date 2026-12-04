@@ -1,13 +1,24 @@
 <script setup>
+import { computed } from 'vue'
 import YayaAvatar from './YayaAvatar.vue'
 
-defineProps({ titleId: String, media: Object, speaking: Boolean, thinking: Boolean, listening: Boolean, autoplay: Boolean, showAutoplay: Boolean })
+const props = defineProps({
+  titleId: String, media: Object, speaking: Boolean, thinking: Boolean, listening: Boolean, error: Boolean,
+  autoplay: Boolean, showAutoplay: Boolean, avatar3d: { type: Boolean, default: true },
+})
+const state = computed(() => {
+  if (props.listening) return 'listening'
+  if (props.speaking) return 'speaking'
+  if (props.thinking) return 'thinking'
+  return props.error ? 'error' : 'idle'
+})
 defineEmits(['toggle-autoplay'])
 </script>
 
 <template>
   <header class="reader-chat-heading">
-    <YayaAvatar compact :media="media" :speaking="speaking" :thinking="thinking" :listening="listening" />
+    <YayaAvatar compact :enabled="avatar3d" :data-yaya-state="state" :media="state === 'speaking' ? media : null"
+      :speaking="state === 'speaking'" :thinking="state === 'thinking'" :listening="state === 'listening'" />
     <div class="reader-chat-title">
       <h2 :id="titleId">和芽芽聊聊</h2>
       <p class="reader-chat-intro">看到什么、想到什么，都可以和芽芽说。</p>

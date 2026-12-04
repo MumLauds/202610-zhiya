@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { defineComponent, effectScope, ref } from 'vue'
 import ReaderConversation from './ReaderConversation.vue'
 import { useConversationReplies } from '../composables/useConversationReplies'
+import { expressions } from '../data/yayaExpressions'
 
 it('keeps the history position while reading up and follows new turns at the bottom', async () => {
   const question = { interactionEventId: 1, eventType: 'QUESTION', outputText: '你注意到了什么？' }
@@ -198,4 +199,21 @@ it('retries only the saved audio, renews an expired URL, and pauses the previous
     scope.stop()
     vi.unstubAllGlobals()
   }
+})
+
+it('maps all reply emotions independently and falls back for missing metadata and artwork', async () => {
+  const keys = [...Object.keys(expressions), 'invalid', undefined]
+  const events = keys.map((emotion, index) => ({
+    eventType: 'QUESTION', interactionEventId: index + 1, outputText: '看看这页的画。', emotion,
+  }))
+  const wrapper = mount(ReaderConversation, { props: { events } })
+  const images = wrapper.findAll('.reader-yaya-avatar')
+  expect(images.map(image => image.attributes('data-emotion'))).toEqual([...Object.keys(expressions), 'neutral', 'neutral'])
+  expect(new Set(images.slice(0, 8).map(image => image.attributes('src'))).size).toBe(8)
+  const curious = images[2]
+  await curious.trigger('error')
+  expect(curious.attributes('src')).toBe(expressions.neutral.url)
+  expect(curious.attributes('data-emotion')).toBe('curious')
+  expect(images[1].attributes('src')).toBe(expressions.happy.url)
+  wrapper.unmount()
 })

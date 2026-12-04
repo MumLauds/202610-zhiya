@@ -21,12 +21,14 @@ export function voiceSource(event) {
   return { interactionEventId: event.interactionEventId, ...(event.eventType === 'ANSWER' ? { readReply: true } : {}), replayEvent: true }
 }
 
-export function useConversationReplies(scope, { request, stopOther, canPlay }) {
+export function useConversationReplies(scope, { request, stopOther, canPlay, configureAudio }) {
   const turn = shallowRef(null)
   const entries = shallowReactive(new Map())
   const media = shallowRef(null)
   const playingKey = ref(null)
   const preparing = computed(() => [...entries.values()].some(entry => entry.state === 'preparing_audio'))
+  const failed = computed(() => turn.value?.state === 'failed'
+    || [...entries.values()].findLast(entry => entry.fresh)?.state === 'failed')
   let sequence = 0
   let playback = 0
   let player = null
@@ -232,6 +234,7 @@ export function useConversationReplies(scope, { request, stopOther, canPlay }) {
     player = node
     automaticPlayer = automatic
     try {
+      configureAudio?.(node)
       await node.play()
       if (requested !== playback || player !== node) return
       media.value = node
@@ -252,7 +255,7 @@ export function useConversationReplies(scope, { request, stopOther, canPlay }) {
       && (current.receiptId ? event.interactionEventId === current.receiptId : event.interactionEventId > current.afterId)
   }
 
-  return { turn, entries, media, playingKey, preparing, stage, begin, settle, play, stop, interrupt, stopAutomatic, clear, expectedEvent }
+  return { turn, entries, media, playingKey, preparing, failed, stage, begin, settle, play, stop, interrupt, stopAutomatic, clear, expectedEvent }
 }
 
 const autoplayKey = 'zhiya.reader.autoplay-replies'
