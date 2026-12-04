@@ -302,7 +302,7 @@ void device_http_init(device_http_t *http, device_result_t *result, char *body, 
 {
     *http = (device_http_t){.result = result, .body = body, .limit = capacity,
                             .contract = request->mode == DEVICE_ISOLATED_HTTPS,
-                            .voice_contract = request->voice_contract,
+                            .voice_contract = request->voice_contract || request->adult_demo_contract,
                             .stream_mode = request->kind == DEVICE_STREAM_RESPONSE,
                             .stream = request->stream, .stream_context = request->stream_context,
                             .stream_headers = request->kind == DEVICE_STREAM_RESPONSE ? request->stream_headers : NULL};
