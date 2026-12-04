@@ -26,11 +26,11 @@ Chrome 复用当前 CI 运行的前端构建产物，使用合成的模型与语
 
 ```sh
 install -d -m 0750 /opt/zhiya-release
-install -m 0750 infra/hk/deploy.sh /opt/zhiya-release/
-install -m 0644 infra/hk/{gate.py,backup.py,receipt.py,release-storage.py,Web.Dockerfile,receipt.yaml} /opt/zhiya-release/
-install -m 0644 infra/hk/preview-retention.json /opt/zhiya-release/
-install -D -m 0644 infra/hk/30-release-storage.conf /etc/systemd/system/zhiya-deploy.service.d/30-release-storage.conf
+install -m 0644 infra/hk/{gate.py,receipt.py,Web.Dockerfile,receipt.yaml} /opt/zhiya-release/
 install -m 0644 infra/hk/zhiya-deploy.{service,timer} /etc/systemd/system/
+# 首次安装使用已合并且核对过的版本，timer 和 service 均须 inactive。
+systemctl daemon-reload
+python3 infra/hk/install_storage.py
 ```
 
 在 `/opt/zhiya-release/deploy.env` 写入经现场核对的参数，属主为 root，权限 0600。以下是本次香港站的项目和路径。
@@ -60,7 +60,37 @@ journalctl -u zhiya-deploy.service -n 60
 
 冷构建在取得发布锁后、拉取源码前检查可用空间。发布目录、Docker 根目录和独立 containerd 存储所在文件系统均须留下 **4 GiB** 运行余量，另加最近五次成功冷构建和最近失败构建的采样峰值，初始构建预算至少 **4 GiB**。每 0.5 秒按文件系统采样，结果原子写入 `build-peaks.json`；失败构建的记录保留至下次成功。空间不足先尝试上述定向回收，再次不足则在创建备份、切换容器前退出。缓存命中和切换前只需满足运行余量。突发的其他磁盘写入和短于采样间隔的峰值仍可能超出预算。
 
-升级这组主机文件时使用下文维护窗口。停止轮询、确认服务空闲后，备份现有脚本和 drop-in；从同一已合并提交提取 `release-storage.py`、`deploy.sh` 与 drop-in，在释放发布锁前完成语法、哈希及安装检查。已登记的预览固定项和现场峰值记录要保留。从旧策略升级时，若主机还没有预览清单才安装仓库样例；若有则先合并固定项。恢复 timer 前执行 `systemctl daemon-reload`，确认正式容器、回滚镜像和原卷，再按下文观察正常发布。需撤销时在同一维护窗口恢复配套脚本与单元。
+升级这组主机文件时使用下文维护窗口。停止轮询、确认服务空闲后，备份现有脚本和 drop-in；从同一已合并提交提取下文列出的六个文件，在释放发布锁前完成语法、哈希及安装检查。已登记的预览固定项和现场峰值记录要保留。从旧策略升级时，若主机还没有预览清单才安装仓库样例；若有则先合并固定项。恢复 timer 前执行 `systemctl daemon-reload`，确认正式容器、回滚镜像和原卷，再按下文观察正常发布。需撤销时在同一维护窗口恢复配套脚本与单元。
+
+#### 只读盘点与安装
+
+`preview-retention.json` 是仓库默认样例。上线前在实际主机记录登记的 PR、固定 SHA、预览标签、完整镜像 ID、OCI revision、别名、容器引用、发布历史引用和首次观察时间。保留开着的 PR、未登记项及证据不完整的镜像。旧镜像缺少 OCI revision 或 GitHub 不能证明该提交属于已合并 PR 时也会保留。首次观察按标签和不可变 ID 配对，Docker 的创建时间不能代替首次观察时间。
+
+下面的主机命令只读，适用于合并前盘点。现场清单缺失时记录为「未登记」，首次观察记录缺失时记录为「未知」。对每个实际 PR 用 `gh pr view <PR> -R MumLauds/202610-zhiya --json number,state,mergedAt` 核对，逐行记录核查时间。发生并发发布时待发布结束再取一致快照。
+
+```bash
+cd /opt/zhiya-release
+sudo flock -s -w 15 release.lock bash -eu -o pipefail <<'INVENTORY'
+for f in preview-retention.json preview-first-seen.json build-peaks.json; do
+  if test -f "$f"; then echo "$f"; jq . "$f"; else echo "$f: 未登记"; fi
+done
+docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' |
+  awk '$1 ~ /^zhiya-pr[1-9][0-9]*\/(backend|web):/ {print $1, $2}' |
+  while read -r tag id; do
+    echo "$tag"
+    docker image inspect -f '{{.Id}} {{json .RepoTags}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$id"
+    docker ps -aq | xargs -r docker container inspect -f '{{.Name}} {{.State.Status}} {{.Image}}' | awk -v id="$id" '$3==id'
+    find releases -type f \( -name images -o -name 'attempt-*' \) -exec grep -lFx -- "$id" {} + || test "$?" -eq 1
+  done
+df -hT . "$(docker info --format '{{.DockerRootDir}}')"
+if test -d /var/lib/containerd; then df -hT /var/lib/containerd; fi
+INVENTORY
+sudo journalctl -u zhiya-deploy.service --no-pager -g 'storage|sampled peak|Retired image|backup'
+```
+
+备份前后各执行一次 `before-cutover`，每个不同文件系统均须保有 4 GiB。SQLite 在线副本通过完整性和外键检查后，部署入口重新核对 main 和对应的运行，再做最后一次空间检查。检查失败时保持当前容器、卷、镜像和既有备份。新备份目录独占绑定本次 SHA、run 和 attempt，只有数据库文件身份、目录、文件名及内容清单符合预期才移除本次副本。路径异常时 journal 记录保留位置。写入 `pending` 后，原有恢复流程继续使用该副本。
+
+`30-release-storage.conf` 的 `ExecStartPre` 失败会阻止启动部署。已有 `pending` 时先交给原恢复入口。清理用的 `ExecStartPost=-` 独立记录异常，发布结果以原有回执和校验为准。
 
 ## 已有主机：升级 Git 获取方式
 
@@ -103,41 +133,18 @@ Actions 不会更新 ECS 上独立安装的 `/opt/zhiya-release/deploy.sh`。**�
   else
     echo "无非空镜像记录：发布后核对该 SHA 的真实构建与回执"
   fi
-  tmp=$(mktemp)
-  trap 'rm -f -- "$tmp"' EXIT
-  git show "${APPROVED_SHA}:infra/hk/deploy.sh" > "$tmp"
-  bash -n "$tmp"
   stage=$(mktemp -d)
-  trap 'rm -rf -- "$stage"; rm -f -- "$tmp"' EXIT
-  for file in release-storage.py preview-retention.json 30-release-storage.conf; do
+  trap 'rm -rf -- "$stage"' EXIT
+  for file in deploy.sh backup.py release-storage.py preview-retention.json 30-release-storage.conf install_storage.py; do
     git show "${APPROVED_SHA}:infra/hk/$file" > "$stage/$file"
   done
-  python3 -m py_compile "$stage/release-storage.py"
-  python3 -m json.tool "$stage/preview-retention.json" >/dev/null
-  sudo flock -w 60 "$root/release.lock" sh -ec '
-    test ! -e "$2/pending" && test ! -e "$2/history-hold"
-    # Keep site-specific pins. The deploy timer is stopped for the entire installation.
-    if ! test -e "$2/preview-retention.json"; then
-      install -m 0644 "$3/preview-retention.json" "$2/preview-retention.json"
-    fi
-    policy=$(mktemp "$2/.storage.XXXXXXXX")
-    install -m 0644 "$3/release-storage.py" "$policy"
-    cmp "$3/release-storage.py" "$policy"
-    mv -T "$policy" "$2/release-storage.py"
-    install -D -m 0644 "$3/30-release-storage.conf" /etc/systemd/system/zhiya-deploy.service.d/30-release-storage.conf
-    dst=$(mktemp "$2/.deploy.sh.XXXXXXXX")
-    trap '\''rm -f -- "$dst"'\'' EXIT
-    install -m 0750 -- "$1" "$dst"
-    cmp "$1" "$dst"
-    mv -T -- "$dst" "$2/deploy.sh"
-    cmp "$1" "$2/deploy.sh"
-  ' sh "$tmp" "$root" "$stage"
-  sudo bash -n /opt/zhiya-release/deploy.sh
-  sudo systemctl daemon-reload
+  sudo python3 "$stage/install_storage.py"
   sudo systemctl start zhiya-deploy.timer
   sudo systemctl is-active --quiet zhiya-deploy.timer
 )
 ```
+
+安装器持有发布锁，检查两个 systemd 单元已停止和两个恢复标记，先保存现场原件及权限到打印出来的私有 .storage-install-* 目录，再合并默认与现场固定项。安装或 daemon-reload 失败会恢复改动过的文件，移除本次首次安装的文件，并重新加载旧单元。若恢复也失败，保持 timer 暂停并用该目录逐文件核对修复。日后主动回退也应在同一维护窗口持锁恢复已备份的 deploy.sh、backup.py、release-storage.py 和 drop-in，再 daemon-reload；保留后来登记的固定项和峰值记录。
 
 临时文件与目标在同一目录；只在持锁、语法检查和内容比对通过后原子替换，不直接覆盖正在运行的脚本。锁超时就等待后重试，不抢锁、不删锁。若 SHA、安装或比对检查失败，不要继续下一步，不要删除镜像记录来强制冷构建。**合并后的故障不能用“无条件恢复 timer”掩盖**：不要让旧脚本抢先发布新 main；负责人保持值守或明确交接，修复或重新批准方案，验证通过后立即恢复。不得安装未合并的候选脚本。
 

@@ -102,8 +102,8 @@ def sample_build(start, stream):
 def preflight():
     if recovery_pending():
         return 0
-    paths = [ROOT, Path("/var/lib/containerd")]
-    free = min(shutil.disk_usage(path).free for path in paths if path.exists())
+    paths = storage_paths()
+    free = min(free_space(paths).values())
     if free >= MIN_FREE:
         print(f"Release disk check passed: {free // 2**20} MiB free (minimum 4096 MiB)")
         return 0
@@ -112,7 +112,7 @@ def preflight():
     run = output(sys.executable, str(ROOT / "gate.py"), sha)
     if run:
         retire(sha)
-        if min(shutil.disk_usage(path).free for path in paths if path.exists()) < MIN_FREE:
+        if min(free_space(paths).values()) < MIN_FREE:
             print(f"Release {run} blocked: need 4096 MiB after verified retirement", file=sys.stderr)
             return 1
     return 0
@@ -163,15 +163,22 @@ def rollback_images(state, release):
     raise ValueError("No distinct rollback version is recorded")
 
 
-def preview_candidates(tags, protected):
-    policy = ROOT / "preview-retention.json"
-    if not policy.is_file():
-        return []
+def read_pins(policy):
     keep = json.loads(policy.read_text())
+    if not isinstance(keep, dict):
+        raise ValueError("Invalid preview-retention.json")
     for pr, pins in keep.items():
         if (not re.fullmatch(r"[1-9][0-9]*", pr) or not isinstance(pins, list)
                 or not all(isinstance(pin, str) and re.fullmatch(r"[a-f0-9]{7,40}", pin) for pin in pins)):
             raise ValueError("Invalid preview-retention.json")
+    return keep
+
+
+def preview_candidates(tags, protected):
+    policy = ROOT / "preview-retention.json"
+    if not policy.is_file():
+        return []
+    keep = read_pins(policy)
     path = ROOT / "preview-first-seen.json"
     old = json.loads(path.read_text()) if path.exists() else {}
     now = int(time.time())
@@ -182,7 +189,7 @@ def preview_candidates(tags, protected):
             continue
         tag, = aliases
         match = PREVIEW.fullmatch(tag)
-        if not match or match[1] not in keep:
+        if not match or match[1] not in keep or not IMAGE.fullmatch(image):
             continue
         key = f"{tag}@{image}"
         first = seen[key] = old.get(key, now)
@@ -191,7 +198,7 @@ def preview_candidates(tags, protected):
         if image in protected or first > cutoff or any(
                 pin.startswith(match[2]) or match[2].startswith(pin) for pin in keep[match[1]]):
             continue
-        eligible.setdefault(match[1], []).append(tag)
+        eligible.setdefault(match[1], []).append((tag, image, match[2]))
     if seen != old:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(seen, sort_keys=True))
@@ -200,9 +207,17 @@ def preview_candidates(tags, protected):
     for pr, batch in eligible.items():
         pull = read_json(f"https://api.github.com/repos/{REPO}/pulls/{pr}")
         merged = pull.get("merged_at")
-        if (pull["base"]["repo"]["full_name"] == REPO and pull["number"] == int(pr) and merged
+        if (pull["base"]["repo"]["full_name"] == REPO and pull["number"] == int(pr)
+                and pull["state"] == "closed" and merged
                 and datetime.fromisoformat(merged.replace("Z", "+00:00")).timestamp() <= cutoff):
-            candidates.extend(batch)
+            for tag, image, prefix in batch:
+                revision = output("docker", "image", "inspect", "-f",
+                                  '{{index .Config.Labels "org.opencontainers.image.revision"}}', image)
+                if not SHA.fullmatch(revision) or not revision.startswith(prefix):
+                    continue
+                pulls = read_json(f"https://api.github.com/repos/{REPO}/commits/{revision}/pulls?per_page=100")
+                if any(p["number"] == int(pr) and p["base"]["repo"]["full_name"] == REPO for p in pulls):
+                    candidates.append(tag)
     return candidates
 
 
@@ -287,8 +302,10 @@ def retire_locked(target=None):
     if read_json(f"https://{domain}/_deployment/current.json?run={state['run']}") != state:
         return
     for tag in candidates:
-        image = output("docker", "image", "inspect", "-f", "{{.Id}}", tag)
-        if tags.get(image) != {tag} or image in protected:
+        info = json.loads(output("docker", "image", "inspect", "-f", "{{json .}}", tag))
+        image = info["Id"]
+        if (tags.get(image) != {tag} or info["RepoTags"] != [tag] or image in protected
+                or (PREVIEW.fullmatch(tag) and image in recorded)):
             raise ValueError(f"Image reference changed before retirement: {tag}")
         output("docker", "image", "rm", "--no-prune", tag)
         print(f"Retired image {tag}", file=sys.stderr, flush=True)

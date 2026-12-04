@@ -25,12 +25,60 @@ class StoragePolicyTests(unittest.TestCase):
         patch_root.start()
         self.addCleanup(patch_root.stop)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux host installer uses flock")
+    def test_installer_restores_old_files_and_site_pins_on_reload_failure(self):
+        from install_storage import install
+        import subprocess
+
+        source = Path(__file__).resolve().parent
+        units = self.root / "systemd" / "zhiya-deploy.service.d"
+        site = self.root / "preview-retention.json"
+        site.write_text('{"163":["abcdef0"],"99":[]}')
+        previous = self.root / "backup.py"
+        previous.write_text("# previous policy")
+        reloads = []
+
+        def control(*args):
+            if args[0] == "show":
+                return "inactive"
+            reloads.append(args)
+            if len(reloads) == 1:
+                raise subprocess.CalledProcessError(1, args)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            install(source, self.root, units, control)
+        self.assertEqual(len(reloads), 2)
+        self.assertEqual(json.loads(site.read_text()), {"163": ["abcdef0"], "99": []})
+        self.assertEqual(previous.read_text(), "# previous policy")
+        self.assertFalse((units / "30-release-storage.conf").exists())
+        self.assertFalse((self.root / "deploy.sh").exists())
+        install(source, self.root, units, control)
+        self.assertEqual(json.loads(site.read_text()), {"163": ["3a06175", "abcdef0"], "99": []})
+        self.assertEqual((self.root / "deploy.sh").stat().st_mode & 0o777, 0o750)
+        self.assertEqual((units / "30-release-storage.conf").read_bytes(), (source / "30-release-storage.conf").read_bytes())
+        for marker in ("pending", "history-hold"):
+            (self.root / marker).touch()
+            with self.assertRaisesRegex(RuntimeError, "recovery"):
+                install(source, self.root, units, control)
+            (self.root / marker).unlink()
+        with self.assertRaisesRegex(RuntimeError, "inactive"):
+            install(source, self.root, units, lambda *args: "active")
+
+    def test_invalid_pin_file_aborts_retirement(self):
+        path = self.root / "preview-retention.json"
+        for bad in ('{"0163":[]}', '{"163":["oops"]}', '{"163":"1234567"}', 'null', '{'):
+            path.write_text(bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                storage.preview_candidates({}, set())
+
     def test_disk_threshold_and_existing_recovery(self):
-        with patch.object(storage.shutil, "disk_usage", return_value=SimpleNamespace(free=4 * 1024**3)), \
+        with patch.object(storage, "storage_paths", return_value=[self.root]), \
+                patch.object(storage.shutil, "disk_usage", return_value=SimpleNamespace(free=4 * 1024**3)), \
                 patch.object(storage, "output") as command:
             self.assertEqual(storage.preflight(), 0)
             command.assert_not_called()
-        with patch.object(storage.shutil, "disk_usage", return_value=SimpleNamespace(free=4 * 1024**3 - 1)), \
+        with patch.object(storage, "storage_paths", return_value=[self.root]), \
+                patch.object(storage.shutil, "disk_usage", return_value=SimpleNamespace(free=4 * 1024**3 - 1)), \
                 patch.object(storage, "output", side_effect=["a" * 40, "123-1"]) as command, \
                 patch.object(storage, "retire") as retire:
             self.assertEqual(storage.preflight(), 1)
@@ -65,7 +113,8 @@ class StoragePolicyTests(unittest.TestCase):
         observations = ["\n".join(tags), "back web other", "\n".join(ids[:2] + ids[6:8]), f"true {ids[0]}\ntrue {ids[1]}"]
         expected = [f"zhiya-api:main-{shas[2]}", f"zhiya-web:main-{shas[2]}", f"zhiya-web:main-{shas[4]}"]
         with patch.dict(sys.modules, {"fcntl": fcntl}), patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "demo", "ZHIYA_DOMAIN": "example.invalid"}), \
-                patch.object(storage, "output", side_effect=observations + [ids[4], "", ids[5], "", ids[9], ""]) as command, \
+                patch.object(storage, "output", side_effect=observations + [item for tag, idx in zip(expected, (4, 5, 9))
+                    for item in (json.dumps({"Id": ids[idx], "RepoTags": [tag]}), "")]) as command, \
                 patch.object(storage, "read_json", side_effect=[attempt, jobs, state]):
             storage.retire()
             removals = [call.args for call in command.call_args_list if call.args[:3] == ("docker", "image", "rm")]
@@ -75,6 +124,25 @@ class StoragePolicyTests(unittest.TestCase):
                 patch.object(storage, "read_json", side_effect=[attempt, jobs, {**state, "run": "123-2"}]):
             storage.retire()
             self.assertEqual(command.call_count, len(observations))
+
+    def test_preview_ids_in_release_manifests_and_attempts_are_protected(self):
+        sha, previous = "a" * 40, "b" * 40
+        ids = ["sha256:" + f"{i:064x}" for i in range(8)]
+        state = dict(revision=sha, previous=previous, run="123-1", backend=ids[0], web=ids[1])
+        release = self.root / "releases" / sha
+        old = release.parent / previous
+        for folder in (release, old, self.root / "public"):
+            folder.mkdir(parents=True)
+        for path in (self.root / "last-success.json", self.root / "public/current.json", release / "current.json"):
+            path.write_text(json.dumps(state))
+        (old / "images").write_text("\n".join(ids[2:4]))
+        (release / "attempt-10-1").write_text("\n".join(("some-backup", *ids[4:6], "c" * 40)))
+        (release / "images").write_text("\n".join(ids[:2]))
+        listing = "\n".join(f"{image} zhiya-pr163/web:{n:07x}" for n, image in enumerate(ids))
+        with patch.object(storage, "output", side_effect=[listing, "back web stopped", "\n".join([*ids[:2], ids[6]])]), \
+                patch.object(storage, "preview_candidates", return_value=[]) as previews:
+            storage.retire_locked()
+        self.assertEqual(previews.call_args.args[1], set(ids[:7]))
 
     def test_same_revision_recovers_last_distinct_pair_and_rejects_missing_evidence(self):
         old, current = "1" * 40, "2" * 40
@@ -97,23 +165,33 @@ class StoragePolicyTests(unittest.TestCase):
 
     def test_preview_grace_merge_pins_containers_and_retags(self):
         (self.root / "preview-retention.json").write_text('{"163":["ddddddd"]}')
-        tags = {ch: {f"zhiya-pr163/backend:{ch * 7}"} for ch in "abcdef"}
-        tags["b"].add("other:alias")
-        tags["f"] = {"zhiya-pr190/web:fffffff"}
+        image = lambda ch: "sha256:" + ch * 64
+        tags = {image(ch): {f"zhiya-pr163/backend:{ch * 7}"} for ch in "abcdef"}
+        tags[image("b")].add("other:alias")
+        tags[image("f")] = {"zhiya-pr190/web:fffffff"}
         now = 1800000000
-        meta = {"number": 163, "base": {"repo": {"full_name": storage.REPO}}, "merged_at": None}
+        meta = {"number": 163, "base": {"repo": {"full_name": storage.REPO}}, "state": "open", "merged_at": None}
         with patch.object(time, "time", return_value=now), patch.object(storage, "read_json") as github:
-            self.assertEqual(storage.preview_candidates(tags, {"c"}), [])
+            self.assertEqual(storage.preview_candidates(tags, {image("c")}), [])
             github.assert_not_called()
-        tags["new-id"] = tags.pop("e")
-        with patch.object(time, "time", return_value=now + 8 * 86400), patch.object(storage, "read_json", return_value=meta):
-            self.assertEqual(storage.preview_candidates(tags, {"c"}), [])
+        tags[image("0")] = tags.pop(image("e"))
+        def github(url):
+            return [meta] if "/commits/" in url else meta
+
+        with patch.object(time, "time", return_value=now + 8 * 86400), patch.object(storage, "read_json", side_effect=github), \
+                patch.object(storage, "output", return_value="a" * 40):
+            self.assertEqual(storage.preview_candidates(tags, {image("c")}), [])
+            meta["state"] = "closed"
             meta["merged_at"] = datetime.fromtimestamp(now + 7 * 86400, timezone.utc).isoformat()
-            self.assertEqual(storage.preview_candidates(tags, {"c"}), [])
+            self.assertEqual(storage.preview_candidates(tags, {image("c")}), [])
             meta["merged_at"] = "2020-01-01T00:00:00Z"
-            self.assertEqual(storage.preview_candidates(tags, {"c"}), ["zhiya-pr163/backend:aaaaaaa"])
+            self.assertEqual(storage.preview_candidates(tags, {image("c")}), ["zhiya-pr163/backend:aaaaaaa"])
+            with patch.object(storage, "read_json", side_effect=OSError("GitHub unavailable")), self.assertRaises(OSError):
+                storage.preview_candidates(tags, {image("c")})
+            with patch.object(storage, "output", return_value="<no value>"):
+                self.assertEqual(storage.preview_candidates(tags, {image("c")}), [])
             meta["base"]["repo"]["full_name"] = "other/repo"
-            self.assertEqual(storage.preview_candidates(tags, {"c"}), [])
+            self.assertEqual(storage.preview_candidates(tags, {image("c")}), [])
 
     def test_budget_rechecks_after_cleanup_and_warm_reuse(self):
         gib = 1024 ** 3

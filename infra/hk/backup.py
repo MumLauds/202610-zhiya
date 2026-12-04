@@ -1,6 +1,6 @@
 """Back up live SQLite and check stable business identities after cutover."""
 import os
-import shutil
+import re
 import sqlite3
 import sys
 import tempfile
@@ -11,8 +11,28 @@ def read_only(path):
     return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
 
 
-def create_backup(live):
-    directory = Path(tempfile.mkdtemp(prefix=".before-release-", dir=live.parent))
+def attempt_directory(live, attempt):
+    if not re.fullmatch(r"[0-9a-f]{40}-[0-9]+-[0-9]+", attempt):
+        raise ValueError("Invalid backup attempt")
+    return live.parent / (".before-release-" + attempt)
+
+
+def discard_backup(live, attempt, saved):
+    directory = attempt_directory(live, attempt)
+    if (saved != directory / "before.sqlite3" or directory.resolve() != directory
+            or saved.is_symlink() or not saved.is_file() or saved.stat().st_nlink != 1
+            or list(directory.iterdir()) != [saved]):
+        raise ValueError("Cannot confirm attempt backup ownership; retained for inspection")
+    saved.unlink()
+    directory.rmdir()
+
+
+def create_backup(live, attempt=None):
+    if attempt is None:
+        directory = Path(tempfile.mkdtemp(prefix=".before-release-", dir=live.parent))
+    else:
+        directory = attempt_directory(live, attempt)
+        directory.mkdir(mode=0o700)  # Exclusive claim. Never reuse an existing backup.
     saved = directory / "before.sqlite3"
     try:
         with closing(read_only(live)) as src, closing(sqlite3.connect(saved)) as dst:
@@ -20,7 +40,17 @@ def create_backup(live):
             if dst.execute("pragma integrity_check").fetchone() != ("ok",) or dst.execute("pragma foreign_key_check").fetchone():
                 raise RuntimeError("Invalid backup")
     except BaseException:
-        shutil.rmtree(directory)
+        try:
+            # The directory was created exclusively above. Leave unexpected files for inspection.
+            if directory.resolve() != directory:
+                raise ValueError("Backup directory changed")
+            if saved.exists():
+                if saved.is_symlink() or not saved.is_file() or saved.stat().st_nlink != 1 or list(directory.iterdir()) != [saved]:
+                    raise ValueError("Unexpected partial backup contents")
+                saved.unlink()
+            directory.rmdir()
+        except (OSError, ValueError) as error:
+            print(f"Retained partial backup at {directory}: {error}", file=sys.stderr)
         raise
     return saved
 
@@ -70,7 +100,11 @@ if __name__ == "__main__":
     live = Path(os.environ["ZHIYA_DB_PATH"]).resolve()
     if sys.argv[1:] == ["create"]:
         print(create_backup(live))
+    elif len(sys.argv) == 3 and sys.argv[1] == "create":
+        print(create_backup(live, sys.argv[2]))
+    elif len(sys.argv) == 4 and sys.argv[1] == "discard":
+        discard_backup(live, sys.argv[2], Path(sys.argv[3]))
     elif len(sys.argv) == 3 and sys.argv[1] == "verify":
         verify_history(live, Path(sys.argv[2]).resolve())
     else:
-        sys.exit("expected create or verify <backup>")
+        sys.exit("expected create [attempt], discard <attempt> <backup>, or verify <backup>")
