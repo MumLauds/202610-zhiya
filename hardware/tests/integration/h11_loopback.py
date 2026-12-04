@@ -146,7 +146,7 @@ def exercise(browser, device, fixtures, firmware):
         print("PASS firmware C decoder on live TLS claim and Assignment bodies")
 
 
-def pair_at_console(browser, f, media_fault):
+def pair_at_console(browser, f, media_fault, *, extra=None):
     public = input("Enter the public pairing string shown on the board: ").strip()
     parsed = re.fullmatch(
         r"ZYPAIR/1:([A-Za-z0-9_-]{16,64}):([A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])(?::([0-9a-f]{4}-[0-9a-f]{4}))?",
@@ -171,9 +171,12 @@ def pair_at_console(browser, f, media_fault):
         print(f"Enter claim {issue['pairingCode']} on the board in a private serial terminal.")
         url = "/api/v1/reading-sessions/1"
         while True:
-            action = input("state / next / media404 / mediaslow / revoke: ").strip().lower()
+            actions = extra[0] if extra else "media404 / mediaslow"
+            action = input(f"state / next / {actions} / revoke: ").strip().lower()
             if action in ("revoke", ""):
                 break
+            if extra and extra[1](action):
+                continue
             if action in ("media404", "mediaslow"):
                 media_fault[:] = [action]
                 print("Armed for the next authorized JPEG request.")
