@@ -855,3 +855,30 @@ def test_extraction_daily_quota_delays_only_the_exhausted_profile(memory_env):
                 assert state == "QUEUED" and available > store.now_ms()
             else:
                 assert state == "SUCCEEDED"
+
+
+@pytest.mark.parametrize("input_days", [7, 120])
+def test_explicit_memory_grant_records_one_bounded_term(memory_env, monkeypatch, input_days):
+    client, _, _, _, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers, memory=False)
+    confirmed_at = store.now_ms()
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE yaya_agent_input_consents SET expires_at=? WHERE profile_id=?",
+                   (confirmed_at + input_days * store.DAY_MS, profile))
+    clock = confirmed_at
+    monkeypatch.setattr(store, "now_ms", lambda: clock)
+    payload = {"confirmed": True, "noticeVersion": store.NOTICE_VERSION}
+    expiry = confirmed_at + min(input_days, 90) * store.DAY_MS
+    for clock in (confirmed_at, confirmed_at + store.DAY_MS):
+        response = client.put(base + "/memory-consent", headers=headers, json=payload)
+        assert response.status_code == 200
+        assert response.json()["data"]["expiresAt"] == expiry
+    with store.transaction() as db:
+        assert store.consent(db, profile)["granted_at"] == confirmed_at
+        assert db.execute("SELECT count(*) FROM yaya_memory_events WHERE profile_id=? AND action='GRANT'",
+                          (profile,)).fetchone()[0] == 1
+    clock = expiry
+    assert client.get(base + "/memory-settings").json()["data"]["status"] == "EXPIRED"
+    with store.transaction() as db:
+        assert store.active_consent(db, profile, clock) is None
