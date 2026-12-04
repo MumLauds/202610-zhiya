@@ -1,0 +1,48 @@
+{
+  "title": "蜗牛的旅行",
+  "ageBand": "AGE_4_5",
+  "topics": [
+    "生命成长",
+    "勇气"
+  ],
+  "licenseNote": "原作沿用团队课程授权；新编正文与 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B005-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "清晨，草坡顶探出一点白。小蜗牛伸长触角：“我想上去，看看那是什么。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B005-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "蚂蚁轻轻一蹿，已经过了石头。小蜗牛才爬到一片叶子上。叶面凉凉的，有一条条小路。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B005-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "一滴露珠挡在前面。小蜗牛凑近一看，咦，里面也有个弯弯的草尖！",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B005-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "石头边积着一小汪水。小蜗牛转了个弯，沿着干一点的苔边，一点一点往上爬。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B005-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "坡顶的蚂蚁等得触角直晃。“你看见什么啦？”小蜗牛说：“一颗装着草尖的露珠。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B005-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "它们一抬头：原来是一朵白雏菊！清晨的风轻轻推它。花点一下头，它们也点一下头。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B005-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

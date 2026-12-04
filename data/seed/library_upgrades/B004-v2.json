@@ -1,0 +1,42 @@
+{
+  "title": "晚安小熊",
+  "ageBand": "AGE_3_4",
+  "topics": [
+    "情绪安抚",
+    "亲子依恋"
+  ],
+  "licenseNote": "原作沿用团队课程授权；新编正文与 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B004-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "小熊躺好了，眼睛还睁得圆圆的。“我要等窗外的星星也睡着。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B004-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "等呀等。窗外的小星星还亮着。怀里的布星星软软的，被小熊捏出了一个小窝。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B004-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "妈妈坐到床边：“要不要把晚安送给它？”小熊举起布星星，朝窗户摇了摇。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B004-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "“晚安，小星星。明天再见。”妈妈把灯调暗一点。小熊把布星星放回胸口。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B004-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "窗外有星星，怀里也有星星。小熊的眼皮轻轻合上了。妈妈把被角掖好。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B004-v2/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

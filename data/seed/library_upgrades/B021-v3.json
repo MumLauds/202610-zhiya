@@ -1,0 +1,42 @@
+{
+  "title": "图书馆的小老鼠",
+  "ageBand": "AGE_5_6",
+  "topics": [
+    "阅读",
+    "友谊"
+  ],
+  "licenseNote": "原作沿用团队课程授权。本版重写正文，插画采用 AI 辅助制作的温暖水彩画面，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B021-v3/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "图书馆快打烊了。小老鼠站在圆毯上，望见高高的书架上有一颗金星星。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B021-v3/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "原来是一本绿封面的书！小老鼠够不着。它看见柜台后面的猫头鹰，想到了一个办法。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B021-v3/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "“请帮我拿那本绿书好吗？书上有颗金星星。”小老鼠指给管理员看。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B021-v3/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "“是这本吗？”猫头鹰伸出翅膀，取下了绿书。小老鼠连连点头。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B021-v3/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "它们坐回圆毯。小老鼠翻开书说：“这一次，我给你讲。”灯光下，故事开始了。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B021-v3/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}
