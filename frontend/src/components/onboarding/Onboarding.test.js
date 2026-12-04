@@ -2,9 +2,9 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OnboardingOverlay from './OnboardingOverlay.vue'
-import { offerOnboarding, provideOnboarding } from '../../composables/useOnboarding'
+import { initializeOnboarding, provideOnboarding } from '../../composables/useOnboarding'
 
-const guardian = 16
+let guardian = 16
 const profile = { childProfileId: 20, nickname: '小禾', ageBand: 'AGE_4_5' }
 const another = { childProfileId: 21, nickname: '小竹', ageBand: 'AGE_5_6' }
 const session = { readingSessionId: 30, childProfileId: 20, mode: 'PARENT_CHILD', status: 'IN_PROGRESS' }
@@ -16,7 +16,7 @@ function setup({ existing = [], registered = false, saveProfile } = {}) {
   const profiles = ref(existing)
   const page = ref('home')
   const profilesReady = ref(true)
-  if (registered) offerOnboarding(guardian)
+  if (registered) initializeOnboarding(guardian)
   let flow
   const selectProfile = id => { profileId.value = id }
   const app = defineComponent({
@@ -37,10 +37,23 @@ function setup({ existing = [], registered = false, saveProfile } = {}) {
   return { flow, accountId, profileId, profiles, profilesReady, page, find }
 }
 
-beforeEach(() => localStorage.clear())
+beforeEach(() => { localStorage.clear(); guardian += 1 })
 afterEach(() => { mounted?.unmount(); document.body.innerHTML = '' })
 
 describe('family onboarding', () => {
+  it('replaces a cached account and child state in an already mounted provider', () => {
+    const key = `zhiya.onboarding.v1.${guardian}`
+    localStorage.setItem(key, JSON.stringify({ status: 'COMPLETED' }))
+    localStorage.setItem(`${key}.20`, JSON.stringify({ status: 'COMPLETED' }))
+    const { flow } = setup({ existing: [profile] })
+    expect(flow.overlay.value).toBeNull()
+    expect(flow.profileProgress.value).toBe('COMPLETED')
+    initializeOnboarding(guardian)
+    expect(flow.overlay.value).toBe('welcome')
+    expect(flow.profileProgress.value).toBe('NOT_STARTED')
+    expect(localStorage.getItem(`${key}.20`)).toBeNull()
+  })
+
   it('shows the welcome only after verified registration and resumes after Escape', async () => {
     const { flow, profilesReady, find } = setup({ registered: true })
     profilesReady.value = false
@@ -81,7 +94,7 @@ describe('family onboarding', () => {
     expect(flow.choosing.value).toBe(false)
     profileId.value = 21
     expect(flow.choosing.value).toBe(true)
-    accountId.value = 18
+    accountId.value = 999
     expect(flow.choosing.value).toBe(false)
     expect(flow.account.value.status).toBe('NOT_STARTED')
   })

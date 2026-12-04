@@ -28,7 +28,7 @@ const onboarding = provideOnboarding({
   accountId: () => state.auth.status === 'authenticated' ? avatarGuardianId.value : null,
   profileId: () => state.activeProfileId,
   profiles: () => state.profiles,
-  profilesReady: () => !state.profilesLoading && !state.profilesError,
+  profilesReady: () => state.profilesLoaded && !state.profilesLoading && !state.profilesError,
   page: () => state.route.name === 'account' && state.route.section === 'children' ? 'profile' : state.route.name,
   navigate: page => zhiyaActions.navigate(page === 'growth' ? 'account/growth' : page),
 })

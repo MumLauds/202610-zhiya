@@ -2,7 +2,7 @@ import { readingInput } from '../data/readingStickers'
 import { readDeviceSyncedSession } from '../api/devicePairing'
 import { computed, reactive, readonly } from 'vue'
 import { ApiError, createClientEventId, describeApiError, readCsrfCookie } from '../api/client'
-import { offerOnboarding } from '../composables/useOnboarding'
+import { hasPendingWelcome, initializeOnboarding } from '../composables/useOnboarding'
 import { checkHealth, currentIdentity, login, logout, parentUnlock, register } from '../api/auth'
 import {
   createAdminKnowledge,
@@ -104,6 +104,7 @@ const state = reactive({
   },
   profiles: [],
   profilesLoading: false,
+  profilesLoaded: false,
   profilesError: '',
   activeProfileId: savedProfileId(),
   books: previewBooks,
@@ -192,6 +193,7 @@ function clearAccountViews() {
   activeInitialGuidance = null
   state.profiles = []
   state.profilesLoading = false
+  state.profilesLoaded = false
   state.profilesError = ''
   state.activeProfileId = null
   state.sessions = []
@@ -1056,6 +1058,7 @@ async function requestProfiles(signal) {
     }
     if (items.length) localStorage.setItem('zhiya.activeProfileId', String(state.activeProfileId))
     else localStorage.removeItem('zhiya.activeProfileId')
+    state.profilesLoaded = true
     if (recoveringProfiles && activeProfile() && usesRecommendations(state.route)) {
       if (state.route.name === 'account') void loadSessions()
       void loadRecommendations()
@@ -1181,6 +1184,8 @@ async function requestIdentity(signal) {
     }
     const profiles = loadProfiles().catch(() => null)
     await Promise.all([profiles, handleRoute()])
+    if (epoch === authEpoch && state.route.name === 'auth' && hasPendingWelcome(identity.accountId) &&
+        new URLSearchParams(location.search).get('entry') !== 'mobile') navigate('home')
     return
   } catch (error) {
     if (epoch !== authEpoch) return
@@ -1213,7 +1218,7 @@ async function requestIdentity(signal) {
   await handleRoute()
 }
 
-async function signIn(account, password, newAccount = false) {
+async function signIn(account, password, registration = null) {
   resetAuthentication()
   const epoch = authEpoch
   const entryHash = location.hash
@@ -1233,8 +1238,15 @@ async function signIn(account, password, newAccount = false) {
   if (identity.accountId !== result.data.accountId || !['ADMIN', 'GUARDIAN'].includes(identity.role)) {
     throw new Error('登录身份已变化，请刷新后重试。')
   }
+  if (registration && (identity.role !== 'GUARDIAN' || identity.accountId !== registration.data.accountId)) {
+    throw new Error('登录身份与新注册的家长账号不一致。')
+  }
   knownCsrf = readCsrfCookie()
-  if (newAccount && identity.role === 'GUARDIAN') offerOnboarding(identity.accountId)
+  if (registration) {
+    initializeOnboarding(identity.accountId)
+    // The public entry can render registration over a saved home or reader route.
+    if (state.route.name !== 'auth') replaceRoute('auth')
+  }
   state.auth.accountId = identity.accountId
   state.auth.account = account
   state.auth.authenticated = true
@@ -1253,7 +1265,13 @@ async function signIn(account, password, newAccount = false) {
   if (state.route.name === 'auth' && params.get('entry') === 'mobile') {
     const route = parseMobileRoute(params.get('mobileRoute') || '')
     window.location.replace(`/mobile.html${route.hash}`)
-    return
+    return true
+  }
+  if (registration) {
+    await loadProfiles().catch(() => null)
+    if (epoch !== authEpoch) return
+    navigate('home')
+    return true
   }
   await loadProfiles()
   if (epoch !== authEpoch) return
@@ -1272,16 +1290,16 @@ async function signIn(account, password, newAccount = false) {
     if (route.name === 'workshop') {
       await handleRoute()
     } else {
-      navigate(newAccount ? 'home' : state.books.length ? 'library' : 'account/children')
+      navigate(state.books.length ? 'library' : 'account/children')
     }
   }
   if (epoch === authEpoch) await loadRecommendations()
 }
 
 async function signUp(account, password) {
-  await register(account, password)
+  const registration = await register(account, password)
   try {
-    await signIn(account, password, true)
+    if (!await signIn(account, password, registration)) return
   } catch {
     const message = '账号已创建，自动登录未完成。请用刚注册的账号登录。'
     setToast(message, 'error')

@@ -1,4 +1,4 @@
-import { computed, inject, provide, ref, toValue, watch } from 'vue'
+import { computed, inject, provide, ref, shallowReactive, toValue, watch } from 'vue'
 
 const context = Symbol('onboarding')
 const prefix = 'zhiya.onboarding.v1.'
@@ -6,6 +6,7 @@ const empty = { status: 'NOT_STARTED' }
 const active = { status: 'IN_PROGRESS' }
 const valid = id => Number.isSafeInteger(id) && id > 0
 const keyFor = (account, profile) => `${prefix}${account}${valid(profile) ? `.${profile}` : ''}`
+const records = shallowReactive(new Map())
 
 function read(key) {
   try {
@@ -15,18 +16,39 @@ function read(key) {
   return empty
 }
 
-function save(key, value) {
+function put(key, value) {
+  records.set(key, value)
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Progress can remain in this tab. */ }
 }
 
-export function offerOnboarding(accountId) {
+function get(key) {
+  return records.get(key) ?? read(key)
+}
+
+export function hasPendingWelcome(accountId) {
+  const account = get(keyFor(accountId))
+  return account.step === 'welcome' && account.status === 'IN_PROGRESS'
+}
+
+export function initializeOnboarding(accountId) {
   if (!valid(accountId)) return
   const key = keyFor(accountId)
-  if (read(key) === empty) save(key, { ...empty, step: 'welcome', offered: true })
+  const profilePrefix = `${key}.`
+  for (const candidate of records.keys()) {
+    if (candidate.startsWith(profilePrefix)) records.set(candidate, empty)
+  }
+  try {
+    for (const candidate of Object.keys(localStorage)) {
+      if (candidate.startsWith(profilePrefix)) {
+        records.set(candidate, empty)
+        localStorage.removeItem(candidate)
+      }
+    }
+  } catch { /* Browser storage is optional. */ }
+  put(key, { ...active, step: 'welcome' })
 }
 
 export function provideOnboarding({ accountId, profileId, profiles, profilesReady, page, navigate }) {
-  const records = ref({})
   const guideOpen = ref(false)
   const enrolled = computed(() => valid(toValue(accountId)))
   const accountKey = computed(() => keyFor(toValue(accountId)))
@@ -34,28 +56,17 @@ export function provideOnboarding({ accountId, profileId, profiles, profilesRead
   const hasProfile = computed(() => toValue(profiles).some(item => item.childProfileId === toValue(profileId)))
   const account = computed(() => enrolled.value ? get(accountKey.value) : empty)
   const child = computed(() => enrolled.value && hasProfile.value ? get(profileKey.value) : empty)
-  const automatic = computed(() =>
-    toValue(page) === 'home' && toValue(profilesReady) && !toValue(profiles).length
-    && account.value.status === 'NOT_STARTED' && account.value.offered)
   const overlay = computed(() => {
     if (!enrolled.value) return null
     if (guideOpen.value) return 'guide'
-    if (automatic.value || (account.value.step === 'welcome' && account.value.status === 'IN_PROGRESS' && toValue(page) === 'home')) return 'welcome'
+    if (toValue(page) === 'home' && toValue(profilesReady) &&
+        hasPendingWelcome(toValue(accountId))) return 'welcome'
     if (account.value.step === 'profiles' && account.value.status === 'IN_PROGRESS' && ['home', 'profile'].includes(toValue(page))) return 'profiles'
     if (toValue(page) === 'library' && choosing.value && !child.value.booksSeen) return 'books'
     return null
   })
   const choosing = computed(() => child.value.status === 'IN_PROGRESS' && child.value.step === 'books')
   const profileProgress = computed(() => child.value.status)
-
-  function get(key) {
-    return records.value[key] ?? read(key)
-  }
-
-  function put(key, value) {
-    records.value[key] = value
-    save(key, value)
-  }
 
   function pause() {
     if (guideOpen.value) { guideOpen.value = false; return }
