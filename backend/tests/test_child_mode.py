@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.v1.auth import _login_attempts
+from app.api.v1.auth import SESSION_SECONDS, _login_attempts, token_digest
 from app.config import Settings
 from app.main import create_app
 from app.schemas.agent import ModelGenerateResult
@@ -175,10 +175,18 @@ def test_enter_child_mode_scopes_access_voice_and_parent_unlock(child_env, monke
     assert first.get(f"/api/v1/reading-sessions/{s_child}").status_code == 200
 
     # Correct parent unlock revokes child grant, issues a fresh guardian cookie, and shows the report.
+    before_unlock = int(time.time() * 1000)
     unlock = first.post("/api/v1/auth/parent-unlocks", headers=child_headers,
                         json={"account": "guardian-one", "password": "strong-pass-123"})
     assert unlock.status_code == 200 and unlock.json()["data"]["accountId"] == 1
     assert first.cookies["zhiya_session"] not in (old_guardian_token, child_token)
+    with closing(sqlite3.connect(path)) as db:
+        authenticated_at, expires_at = db.execute(
+            "SELECT authenticated_at,expires_at FROM auth_sessions WHERE token_digest=?",
+            (token_digest(first.cookies["zhiya_session"]),),
+        ).fetchone()
+    assert before_unlock <= authenticated_at <= int(time.time() * 1000)
+    assert expires_at == authenticated_at + SESSION_SECONDS * 1000
     assert first.get(f"/api/v1/reading-sessions/{s_child}").json()["data"]["report"]["status"] == "READY"
     guardian_headers_new = {"X-CSRF-Token": first.cookies["zhiya_csrf"]}
     # Guardian cannot call parent-unlocks once back in guardian mode; same-key replay returns PENDING snapshot while a new event sees READY.
@@ -495,14 +503,14 @@ def test_rolled_back_logout_does_not_dispatch_report(child_env, timed_session, m
     model.generate.assert_awaited_once()
 
 
-def test_expiry_read_recovers_after_startup_lock_without_health_probe(child_env, timed_session, monkeypatch):
+def test_expiry_read_recovers_after_startup_lock_without_health_probe(child_env, timed_session, monkeypatch, lock_for_business_startup):
     _, child, _, path, _ = child_env
     guardian, sid, expires_at, model = timed_session
     _start(child, sid)
     monkeypatch.setattr(time, "time", lambda: expires_at / 1000 + 1)
     restarted = create_app(Settings(), SpeechSettings())
-    with closing(sqlite3.connect(path)) as lock:
-        lock.execute("BEGIN IMMEDIATE")
+    with closing(sqlite3.connect(path, check_same_thread=False)) as lock:
+        lock_for_business_startup(lock)
         with TestClient(restarted, base_url="https://testserver") as client:
             client.cookies.update(guardian.cookies)
             monkeypatch.setattr(restarted.state, "model_adapter", model)

@@ -8,16 +8,23 @@ import LibraryPage from './LibraryPage.vue'
 import ChildModePage from './ChildModePage.vue'
 import AdminPage from './AdminPage.vue'
 import { mapApiBook } from '../data/preview'
+import { growthHistoryResponse } from '../../tests/growthHistoryFixture'
 import { ApiError } from '../api/client'
 
 const wrappers = []
 const render = (component, props) => { const wrapper = mount(component, { props, global: { stubs: { BookCarousel: true } } }); wrappers.push(wrapper); return wrapper }
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
 afterEach(() => {
+  vi.unstubAllGlobals()
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
   localStorage.clear()
   sessionStorage.clear()
 })
+
+function mockGrowth(sessions) {
+  vi.stubGlobal('fetch', vi.fn(async url =>
+    Response.json(growthHistoryResponse(url.replace('/api/v1', ''), sessions))))
+}
 
 describe('forms wait for completion', () => {
   it.each(['login', 'register'])('prevents duplicate %s and retains fields after failure', async (mode) => {
@@ -41,8 +48,8 @@ describe('forms wait for completion', () => {
   it('keeps profile editor open while saving and on error, then closes on success', async () => {
     const request = deferred()
     const save = vi.fn().mockReturnValueOnce(request.promise).mockResolvedValueOnce({ childProfileId: 2 })
-    const wrapper = render(AccountPage, { section: 'children', auth: { nickname: '家长' }, totals: { read: 0, pages: 0, sessions: 0 }, saveProfileAction: save })
-    await wrapper.findAll('button').find((button) => button.text() === '添加孩子').trigger('click')
+    const wrapper = render(AccountPage, { section: 'children', auth: { nickname: '家长', authenticated: true }, totals: { read: 0, pages: 0, sessions: 0 }, saveProfileAction: save })
+    await wrapper.findAll('button').find((button) => button.text() === '新增档案').trigger('click')
     await wrapper.find('form input').setValue('小芽')
     await wrapper.find('form').trigger('submit')
     await wrapper.find('form').trigger('submit')
@@ -86,7 +93,7 @@ describe('forms wait for completion', () => {
     })
     for (const [index, card] of wrapper.findAll('.child-card').entries()) {
       const label = '档案 #' + profiles[index].childProfileId
-      expect(card.text()).toContain(label)
+      expect(card.text()).toContain('档案编号 · #' + profiles[index].childProfileId)
       await card.get('button.danger').trigger('click')
       const dialog = wrapper.get('[role="dialog"]')
       expect(dialog.text()).toContain(label)
@@ -94,53 +101,43 @@ describe('forms wait for completion', () => {
     }
   })
 
-  it('confirms reading-history deletion without removing successful-row state early', async () => {
+  it('confirms reading-history deletion without removing the row early', async () => {
     const request = deferred()
     const remove = vi.fn().mockReturnValue(request.promise)
+    mockGrowth([{ readingSessionId: 7, status: 'FINISHED', pageCount: 1 }])
     const wrapper = render(AccountPage, {
       section: 'growth',
-      auth: { nickname: '家长', authenticated: true },
-      books: [{ storyVersionId: 88, title: '测试绘本' }],
-      sessions: [{
-        readingSessionId: 7, storyVersionId: 88, visitedPageNumbers: [1, 2, 3],
-        startPageNumber: 3, carriedPrefixPageCount: 2, status: 'FINISHED', revision: 2,
-      }],
-      totals: { read: 1, pages: 1, sessions: 1 },
-      saveProfileAction: vi.fn(),
+      auth: { authenticated: true },
+      profiles: [{ childProfileId: 2 }],
+      activeProfileId: 2,
+      totals: {},
       deleteSessionAction: remove,
     })
-    expect(wrapper.get('.recent-item').text()).toContain('浏览 1 页')
-    await wrapper.findAll('button').find((button) => button.text() === '删除记录').trigger('click')
-    await wrapper.findAll('button').find((button) => button.text().includes('确认删除')).trigger('click')
-    expect(remove).toHaveBeenCalledWith(7)
-    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    await flushPromises()
+    expect(wrapper.get('.family-history-table tbody tr').text()).toContain('1 页')
+    await wrapper.get('button[aria-label="删除记录 #7"]').trigger('click')
+    expect(remove).not.toHaveBeenCalled()
+    await wrapper.get('[role="dialog"] button.danger').trigger('click')
+    expect(remove).toHaveBeenCalledWith(7, false, 2)
+    expect(wrapper.get('.family-history-table tbody tr').exists()).toBe(true)
+    mockGrowth([])
     request.resolve(true)
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.find('.family-history-table tbody tr').exists()).toBe(false)
   })
 
-  it('shows every history record and labels identical readings by record id', async () => {
-    const sessions = Array.from({ length: 5 }, (_, index) => ({
-      readingSessionId: 10 - index,
-      storyVersionId: 88,
-      visitedPageNumbers: [1],
-      status: 'FINISHED',
-      revision: 2,
-    }))
+  it('shows distinct record IDs for repeated readings of one book', async () => {
+    const sessions = [10, 9, 8, 7, 6].map(readingSessionId => ({ readingSessionId, status: 'FINISHED', pageCount: 1 }))
+    mockGrowth(sessions)
     const wrapper = render(AccountPage, {
-      section: 'growth',
-      auth: { nickname: '家长', authenticated: true },
-      books: [{ storyVersionId: 88, title: '同一本绘本' }],
-      sessions,
-      totals: { read: 1, pages: 5, sessions: 5 },
-      saveProfileAction: vi.fn(),
-      deleteSessionAction: vi.fn().mockResolvedValue(true),
+      section: 'growth', auth: { authenticated: true }, totals: {},
+      profiles: [{ childProfileId: 2 }], activeProfileId: 2,
     })
-    const deleteButtons = wrapper.findAll('button').filter((button) => button.text() === '删除记录')
-    expect(deleteButtons).toHaveLength(5)
-    expect(wrapper.text()).toContain('阅读记录 #10')
-    expect(wrapper.text()).toContain('阅读记录 #6')
-    await deleteButtons[4].trigger('click')
+    await flushPromises()
+    const buttons = wrapper.findAll('.family-history-table button.danger')
+    expect(buttons).toHaveLength(5)
+    await wrapper.get('button[aria-label="删除记录 #6"]').trigger('click')
     expect(wrapper.get('[role="dialog"]').text()).toContain('阅读记录 #6')
   })
 
@@ -156,7 +153,7 @@ describe('forms wait for completion', () => {
       reloadAccountDataAction: reload,
     })
     expect(wrapper.get('[role="alert"]').text()).toContain('服务暂不可用')
-    expect(wrapper.findAll('button').find((button) => button.text() === '＋ 添加孩子').element.disabled).toBe(true)
+    expect(wrapper.findAll('button').find((button) => button.text() === '新增档案').element.disabled).toBe(true)
     await wrapper.findAll('button').find((button) => button.text() === '重新读取家长资料').trigger('click')
     expect(reload).toHaveBeenCalledTimes(1)
   })
@@ -228,8 +225,9 @@ describe('child-mode parent unlock', () => {
 describe('account display labels', () => {
   it('shows readable ages and reading states in profiles and both history lists', async () => {
     const statuses = ['CREATED', 'IN_PROGRESS', 'FINISHED', 'INTERRUPTED']
+    mockGrowth(statuses.map((status, index) => ({ status, readingSessionId: index + 1 })))
     const wrapper = render(AccountPage, {
-      section: 'children', auth: {}, totals: {}, saveProfileAction: vi.fn(),
+      section: 'children', auth: { authenticated: true }, activeProfileId: 1, totals: {}, saveProfileAction: vi.fn(),
       profiles: [{ childProfileId: 1, ageBand: 'AGE_4_5', preferredMinutes: 15 }],
       sessions: statuses.map((status, index) => ({
         readingSessionId: index + 1, status, currentPage: 1, visitedPageNumbers: [1],
@@ -239,8 +237,11 @@ describe('account display labels', () => {
     expect(wrapper.get('.child-card').text()).toContain('4–5 岁')
     for (const section of ['overview', 'growth']) {
       await wrapper.setProps({ section })
-      const labels = wrapper.findAll('.recent-item').map((item) => item.text())
-      for (const [index, label] of ['未开始', '阅读中', '已完成', '已中断'].entries()) {
+      await flushPromises()
+      const labels = wrapper.findAll(section === 'overview' ? '.hub-session' : '.family-history-table tbody tr').map(item => item.text())
+      const expected = ['未开始', '阅读中', '已完成', '已中断']
+      expect(labels).toHaveLength(section === 'overview' ? 3 : 4)
+      for (const [index, label] of expected.slice(0, labels.length).entries()) {
         expect(labels[index]).toContain(label)
         expect(labels[index]).not.toContain(statuses[index])
       }
@@ -373,6 +374,8 @@ describe('recommendations and content workspace', () => {
     })
     expect(createStoryAction.mock.calls[0][0].pages.map(page => page.imageRef)).toEqual(['asset-first', 'none', 'asset-third'])
     await wrapper.findAll('button').find((button) => button.text() === '审核并发布').trigger('click')
+    expect(setStoryStatusAction).not.toHaveBeenCalled()
+    await wrapper.get('[role="dialog"] .primary').trigger('click')
     expect(setStoryStatusAction).toHaveBeenCalledWith(201, 'PUBLISHED')
   })
 
@@ -382,14 +385,17 @@ describe('recommendations and content workspace', () => {
     const updateKnowledgeAction = vi.fn()
     const wrapper = render(AdminPage, { section: 'knowledge', admin: { knowledgeItems: [item] },
       createStoryAction: vi.fn(), setStoryStatusAction: vi.fn(), createKnowledgeAction: vi.fn(), updateKnowledgeAction })
-    const card = wrapper.get('.admin-card')
-    expect(card.text()).toContain(item.sourceReference)
-    if (locator) expect(card.text()).toContain(locator)
-    await card.findAll('button').find(button => button.text() === '审核通过').trigger('click')
+    const row = wrapper.get('tbody tr')
+    await row.findAll('button').find(button => button.text() === '审核通过').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain(item.sourceReference)
+    if (locator) expect(dialog.text()).toContain(locator)
+    expect(updateKnowledgeAction).not.toHaveBeenCalled()
+    await dialog.get('.primary').trigger('click')
     expect(updateKnowledgeAction).toHaveBeenCalledWith(806, { status: 'APPROVED' })
   })
 
-  it('creates a knowledge revision instead of editing the historical row', async () => {
+  it.each(['DRAFT', 'APPROVED'])('saves a knowledge revision as %s after opening it as a draft', async (status) => {
     const updateKnowledgeAction = vi.fn().mockResolvedValue(true)
     const item = {
       knowledgeItemId: 301,
@@ -411,12 +417,16 @@ describe('recommendations and content workspace', () => {
       updateKnowledgeAction,
     })
     await wrapper.findAll('button').find((button) => button.text() === '创建修订').trigger('click')
-    await wrapper.get('[role="dialog"] textarea').setValue('先请孩子观察，再让他说。')
+    const dialog = wrapper.get('[role="dialog"]')
+    const statusSelect = dialog.get('select')
+    expect(statusSelect.element.value).toBe('DRAFT')
+    await dialog.get('textarea').setValue('先请孩子观察，再让他说。')
+    if (status === 'APPROVED') await statusSelect.setValue('APPROVED')
     await wrapper.findAll('button').find((button) => button.text() === '保存新版本').trigger('click')
     await flushPromises()
     expect(updateKnowledgeAction).toHaveBeenCalledWith(301, {
       content: '先请孩子观察，再让他说。',
-      status: 'APPROVED',
+      status,
     })
   })
 })

@@ -1,3 +1,5 @@
+import { readingInput } from '../data/readingStickers'
+import { readDeviceSyncedSession } from '../api/devicePairing'
 import { computed, reactive, readonly } from 'vue'
 import { ApiError, createClientEventId, describeApiError, readCsrfCookie } from '../api/client'
 import { checkHealth, currentIdentity, login, logout, parentUnlock, register } from '../api/auth'
@@ -9,6 +11,7 @@ import {
   updateAdminKnowledge,
   updateAdminStoryStatus,
 } from '../api/admin'
+import { adminSections } from '../data/adminSections'
 import { createProfile, deleteProfile, listProfiles, updateProfile } from '../api/profiles'
 import { getStoryVersion, listStorybooks, recommendStorybooks } from '../api/storybooks'
 import {
@@ -27,6 +30,7 @@ import {
 import { approveStoryVersion, generateStory } from '../api/storyWorkshop'
 import { previewBooks, mapApiBook } from '../data/preview'
 import { canContinueStory, countReadPages } from '../data/readingProgress'
+import { mergeReadingReceipt } from '../data/readingQuestions'
 import { readingCreationKey } from '../data/readingCreation'
 import { parseMobileRoute } from '../data/mobileRoute'
 
@@ -37,13 +41,14 @@ function parseRoute(hash = location.hash) {
   const parts = hash.replace(/^#/, '').split('/').filter(Boolean)
   const name = parts[0] || 'home'
   if (name === 'account') return { name, section: parts[1] || 'overview' }
-  if (name === 'admin') return { name, section: parts[1] || 'storybooks' }
+  if (name === 'admin') return { name, section: adminSections.some(([key]) => key === parts[1]) ? parts[1] : 'overview' }
   if (name === 'child') return { name, sessionId: Number(parts[1]) || null }
   if (name === 'detail') {
     const source = ['api', 'preview'].includes(parts[1]) ? parts[1] : null
     return { name, source, versionId: Number(parts[source ? 2 : 1]) || null }
   }
   if (name === 'reader' && parts[1] === 'preview') return { name, previewVersionId: Number(parts[2]) || null }
+  if (name === 'reader' && parts[1] === 'setup') return { name, childSetup: true, sessionId: Number(parts[2]) || null }
   if (name === 'reader') return { name, sessionId: Number(parts[1]) || null }
   if (name === 'workshop') {
     return {
@@ -66,6 +71,8 @@ function emptyWorkshopState() {
   return {
     draft: null,
     generationStatus: 'idle',
+    generationJob: null,
+    reviewFromList: false,
     generationError: '',
     pendingGeneration: null,
     approvalBusy: false,
@@ -76,6 +83,7 @@ function emptyWorkshopState() {
     continuationLoading: false,
     continuationError: '',
     switchPending: null,
+    switchedSessionId: null,
     switchBusy: false,
     switchError: '',
   }
@@ -121,7 +129,7 @@ const state = reactive({
   readingCreationRecovery: null,
   profileDeleteBusyId: null,
   sessionDeleteBusyId: null,
-  pendingDeletionChecks: { profile: new Set(), session: new Set() },
+  pendingDeletionChecks: { profile: new Set(), session: new Map() },
   childMode: null,
   readingSyncRequired: false,
   sessions: [],
@@ -130,6 +138,7 @@ const state = reactive({
   sessionsLoading: false,
   sessionsError: '',
   admin: {
+    filters: { storybooks: {}, knowledge: {} },
     storyVersions: [],
     knowledgeItems: [],
     nextStoryPage: null,
@@ -151,6 +160,9 @@ let authEpoch = 0
 // This cookie rotates with the HttpOnly session. Keep the comparison in this tab's memory.
 let knownCsrf = readCsrfCookie()
 let profilesRequest = 0
+let profilesPending = null
+let identityPending = null
+let sessionListPending = null
 let booksRequest = 0
 let firstShelfPage = null
 let previewFromEmptyCatalog = false
@@ -167,6 +179,12 @@ let pendingAdminWrite = null
 let workshopRequest = 0
 
 function clearAccountViews() {
+  identityPending?.controller.abort()
+  identityPending = null
+  profilesPending?.controller.abort()
+  profilesPending = null
+  sessionListPending?.controller.abort()
+  sessionListPending = null
   clearTimeout(toastTimer)
   state.toast = { message: '', tone: 'info', visible: false }
   state.readingCreationRecovery = null
@@ -187,6 +205,7 @@ function clearAccountViews() {
   workshopRequest += 1
   state.workshop = emptyWorkshopState()
   state.admin.storyVersions = []
+  state.admin.filters = { storybooks: {}, knowledge: {} }
   state.admin.knowledgeItems = []
   state.admin.nextStoryPage = state.admin.nextKnowledgePage = null
   state.admin.storiesLoaded = false
@@ -401,6 +420,10 @@ function loadMoreBooks() {
   }
 }
 
+function usesRecommendations(route) {
+  return route.name === 'library' || (route.name === 'account' && route.section === 'shelf')
+}
+
 function clearRecommendations() {
   recommendationRequest += 1
   state.recommendations = []
@@ -468,7 +491,7 @@ async function trackAdminWrite(request) {
   }
 }
 
-async function loadAdminContent(section = state.route.section, { append = false } = {}) {
+async function loadAdminContent(section = state.route.section, { append = false, filters } = {}) {
   const knowledge = section === 'knowledge'
   const loading = knowledge ? 'loading' : 'storiesLoading'
   const loaded = knowledge ? 'knowledgeLoaded' : 'storiesLoaded'
@@ -480,11 +503,12 @@ async function loadAdminContent(section = state.route.section, { append = false 
   const page = append ? state.admin[nextField] : 1
   if (!page || !hasAdminSession() || state.admin[loading]) return false
   const epoch = authEpoch
+  if (filters) state.admin.filters[section] = filters
   state.admin[loading] = true
   state.admin[errorField] = ''
   try {
     const pageSize = 50
-    const { items } = await list({ page, pageSize })
+    const { items } = await list({ page, pageSize, ...state.admin.filters[section] })
     if (epoch !== authEpoch) return false
     const merged = append ? [...state.admin[itemsField], ...items] : items
     state.admin[itemsField] = [...new Map(merged.map(item => [item[idField], item])).values()]
@@ -522,13 +546,13 @@ async function adminCreateStory(payload) {
   }
 }
 
-async function adminSetStoryStatus(versionId, status) {
+async function adminSetStoryStatus(versionId, status, verification) {
   if (state.admin.busy || !hasAdminSession()) return false
   const epoch = authEpoch
   state.admin.busy = true
   state.admin.error = ''
   try {
-    const story = await trackAdminWrite(updateAdminStoryStatus(versionId, status))
+    const story = await trackAdminWrite(updateAdminStoryStatus(versionId, status, verification))
     if (epoch !== authEpoch) return false
     const published = story.status === 'PUBLISHED'
     state.admin.storyVersions = state.admin.storyVersions.map((item) => {
@@ -607,16 +631,38 @@ function hasGuardianSession() {
     && state.auth.role === 'GUARDIAN'
 }
 
+// The mobile shell verifies the guardian through its account-scoped request.
+function bindWorkshopGuardian(identity) {
+  const csrf = readCsrfCookie()
+  const guardianId = identity?.role === 'GUARDIAN' && Number.isSafeInteger(identity.accountId) && identity.accountId > 0
+    ? identity.accountId : null
+  if (state.auth.accountId !== guardianId || knownCsrf !== csrf) {
+    authEpoch += 1
+    workshopRequest += 1
+    state.workshop = emptyWorkshopState()
+  }
+  knownCsrf = csrf
+  state.auth = { ...state.auth, accountId: guardianId, role: guardianId ? 'GUARDIAN' : null,
+    authenticated: Boolean(guardianId), status: guardianId ? 'authenticated' : 'anonymous' }
+}
+
 function workshopPayload(form) {
+  const continuation = state.workshop.continuation
+  if (state.workshop.continuationLoading || state.workshop.continuationError) {
+    return { error: '请先核对源阅读会话，再生成续写。' }
+  }
+  const free = !continuation && form?.creationMode === 'FREE'
   const topic = String(form?.topic || '').trim()
   const scene = String(form?.scene || '').trim()
   const characters = [...new Set((form?.characters || []).map((item) => String(item).trim()).filter(Boolean))]
-  if (!topic || !scene || !characters.length) return { error: '请完整选择主题、角色和场景。' }
+  const creativeBrief = continuation ? '' : String(form?.creativeBrief || '').trim()
+  if (free && !creativeBrief) return { error: '请写下你的故事灵感。' }
+  if (creativeBrief.length > 200) return { error: '故事灵感请控制在 200 个字符以内。' }
+  if (!free && (!topic || !scene || !characters.length)) return { error: '请完整选择主题、角色和场景。' }
   if (topic.length > 120 || scene.length > 120 || characters.some((item) => item.length > 120)) {
     return { error: '故事条件每项不能超过 120 个字符。' }
   }
   if (characters.length > 8) return { error: '最多同时使用 8 个角色。' }
-  const continuation = state.workshop.continuation
   if (!continuation && !['AGE_3_4', 'AGE_4_5', 'AGE_5_6'].includes(form?.ageBand)) {
     return { error: '请选择适读年龄段。' }
   }
@@ -634,11 +680,13 @@ function workshopPayload(form) {
             expectedRevision: continuation.session.revision,
           }
         : { ageBand: form.ageBand }),
-      topic,
-      characters,
-      scene,
+      ...(free ? { creationMode: 'FREE' } : { topic, characters, scene }),
+      ...(creativeBrief ? { creativeBrief } : {}),
+      ...(!continuation && form.tone ? { tone: form.tone } : {}),
+      ...(!continuation && form.length ? { length: form.length } : {}),
       branching: Boolean(form?.branching),
-      ...(form?.generateIllustrations ? { generateIllustrations: true } : {}),
+      ...(form?.illustrationMode ? { illustrationMode: form.illustrationMode }
+        : form?.generateIllustrations ? { generateIllustrations: true } : {}),
       clientRequestId: createClientEventId('story'),
     },
   }
@@ -655,8 +703,13 @@ async function runWorkshopGeneration(payload, checking = false) {
   state.workshop.pendingGeneration = payload
   state.workshop.generationStatus = checking ? 'checking' : 'running'
   state.workshop.generationError = ''
+  state.workshop.generationJob = null
   try {
-    const draft = await generateStory(payload)
+    const draft = await generateStory(payload, job => {
+      if (epoch !== authEpoch || request !== workshopRequest) return false
+      state.workshop.generationJob = job
+      return true
+    })
     if (epoch !== authEpoch || request !== workshopRequest) return false
     state.workshop.draft = draft
     state.workshop.approvedVersion = null
@@ -666,15 +719,17 @@ async function runWorkshopGeneration(payload, checking = false) {
     return true
   } catch (error) {
     if (epoch !== authEpoch || request !== workshopRequest) return false
+    if (error.workshopJob) state.workshop.generationJob = error.workshopJob
     if (error.code === 'CONTINUATION_STALE' && payload.sourceReadingSessionId) {
       if (await loadWorkshopContinuation(payload.sourceReadingSessionId)) {
         setToast('源会话进度已更新，请核对已读页数后再生成。')
       }
       return false
     }
-    if (error.status === 504 && error.code === 'REQUEST_OUTCOME_UNKNOWN') {
+    if (error.workshopStatus === 'UNKNOWN' || (error.status === 504 && error.code === 'REQUEST_OUTCOME_UNKNOWN')) {
       state.workshop.generationStatus = 'endedUnknown'
-      state.workshop.generationError = '服务端已结束这次请求，无法确认生成结果。你可以结束本次创作，再决定是否重新生成。'
+      state.workshop.generationError = error.workshopStatus === 'UNKNOWN' ? error.message :
+        '服务端已结束这次请求，无法确认生成结果。你可以结束本次创作，再决定是否重新生成。'
       state.workshop.pendingGeneration = null
       return false
     }
@@ -682,7 +737,7 @@ async function runWorkshopGeneration(payload, checking = false) {
       || error.code === 'REQUEST_OUTCOME_UNKNOWN'
       || error.status === 504
     state.workshop.generationStatus = unresolved ? 'unknown' : 'failed'
-    const message = payload.generateIllustrations && error.code === 'DEPENDENCY_UNAVAILABLE'
+    const message = error.workshopStatus === 'FAILED' || ((payload.illustrationMode === 'AI' || payload.generateIllustrations) && error.code === 'DEPENDENCY_UNAVAILABLE')
       ? error.message : describeApiError(error)
     state.workshop.generationError = `${message}${
       unresolved ? ' 可稍后使用同一请求确认生成结果。' : ''
@@ -716,17 +771,48 @@ async function retryWorkshopGeneration() {
   return runWorkshopGeneration(request, true)
 }
 
+function restoreWorkshopDraft(draft) {
+  const workshop = state.workshop
+  if (!hasGuardianSession() || draft.status !== 'PENDING_REVIEW' || workshop.pendingGeneration
+      || workshop.approvalBusy || workshop.switchBusy) return false
+  if (workshop.generationStatus === 'review' && workshop.draft?.storyVersionId === draft.storyVersionId) {
+    workshop.draft = draft
+    workshop.generationError = ''
+    return true
+  }
+  state.workshop = { ...emptyWorkshopState(), draft, generationStatus: 'review', reviewFromList: true }
+  return true
+}
+
 function resetWorkshopDraft() {
   if (['running', 'checking'].includes(state.workshop.generationStatus)) return false
   if (state.workshop.approvalBusy || state.workshop.switchBusy) return false
+  const sourceId = state.workshop.draft?.continuation?.sourceReadingSessionId
+  if (sourceId && state.workshop.reviewFromList && !state.workshop.approvedVersion) {
+    navigate('workshop/continue/' + sourceId)
+    return true
+  }
   state.workshop.draft = null
+  state.workshop.reviewFromList = false
   state.workshop.approvedVersion = null
   state.workshop.generationStatus = 'idle'
   state.workshop.generationError = ''
   state.workshop.pendingGeneration = null
   state.workshop.switchPending = null
+  state.workshop.switchedSessionId = null
   state.workshop.switchError = ''
   return true
+}
+
+async function syncWorkshopSource(sourceSessionId) {
+  if (sourceSessionId) {
+    if (state.workshop.continuation?.session.readingSessionId !== sourceSessionId) {
+      await loadWorkshopContinuation(sourceSessionId)
+    }
+  } else if (state.workshop.continuation || state.workshop.continuationLoading || state.workshop.continuationError) {
+    workshopRequest += 1
+    state.workshop = emptyWorkshopState()
+  }
 }
 
 async function loadWorkshopContinuation(sessionId) {
@@ -788,7 +874,7 @@ async function recoverApprovedWorkshopVersion(versionId) {
   }
 }
 
-async function approveWorkshopDraft() {
+async function approveWorkshopDraft(reviewedPageNumbers) {
   const draft = state.workshop.draft
   if (!draft || draft.status !== 'PENDING_REVIEW' || state.workshop.approvalBusy) return false
   const epoch = authEpoch
@@ -797,7 +883,7 @@ async function approveWorkshopDraft() {
   workshop.approvalBusy = true
   state.workshop.generationError = ''
   try {
-    const approved = await approveStoryVersion(draft.storyVersionId, draft.versionNumber)
+    const approved = await approveStoryVersion(draft.storyVersionId, draft.versionNumber, draft.illustrationReviewToken, reviewedPageNumbers)
     if (!isCurrent()) return false
     installApprovedWorkshopVersion(approved)
     setToast('审核完成，绘本已进入你的私人书架')
@@ -860,31 +946,44 @@ async function openApprovedPrivateShelf() {
   }
 }
 
-async function switchWorkshopContinuation() {
+async function switchWorkshopContinuation(openMobileSession) {
   const workshop = state.workshop
   const target = workshop.approvedVersion
   const continuation = workshop.continuation
   if (workshop.switchBusy) return false
-  if (!target?.continuation || !continuation?.session) {
+  if (!target?.continuation) {
     state.workshop.switchError = '当前版本不含可切换的续写快照。'
     return false
   }
-  const payload = state.workshop.switchPending || {
-    childProfileId: continuation.session.childProfileId,
-    storyVersionId: target.storyVersionId,
-    mode: 'PARENT_CHILD',
-    sourceReadingSessionId: continuation.session.readingSessionId,
-    expectedRevision: target.continuation.sourceRevision,
-    clientRequestId: createClientEventId('switch'),
+  if (openMobileSession && workshop.switchedSessionId) {
+    openMobileSession(workshop.switchedSessionId)
+    return true
   }
+  const sourceId = target.continuation.sourceReadingSessionId
   const samePage = currentWorkshopPage()
-  state.workshop.switchPending = payload
   state.workshop.switchBusy = true
   state.workshop.switchError = ''
   try {
-    const session = await createReadingSession(payload)
+    if (!workshop.switchPending) {
+      const source = continuation?.session || (await getReadingSession(sourceId)).session
+      if (!samePage() || state.workshop !== workshop) return false
+      workshop.switchPending = {
+        childProfileId: source.childProfileId,
+        storyVersionId: target.storyVersionId,
+        mode: 'PARENT_CHILD',
+        sourceReadingSessionId: sourceId,
+        expectedRevision: target.continuation.sourceRevision,
+        clientRequestId: createClientEventId('switch'),
+      }
+    }
+    const session = await createReadingSession(workshop.switchPending)
     if (!samePage() || state.workshop !== workshop) return false
     state.workshop.switchPending = null
+    if (openMobileSession) {
+      workshop.switchedSessionId = session.readingSessionId
+      openMobileSession(session.readingSessionId)
+      return true
+    }
     state.currentSession = session
     state.currentBook = mapApiBook(target)
     state.currentEvents = []
@@ -900,7 +999,7 @@ async function switchWorkshopContinuation() {
       || error.status === 504
     if (!unresolved) state.workshop.switchPending = null
     if (error.code === 'CONTINUATION_STALE') {
-      if (await loadWorkshopContinuation(continuation.session.readingSessionId) && samePage()) {
+      if (await loadWorkshopContinuation(sourceId) && samePage()) {
         setToast('源会话进度已更新，请核对前文后重新生成续写。')
       }
       return false
@@ -921,14 +1020,26 @@ function refreshShelfAfterNotFound() {
   return fetchBooksPage(1)
 }
 
-async function loadProfiles() {
+function loadProfiles({ fresh = false } = {}) {
+  if (!fresh && profilesPending?.epoch === authEpoch) return profilesPending.promise
+  profilesPending?.controller.abort()
+  const pending = { epoch: authEpoch, controller: new AbortController() }
+  profilesPending = pending
+  pending.promise = requestProfiles(pending.controller.signal).finally(() => {
+    if (profilesPending === pending) profilesPending = null
+  })
+  return pending.promise
+}
+
+async function requestProfiles(signal) {
   const epoch = authEpoch
   const request = ++profilesRequest
   const isCurrent = () => epoch === authEpoch && request === profilesRequest
+  const recoveringProfiles = Boolean(state.profilesError)
   state.profilesLoading = true
   state.profilesError = ''
   try {
-    const items = await listProfiles()
+    const items = await listProfiles({ signal })
     if (!isCurrent()) return null
     state.profiles = items
     const previousId = state.activeProfileId
@@ -938,9 +1049,16 @@ async function loadProfiles() {
     } else if (!items.some((profile) => profile.childProfileId === state.activeProfileId)) {
       state.activeProfileId = 0
     }
-    if (previousId !== state.activeProfileId) clearRecommendations()
+    if (previousId !== state.activeProfileId) {
+      clearRecommendations()
+      discardSessionList()
+    }
     if (items.length) localStorage.setItem('zhiya.activeProfileId', String(state.activeProfileId))
     else localStorage.removeItem('zhiya.activeProfileId')
+    if (recoveringProfiles && activeProfile() && usesRecommendations(state.route)) {
+      if (state.route.name === 'account') void loadSessions()
+      void loadRecommendations()
+    }
     return items
   } catch (error) {
     if (!isCurrent()) return null
@@ -951,15 +1069,12 @@ async function loadProfiles() {
   }
 }
 
-async function bootstrap() {
-  const epoch = authEpoch
-  try {
-    await checkHealth()
-    state.health = 'ready'
-  } catch {
-    state.health = 'offline'
-  }
-  if (epoch === authEpoch) await refreshIdentity()
+function bootstrap() {
+  void Promise.resolve().then(checkHealth).then(
+    () => { state.health = 'ready' },
+    () => { state.health = 'offline' },
+  )
+  return refreshIdentity()
 }
 
 function invalidateChangedIdentity() {
@@ -995,32 +1110,62 @@ function beginHandoffCheck(sessionId, { resumeReader = false, account = state.au
   replaceRoute(sessionId ? `child/${sessionId}` : 'child')
 }
 
-async function refreshIdentity() {
+function refreshIdentity() {
   if (state.auth.status === 'signing-out') return
   invalidateChangedIdentity()
+  if (identityPending?.epoch === authEpoch) return identityPending.promise
+  identityPending?.controller.abort()
+  const pending = { epoch: authEpoch, controller: new AbortController() }
+  identityPending = pending
+  pending.promise = requestIdentity(pending.controller.signal).finally(() => {
+    if (identityPending === pending) identityPending = null
+  })
+  return pending.promise
+}
+
+function installHandoffIdentity(isChild, previous, remembered) {
+  const status = isChild ? 'child' : 'handoff'
+  if (previous !== status || (state.childMode && remembered && state.childMode.sessionId !== remembered)) {
+    authEpoch += 1
+    clearAccountViews()
+  }
+  state.profilesError = ''
+  state.auth = { ...state.auth, status, authenticated: false, role: isChild ? 'CHILD' : null, accountId: null }
+  delete state.auth.resumeReaderId
+}
+
+async function requestIdentity(signal) {
   const epoch = authEpoch
   const previous = state.auth.status
   const verifying = previous === 'verifying-handoff'
   if (previous === 'child' || previous === 'handoff' || verifying) state.activeProfileId = savedProfileId()
   try {
-    const identity = await currentIdentity()
+    const identity = await currentIdentity({ signal })
     if (epoch !== authEpoch) return
     if (identity.role === 'ADMIN') {
       state.auth = { ...state.auth, status: 'authenticated', authenticated: true, role: 'ADMIN',
         accountId: identity.accountId, account: localStorage.getItem('zhiya.account') || '' }
-      if (state.route.name !== 'admin') replaceRoute('admin/storybooks')
+      if (state.route.name !== 'admin') replaceRoute('admin/overview')
       await handleRoute()
       return
     }
-    const profiles = await loadProfiles()
-    if (!profiles || epoch !== authEpoch) return
-    if (previous === 'authenticated') return
+    if (identity.role === 'CHILD') {
+      installHandoffIdentity(true, previous, savedChildSessionId())
+      await handleRoute()
+      return
+    }
+    if (identity.role !== 'GUARDIAN') throw new ApiError('暂时无法确认登录身份')
+    state.auth.accountDeletionAvailable = identity.accountDeletionAvailable === true
+    if (previous === 'authenticated') {
+      await loadProfiles().catch(() => null)
+      return
+    }
     rememberChildSession(null)
     state.childMode = null
     state.currentSession = null
     state.currentBook = null
     state.sessionLoading = false
-    state.auth.accountId = null
+    state.auth.accountId = identity.accountId
     state.auth.account = localStorage.getItem('zhiya.account') || (verifying ? state.auth.account : '')
     if (verifying && state.auth.account) localStorage.setItem('zhiya.account', state.auth.account)
     state.auth.status = 'authenticated'
@@ -1032,11 +1177,9 @@ async function refreshIdentity() {
     delete state.auth.resumeReaderId
     if (state.route.name === 'child') {
       replaceRoute(readerId ? `reader/${readerId}` : 'account/overview')
-      await Promise.all([loadBooks(), handleRoute()])
-      return
     }
-    await Promise.all([loadBooks({}, localStorage.getItem(bookSelectionKey('api'))), handleRoute()])
-    if (epoch === authEpoch) void loadRecommendations()
+    const profiles = loadProfiles().catch(() => null)
+    await Promise.all([profiles, handleRoute()])
     return
   } catch (error) {
     if (epoch !== authEpoch) return
@@ -1046,16 +1189,10 @@ async function refreshIdentity() {
     // can distinguish that still-unlockable credential from a signed-out device.
     const isChild = error.status === 403 && error.code === 'FORBIDDEN'
     if (isChild || (hasHandoff && error.status === 401)) {
-      const status = isChild ? 'child' : 'handoff'
-      if (previous !== status || (state.childMode && remembered && state.childMode.sessionId !== remembered)) {
-        authEpoch += 1
-        clearAccountViews()
-      }
-      state.profilesError = ''
-      state.auth = { ...state.auth, status, authenticated: false, role: isChild ? 'CHILD' : null, accountId: null }
-      delete state.auth.resumeReaderId
+      installHandoffIdentity(isChild, previous, remembered)
     } else if (hasHandoff && (verifying || previous === 'checking' || previous === 'unavailable')) {
       state.auth.status = 'verifying-handoff'
+      state.profilesError = describeApiError(error)
     } else if (error.status === 401) {
       if (previous === 'anonymous') {
         state.profilesError = ''
@@ -1101,11 +1238,12 @@ async function signIn(account, password) {
   state.auth.authenticated = true
   state.auth.status = 'authenticated'
   state.auth.role = identity.role
+  state.auth.accountDeletionAvailable = identity.role === 'GUARDIAN' && identity.accountDeletionAvailable === true
   localStorage.setItem('zhiya.account', account)
   localStorage.setItem('zhiya.role', state.auth.role)
   if (state.auth.role === 'ADMIN') {
     state.auth.nickname = account
-    navigate('admin/storybooks')
+    navigate('admin/overview')
     setToast('已登录内容管理空间')
     return
   }
@@ -1126,7 +1264,7 @@ async function signIn(account, password) {
     if (!readingSameRoute || (!state.sessionLoading && state.currentSession?.readingSessionId !== route.sessionId)) {
       await syncRoute()
     }
-  } else if (route.name === 'account' && ['growth', 'overview'].includes(route.section)) {
+  } else if (route.name === 'account' && ['growth', 'overview', 'shelf'].includes(route.section)) {
     if (!state.sessionsLoaded && !state.sessionsLoading) await syncRoute()
   } else if (location.hash === entryHash) {
     if (route.name === 'workshop') {
@@ -1191,18 +1329,21 @@ async function signOut() {
 }
 
 function selectProfile(profileId) {
+  if (state.activeProfileId === Number(profileId)) return
   clearRecommendations()
   state.activeProfileId = Number(profileId)
+  discardSessionList()
+  if (state.route.name === 'account' && state.route.section === 'shelf') void loadSessions()
   localStorage.setItem('zhiya.activeProfileId', String(state.activeProfileId))
   setToast(`已切换到${activeProfile()?.nickname || '孩子的'}阅读空间`)
-  void loadRecommendations()
+  if (usesRecommendations(state.route)) void loadRecommendations()
 }
 
 async function addProfile(payload) {
   const epoch = authEpoch
   const profile = await createProfile(payload)
   if (epoch !== authEpoch) return
-  await loadProfiles()
+  await loadProfiles({ fresh: true })
   if (epoch !== authEpoch) return
   selectProfile(profile.childProfileId)
   setToast('儿童档案已创建')
@@ -1213,11 +1354,11 @@ async function editProfile(profileId, payload) {
   const epoch = authEpoch
   const profile = await updateProfile(profileId, payload)
   if (epoch !== authEpoch) return
-  await loadProfiles()
+  await loadProfiles({ fresh: true })
   if (epoch !== authEpoch) return
   if (state.activeProfileId === profileId) {
     clearRecommendations()
-    void loadRecommendations()
+    if (usesRecommendations(state.route)) void loadRecommendations()
   }
   setToast('儿童档案已更新')
   return profile
@@ -1225,9 +1366,7 @@ async function editProfile(profileId, payload) {
 
 function applyProfileRemoval(profileId) {
   state.profiles = state.profiles.filter((profile) => profile.childProfileId !== profileId)
-  state.sessions = []
-  state.nextSessionsPage = null
-  state.sessionsLoaded = false
+  discardSessionList()
   if (!activeProfile()) {
     clearRecommendations()
     state.activeProfileId = 0
@@ -1240,7 +1379,7 @@ function applyProfileRemoval(profileId) {
     if (state.profiles.length) localStorage.setItem('zhiya.activeProfileId', '0')
     else localStorage.removeItem('zhiya.activeProfileId')
   }
-  void loadSessions()
+  if (state.route.name === 'account' && state.route.section === 'shelf') void loadSessions({ fresh: true })
 }
 
 function applySessionRemoval(sessionId) {
@@ -1255,15 +1394,15 @@ function applySessionRemoval(sessionId) {
     state.currentEvents = []
     state.currentReport = null
   }
-  if (wasLoading || state.nextSessionsPage) void loadSessions()
+  if (wasLoading || state.nextSessionsPage) void loadSessions({ fresh: true })
 }
 
-function markSessionDelete(id, pending) {
+function markSessionDelete(id, pending, profileId) {
   const ids = state.pendingDeletionChecks.session
-  if (pending) ids.add(id)
+  if (pending) ids.set(id, profileId)
   else ids.delete(id)
   if (state.auth.account && ids.size) {
-    sessionStorage.setItem(PENDING_SESSION_DELETES, JSON.stringify({ account: state.auth.account, ids: [...ids] }))
+    sessionStorage.setItem(PENDING_SESSION_DELETES, JSON.stringify({ account: state.auth.account, ids: [...ids.keys()], profiles: Object.fromEntries(ids) }))
   } else {
     sessionStorage.removeItem(PENDING_SESSION_DELETES)
   }
@@ -1273,10 +1412,10 @@ function restorePendingSessionDeletes() {
   const saved = sessionStorage.getItem(PENDING_SESSION_DELETES)
   if (!saved) return
   try {
-    const { account, ids } = JSON.parse(saved)
+    const { account, ids, profiles } = JSON.parse(saved)
     if (account && account === state.auth.account && Array.isArray(ids)) {
       for (const id of ids) {
-        if (Number.isSafeInteger(id) && id > 0) state.pendingDeletionChecks.session.add(id)
+        if (Number.isSafeInteger(id) && id > 0) state.pendingDeletionChecks.session.set(id, profiles?.[id])
       }
       return
     }
@@ -1290,16 +1429,24 @@ async function checkDeletion(type, id) {
   const epoch = authEpoch
   let present
   if (type === 'profile') {
-    const items = await loadProfiles()
+    const items = await loadProfiles({ fresh: true })
     if (!items || epoch !== authEpoch) return 'unconfirmed'
     present = items.some(profile => profile.childProfileId === id)
     if (!present) applyProfileRemoval(id)
   } else {
-    if (!await loadSessions() || epoch !== authEpoch) return 'unconfirmed'
-    present = state.sessions.some(session => session.readingSessionId === id)
-    while (!present && state.nextSessionsPage) {
-      if (!await loadSessions({ append: true }) || epoch !== authEpoch) return 'unconfirmed'
-      present = state.sessions.some(session => session.readingSessionId === id)
+    // An unresolved deletion may belong to a different child than the displayed shelf.
+    // Check the owned family list without putting that data into the active child's cache.
+    const pageSize = 50
+    let page = 1
+    try {
+      do {
+        const items = await listReadingSessions(page, pageSize)
+        if (epoch !== authEpoch) return 'unconfirmed'
+        present = items.some(session => session.readingSessionId === id)
+        page = !present && items.length === pageSize ? page + 1 : 0
+      } while (page)
+    } catch {
+      return 'unconfirmed'
     }
     if (!present) {
       // API-012 also omits sessions whose book was withdrawn.
@@ -1316,10 +1463,10 @@ async function checkDeletion(type, id) {
   return 'absent'
 }
 
-function handleDeleteError(error, type, id, epoch) {
+function handleDeleteError(error, type, id, epoch, profileId) {
   if (epoch !== authEpoch) return false
   if (error.code !== 'REQUEST_OUTCOME_UNKNOWN' && error.status !== 404) throw error
-  if (type === 'session') markSessionDelete(id, true)
+  if (type === 'session') markSessionDelete(id, true, profileId)
   else state.pendingDeletionChecks.profile.add(id)
   return 'unconfirmed'
 }
@@ -1343,7 +1490,7 @@ async function removeProfile(profileId) {
   }
 }
 
-async function removeReadingSession(sessionId, confirmedUnlisted = false) {
+async function removeReadingSession(sessionId, confirmedUnlisted = false, profileId) {
   if (state.sessionDeleteBusyId !== null) return false
   if (state.pendingDeletionChecks.session.has(sessionId) && !confirmedUnlisted) return 'unconfirmed'
   const epoch = authEpoch
@@ -1353,7 +1500,7 @@ async function removeReadingSession(sessionId, confirmedUnlisted = false) {
     await deleteReadingSession(sessionId)
   } catch (error) {
     alreadyAbsent = error.status === 404 && error.code === 'RESOURCE_NOT_FOUND'
-    if (!alreadyAbsent) return handleDeleteError(error, 'session', sessionId, epoch)
+    if (!alreadyAbsent) return handleDeleteError(error, 'session', sessionId, epoch, profileId)
   } finally {
     if (epoch === authEpoch) state.sessionDeleteBusyId = null
   }
@@ -1459,7 +1606,7 @@ async function retryReadingIdentity() {
   }
 }
 
-async function startReading(book) {
+async function startReading(book, { childSetup = false } = {}) {
   if (!book || state.sessionBusy) return
   const epoch = authEpoch
   if (book.source !== 'preview' && state.auth.status !== 'authenticated') {
@@ -1486,6 +1633,10 @@ async function startReading(book) {
     navigate(`reader/preview/${book.storyVersionId}`)
     return
   }
+  if (state.profilesLoading) {
+    setToast('正在读取儿童档案，请稍候。')
+    return
+  }
   const profile = activeProfile()
   if (!profile) {
     setToast(state.profiles.length ? '请先选择本次阅读使用的儿童档案' : '请先为孩子创建阅读档案', 'error')
@@ -1506,16 +1657,16 @@ async function startReading(book) {
     if (epoch !== authEpoch) return
     state.readingCreationRecovery = null
     state.currentSession = created
-    navigate(`reader/${created.readingSessionId}`)
+    navigate(`reader/${childSetup ? 'setup/' : ''}${created.readingSessionId}`)
   } catch (error) {
     if (epoch !== authEpoch) return
     if (['REQUEST_OUTCOME_UNKNOWN', 'REQUEST_IN_PROGRESS'].includes(error.code) || error.status >= 500) {
-      state.readingCreationRecovery = { book, profileId: profile.childProfileId }
+      state.readingCreationRecovery = { book, profileId: profile.childProfileId, childSetup }
       setToast('阅读会话是否创建成功尚未确认。可以核对原请求，避免重复创建。', 'error')
       return
     }
     if (creation.isRecovery && [401, 403, 429].includes(error.status)) {
-      state.readingCreationRecovery = { book, profileId: profile.childProfileId }
+      state.readingCreationRecovery = { book, profileId: profile.childProfileId, childSetup }
       setToast(describeApiError(error), 'error')
       return
     }
@@ -1548,7 +1699,7 @@ async function retryReadingCreation() {
     setToast('请选择原来的儿童档案，再核对这次阅读请求。', 'error')
     return
   }
-  await startReading(recovery.book)
+  await startReading(recovery.book, { childSetup: recovery.childSetup })
 }
 
 function isTemporaryReadFailure(error) {
@@ -1562,6 +1713,7 @@ async function loadReaderRoute() {
   const route = { ...state.route }
   const routeHash = location.hash
   const isCurrent = () => epoch === authEpoch && generation === readingEpoch && routeHash === location.hash
+  const previousBook = state.currentBook
   state.sessionLoading = true
   state.readerLoadRetryable = false
   state.sessionBusy = false
@@ -1591,24 +1743,28 @@ async function loadReaderRoute() {
     const detail = await getReadingSession(route.sessionId)
     if (!isCurrent()) return
     const versionId = detail.session.storyVersionId
-    const shelfBook = () => state.books.find((item) => item.source === 'api' && item.storyVersionId === versionId)
-    let book = shelfBook()
+    let book = previousBook?.source === 'api' && previousBook.storyVersionId === versionId && previousBook.pages.length
+      ? previousBook : null
     if (!book) {
       try {
         book = mapApiBook(await readOnlineDetail(versionId))
       } catch (error) {
         if (!isCurrent()) return
         if (!isTemporaryReadFailure(error)) throw error
-        // On cold start the authorized shelf can still be loading the same full version.
-        if (firstShelfPage) await firstShelfPage.catch(() => {})
+        // Keep the older authorized bookshelf fallback for a temporary detail failure.
+        const versions = await listStorybooks({ page: 1, pageSize: 30, view: 'full' }).catch(() => [])
         if (!isCurrent()) return
-        book = shelfBook()
-        if (!book) throw error
+        const fallback = versions?.find(item => item.storyVersionId === versionId && item.pages?.length)
+        if (!fallback) throw error
+        book = mapApiBook(fallback)
       }
     }
     if (!isCurrent()) return
     applyReadingDetail(detail)
     state.currentBook = book
+    if (!route.childSetup && detail.session.status === 'CREATED' && detail.session.mode !== 'CHILD_SOLO') {
+      await startCurrentReading()
+    }
   } catch (error) {
     if (isCurrent()) {
       state.readerLoadRetryable = isTemporaryReadFailure(error)
@@ -1622,13 +1778,13 @@ async function loadReaderRoute() {
 
 async function startCurrentReading() {
   const session = state.currentSession
-  if (!session || session.preview || session.status !== 'CREATED' || state.sessionBusy) return false
+  if (!session || session.preview || session.status !== 'CREATED' || state.sessionBusy || state.readingSyncRequired) return false
   return writeReading({
     sessionId: session.readingSessionId,
     kind: 'page',
     payload: {
       eventType: 'STARTED',
-      pageNumber: 1,
+      pageNumber: session.startPageNumber ?? 1,
       expectedRevision: session.revision,
       clientEventId: createClientEventId('start'),
     },
@@ -1761,7 +1917,7 @@ async function unlockChildMode(account, password) {
     localStorage.setItem('zhiya.account', account)
     replaceRoute('account/overview')
     setToast('家长身份已恢复，正在读取家长空间')
-    await reloadAccountData()
+    await reloadProfiles()
     if (epoch === authEpoch && state.profilesError) {
       setToast('家长身份已恢复，但儿童档案暂时未能读取，可在家长空间重试。', 'error')
     }
@@ -1790,21 +1946,11 @@ async function unlockChildMode(account, password) {
 
 async function reloadProfiles() {
   try {
-    return Boolean(await loadProfiles())
+    return Boolean(await loadProfiles({ fresh: true }))
   } catch {
     // loadProfiles leaves the failure visible next to the retry button.
     return false
   }
-}
-
-async function reloadAccountData() {
-  const epoch = authEpoch
-  const [profilesReady, , sessionsReady] = await Promise.all([reloadProfiles(), loadBooks(), loadSessions()])
-  if (epoch !== authEpoch || !profilesReady || !sessionsReady) return false
-  await loadRecommendations()
-  if (epoch !== authEpoch) return false
-  setToast('家长空间资料已重新读取')
-  return true
 }
 
 function applyReadingDetail(detail) {
@@ -1833,16 +1979,21 @@ function appendReadingInteraction(operation, result) {
     session.revision = result.revision
   } else if (operation.kind === 'ask') {
     event = { ...result, eventType: 'ASK', pageNumber: operation.payload.pageNumber }
-    session.revision = result.revision
+    if (event.agentReceipt?.version === '2.0' && !event.agentReceipt.inputRedacted
+        && event.agentReceipt.reason !== 'SAFETY_BLOCK') event.inputText = operation.payload.inputText
   } else if (operation.kind === 'answer') {
     event = {
       interactionEventId: result.interactionEventId,
       eventType: 'ANSWER',
       pageNumber: operation.payload.pageNumber,
-      inputText: operation.payload.inputText,
+      inputText: result.agentReceipt?.inputRedacted || result.agentReceipt?.reason === 'SAFETY_BLOCK'
+        ? undefined : operation.payload.inputText,
+      ...(result.segments ? { segments: result.segments } : {}),
+      ...(result.sticker_code ? { sticker_code: result.sticker_code } : {}),
       replyText: result.replyText,
+      ...(result.agentReceipt ? { agentReceipt: result.agentReceipt } : {}),
+      ...(result.followupQuestion ? { followupQuestion: result.followupQuestion } : {}),
     }
-    session.revision = result.revision
   } else if (operation.kind === 'branch') {
     event = {
       interactionEventId: result.interactionEventId,
@@ -1854,6 +2005,11 @@ function appendReadingInteraction(operation, result) {
     session.visitedPageNumbers = result.visitedPageNumbers
     session.revision = result.revision
     session.status = 'IN_PROGRESS'
+  }
+  if (operation.kind === 'answer' || operation.kind === 'ask') {
+    session.revision = Math.max(session.revision, result.revision)
+    state.currentEvents = mergeReadingReceipt(state.currentEvents, event)
+    return
   }
   if (event) state.currentEvents = [...state.currentEvents, event]
 }
@@ -1874,17 +2030,19 @@ function onlyInitialAdvancedSession(initial, expectedRevision, { session, events
     && latest?.eventType === 'QUESTION' && latest.pageNumber === session.currentPage && latest.revision === session.revision
 }
 
-async function writeReading(operation) {
+async function writeReading(operation, receive) {
   const initial = operation.kind === 'guidance' && operation.payload.feedback === 'INITIAL'
   if (state.sessionBusy || (initial && activeInitialGuidance)) return false
   const epoch = authEpoch
   const generation = readingEpoch
   const routeHash = location.hash
-  const supersededInitial = ['page', 'finish'].includes(operation.kind) ? activeInitialGuidance : null
+  const skip = operation.kind === 'guidance' && operation.payload.feedback === 'SKIPPED'
+  const chat = ['answer', 'ask'].includes(operation.kind)
+  const supersededInitial = (skip || chat || ['page', 'branch', 'finish'].includes(operation.kind)) ? activeInitialGuidance : null
   // User writes supersede an automatic prompt. The server arbitrates via expectedRevision.
   activeInitialGuidance = initial ? operation : null
   if (!initial) state.sessionBusy = true
-  const isCurrent = () => sameReading(operation, epoch, generation) && (!initial || (
+  const isCurrent = () => routeHash === location.hash && sameReading(operation, epoch, generation) && (!initial || (
     activeInitialGuidance === operation && state.currentSession.status === 'IN_PROGRESS'
     && state.currentSession.currentPage === operation.payload.pageNumber
     && state.currentSession.revision === operation.payload.expectedRevision
@@ -1892,8 +2050,9 @@ async function writeReading(operation) {
   try {
     const result = await readingRequest(operation)
     if (!isCurrent()) return false
+    if (chat) receive?.(result.interactionEventId)
     if (operation.kind === 'finish') {
-      state.currentSession = result.session
+      state.currentSession = { ...state.currentSession, ...result.session }
       state.currentReport = result.report
       setToast('阅读记录已保存')
     } else if (operation.kind === 'guidance') {
@@ -1903,7 +2062,9 @@ async function writeReading(operation) {
         ? '已生成本页共读问题'
         : feedback === 'SKIPPED'
           ? '已跳过本页提问'
-          : '已根据理解程度换一个引导问题')
+          : result.outputText?.trim()
+            ? '已根据理解程度换一个引导问题'
+            : '已记录理解反馈，保留当前问题')
     } else if (operation.kind === 'ask') {
       appendReadingInteraction(operation, result)
       setToast('已保存本页问答')
@@ -1915,6 +2076,10 @@ async function writeReading(operation) {
       setToast(`已进入第 ${result.currentPage} 页的故事分支`)
     } else {
       const session = state.currentSession
+      // Keep the visit boundary in the same order as API-013 snapshots.
+      if (result.interactionEventId) state.currentEvents = [...state.currentEvents, {
+        interactionEventId: result.interactionEventId, eventType: operation.payload.eventType, pageNumber: operation.payload.pageNumber,
+      }]
       session.currentPage = operation.payload.pageNumber
       session.visitedPageNumbers = [...session.visitedPageNumbers, operation.payload.pageNumber]
       session.status = 'IN_PROGRESS'
@@ -1926,7 +2091,9 @@ async function writeReading(operation) {
   } catch (error) {
     if (!isCurrent()) return false
     const terminalUnknown = error.status === 504 && error.code === 'REQUEST_OUTCOME_UNKNOWN'
-    const retrySameKey = error.status === 0 || error.code === 'REQUEST_IN_PROGRESS' || (error.status === 504 && !terminalUnknown)
+    const answerMayBeSaved = operation.kind === 'answer' && error.status === 503 && error.retryable
+    const retrySameKey = error.status === 0 || error.code === 'REQUEST_IN_PROGRESS'
+      || (error.status === 504 && !terminalUnknown) || answerMayBeSaved
     pendingReading = retrySameKey ? { ...operation, retryAt: Date.now() + (Number(error.retryAfter) || 1) * 1000 } : null
     state.readingSyncRequired = retrySameKey || terminalUnknown || error.status === 409
     if (state.readingSyncRequired) {
@@ -1934,7 +2101,8 @@ async function writeReading(operation) {
         const detail = await getReadingSession(operation.sessionId)
         if (!isCurrent()) return false
         applyReadingDetail(detail)
-        if (!pendingReading || detail.session.revision !== operation.payload.expectedRevision) {
+        // A newer revision alone cannot confirm which answer or question was saved.
+        if (!pendingReading || (!['ask', 'answer'].includes(operation.kind) && detail.session.revision !== operation.payload.expectedRevision)) {
           pendingReading = null
           state.readingSyncRequired = false
         }
@@ -1943,6 +2111,9 @@ async function writeReading(operation) {
             && onlyInitialAdvancedSession(supersededInitial, operation.payload.expectedRevision, detail)) {
           // Only the automatic question won. Reapply the user's action to its confirmed revision.
           state.sessionBusy = false
+          if (skip) return await requestGuidance('SKIPPED')
+          if (chat) return await submitReadingText(operation.payload.segments ?? operation.payload.inputText, operation.kind, receive)
+          if (operation.kind === 'branch') return await chooseBranch(operation.payload.branchId)
           if (operation.kind === 'finish') return await completeReading()
           return await recordPageChange(operation.payload.pageNumber)
         }
@@ -1964,23 +2135,45 @@ async function writeReading(operation) {
   }
 }
 
+async function refreshDeviceReading(signal) {
+  const session = state.currentSession
+  if (!session || session.preview || session.mode !== 'PARENT_CHILD' || state.sessionBusy || state.readingSyncRequired || pendingReading) return false
+  const epoch = authEpoch, generation = readingEpoch, routeHash = location.hash
+  const target = { sessionId: session.readingSessionId }
+  const isCurrent = () => !signal?.aborted && routeHash === location.hash && sameReading(target, epoch, generation)
+  state.sessionBusy = true
+  try {
+    const { data } = await readDeviceSyncedSession(target.sessionId, signal)
+    if (!isCurrent() || pendingReading || data.session.revision < state.currentSession.revision) return false
+    if (data.session.revision === state.currentSession.revision) return true
+    applyReadingDetail(data)
+    return true
+  } finally {
+    if (sameReading(target, epoch, generation)) state.sessionBusy = false
+  }
+}
+
 async function refreshReading() {
   const session = state.currentSession
   if (!session || session.preview || state.sessionBusy) return false
   const epoch = authEpoch
   const generation = readingEpoch
   const target = { sessionId: session.readingSessionId }
+  const routeHash = location.hash
+  const isCurrent = () => routeHash === location.hash && sameReading(target, epoch, generation)
   state.sessionBusy = true
   try {
     const detail = await getReadingSession(target.sessionId)
-    if (!sameReading(target, epoch, generation)) return false
+    if (!isCurrent()) return false
     if (session.status === 'FINISHED' && !state.readingSyncRequired) {
       state.currentReport = detail.report
       return true
     }
     applyReadingDetail(detail)
     const operation = pendingReading
-    if (operation && ['CREATED', 'IN_PROGRESS'].includes(detail.session.status) && detail.session.revision === operation.payload.expectedRevision) {
+    if (operation && (['ask', 'answer'].includes(operation.kind) || (
+      ['CREATED', 'IN_PROGRESS'].includes(detail.session.status) && detail.session.revision === operation.payload.expectedRevision
+    ))) {
       if (Date.now() < operation.retryAt) {
         setToast('原请求仍在处理，请稍后再次确认。', 'error')
         return false
@@ -1992,7 +2185,7 @@ async function refreshReading() {
     state.readingSyncRequired = false
     return true
   } catch (error) {
-    if (sameReading(target, epoch, generation)) setToast(describeApiError(error), 'error')
+    if (isCurrent()) setToast(describeApiError(error), 'error')
     return false
   } finally {
     if (sameReading(target, epoch, generation)) state.sessionBusy = false
@@ -2041,12 +2234,12 @@ async function requestGuidance(feedback = 'INITIAL') {
   })
 }
 
-async function submitReadingText(inputText, kind) {
+async function submitReadingText(inputText, kind, receive) {
   const session = state.currentSession
-  const text = typeof inputText === 'string' ? inputText.trim() : ''
+  const input = readingInput(inputText)
   if (!session || session.preview || session.status !== 'IN_PROGRESS'
       || state.sessionBusy || state.readingSyncRequired
-      || !text || text.length > 200) {
+      || !input) {
     return false
   }
   return writeReading({
@@ -2055,11 +2248,17 @@ async function submitReadingText(inputText, kind) {
     payload: {
       ...(kind === 'answer' ? { eventType: 'ANSWER' } : {}),
       pageNumber: session.currentPage,
-      inputText: text,
+      ...input,
       expectedRevision: session.revision,
       clientEventId: createClientEventId(kind),
     },
-  })
+  }, receive)
+}
+
+async function submitConversation(inputText, kind) {
+  let interactionEventId
+  const saved = await submitReadingText(inputText, kind, id => { interactionEventId = id })
+  return saved ? { interactionEventId } : false
 }
 
 async function chooseBranch(branchId) {
@@ -2105,12 +2304,39 @@ async function completeReading() {
   })
 }
 
-async function loadSessions({ append = false } = {}) {
+function discardSessionList() {
+  sessionsRequest += 1
+  sessionListPending?.controller.abort()
+  sessionListPending = null
+  state.sessions = []
+  state.nextSessionsPage = null
+  state.sessionsLoaded = false
+  state.sessionsLoading = false
+  state.sessionsError = ''
+}
+
+function loadSessions({ append = false, fresh = false } = {}) {
   const page = append ? state.nextSessionsPage : 1
-  if (!page || (append && state.sessionsLoading)) return false
+  if (!fresh && sessionListPending?.epoch === authEpoch && sessionListPending.page === page) {
+    return sessionListPending.promise
+  }
+  if (append && state.sessionsLoading) return false
+  sessionListPending?.controller.abort()
+  const pending = { epoch: authEpoch, page, controller: new AbortController() }
+  sessionListPending = pending
+  pending.promise = requestSessions(page, append, pending.controller.signal).finally(() => {
+    if (sessionListPending === pending) sessionListPending = null
+  })
+  return pending.promise
+}
+
+async function requestSessions(page, append, signal) {
+  const profileId = activeProfile()?.childProfileId
+  if (!profileId || !page) return false
   const epoch = authEpoch
   const request = ++sessionsRequest
-  const isCurrent = () => epoch === authEpoch && request === sessionsRequest
+  const isCurrent = () => !signal.aborted && epoch === authEpoch && request === sessionsRequest
+    && activeProfile()?.childProfileId === profileId
   state.sessionsError = ''
   if (!state.auth.authenticated) {
     state.sessions = []
@@ -2121,9 +2347,10 @@ async function loadSessions({ append = false } = {}) {
   }
   state.sessionsLoading = true
   try {
-    const pageSize = 50
-    const items = await listReadingSessions(page, pageSize)
+    const pageSize = 20
+    const items = await listReadingSessions(page, pageSize, profileId, { signal })
     if (!isCurrent()) return false
+    if (items.some(item => item.childProfileId !== profileId)) throw new Error('阅读档案不一致')
     const merged = append ? [...state.sessions, ...items] : items
     state.sessions = [...new Map(merged.map(session => [session.readingSessionId, session])).values()]
     state.nextSessionsPage = items.length === pageSize ? page + 1 : null
@@ -2158,45 +2385,58 @@ async function handleRoute() {
   if (route.name === 'workshop') {
     if (!state.auth.authenticated) return
     if (state.auth.role !== 'GUARDIAN') {
-      replaceRoute('admin/storybooks')
+      replaceRoute('admin/overview')
       return
     }
-    if (!route.sourceSessionId && (state.workshop.continuation || state.workshop.continuationLoading || state.workshop.continuationError)) {
-      workshopRequest += 1
-      state.workshop = emptyWorkshopState()
-    }
-    if (route.sourceSessionId
-        && state.workshop.continuation?.session.readingSessionId !== route.sourceSessionId) {
-      await loadWorkshopContinuation(route.sourceSessionId)
-    }
+    await syncWorkshopSource(route.sourceSessionId)
     return
   }
   if (route.name === 'admin') {
     if (!state.auth.authenticated) {
-      replaceRoute('auth')
+      if (state.auth.status !== 'unavailable') replaceRoute('auth')
       return
     }
     if (state.auth.role !== 'ADMIN') {
       replaceRoute('home')
       return
     }
-    if (!(route.section === 'knowledge' ? state.admin.knowledgeLoaded : state.admin.storiesLoaded)) {
+    if (['storybooks', 'knowledge'].includes(route.section)
+        && !(route.section === 'knowledge' ? state.admin.knowledgeLoaded : state.admin.storiesLoaded)) {
       await loadAdminContent(route.section)
     }
     return
   }
-  if (route.name === 'library') {
-    if (state.auth.authenticated && !state.booksLoading && state.booksSource !== 'api' && state.nextBooksPage === null) {
-      await loadBooks()
+  const shelf = route.name === 'account' && route.section === 'shelf'
+  if (['home', 'library'].includes(route.name) || shelf) {
+    if (!state.auth.authenticated) return
+    const books = !state.booksLoading && state.booksSource !== 'api' && state.nextBooksPage === null
+      ? loadBooks({}, localStorage.getItem(bookSelectionKey('api'))) : null
+    const epoch = authEpoch
+    const profiles = profilesPending?.promise?.catch(() => null)
+    if (shelf) {
+      void Promise.resolve(profiles).then(() => {
+        if (epoch === authEpoch && state.route === route) return loadSessions()
+      })
     }
+    if (usesRecommendations(route)) {
+      void Promise.allSettled([books || firstShelfPage, profiles]).then(() => {
+        if (epoch === authEpoch && state.route === route && activeProfile()
+            && !state.recommendationsLoading && !state.recommendations.length && !state.recommendationsError) {
+          return loadRecommendations()
+        }
+      })
+    }
+    await books
   } else if (route.name === 'detail' && route.versionId) {
+    // Restore shelf selection for legacy deep links while the detail fetch runs.
+    if (state.auth.authenticated && !state.booksLoading && state.booksSource !== 'api' && state.nextBooksPage === null) {
+      void loadBooks({}, localStorage.getItem(bookSelectionKey('api')))
+    }
     await loadDetail(route.versionId, route.source)
   } else if (route.name === 'reader') {
     if (route.previewVersionId || state.auth.authenticated) await loadReaderRoute()
   } else if (route.name === 'child') {
     if (state.auth.status === 'child' && !state.childMode) await restoreChildMode(route.sessionId)
-  } else if (route.name === 'account' && ['growth', 'overview'].includes(route.section)) {
-    await loadSessions()
   }
 }
 
@@ -2225,7 +2465,6 @@ export const zhiyaActions = {
   signUp,
   signOut,
   unlockChildMode,
-  reloadAccountData,
   reloadProfiles,
   selectProfile,
   addProfile,
@@ -2241,9 +2480,12 @@ export const zhiyaActions = {
   adminSetStoryStatus,
   adminCreateKnowledge,
   adminUpdateKnowledge,
+  bindWorkshopGuardian,
+  syncWorkshopSource,
   generateWorkshopDraft,
   retryWorkshopGeneration,
   resetWorkshopDraft,
+  restoreWorkshopDraft,
   loadWorkshopContinuation,
   approveWorkshopDraft,
   openApprovedPrivateShelf,
@@ -2262,10 +2504,12 @@ export const zhiyaActions = {
   requestGuidance,
   submitAnswer: text => submitReadingText(text, 'answer'),
   askQuestion: text => submitReadingText(text, 'ask'),
+  submitConversation,
   chooseBranch,
   completeReading,
   removeReadingSession,
   refreshReading,
+  refreshDeviceReading,
   loadSessions,
   setToast,
   dismissToast,

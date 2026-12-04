@@ -17,6 +17,8 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.db.connection import connect
+from app.services import guardian_deletion
+from app.services.cleanup import purge_voice_media
 from app.services.reading_reports import (
     ensure_startup_recovered, queue_deferred_reports, settle_grant_sessions, unsettled_sessions,
 )
@@ -42,12 +44,27 @@ class Credentials(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class DeletionConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expectedAccountId: int = Field(strict=True, ge=1, le=9007199254740991)
+    password: str = Field(min_length=8, max_length=128)
+    confirmation: Literal["DELETE_MY_FAMILY"]
+
+
 def error(request: Request, status: int, code: str, message: str, *, retryable: bool = False, headers=None):
     return JSONResponse(
         status_code=status,
         content={"error": {"code": code, "message": message, "retryable": retryable},
                  "requestId": request.state.request_id},
         headers=headers,
+    )
+
+
+def no_store_response(request: Request, data, *, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(
+        {"data": data, "requestId": request.state.request_id},
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -208,11 +225,13 @@ def allowed_login(client: str) -> bool:
 
 @router.post("/registrations", status_code=201)
 def register(payload: Credentials, request: Request):
+    hashed_password = password_hash(payload.password)
     try:
         with closing(connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             cursor = db.execute(
-                "INSERT INTO accounts (account, password_hash, role, created_at) VALUES (?, ?, 'GUARDIAN', ?)",
-                (payload.account, password_hash(payload.password), int(time.time() * 1000)),
+                "INSERT INTO accounts (id, account, password_hash, role, created_at) VALUES (?, ?, ?, 'GUARDIAN', ?)",
+                (guardian_deletion.next_id(db, "accounts"), payload.account, hashed_password, int(time.time() * 1000)),
             )
             account_id = cursor.lastrowid
     except sqlite3.IntegrityError:
@@ -243,11 +262,14 @@ def login(payload: Credentials, request: Request):
             stored = account["password_hash"] if account else password_hash("dummy-password")
             if not password_matches(payload.password, stored) or not account:
                 return error(request, 401, "INVALID_CREDENTIALS", "账号或密码错误")
+            # The first successful sign-in may follow a temporarily locked legacy database.
+            if not ensure_startup_recovered():
+                return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用")
             token = secrets.token_urlsafe(32)
             now = int(time.time() * 1000)
             db.execute(
-                "INSERT INTO auth_sessions (account_id, token_digest, expires_at) VALUES (?, ?, ?)",
-                (account["id"], token_digest(token), now + SESSION_SECONDS * 1000),
+                "INSERT INTO auth_sessions (account_id, token_digest, expires_at, authenticated_at) VALUES (?, ?, ?, ?)",
+                (account["id"], token_digest(token), now + SESSION_SECONDS * 1000, now),
             )
             account_id = account["id"]
     except sqlite3.Error:
@@ -269,6 +291,8 @@ def current_session(request: Request):
             data = {"role": principal.role}
             if principal.role != "CHILD":
                 data["accountId"] = principal.guardian_id
+            if principal.role == "GUARDIAN":
+                data["accountDeletionAvailable"] = getattr(request.app.state, "guardian_deletion_available", False)
             return JSONResponse(content={"data": data, "requestId": request.state.request_id},
                                 headers={"Cache-Control": "no-store"})
     except sqlite3.Error:
@@ -304,6 +328,34 @@ def logout(request: Request):
     return response
 
 
+@router.post("/account-deletion", status_code=204)
+def delete_guardian_account(payload: DeletionConfirmation, request: Request):
+    client = request.client.host if request.client else "unknown"
+    try:
+        with authorized_db(request, write=True, guardian_only=True, settle_guardian=False) as (db, principal, failure):
+            if failure:
+                return failure
+            if payload.expectedAccountId != principal.guardian_id:
+                return error(request, 409, "IDENTITY_CHANGED", "登录身份已变化，请重新核对账号")
+            if not allowed_login(client):
+                return error(request, 429, "RATE_LIMITED", "尝试次数过多，请稍后再试", retryable=True,
+                             headers={"Retry-After": str(LOGIN_WINDOW)})
+            row = db.execute("SELECT id,password_hash FROM accounts WHERE id=? AND role='GUARDIAN'",
+                             (principal.guardian_id,)).fetchone()
+            if not row or not password_matches(payload.password, row["password_hash"]):
+                return error(request, 401, "INVALID_CREDENTIALS", "当前密码错误")
+            sessions = guardian_deletion.erase(db, row)
+    except guardian_deletion.SharedHistoryError:
+        return error(request, 409, "SHARED_HISTORY_REVIEW", "历史数据涉及其他家庭，请联系运营核实注销")
+    except (OSError, ValueError, sqlite3.Error):
+        return error(request, 503, "DEPENDENCY_UNAVAILABLE", "注销暂未完成，请稍后再试", retryable=True)
+    purge_voice_media(request.app.state, sessions)
+    response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+    response.delete_cookie(SESSION_COOKIE, secure=True, httponly=True, samesite="lax", path="/")
+    response.delete_cookie(CSRF_COOKIE, secure=True, samesite="lax", path="/")
+    return response
+
+
 @router.post("/parent-unlocks")
 def parent_unlock(payload: Credentials, request: Request):
     """API-021: re-authenticate guardian to exit child mode, revoke grant and issue a fresh session."""
@@ -328,8 +380,8 @@ def parent_unlock(payload: Credentials, request: Request):
             revoke_grant_and_interrupt(db, principal.grant_id, now)
             new_token = secrets.token_urlsafe(32)
             db.execute(
-                "INSERT INTO auth_sessions (account_id, token_digest, expires_at) VALUES (?, ?, ?)",
-                (account["id"], token_digest(new_token), now + SESSION_SECONDS * 1000),
+                "INSERT INTO auth_sessions (account_id, token_digest, expires_at, authenticated_at) VALUES (?, ?, ?, ?)",
+                (account["id"], token_digest(new_token), now + SESSION_SECONDS * 1000, now),
             )
             account_id = account["id"]
     except sqlite3.Error:

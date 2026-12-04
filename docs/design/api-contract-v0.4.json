@@ -4,11 +4,113 @@
   "glossary": "../standards/glossary.md",
   "note": "所有示例为格式数据，不是真实模型输出、凭证或测试结果。",
   "common": {
+    "yayaMemory": {
+      "basePath": "/api/v1/child-profiles/{profile_id}",
+      "authorization": "仅限当前档案的家长。写请求执行现有 CSRF 校验，响应 private, no-store。",
+      "routes": [
+        {"method": "GET", "path": "/memory-settings", "status": 200},
+        {"method": "PATCH", "path": "/memory-settings", "status": 200, "body": {"paused": true}},
+        {"method": "PUT", "path": "/memory-consent", "status": 200, "body": {"confirmed": true, "noticeVersion": "yaya-memory-v1"}},
+        {"method": "DELETE", "path": "/memory-consent", "status": 200},
+        {"method": "GET", "path": "/memories", "status": 200, "query": "page, pageSize, type"},
+        {"method": "PATCH", "path": "/memories/{memory_id}", "status": 200, "body": {"expectedRevision": 0, "status": "ACTIVE"}},
+        {"method": "DELETE", "path": "/memories/{memory_id}", "status": 204}
+      ],
+      "details": "yaya-memory-api-contract.md"
+    },
     "authentication": "会话 Cookie zhiya_session 使用 Secure、HttpOnly 和 SameSite=Lax。受保护的写请求须在 X-CSRF-Token 中提交可读 Cookie zhiya_csrf 的值。进入儿童模式时，在同一事务内吊销当前设备的家长 auth_sessions、签发 child_grants 及版本范围并绑定会话。恢复家长权限时重新验证账号密码，撤销儿童授权并签发全新家长凭证。",
+    "readingTurn": {
+      "appliesTo": ["API-013", "API-015 ANSWER", "API-016"],
+      "scope": "PARENT_CHILD 家长共读及 CHILD_SOLO 儿童授权阅读",
+      "childSolo": {"events": "API-015 ANSWER 只允许单枚合法儿童表情或一枚表情与一个完全匹配本页审核选项的文字段。固定选项最长 200 字，表情不占选项字数。纯固定选项沿用 inputText。", "questions": "API-016 沿用 CHILD_QUESTIONS，仅接受原固定短问题。", "history": "API-013 历史与事件重放仅在当前页、同一儿童授权下投影自己的已校验表情、组合固定选项及确定性回复。"},
+      "requestAlternative": {"segments": [{"type": "text", "text": "我也有点害怕"}, {"type": "sticker", "sticker_code": "hug", "sameMessage": true}]},
+      "limits": "亲子共读与 inputText 互斥，最多两个文字段和一个表情段。含表情标签和分隔符的文本投影最多 200 字。",
+      "receipt": "家长回执与历史可含 segments、芽芽可选 sticker_code。脱敏或拦截时省略原始消息段。"
+    },
     "adminWrites": {
       "appliesTo": ["API-027", "API-028", "API-030", "API-031"],
       "header": "可选 Idempotency-Key，1～64 个可见 ASCII 字符；同一管理员的结果未确认时沿用同键和原请求。",
       "replay": "原子保存成功回执。相同方法、路径和请求体使用原键返回 200 和原数据；同键不同请求返回 409 IDEMPOTENCY_CONFLICT。"
+    },
+    "originalLibraryEditions": {
+      "list": {
+        "method": "GET",
+        "path": "/api/v1/admin/original-editions",
+        "query": [
+          "storybookId",
+          "page",
+          "pageSize"
+        ],
+        "fields": [
+          "storybookId",
+          "storyVersionId",
+          "versionNumber",
+          "title",
+          "status",
+          "reviewedAt",
+          "qualityGrade",
+          "workStage",
+          "previousVersionId",
+          "reviewNotes"
+        ]
+      },
+      "grade": {
+        "method": "PUT",
+        "path": "/api/v1/admin/original-editions/{version_id}/review",
+        "qualityGrade": [
+          "A",
+          "B",
+          "C"
+        ],
+        "workStage": [
+          "ASSESSMENT",
+          "SCRIPT",
+          "ART",
+          "REVIEW"
+        ],
+        "reviewNotes": "required, 1..4000"
+      },
+      "createDraft": {
+        "method": "POST",
+        "path": "/api/v1/admin/storybooks",
+        "upgrade": {
+          "previousVersionId": "current team edition, or a previously published WITHDRAWN edition of this book for recovery",
+          "expectedCurrentVersionId": "omitted for normal creation; explicit null requires no published edition and a withdrawn source",
+          "coverRef": "controlled media source"
+        }
+      },
+      "adminDetail": {
+        "isTeamOriginal": "server-owned book identity",
+        "isLegacyPublishedEdition": "true for a historically published generic v2+ edition of a team book without the upgrade source marker",
+        "isRecoveryDraft": "true for a recovery draft identified by its transactional CREATE_RECOVERY_DRAFT audit entry",
+        "upgradeCoverRef": "editable source on published or withdrawn team detail",
+        "pages[].sourceImageRef": "editable page source on published or withdrawn team detail"
+      },
+      "publishUpgrade": {
+        "method": "PATCH",
+        "path": "/api/v1/admin/story-versions/{id}",
+        "requires": [
+          "linked current predecessor, or withdrawn predecessor in an explicitly confirmed empty catalogue slot",
+          "A",
+          "REVIEW",
+          "reviewNotes",
+          "verified cover and pages"
+        ],
+        "body": {
+          "status": "PUBLISHED",
+          "reviewedPageNumbers": "all actual page numbers exactly once, at most 200",
+          "expectedCurrentVersionId": "current version shown in admin UI; explicit null for recovery"
+        }
+      },
+      "rollback": {
+        "method": "PATCH",
+        "path": "/api/v1/admin/story-versions/{id}",
+        "body": {
+          "status": "PUBLISHED",
+          "expectedCurrentVersionId": "required for RETIRED target; explicit null asserts no published version"
+        },
+        "requires": "previously published, verified cover and pages. Upgrade editions require a same-book predecessor. Legacy generic editions use the approved first page as thumbnail. All v2+ targets and all empty-slot restorations require a saved A / REVIEW assessment with notes. WITHDRAWN cannot be republished."
+      }
     },
     "adminStoryVersionList": {
       "method": "GET",
@@ -105,9 +207,9 @@
         "FAILED"
       ],
       "completion": "首次结束阅读同事务保存终态、事实、PENDING小结和原响应。提交后调用百炼文本模型补充小结。成功置READY；失败且已有本地作答摘要则保留本地内容置READY，其余置FAILED。",
-      "contentValidation": "百炼文本模型仅参考实际已读正文、已展示的小提问和本地作答线索，作答原文留在服务端。模型可选择既有建议编号和可选storyMoment，后者必须逐字匹配已读正文并通过安全检查，否则丢弃该可选引文。保留原事实、最新本地作答摘要与回看活动。生成文本不评价儿童能力或虚构表现。续写切换结束源会话时沿用本地规则。",
+      "contentValidation": "模型选择实际已读情节、可用互动编号、后续问题和适龄活动。严格校验页码和事件归属，作答原文仅在家长可读的报告中由服务端引用。一次生成最多 18 秒。新报告可携带 details，包含 source（AI 或 FACTS）、facts、storyRecap、readingMoments、observations、nextConversation 和 familyActivity。历史小结可省略 details。",
       "startupRecovery": "单工作进程启动时，遗留PENDING小结若已有本地作答活动则恢复READY，其余标记FAILED。恢复保留摘要和原响应，无模型调用。",
-      "read": "API-013读取当前小结。READY返回已生成内容；PENDING或FAILED返回事实摘要及空活动数组。FALLBACK仅用于模型/互动结果，不是ReadingReport.status。",
+      "read": "API-013读取当前小结。PENDING或FAILED返回事实摘要和空活动数组，若已保存则同时返回 FACTS details。READY可携带 AI 或 FACTS details。FALLBACK不是ReadingReport.status。",
       "repeat": "同键重放原结束响应，可能仍含PENDING；新键重复结束只返回既有终态及当前小结，不再次调用模型。本阶段不提供失败小结重新生成入口。"
     },
     "versionAccess": {
@@ -1264,7 +1366,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "默认返回有权访问的当前PUBLISHED/APPROVED_PRIVATE版本。scope=mine仅限已认证家长，另包含本人已审核私有RETIRED历史版本；各项以storyVersionId区分，遵守common.versionAccess，不返回WITHDRAWN内容。没有专用封面的原创版本使用第一张可用内页的受控资源键作为coverRef，无可用图片时为null。仅家长的续写版本对象包含sourceStoryVersionId和continuation。版本对象的ageMin与ageMax为整数且包含两端；标准范围的ageBand为对应枚举，其他范围为null。团队原创馆藏的author为固定的展示笔名，无已知署名时为null。",
+      "constraints": "默认返回有权访问的当前PUBLISHED/APPROVED_PRIVATE版本。scope=mine仅限已认证家长，另包含本人已审核私有RETIRED历史版本；各项以storyVersionId区分，遵守common.versionAccess，不返回WITHDRAWN内容。没有专用封面的原创版本使用第一张可用内页的受控资源键作为coverRef，无可用图片时为null。仅家长的续写版本对象包含sourceStoryVersionId和continuation。版本对象的ageMin与ageMax为整数且包含两端；标准范围的ageBand为对应枚举，其他范围为null。团队原创馆藏的author为固定的展示笔名，无已知署名时为null。可选 view=summary 返回相同授权范围内的绘本和版本 ID、版本号、书名、状态、作者、年龄、主题、pageCount、coverRef 与最多 120 字的首段 summary，省略 pages、branches 和续写快照。省略 view 或指定 full 保留原完整响应。",
       "interfaceId": "API-008",
       "uniqueKey": "GET /api/v1/storybooks",
       "additionalExamples": [
@@ -1486,7 +1588,10 @@
               "mode": "PARENT_CHILD",
               "status": "CREATED",
               "revision": 0,
-              "expiresAt": null
+              "expiresAt": null,
+              "createdAt": "2025-01-23T12:15:00.000Z",
+              "startedAt": null,
+              "endedAt": null
             }
           ],
           "page": 1,
@@ -1495,7 +1600,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "",
+      "constraints": "可选正整数 childProfileId 按当前家长的儿童档案筛选。筛选结果中的每项返回 childProfileId；其他家长的档案返回空页。省略参数时保留原家庭分页响应。响应使用 private, no-store。",
       "interfaceId": "API-012",
       "uniqueKey": "GET /api/v1/reading-sessions"
     },
@@ -1528,7 +1633,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "儿童仅接收绑定会话的当前进度和当前页事件，report 为 null。已保存完整响应的 API-017 引导事件还返回 outputText、strategyType 和事件写入后的 revision，实际反馈事件另含 feedback，供刷新后恢复。儿童在 IN_PROGRESS 时另收到 data.answerOptions 字符串数组，供 API-015 作答。该数组取自当前页最近一道可展示的问题，包括首次 QUESTION 和理解反馈 FEEDBACK 中保存的追问。跳过、拦截及空正文不算作问题。API-017 的儿童问题及回退均可用固定短答作答，最终响应 data.answerOptions 保存实际选项。旧提问未带此字段时使用固定短答“是”“不是”“不知道”。当前页尚无可展示提问时沿用已审核的分支选项文案。默认阅读详情仅向家长返回 data.session.childProfileId 和 data.session.sourceType（ORIGINAL 或 LIBRARY），用于确认续写来源和切换档案。本人家长可读取会话的全部事件及当前小结，包括启动恢复后的小结。ANSWER 事件的 inputText 和已有 replyText 仅向本人家长返回。阅读详情响应使用 private, no-store。内容读取遵守 common.versionAccess，小结状态见 common.reportLifecycle。",
+      "constraints": "儿童仅接收绑定会话的当前进度和当前页事件，report 为 null。已保存完整响应的 API-017 引导事件还返回 outputText、strategyType 和事件写入后的 revision，实际反馈事件另含 feedback，供刷新后恢复。儿童在 IN_PROGRESS 时另收到 data.answerOptions 字符串数组，供 API-015 作答。该数组取自当前页最近一道可展示的问题，包括首次 QUESTION 和理解反馈 FEEDBACK 中保存的追问。跳过、拦截及空正文不算作问题。API-017 的儿童问题及回退均可用固定短答作答，最终响应 data.answerOptions 保存实际选项。旧提问未带此字段时使用固定短答“是”“不是”“不知道”。当前页尚无可展示提问时沿用已审核的分支选项文案。默认阅读详情仅向家长返回 data.session.childProfileId 和 data.session.sourceType（ORIGINAL 或 LIBRARY），用于确认续写来源和切换档案。本人家长可读取会话的全部事件及当前小结，包括启动恢复后的小结。ANSWER 事件的 inputText、已有 replyText 和有追问时的 followupQuestion 仅向本人家长返回。阅读详情响应使用 private, no-store。内容读取遵守 common.versionAccess，小结状态见 common.reportLifecycle。 对于 2.0，会话绑定不可变，家长可读 ASK 和 ANSWER 上已保存的可选 agentReceipt。儿童不接收该字段。",
       "interfaceId": "API-013",
       "uniqueKey": "GET /api/v1/reading-sessions/{session_id}",
       "additionalExamples": [
@@ -1647,7 +1752,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "类型STARTED/PAGE_CHANGED/ANSWER/FEEDBACK；SKIPPED是feedback取值，不是eventType。儿童 ANSWER 的 inputText 去除两端空白后须精确匹配服务端按 API-013 data.answerOptions 计算的当前选项，否则返回 422 VALIDATION_ERROR 并保持进度。家长共读仍可提交文本，成功和同键重放随 data.replyText 返回已保存的即时回应。回应在服务端生成，作答原文不发送给模型。QUESTION、ASK、BRANCH_CHOSEN由对应服务写入；同键先重放，新键检查revision。",
+      "constraints": "类型STARTED/PAGE_CHANGED/ANSWER/FEEDBACK；SKIPPED是feedback取值，不是eventType。儿童 ANSWER 的 inputText 去除两端空白后须精确匹配服务端按 API-013 data.answerOptions 计算的当前选项，否则返回 422 VALIDATION_ERROR 并保持进度。家长共读先保存答案及规则回应。有有效问题时，文本模型在事务外根据受控正文线索及本地提取的动作顺序、否定范围、因果依据等信号选择回应。仅引用当页支持的事实，作答原文留在服务端。同一会话的同一版本、同一页每次到达最多保存两条不同的主动追问；翻页或分支重访重新计数。追问编号 0、规则降级和同键重放不增加计数。模型生成总时限 5 秒，执行记录处理窗口 25 秒。处理期间同键返回409 REQUEST_IN_PROGRESS；超时、模型失败或页面修订已推进时沿用规则回应。新追问与新的会话修订号一起保存，最终回执返回新修订号；无新追问时不额外推进。旧修订号的理解反馈返回409 SESSION_CONFLICT。成功和完成后同键重放返回已保存的 data.replyText 及可选 data.followupQuestion；replyText 仍包含追问后缀，支持旧客户端。QUESTION、ASK、BRANCH_CHOSEN由对应服务写入；同键先重放，新键检查revision。 2.0 家长 ANSWER 可返回 agentReceipt，包含 version、action、state、decision、reason。REPLY_ONLY 省略追问。脱敏或拦截时回执含 inputRedacted=true，原始输入不保存。",
       "interfaceId": "API-015",
       "uniqueKey": "POST /api/v1/reading-sessions/{session_id}/events"
     },
@@ -1677,7 +1782,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "亲子共读提交家长已确认的1至200字符文本。儿童凭证仅可提交“这一页发生了什么？”或“故事里有谁？”。配有支持视觉的百炼模型时，亲子共读可依据当前授权配图中的可见细节回答。模型仅支持文本或配图不可用时沿用已核验的正文句子。处理前后核验revision与到时状态。执行前后遵循common.requestExecution；相同键并发最多一次应用层模型调用尝试。API-013读回ASK结果，API-023以interactionEventId合成当前修订号的可播放回答。",
+      "constraints": "亲子共读提交家长已确认的1至200字符文本。儿童凭证仅可提交“这一页发生了什么？”或“故事里有谁？”。配有支持视觉的百炼模型时，亲子共读可依据当前授权配图中的可见细节回答。模型仅支持文本或配图不可用时沿用已核验的正文句子。处理前后核验revision与到时状态。命中敏感输入检查时返回家长接管提示，不调用模型、不记录提问原文。执行前后遵循common.requestExecution；相同键并发最多一次应用层模型调用尝试。API-013读回ASK结果，API-023以interactionEventId合成当前修订号的可播放回答。 2.0 家长 ASK 可返回 agentReceipt，字段与 API-015 一致。技术回退的 strategyType 与 reason 一致，包含 API_TIMEOUT、API_CONNECTION_ERROR、API_HTTP_ERROR、MODEL_OUTPUT_INVALID、QUESTION_FORMAT、BUDGET_LIMIT、CLIENT_DISCONNECTED、DEPENDENCY_UNAVAILABLE 和 SAFETY_BLOCK。出站前检查另有 GUARDIAN_NOT_ENROLLED、PROFILE_NOT_AUTHORIZED、PROFILE_CONSENT_REQUIRED、BOOK_EVIDENCE_UNAVAILABLE、MODEL_GATEWAY_UNAVAILABLE 和 BUDGET_LEDGER_UNAVAILABLE，按首个阻断项返回。BUDGET_LIMIT 继续表示额度用尽。BOOK_SOURCE_NOT_ALLOWED 表示该来源仅支持本地回应。档案授权仅允许已准入的馆藏正文出站，私人原创、退役原创和续写使用本地路径。儿童独立阅读只使用受控问题和固定本地行为。",
       "interfaceId": "API-016",
       "uniqueKey": "POST /api/v1/reading-sessions/{session_id}/questions"
     },
@@ -1707,7 +1812,7 @@
         "requestId": "req-initial"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "STARTED成功或翻页/分支/续写切换进入当前页后，前端在需要情境提问且无可恢复问题时发送INITIAL；不由GET或STARTED响应隐式调用模型。首次不要求既往问题或反馈。百炼模型参考年龄、当前正文、最近三个实际已读的前文页面及当前问题。支持视觉的模型还可参考当前授权插画缩图，按可见角色、颜色、数量、动作或位置提问。家长共读时，缺少检索知识但当前页有可用正文，仍可基于绘本正文生成，来源列表为空。联系前文的两个引文分别核验来源。UNDERSTOOD/NOT_UNDERSTOOD针对当前页最后展示的首题或追问，缺失时409 PROMPT_REQUIRED。家长提交反馈时，可用本次到达当前页、且在最新提问或反馈后保存的最后一条回答，在服务端忽略回答中「我觉得」等常用表达，用完整分句匹配故事细节，再从命中的位置截取当前页短引文供模型参考并保留受控追问作为回退。回答原文不发送给模型。SKIPPED不要求已有问题，直接保存反馈并递增revision，outputText为空、strategyType=SKIP、status=FALLBACK。CHILD_SOLO的可作答问题与超时、无知识回退均带已核验的answerOptions。模型TIMEOUT可保存TIMEOUT_FALLBACK。其他API_ERROR返回503 DEPENDENCY_UNAVAILABLE并记录FAILED，原键重放该错误，未写事件或递增revision。执行前按common.requestExecution占位。翻页或跳过先提交后，迟到的问题不得保存或播放。",
+      "constraints": "STARTED成功或翻页/分支/续写切换进入当前页后，前端在需要情境提问且无可恢复问题时发送INITIAL；不由GET或STARTED响应隐式调用模型。首次不要求既往问题或反馈。百炼模型参考年龄、当前正文、最近三个实际已读的前文页面及当前问题。支持视觉的模型还可参考当前授权插画缩图，按可见角色、颜色、数量、动作或位置提问。家长共读时，缺少检索知识但当前页有可用正文，仍可基于绘本正文生成，来源列表为空。联系前文的两个引文分别核验来源。UNDERSTOOD/NOT_UNDERSTOOD 针对当前页最后展示的首题或追问。家长共读只选本次 STARTED、PAGE_CHANGED 或 BRANCH_CHOSEN 到达后实际提出的最新 QUESTION、理解反馈 FEEDBACK 或 API-015 附带的追问；没有新追问的 ANSWER 不替换当前问题，缺失问题时返回 409 PROMPT_REQUIRED。生成追问的 ANSWER 内作答对应上一题。家长提交反馈时，只能使用本次到达当前页、且在当前问题之后保存的最新回答，在服务端忽略回答中「我觉得」等常用表达，用完整分句匹配故事细节，再从命中的位置截取当前页短引文供模型参考并保留受控追问作为回退。回答原文不发送给模型。SKIPPED不要求已有问题，直接保存反馈并递增revision，outputText为空、strategyType=SKIP、status=FALLBACK。CHILD_SOLO的可作答问题与超时、无知识回退均带已核验的answerOptions。模型TIMEOUT可保存TIMEOUT_FALLBACK。其他API_ERROR返回503 DEPENDENCY_UNAVAILABLE并记录FAILED，原键重放该错误，未写事件或递增revision。执行前按common.requestExecution占位。翻页或跳过先提交后，迟到的问题不得保存或播放。 对于 2.0，使用隔离的本地问题和现有固定儿童选项，无旧模型调用。",
       "interfaceId": "API-017",
       "uniqueKey": "POST /api/v1/reading-sessions/{session_id}/guidance",
       "additionalExamples": [
@@ -1948,7 +2053,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "只读取有权访问的已核验答案。页面朗读使用readingSessionId、pageNumber、revision，可选布尔preload；与interactionEventId互斥。preload和已保存的ASK音频限本次到达当前页，允许同页其他交互递增修订号，翻页或失权后拒绝。",
+      "constraints": "只读取有权访问的已核验内容。页面朗读使用readingSessionId、pageNumber、revision，可选布尔preload，与interactionEventId互斥。未启用回放时，preload和已保存的ASK音频限本次到达当前页。事件源可通过readReply朗读已核验的芽芽2.0完整ANSWER回复。本人家长可为进行中的亲子共读会话内有效的事件启用布尔replayEvent，服务端按已保存事件重新核验。该选项可与readReply同时使用。页面源、儿童凭证、设备事件及被拦截、跳过或失败的事件不支持回放。",
       "interfaceId": "API-023",
       "uniqueKey": "POST /api/v1/voice/syntheses"
     },
@@ -1968,7 +2073,7 @@
         "contentType": "按资源实际类型"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "资源二进制响应不使用JSON包。逐次校验有效会话、资源所属版本、common.versionAccess及短期授权，不长期公开私有地址。WITHDRAWN正文与媒体立即阻断，不能凭历史会话或旧资源地址访问。图片可选variant=thumbnail（480像素）或reading（1280像素），按最长边缩小，不放大。仅在转码后更小时返回WebP，否则返回原图。省略参数、动图或转码失败时返回原图。响应沿用private, no-store。音频按保存时的会话和页面访问权逐次核验。",
+      "constraints": "资源二进制响应不使用JSON包。逐次校验有效会话、资源所属版本、common.versionAccess及短期授权，不长期公开私有地址。WITHDRAWN正文与媒体立即阻断，不能凭历史会话或旧资源地址访问。图片可选variant=thumbnail（480像素）或reading（1280像素），按最长边缩小，不放大。尺寸超限时返回缩小后的WebP；尺寸已在范围内时，仅在转码后字节数更少时返回WebP。省略参数、动图或转码失败时返回原图。已发布或已审核的可读图片使用private, no-cache、Vary: Cookie和响应字节ETag，重新核验权限和原图后可返回304。草稿封面、预览内页及音频使用private, no-store。音频按保存时的会话和页面访问权逐次核验。",
       "interfaceId": "API-024",
       "uniqueKey": "GET /api/v1/media/{resource_key}"
     },
@@ -1987,6 +2092,7 @@
         ],
         "scene": "森林",
         "branching": true,
+        "length": "STANDARD",
         "clientRequestId": "gen-001"
       },
       "successStatus": 201,
@@ -2060,10 +2166,18 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "4～6个页面节点；branching=true时1～2决策节点，每节点至少两选项；branching=false时无决策节点且branches为空；所有路径4～6页且无环；响应含checkResults。新草稿coverRef取第一张可用的内页资源键，无可用图片时为null。续写另带sourceReadingSessionId，固定前文，按新增页数选择适龄授权插画。自定义媒体目录中缺少或暂不可读的可选模板插画按页返回imageRef=null。可选布尔字段generateIllustrations为true时启用FR-19可选扩展，文本模型在原请求中为每个新增页另给单场景画面描述。生图只收到独立画面描述和主题、场景及统一角色外观。服务端固定图片并在AI页返回imageSource=AI_GENERATED，经API-024预览，API-026审核沿用同一张图。false或省略沿用模板及原幂等摘要。生图预算45秒，整次请求占位115秒；未配置或生成失败返回可重试503，不创建草稿，已开始的原请求只重放其结果。续写请求同时提交expectedRevision，年龄由源会话档案确定而无需传ageBand；服务端短事务固定源版本、当前路径和revision，已读前缀按阅读顺序映射为新版本1..k页且保留文字与配图，resumePageNumber=k+1。整本仍为4～6个节点，不能满足范围时422 CONTINUATION_LIMIT。返回不可由客户端改写的continuation对象，家长同时预览继续点。生成及批准不结束旧会话。调用前按STORY_GENERATION范围占位。有限续写属于本期FR-17 P1验收范围；经API-026审核后由API-011原子切换，覆盖TC-FR17-04/05，审批状态见common.deliveryScope。普通原创及阅读主链路无需触发续写。",
+      "constraints": "新书默认 QUICK，须提供 topic、characters 和 scene；FREE 须提供去除首尾空白后 1～200 字符的 creativeBrief。两种模式均可附 tone（温暖、幽默、奇幻、冒险、宁静）和 length（SHORT 或 STANDARD）。短篇单线 4 页、有分支 5 页，标准篇 6 页；省略长度沿用原页数规则。续写沿用快速模式原规格，不接受 creativeBrief、tone 和 length。4～6个页面节点；branching=true时1～2决策节点，每节点至少两选项；branching=false时无决策节点且branches为空；所有路径4～6页且无环；响应含checkResults。新草稿coverRef取第一张可用的内页资源键，无可用图片时为null。续写另带sourceReadingSessionId，固定前文，按新增页数选择适龄授权插画。自定义媒体目录中缺少或暂不可读的可选模板插画按页返回imageRef=null。可选布尔字段generateIllustrations为true时启用FR-19可选扩展，文本模型在原请求中为每个新增页另给单场景画面描述。生图使用独立画面描述、主题、场景及故事模型明确声明的当页出场角色及共享外观。角色标签供文本模型确定角色关系，家人需要具体化到当页亲属。服务端固定图片并在AI页返回imageSource=AI_GENERATED，经API-024预览，API-026审核沿用同一张图。false或省略沿用模板及原幂等摘要。生图预算45秒，整次请求占位115秒；未配置、供应商调用失败或插画角色校验冲突时沿用授权模板完成草稿，保留正文和续写前文。同键重放不会重新调用供应商。data.illustration.status 为 TEMPLATE、AI_GENERATED 或 FALLBACK，FALLBACK 的 reason 为 NOT_CONFIGURED、PROVIDER_UNAVAILABLE 或 CAST_MISMATCH。续写请求同时提交expectedRevision，年龄由源会话档案确定而无需传ageBand；服务端短事务固定源版本、当前路径和revision，已读前缀按阅读顺序映射为新版本1..k页且保留文字与配图，resumePageNumber=k+1。整本仍为4～6个节点，不能满足范围时422 CONTINUATION_LIMIT。返回不可由客户端改写的continuation对象，家长同时预览继续点。生成及批准不结束旧会话。调用前按STORY_GENERATION范围占位。有限续写属于本期FR-17 P1验收范围；经API-026审核后由API-011原子切换，覆盖TC-FR17-04/05，审批状态见common.deliveryScope。普通原创及阅读主链路无需触发续写。",
       "interfaceId": "API-025",
       "uniqueKey": "POST /api/v1/story-generations",
       "additionalExamples": [
+        {
+          "name": "自由创作",
+          "request": {
+            "creationMode": "FREE", "ageBand": "AGE_4_5",
+            "creativeBrief": "小海獭把蓝纽扣送给迷路的小螃蟹。",
+            "tone": "温暖", "length": "SHORT", "branching": false, "clientRequestId": "gen-free-001"
+          }
+        },
         {
           "name": "从当前亲子会话续写",
           "request": {
@@ -2139,6 +2253,54 @@
       ]
     },
     {
+      "interfaceId": "API-025a",
+      "uniqueKey": "GET /api/v1/story-generations",
+      "method": "GET",
+      "path": "/api/v1/story-generations",
+      "permission": "已认证家长，仅限自己名下的原创绘本",
+      "ownerRole": "领域智能体",
+      "requestContentType": null,
+      "queryExample": {"page": 1, "status": "PENDING_REVIEW"},
+      "requestExample": null,
+      "successStatus": 200,
+      "responseExample": {
+        "data": {"items": [{"storybookId": 201, "storyVersionId": 301, "versionNumber": 1, "title": "海边的小礼物",
+                            "status": "PENDING_REVIEW", "ageMin": 4, "ageMax": 5, "coverRef": "asset-301-page-1"}],
+                 "page": 1, "hasMore": false},
+        "requestId": "req-demo"
+      },
+      "constraints": "page 从 1 开始，默认 1。每页 12 项，按创建时间及版本 ID 倒序。status 可省略或取 DRAFT、PENDING_REVIEW、APPROVED_PRIVATE；coverRef 可为空，图片按 API-024 鉴权。",
+      "errors": "401 未登录；403 非家长；422 查询参数无效；503 数据库不可用。"
+    },
+    {
+      "interfaceId": "API-025b",
+      "uniqueKey": "GET /api/v1/story-generations/{version_id}",
+      "method": "GET",
+      "path": "/api/v1/story-generations/{version_id}",
+      "permission": "已认证家长，仅限本人待审核草稿",
+      "ownerRole": "领域智能体",
+      "requestContentType": null,
+      "queryExample": null,
+      "requestExample": null,
+      "successStatus": 200,
+      "responseExample": {
+        "data": {
+          "storybookId": 201, "storyVersionId": 301, "versionNumber": 1, "status": "PENDING_REVIEW",
+          "title": "海边的小礼物", "author": null, "ageMin": 4, "ageMax": 5, "ageBand": "AGE_4_5", "coverRef": "asset-301-page-1",
+          "pages": [
+            {"pageNumber": 1, "text": "小海獭捡起一颗蓝纽扣。", "imageRef": "asset-301-page-1", "defaultNextPageNumber": 2},
+            {"pageNumber": 2, "text": "它遇见了小螃蟹。", "imageRef": null, "defaultNextPageNumber": 3},
+            {"pageNumber": 3, "text": "它们一起找到了石头小屋。", "imageRef": null, "defaultNextPageNumber": 4},
+            {"pageNumber": 4, "text": "它把蓝纽扣送给新朋友。", "imageRef": null, "defaultNextPageNumber": null}
+          ],
+          "branches": [], "checkResults": {"structurePassed": true, "safetyPassed": true, "licensePassed": true}
+        },
+        "requestId": "req-demo"
+      },
+      "constraints": "version_id 为正整数。恢复时重新检查标题、正文、全部分支和配图，返回待审核版本及已有续写快照。家长确认后通过 API-026 提交批准。",
+      "errors": "401 未登录；403 非家长；404 非本人待审核版本或来源已撤回；422 路径参数或草稿检查失败；503 媒体或数据库不可用。"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/story-versions/{version_id}/approvals",
       "permission": "已认证家长且草稿归本人",
@@ -2147,6 +2309,7 @@
       "queryExample": null,
       "requestExample": {
         "versionNumber": 1,
+        "reviewedPageNumbers": [1, 2, 3, 4],
         "reviewedAllBranches": true
       },
       "successStatus": 200,
@@ -2516,7 +2679,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "不暴露配置、模型密钥或数据库连接详情。",
+      "constraints": "includeIllustration=true 返回 NOT_CONFIGURED、CONFIGURED 或一小时内同一配置的实际探测结果 AVAILABLE / UNAVAILABLE。已知型号通过 model 返回。普通查询不调用供应商，响应不缓存。管理员显式 POST /api/v1/admin/illustration-probe 需要 CSRF 和 confirmCharge=true，每小时全库最多一张。",
       "interfaceId": "API-032",
       "uniqueKey": "GET /api/v1/health"
     }

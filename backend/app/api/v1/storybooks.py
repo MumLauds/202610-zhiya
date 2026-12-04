@@ -3,23 +3,27 @@
 import json
 import sqlite3
 import time
-import unicodedata
 from functools import cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.api.v1.auth import Principal, authorized_db, error
+from app.api.v1.auth import Principal, authorized_db, error, no_store_response
 from app.core.config import ROOT
-from app.services.reading_agent import SENSITIVE
+from app.services.library_recommendation import AGES
+from app.services.reading_agent import contains_sensitive_story_content
 from app.services.story_media import (
+    GENERATED_PAGE_LICENSE,
     SEED_COVER_SOURCE_REF,
+    is_legacy_published_edition,
+    is_team_original_book,
     MediaDependencyError,
     cover_ref_from_manifest,
     editorial_preview_ref,
     ensure_media_dependencies,
     freeze_approval_page_media,
+    list_cover_ref,
     page_image_ref_for,
     page_image_ref_from_manifest,
     pin_version_media,
@@ -28,7 +32,6 @@ from app.services.story_media import (
 router = APIRouter(prefix="/api/v1")
 MAX_ID = 9007199254740991
 AgeBand = Literal["AGE_3_4", "AGE_4_5", "AGE_5_6"]
-AGES = {"AGE_3_4": (3, 4), "AGE_4_5": (4, 5), "AGE_5_6": (5, 6)}
 AGE_BANDS_BY_RANGE = {bounds: band for band, bounds in AGES.items()}
 AGE_LABELS = {"AGE_3_4": "3～4 岁", "AGE_4_5": "4～5 岁", "AGE_5_6": "5～6 岁"}
 SEED_AUTHORS = ROOT / "data" / "seed" / "story_authors.json"
@@ -57,19 +60,23 @@ def page_object(db: sqlite3.Connection, page_row, *, manifest: dict | None = Non
     }
 
 
-def version_object(db, row, principal: Principal):
+def version_object(db, row, principal: Principal, *, for_review: bool = False):
     pages = db.execute(
         "SELECT * FROM story_pages WHERE version_id = ? ORDER BY page_no", (row["id"],)
     ).fetchall()
     branches = db.execute(
-        "SELECT * FROM story_branches WHERE version_id = ? AND review_status = 'APPROVED' ORDER BY id",
-        (row["id"],),
+        "SELECT * FROM story_branches WHERE version_id = ? AND (review_status = 'APPROVED' OR ?) ORDER BY id",
+        (row["id"], for_review),
     ).fetchall()
     source_type = row["storybook_source_type"] if "storybook_source_type" in row.keys() else (
         db.execute("SELECT source_type FROM storybooks WHERE id = ?", (row["storybook_id"],)).fetchone()["source_type"]
     )
     manifest = pin_version_media(db, row, source_type=source_type, pages=pages)
     page_items = [page_object(db, p, manifest=manifest) for p in pages]
+    if for_review:
+        for page, item in zip(pages, page_items):
+            if item["imageRef"] and page["image_license_note"] == GENERATED_PAGE_LICENSE:
+                item["imageSource"] = "AI_GENERATED"
     cover = cover_ref_from_manifest(row["id"], manifest)
     if cover is None and source_type == "ORIGINAL":
         cover = next((page["imageRef"] for page in page_items if page["imageRef"]), None)
@@ -103,10 +110,40 @@ def version_object(db, row, principal: Principal):
     return data
 
 
+def book_list_object(db, row):
+    author = (
+        seed_authors().get(row["title"])
+        if row["storybook_source_type"] == "LIBRARY" and row["source_ref"] == SEED_COVER_SOURCE_REF
+        else None
+    )
+    return {
+        "storybookId": row["storybook_id"], "storyVersionId": row["id"],
+        "versionNumber": row["version_no"], "title": row["title"], "status": row["status"],
+        "author": f"{author}（笔名）" if author else None,
+        "ageMin": row["age_min"], "ageMax": row["age_max"],
+        "ageBand": AGE_BANDS_BY_RANGE.get((row["age_min"], row["age_max"])),
+        "topics": json.loads(row["topics_json"]),
+        "pageCount": row["list_page_count"], "summary": row["list_summary"],
+        "coverRef": list_cover_ref(db, row),
+    }
+
+
 class VersionApproval(BaseModel):
     model_config = ConfigDict(extra="forbid")
     versionNumber: int = Field(ge=1, le=MAX_ID, strict=True)
     reviewedAllBranches: bool = Field(strict=True)
+    reviewedPageNumbers: list[Annotated[int, Field(strict=True, ge=1, le=6)]] | None = Field(default=None, max_length=6)
+    illustrationReviewToken: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
+def workshop_illustration_review(db, owner, version_id):
+    return db.execute("""SELECT j.id,j.retry_page,j.page_results_json,e.completed_at,1 AS pending_review,
+                         json_extract(e.response_body,'$.data.illustrationReviewToken') AS review_token,
+                         json_extract(e.response_body,'$.data.illustration') AS illustration
+                         FROM request_executions e LEFT JOIN workshop_generation_jobs j ON e.id=j.id
+                         WHERE e.owner_account_id=? AND e.status='SUCCEEDED' AND e.scope_type='STORY_GENERATION'
+                         AND json_extract(e.response_body,'$.data.storyVersionId')=?""",
+                      (owner, version_id)).fetchone()
 
 
 class RecommendationRequest(BaseModel):
@@ -129,9 +166,20 @@ VISIBLE = """(v.status = 'PUBLISHED' OR
        AND b.owner_guardian_id = ? AND v.reviewed_by_id IS NOT NULL AND v.reviewed_at IS NOT NULL))"""
 
 
-def admin_story_object(db, version, *, page_details=False):
+def admin_story_object(db, version, *, page_details=False, inspect_media=False):
+    team_original = is_team_original_book(db, version["storybook_id"])
     pages = []
-    manifest = pin_version_media(db, version, source_type="LIBRARY") if page_details and version["status"] == "PUBLISHED" else None
+    manifest = None
+    cover_unavailable = False
+    legacy = team_original and is_legacy_published_edition(version)
+    if version["status"] == "PUBLISHED" or (inspect_media and version["status"] in ("DRAFT", "PENDING_REVIEW", "RETIRED")
+                                             and (version["source_ref"] == SEED_COVER_SOURCE_REF or legacy)):
+        try:
+            manifest = pin_version_media(db, version, source_type="LIBRARY")
+        except MediaDependencyError:
+            if page_details:
+                raise
+            cover_unavailable = True
     for row in db.execute("""SELECT page_no,body_text,image_ref,default_next_page_number FROM story_pages
                              WHERE version_id=? ORDER BY page_no""", (version["id"],)):
         page = {"pageNumber": row["page_no"], "text": row["body_text"]}
@@ -140,20 +188,32 @@ def admin_story_object(db, version, *, page_details=False):
             page["imageRef"] = page_image_ref_from_manifest(version["id"], row["page_no"], manifest) if manifest else None
         if version["status"] in ("DRAFT", "PENDING_REVIEW"):
             page["imageRef"] = editorial_preview_ref(version["id"], row["page_no"], row["image_ref"])
+        if inspect_media and team_original and version["status"] in ("PUBLISHED", "WITHDRAWN"):
+            page["sourceImageRef"] = row["image_ref"] if editorial_preview_ref(version["id"], row["page_no"], row["image_ref"]) else None
         pages.append(page)
     branches = db.execute("""SELECT id AS branchId, from_page_no AS fromPageNumber, next_page_no AS nextPageNumber,
                             choice_label AS choiceLabel, review_status AS reviewStatus
                             FROM story_branches WHERE version_id=? ORDER BY id""", (version["id"],))
     age = (version["age_min"], version["age_max"])
-    return {"storybookId": version["storybook_id"], "storyVersionId": version["id"], "versionNumber": version["version_no"],
+    return {"isTeamOriginal": team_original,
+            **({"isLegacyPublishedEdition": True} if legacy else {}),
+            "storybookId": version["storybook_id"], "storyVersionId": version["id"], "versionNumber": version["version_no"],
             "title": version["title"], "status": version["status"], "licenseNote": version["license_note"],
             "ageBand": AGE_BANDS_BY_RANGE.get(age),
-            "topics": json.loads(version["topics_json"]), "pages": pages, "branches": [dict(row) for row in branches]}
+            "topics": json.loads(version["topics_json"]), "pages": pages, "branches": [dict(row) for row in branches],
+            "pageCount": len(pages), "createdAt": version["created_at"], "reviewedAt": version["reviewed_at"],
+            **({"coverUnavailable": True} if cover_unavailable else {}),
+            "coverRef": (cover_ref_from_manifest(version["id"], manifest) if manifest else None)
+                        or (pages[0].get("imageRef") if pages else None)}
 
 
 @router.get("/admin/story-versions")
 def list_admin_story_versions(request: Request, page: int = Query(default=1, ge=1, le=MAX_ID),
-                              page_size: int = Query(default=20, ge=1, le=50, alias="pageSize")):
+                              page_size: int = Query(default=20, ge=1, le=50, alias="pageSize"),
+                              query: str = Query("", max_length=200), topic: str = Query("", max_length=120),
+                              age_band: AgeBand | None = Query(None, alias="ageBand"),
+                              status: Literal["DRAFT", "PENDING_REVIEW", "PUBLISHED", "RETIRED", "WITHDRAWN", "CHECK_FAILED"] | None = None,
+                              version_number: int | None = Query(None, ge=1, le=MAX_ID, alias="versionNumber")):
     """List library versions for editorial review, including drafts and withdrawn versions."""
     try:
         with authorized_db(request, allow_admin=True) as (db, principal, failure):
@@ -161,14 +221,20 @@ def list_admin_story_versions(request: Request, page: int = Query(default=1, ge=
                 return failure
             if principal.role != "ADMIN":
                 return error(request, 403, "FORBIDDEN", "仅限内容管理员")
+            age_min, age_max = AGES[age_band] if age_band else (None, None)
             versions = db.execute(
                 """SELECT v.* FROM story_versions v JOIN storybooks b ON b.id = v.storybook_id
-                   WHERE b.source_type = 'LIBRARY' ORDER BY v.storybook_id, v.version_no DESC LIMIT ? OFFSET ?""",
-                (page_size, (page - 1) * page_size),
+                   WHERE b.source_type = 'LIBRARY' AND instr(lower(v.title),lower(?))
+                   AND (? = '' OR EXISTS (SELECT 1 FROM json_each(v.topics_json) WHERE value=?))
+                   AND (? IS NULL OR (v.age_min=? AND v.age_max=?)) AND (? IS NULL OR v.status=?)
+                   AND (? IS NULL OR v.version_no=?)
+                   ORDER BY v.storybook_id, v.version_no DESC LIMIT ? OFFSET ?""",
+                (query, topic, topic, age_min, age_min, age_max, status, status, version_number, version_number,
+                 page_size, (page - 1) * page_size),
             )
             items = [admin_story_object(db, version) for version in versions]
-            return {"data": {"items": items, "page": page, "pageSize": page_size}, "requestId": request.state.request_id}
-    except sqlite3.Error:
+            return no_store_response(request, {"items": items, "page": page, "pageSize": page_size})
+    except (sqlite3.Error, MediaDependencyError):
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法读取绘本版本", retryable=True)
 
 
@@ -176,6 +242,7 @@ def list_admin_story_versions(request: Request, page: int = Query(default=1, ge=
 def list_storybooks(request: Request, age_band: AgeBand | None = Query(default=None, alias="ageBand"),
                     topic: str | None = Query(default=None, min_length=1, max_length=100),
                     scope: Literal["mine"] | None = None,
+                    view: Literal["summary", "full"] | None = None,
                     page: int = Query(default=1, ge=1, le=9007199254740991),
                     page_size: int = Query(default=20, ge=1, le=50, alias="pageSize")):
     try:
@@ -198,15 +265,31 @@ def list_storybooks(request: Request, age_band: AgeBand | None = Query(default=N
                 params.append(topic)
             # Avoid exceeding SQLite's signed 64-bit integer range for very large pages.
             offset = min((page - 1) * page_size, 9223372036854775807)
+            summary_columns = (
+                ", (SELECT count(*) FROM story_pages WHERE version_id = v.id) AS list_page_count"
+                ", (SELECT substr(body_text, 1, 120) FROM story_pages WHERE version_id = v.id"
+                " ORDER BY page_no LIMIT 1) AS list_summary"
+            ) if view == "summary" else ""
+            query_started = time.perf_counter()
             rows = db.execute(
-                "SELECT v.*, b.source_type AS storybook_source_type FROM story_versions v "
-                "JOIN storybooks b ON b.id = v.storybook_id WHERE "
+                "SELECT v.*, b.source_type AS storybook_source_type" + summary_columns +
+                " FROM story_versions v JOIN storybooks b ON b.id = v.storybook_id WHERE "
                 + " AND ".join(conditions) + " ORDER BY v.storybook_id, v.version_no DESC LIMIT ? OFFSET ?",
                 (*params, page_size, offset),
             ).fetchall()
+            query_ms = (time.perf_counter() - query_started) * 1000
+            build_started = time.perf_counter()
             ensure_media_dependencies()
-            items = [version_object(db, row, principal) for row in rows]
-            return {"data": {"items": items, "page": page, "pageSize": page_size}, "requestId": request.state.request_id}
+            if view == "summary":
+                items = [book_list_object(db, row) for row in rows]
+            else:
+                items = [version_object(db, row, principal) for row in rows]
+            request.state.performance = {"sqlite_ms": round(query_ms, 2),
+                                         "list_build_ms": round((time.perf_counter() - build_started) * 1000, 2)}
+            payload = {"items": items, "page": page, "pageSize": page_size}
+            if view == "summary":
+                return no_store_response(request, payload)
+            return {"data": payload, "requestId": request.state.request_id}
     except (sqlite3.Error, MediaDependencyError):
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用", retryable=True)
 
@@ -346,7 +429,7 @@ def _verify_version_for_approval(db, version_row, owner: int) -> str | None:
     title = (version_row["title"] or "").strip()
     if not title or not (version_row["license_note"] or "").strip():
         return "绘本标题或授权说明为空"
-    if SENSITIVE.search(unicodedata.normalize("NFKC", title)):
+    if contains_sensitive_story_content(title):
         return "绘本标题未通过安全检查"
     pages = db.execute(
         "SELECT * FROM story_pages WHERE version_id = ? ORDER BY page_no", (version_row["id"],)
@@ -360,7 +443,7 @@ def _verify_version_for_approval(db, version_row, owner: int) -> str | None:
         body = (p["body_text"] or "").strip()
         if not body:
             return "存在空白正文页面"
-        if SENSITIVE.search(unicodedata.normalize("NFKC", body)):
+        if contains_sensitive_story_content(body):
             return "存在未通过安全检查的页面正文"
         nxt = p["default_next_page_number"]
         if nxt is not None and nxt not in page_map:
@@ -374,7 +457,7 @@ def _verify_version_for_approval(db, version_row, owner: int) -> str | None:
         if b["review_status"] == "REJECTED":
             return "存在已驳回的分支选项"
         label = (b["choice_label"] or "").strip()
-        if not label or SENSITIVE.search(unicodedata.normalize("NFKC", label)):
+        if not label or contains_sensitive_story_content(label):
             return "存在空白或未通过安全检查的分支选项"
         by_from.setdefault(b["from_page_no"], []).append(b)
     if version_row["branching"] == 0:
@@ -488,6 +571,21 @@ def approve_story_version(payload: VersionApproval, request: Request,
                 return error(request, 422, "VALIDATION_ERROR", "请先完成全部页面与分支审核")
             if row["status"] != "PENDING_REVIEW" or row["version_no"] != payload.versionNumber:
                 return error(request, 409, "SESSION_CONFLICT", "版本状态或版本号已变化")
+            workshop = workshop_illustration_review(db, owner, version_id)
+            if workshop and workshop["retry_page"]:
+                return error(request, 409, "SESSION_CONFLICT", "插画正在更新，请等完成后重新核对")
+            if workshop and workshop["illustration"]:
+                illustration = json.loads(workshop["illustration"])
+                if illustration.get("mode") == "AI" and illustration["status"] != "AI_GENERATED":
+                    return error(request, 409, "ILLUSTRATIONS_INCOMPLETE", "还有 AI 插画未完成，请补齐后再审核")
+            if workshop and workshop["review_token"] != payload.illustrationReviewToken:
+                return error(request, 409, "SESSION_CONFLICT", "插画已更新，请重新打开草稿核对")
+            page_receipts = json.loads(workshop["page_results_json"] or "[]") if workshop else []
+            if payload.reviewedPageNumbers is not None or any("metadataChecks" in page for page in page_receipts):
+                expected = [p[0] for p in db.execute("SELECT page_no FROM story_pages WHERE version_id=? ORDER BY page_no",
+                                                      (version_id,))]
+                if sorted(payload.reviewedPageNumbers or []) != expected:
+                    return error(request, 422, "VALIDATION_ERROR", "请逐页确认本版绘本的全部正文和配图")
             reason = _verify_version_for_approval(db, row, owner)
             if reason is not None:
                 return error(request, 422, "VALIDATION_ERROR", reason)
@@ -507,6 +605,8 @@ def approve_story_version(payload: VersionApproval, request: Request,
                    WHERE id = ? AND status = 'PENDING_REVIEW'""",
                 (owner, now, version_id),
             )
+            if workshop:
+                db.execute("UPDATE workshop_generation_jobs SET retry_specs_json=NULL WHERE id=?", (workshop["id"],))
             updated = db.execute(
                 """SELECT v.*, b.source_type AS storybook_source_type FROM story_versions v
                    JOIN storybooks b ON b.id = v.storybook_id WHERE v.id = ?""",

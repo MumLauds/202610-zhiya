@@ -1,0 +1,17 @@
+{
+  "browser": "158.0.8127.38",
+  "source": "Local HTTPS Vite + FastAPI + synthetic SQLite",
+  "viewports": [
+    "1366x768",
+    "390x844",
+    "320x640"
+  ],
+  "assertions": [
+    "authenticated family profiles HTTP 200",
+    "empty-state heading",
+    "shared control token",
+    "visible keyboard focus",
+    "no horizontal overflow",
+    "no page errors"
+  ]
+}

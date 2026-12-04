@@ -1,12 +1,16 @@
 """Tests for API-026 story version approvals and API-011 atomic continuation switching (TC-FR17-04/05)."""
 
+import asyncio
 import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from threading import Barrier
+from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -55,6 +59,537 @@ def _deny_image_read(monkeypatch, path):
         return read_bytes(candidate)
 
     monkeypatch.setattr(Path, "read_bytes", read)
+
+
+@pytest.mark.parametrize(("mode", "illustrated", "issue"), [
+    (mode, illustrated, None) for mode in ("QUICK", "FREE", "CONTINUATION") for illustrated in (False, True)
+] + [("QUICK", True, issue) for issue in ("page_count", "choice_count", "missing_art", "cast_reference", "safety",
+                                         "copied_page")] + [("CONTINUATION", True, "copied_prefix")])
+def test_workshop_modes_send_effective_model_budget(mode, illustrated, issue, caplog):
+    from app.adapters.model import ModelAdapter
+    from app.api.v1.story_generations import StoryCreationSpec, WorkshopTextError, generate_text
+    from app.config import Settings
+    from app.model_gateway import ModelGateway
+
+    settings = Settings(model_api_key="fixture-only", model_max_tokens=512,
+                        model_workshop_illustration_max_tokens=1536)
+    spec = {"ageBand": "AGE_4_5", "topic": "观察", "characters": ["小海獭"], "scene": "海边",
+            "branching": False, "clientRequestId": "diagnostic-token-case", "generateIllustrations": illustrated}
+    source = None
+    carried_pages = []
+    if mode == "FREE":
+        spec.update(creationMode="FREE", creativeBrief="小海獭观察海边的小花。")
+    if mode == "CONTINUATION":
+        spec.pop("ageBand")
+        spec.update(sourceReadingSessionId=1, expectedRevision=1)
+        source = {"age_band": "AGE_4_5"}
+        carried_pages = [{"body_text": "小海獭走到沙滩。"}]
+    payload = StoryCreationSpec.model_validate(spec)
+    pages = ["一只小鸟飞过。", "沙滩上有朵小花。", "小海獭数着花瓣。", "天边升起月亮。"][:4 - len(carried_pages)]
+
+    outbound = []
+
+    def provider(request):
+        outgoing = json.loads(request.content)
+        outbound.append(outgoing)
+        story = {"title": "海边的花", "pages": pages}
+        if illustrated:
+            story.update(imageScenes=["夕阳下飞翔的海鸟", "沙滩上的粉花", "小海獭俯身观察花朵",
+                                      "远处的弯月"][:len(pages)], imageCharacters={"小海獭": "浅棕色绒毛"},
+                         imageCast=[[], [], ["小海獭"], []][:len(pages)])
+        if issue == "page_count":
+            story["pages"] = pages[:-1]
+        elif issue == "choice_count":
+            story["choices"] = ["走近花丛"]
+        elif issue == "missing_art":
+            del story["imageScenes"], story["imageCast"]
+        elif issue == "cast_reference":
+            story["imageCast"][0] = ["未登记角色"]
+        elif issue in ("copied_page", "copied_prefix"):
+            story["imageScenes"][0] = pages[0] if issue == "copied_page" else carried_pages[0]["body_text"]
+        elif issue == "safety":
+            story["pages"] = ["请说出你的家庭住址。", *pages[1:]]
+        return httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(story)},
+        }]})
+
+    async def run():
+        async with ModelGateway(settings, transport=httpx.MockTransport(provider)) as gateway:
+            state = SimpleNamespace(model_adapter=ModelAdapter(gateway), model_settings=settings)
+            request = SimpleNamespace(app=SimpleNamespace(state=state), state=SimpleNamespace(request_id="qa-workshop"))
+            return await generate_text(request, payload, source, carried_pages, 4, None,
+                                       include_illustrations=illustrated)
+
+    with caplog.at_level("INFO", logger="zhiya.model"):
+        if issue in ("page_count", "choice_count", "safety"):
+            code = "CONTENT_SAFETY_REJECTED" if issue == "safety" else "STORY_STRUCTURE_INVALID"
+            with pytest.raises(WorkshopTextError, match=code):
+                asyncio.run(run())
+        else:
+            draft = asyncio.run(run())
+            assert draft.pages == pages
+            if issue == "missing_art":
+                assert draft._illustration_role_issue == "ILLUSTRATION_SCENE_MISSING"
+            elif issue == "cast_reference":
+                assert draft._illustration_role_issue is None
+                assert draft._illustration_page_issues == {0: "UNDEFINED_OR_DUPLICATE_CAST"}
+            elif issue in ("copied_page", "copied_prefix"):
+                assert draft._illustration_page_issues == {0: "ILLUSTRATION_METADATA_INVALID"}
+            else:
+                assert draft._illustration_role_issue is None
+    assert len(outbound) == 1 and outbound[0]["max_tokens"] == (1536 if illustrated else 512)
+    assert ("imageScenes" in outbound[0]["messages"][0]["content"]) is illustrated
+    info = json.loads(next(record.args[0] for record in caplog.records
+                           if record.msg == "model_response_diagnostic %s"))
+    assert info["request_id"] == "qa-workshop"
+    assert info["requested_task_token_budget"] == (1536 if illustrated else None)
+    assert info["json_parse_valid"] and info["generated_text_valid"]
+    assert info["page_count_match"] is (issue != "page_count")
+    assert info["choice_count_match"] is (issue != "choice_count")
+    assert info["image_scene_count_match"] is ((issue != "missing_art") if illustrated else None)
+    assert info["image_cast_count_match"] is ((issue != "missing_art") if illustrated else None)
+    assert info["image_cast_reference_valid"] is ((issue != "cast_reference") if illustrated else None)
+    assert info["content_safety_passed"] is (issue != "safety")
+    if illustrated and issue in (None, "cast_reference", "copied_page", "copied_prefix"):
+        assert info["image_scene_copies_page"] is (issue in ("copied_page", "copied_prefix"))
+    else:
+        assert info["image_scene_copies_page"] is None
+    assert "请说出你的家庭住址" not in caplog.text
+
+
+def test_workshop_contract_includes_live_operations_and_free_creation_example():
+    from app.api.v1.story_generations import StoryCreationSpec
+
+    contract = SCHEMA.parents[1] / "docs/design/api-contract-v0.4.json"
+    endpoints = {row["interfaceId"]: row for row in json.loads(contract.read_text(encoding="utf-8"))["endpoints"]}
+    paths = app.openapi()["paths"]
+    for key, method, path in (("API-025", "POST", "/api/v1/story-generations"),
+                              ("API-025a", "GET", "/api/v1/story-generations"),
+                              ("API-025b", "GET", "/api/v1/story-generations/{version_id}")):
+        entry = endpoints[key]
+        assert (entry["method"], entry["path"]) == (method, path)
+        assert method.lower() in paths[path]
+    examples = [row["request"] for row in endpoints["API-025"]["additionalExamples"]]
+    free, = [StoryCreationSpec.model_validate(example) for example in examples if example.get("creationMode") == "FREE"]
+    assert free.creativeBrief and free.tone and free.length
+
+
+@pytest.mark.parametrize("role_count, role_kind", [
+    (1, "ordinary"), (2, "ordinary"), (3, "ordinary"), (4, "ordinary"), (5, "ordinary"), (8, "ordinary"),
+    (2, "family_only"), (3, "custom_name"),
+])
+def test_multi_character_story_illustration_matrix(cont_env, monkeypatch, caplog, role_count, role_kind):
+    from io import BytesIO
+    from PIL import Image
+
+    from app.adapters.model import ModelAdapter
+    from app.config import Settings
+    from app.model_gateway import ModelGateway
+    from app.services.image_generation import ImageGenerationError
+    from app.services.story_media import pin_generated_illustrations
+
+    parent, other, db_path, _ = cont_env
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    names = ["小兔", "小熊", "小狐狸", "小松鼠", "小鹿", "小刺猬", "小猫", "小狗"][:role_count]
+    if role_kind == "family_only":
+        names = ["兔妈妈", "兔爸爸"]
+    elif role_kind == "custom_name":
+        names[-1] = "露露"
+    selected = ["家人"] if role_kind == "family_only" else names
+    appearances = dict(zip(names, ["白毛、蓝围巾", "棕毛、红背带裤", "橙毛、绿挎包", "棕毛、黄帽",
+                                   "浅褐、白斑", "灰背、红雨靴", "橘毛、铜铃", "白毛、绿领巾"]))
+    casts = [[names[0]] for _ in range(4)]
+    for index, name in enumerate(names[1:]):
+        casts[index % 4].append(name)
+    pages = [f"{'和'.join(cast)}{action}" for cast, action in zip(
+        casts, ("踩着落叶去找灯笼。", "沿着小溪把地图铺开。", "举起长树枝把灯笼取下来。", "提起灯笼一起回家。"), strict=True,
+    )]
+    if role_count == 3:
+        pages[0] += f"{names[-1]}还在溪边等他们。"
+    scenes = [f"{'、'.join(cast)}在{detail}" for cast, detail in zip(
+        casts, ("金色落叶间弯腰，右前方是路标", "溪边巨石左侧展开地图", "矮树旁伸长树枝，灯笼挂在枝梢",
+                "木门前举着亮灯笼"), strict=True,
+    )]
+    text_calls, image_calls = [], []
+    settings = Settings(model_api_key="fixture-only", model_max_tokens=512, model_workshop_illustration_max_tokens=1536)
+    monkeypatch.setattr(parent.app.state, "model_settings", settings)
+    png = BytesIO()
+    Image.new("RGB", (2, 2), "orange").save(png, format="PNG")
+    image_bytes = png.getvalue()
+
+    def text_provider(request):
+        body = json.loads(request.content)
+        illustrated = "imageScenes" in body["messages"][0]["content"]
+        assert all(name in body["messages"][1]["content"] for name in selected)
+        assert body["max_tokens"] == (1536 if illustrated else 512)
+        text_calls.append(illustrated)
+        draft = {"title": "森林的灯笼", "pages": pages, "choices": []}
+        if illustrated:
+            draft.update(imageScenes=scenes, imageCharacters=appearances, imageCast=casts)
+        return httpx.Response(200, headers={"x-request-id": "req-matrix-fixture"}, json={
+            "model": "qwen3.6-plus", "usage": {"prompt_tokens": 400, "completion_tokens": 600 if illustrated else 250},
+            "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": json.dumps(draft)}}],
+        })
+
+    class StoryModel:
+        async def generate(self, request):
+            async with ModelGateway(settings, transport=httpx.MockTransport(text_provider)) as gateway:
+                return await ModelAdapter(gateway).generate(request)
+
+    monkeypatch.setattr(parent.app.state, "model_adapter", StoryModel())
+    caplog.set_level("INFO", logger="zhiya.model")
+    for state, status, reason in (
+        ("off", "TEMPLATE", None), ("on", "AI_GENERATED", None),
+        ("unconfigured", "INCOMPLETE", "IMAGE_NOT_CONFIGURED"), ("failed", "INCOMPLETE", "IMAGE_PROVIDER_ERROR"),
+    ):
+        configured = state in ("on", "failed")
+        monkeypatch.setenv("IMAGE_API_URL", "https://image.example.test/generate" if configured else "")
+        monkeypatch.setenv("DASHSCOPE_API_KEY", "fixture-only" if configured else "")
+
+        async def image_provider(_settings, received_scenes, *, page_casts, **_):
+            assert received_scenes == scenes
+            assert page_casts == [{name: appearances[name] for name in cast} for cast in casts]
+            image_calls.append(state)
+            if state == "failed":
+                raise ImageGenerationError("IMAGE_PROVIDER_ERROR")
+            return pin_generated_illustrations([image_bytes] * len(pages))
+
+        monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", image_provider)
+        payload = {"ageBand": "AGE_4_5", "topic": "互助", "characters": selected, "scene": "森林",
+                   "branching": False, "generateIllustrations": state != "off", "clientRequestId": f"matrix-{state}"}
+        response = parent.post("/api/v1/story-generations", headers=headers, json=payload)
+        assert response.status_code == 201, response.text
+        data = response.json()["data"]
+        assert data["illustration"].get("reason") == reason
+        assert data["illustration"]["status"] == status
+        assert [page["text"] for page in data["pages"]] == pages
+        assert all(bool(page["imageRef"]) == (status != "INCOMPLETE") for page in data["pages"])
+        replay = parent.post("/api/v1/story-generations", headers=headers, json=payload)
+        assert replay.status_code == 200 and replay.json()["data"] == data
+        first_image = f"/api/v1/media/{data['pages'][0]['imageRef']}"
+        if status != "INCOMPLETE":
+            assert parent.get(first_image).status_code == 200
+            assert other.get(first_image).status_code == 404
+        approval = parent.post(f"/api/v1/story-versions/{data['storyVersionId']}/approvals", headers=headers,
+                               json={"versionNumber": 1, "reviewedAllBranches": True})
+        assert approval.status_code == (409 if status == "INCOMPLETE" else 200)
+        diagnostic = json.loads(next(record.args[0] for record in reversed(caplog.records)
+                                     if record.msg == "model_response_diagnostic %s"))
+        assert diagnostic["request_id"] == response.headers["x-request-id"]
+        assert diagnostic["provider_request_id"] == "req-matrix-fixture"
+        assert diagnostic["requested_character_count"] == len(selected)
+        assert diagnostic.get("illustration_issue") is None
+        assert diagnostic["finish_reason"] == "stop" and diagnostic["page_count_match"]
+        assert diagnostic["json_parse_valid"] and diagnostic["generated_text_valid"] and diagnostic["content_safety_passed"]
+        assert diagnostic["image_scene_count_match"] is (True if configured else None)
+        assert diagnostic["image_cast_count_match"] is (True if configured else None)
+        assert diagnostic["image_cast_reference_valid"] is (True if configured else None)
+    assert text_calls == [False, True, False, True] and image_calls == ["on", "failed"]
+    with closing(sqlite3.connect(db_path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone() == (5,)
+        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone() == (5,)
+
+
+@pytest.mark.parametrize("case, issue", [
+    ("alias", "STORY_CAST_MISMATCH"), ("custom_role_alias", "STORY_CAST_MISMATCH"),
+    ("missing_profile", "MISSING_CHARACTER_PROFILE"),
+    ("missing_appearances", "MISSING_CHARACTER_APPEARANCE"),
+    ("missing_story_role", "MISSING_STORY_ROLE"),
+    ("undefined_cast", "UNDEFINED_OR_DUPLICATE_CAST"),
+    ("crowded", "SCENE_CAST_MISMATCH"), ("wrong_page", "PAGE_CAST_MISMATCH"),
+    ("species_change", "SPECIES_MISMATCH"),
+    ("duplicate_profile", "DUPLICATE_CHARACTER"),
+])
+def test_multicharacter_mapping_errors_keep_valid_story_without_image_calls(cont_env, monkeypatch, caplog, case, issue):
+    from unittest.mock import AsyncMock
+
+    from app.adapters.model import ModelAdapter
+    from app.config import Settings
+    from app.model_gateway import ModelGateway
+
+    client, _, db_path, _ = cont_env
+    headers = {"X-CSRF-Token": client.cookies["zhiya_csrf"]}
+    names = ["小兔", "小熊", "小狐狸"]
+    pages = ["小兔找到了一张地图。", "小兔和小熊一起搭桥。", "小狐狸把两人带到灯笼树下。", "小兔提着灯笼回家。"]
+    draft = {"title": "灯笼森林", "pages": pages,
+             "imageScenes": ["地图旁站着小兔", "木桥上小兔扶住小熊", "树洞里小狐狸指向枝梢", "门廊下小兔提着灯"],
+             "imageCharacters": {"小兔": "白毛蓝围巾", "小熊": "棕毛红背带裤", "小狐狸": "橙毛绿挎包"},
+             "imageCast": [["小兔"], ["小兔", "小熊"], ["小狐狸"], ["小兔"]]}
+    if case in ("alias", "custom_role_alias"):
+        if case == "custom_role_alias":
+            # An explicit custom name appears in the story, but the illustration renamed it everywhere.
+            names[0] = "露露"
+            pages[:] = [page.replace("小兔", "露露") for page in pages]
+            draft["imageScenes"] = [scene.replace("小兔", "兔兔") for scene in draft["imageScenes"]]
+        draft["imageCharacters"]["兔兔"] = draft["imageCharacters"].pop("小兔")
+        for cast in draft["imageCast"]:
+            if "小兔" in cast:
+                cast[0] = "兔兔"
+    elif case == "missing_profile":
+        draft["imageCharacters"].pop("小狐狸")
+        draft["imageScenes"][2] = "灯笼挂在树梢，树洞里漏进金光"
+        draft["imageCast"][2] = []
+    elif case == "missing_appearances":
+        draft["imageScenes"][2] = "灯笼挂在树梢，树洞里漏进金光"
+        draft["imageCast"][2] = []
+    elif case == "missing_story_role":
+        pages[2] = "树梢的灯笼亮了起来。"
+        draft["imageScenes"][2] = "灯笼挂在树梢，树洞里漏进金光"
+        draft["imageCast"][2] = []
+    elif case == "undefined_cast":
+        draft["imageCharacters"].pop("小狐狸")
+    elif case == "crowded":
+        draft["imageCast"][0].extend(["小熊", "小狐狸"])
+    elif case == "wrong_page":
+        draft["imageScenes"][0] += "，小熊在一旁拾起落叶"
+        draft["imageCast"][0].append("小熊")
+    elif case == "species_change":
+        draft["imageCharacters"]["小兔"] = "人类女孩，绑辫子、戴蓝围巾"
+    raw_draft = json.dumps(draft, ensure_ascii=False)
+    if case == "duplicate_profile":
+        raw_draft = raw_draft.replace('"imageCharacters": {', '"imageCharacters": {"小兔":"重复角色档案", ', 1)
+    settings = Settings(model_api_key="fixture-only")
+    text_calls = []
+
+    def provider(request):
+        text_calls.append(request)
+        return httpx.Response(200, json={"choices": [{
+            "finish_reason": "stop", "message": {"role": "assistant", "content": raw_draft},
+        }]})
+
+    class StoryModel:
+        async def generate(self, request):
+            async with ModelGateway(settings, transport=httpx.MockTransport(provider)) as gateway:
+                return await ModelAdapter(gateway).generate(request)
+
+    from io import BytesIO
+    from PIL import Image
+    from app.services.story_media import pin_generated_illustrations
+    buffer = BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(buffer, format="PNG")
+    image_provider = AsyncMock(return_value=pin_generated_illustrations([buffer.getvalue()] * 3))
+    monkeypatch.setenv("IMAGE_API_URL", "https://image.example.test/generate")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "fixture-only")
+    monkeypatch.setattr(client.app.state, "model_adapter", StoryModel())
+    monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", image_provider)
+    payload = {"ageBand": "AGE_4_5", "topic": "互助", "characters": names, "scene": "森林",
+               "branching": False, "generateIllustrations": True, "clientRequestId": "bad-role-map"}
+    with caplog.at_level("INFO", logger="zhiya.model"):
+        response = client.post("/api/v1/story-generations", headers=headers, json=payload)
+    assert response.status_code == 201, response.text
+    data = response.json()["data"]
+    assert data["illustration"]["status"] == "INCOMPLETE"
+    assert data["status"] == "PENDING_REVIEW" and [p["text"] for p in data["pages"]] == pages
+    missing = [1] if case in ("crowded", "wrong_page") else [1, 2, 3, 4]
+    assert data["illustration"]["missingPageNumbers"] == missing
+    assert [page["pageNumber"] for page in data["pages"] if not page["imageRef"]] == missing
+    diagnostic = json.loads(next(record.args[0] for record in caplog.records if record.msg == "model_response_diagnostic %s"))
+    assert diagnostic["illustration_issue"] == issue
+    assert client.post("/api/v1/story-generations", headers=headers, json=payload).json()["data"] == data
+    assert len(text_calls) == 1
+    if len(missing) == 1:
+        assert image_provider.await_args.args[1] == draft["imageScenes"][1:]
+    else:
+        image_provider.assert_not_awaited()
+    with closing(sqlite3.connect(db_path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone() == (2,)
+        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone() == (2,)
+
+
+def test_studio_creation_modes_and_private_listing(cont_env, monkeypatch):
+    parent, other, _, _ = cont_env
+    contexts = []
+    brief = "一只名叫雾灯的小海獭，把蓝纽扣送给迷路的小螃蟹。"
+
+    class StoryModel:
+        async def generate(self, request):
+            context = json.loads(request.context_text)
+            contexts.append(context)
+            assert brief not in request.system_prompt
+            return ModelGenerateResult(success=True, text=json.dumps({
+                "title": "海边的小礼物",
+                "pages": [f"朋友走到第{page}个贝壳旁。" for page in range(1, context["newPageCount"] + 1)],
+                "choices": ["沿着沙滩走", "绕过礁石"] if context["decisionPage"] else [],
+            }))
+
+    monkeypatch.setattr(parent.app.state, "model_adapter", StoryModel())
+    path = "/api/v1/story-generations"
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    quick = {"ageBand": "AGE_4_5", "topic": "友谊", "characters": ["小兔"], "scene": "森林",
+             "branching": False, "length": "SHORT", "clientRequestId": "studio-quick"}
+    free = {"ageBand": "AGE_4_5", "creationMode": "FREE", "creativeBrief": brief, "tone": "温暖",
+            "branching": True, "length": "STANDARD", "clientRequestId": "studio-free"}
+    versions = []
+    for payload, size in ((quick, 4), (free, 6)):
+        response = parent.post(path, headers=headers, json=payload)
+        assert response.status_code == 201, response.text
+        version = response.json()["data"]
+        assert len(version["pages"]) == size
+        versions.append(version["storyVersionId"])
+    assert contexts[1]["creativeBrief"] == brief
+    assert contexts[1]["tone"] == "温暖"
+    assert parent.post(path, headers=headers, json=free).status_code == 200
+    assert parent.post(path, headers=headers, json={**free, "creativeBrief": "换一个故事"}).status_code == 409
+    assert parent.post(path, headers=headers, json={**free, "creativeBrief": " "}).status_code == 422
+    assert len(contexts) == 2
+
+    pending = parent.get(path, params={"status": "PENDING_REVIEW"}).json()["data"]["items"]
+    assert [item["storyVersionId"] for item in pending] == versions[::-1]
+    assert all("pages" not in item for item in pending)
+    assert pending[0]["coverRef"] == version["coverRef"]
+    assert parent.get(f"/api/v1/media/{pending[0]['coverRef']}?variant=thumbnail").status_code == 200
+    assert other.get(f"/api/v1/media/{pending[0]['coverRef']}?variant=thumbnail").status_code == 404
+    assert parent.get(path, params={"status": "APPROVED_PRIVATE"}).json()["data"]["items"][0]["storyVersionId"] == 301
+    assert parent.get(path, params={"status": "DRAFT"}).json()["data"]["items"] == []
+    assert other.get(path).json()["data"]["items"] == []
+
+    for payload in (quick, free):
+        for i, contact in enumerate(("parent@example.invalid", "１３８００００００００", "138-0000-0000", "+8613800000000")):
+            blocked = parent.post(path, headers=headers, json={
+                **payload, "creativeBrief": f"小熊把信寄到{contact}", "clientRequestId": f"{payload['clientRequestId']}-{i}",
+            })
+            assert blocked.status_code == 422
+    assert len(contexts) == 2
+
+    review_path = f"{path}/{versions[1]}"
+    with TestClient(parent.app, base_url="https://testserver") as anonymous:
+        assert anonymous.get(review_path).status_code == 401
+    assert other.get(review_path).status_code == 404
+    restored = parent.get(review_path).json()["data"]
+    for field in ("pages", "branches", "checkResults", "coverRef", "storyVersionId", "versionNumber"):
+        assert restored[field] == version[field]
+    assert restored["ageBand"] == "AGE_4_5"
+    approved = parent.post(f"/api/v1/story-versions/{versions[1]}/approvals", headers=headers,
+                           json={"versionNumber": restored["versionNumber"], "reviewedAllBranches": True})
+    assert approved.status_code == 200
+    assert parent.get(review_path).status_code == 404
+
+
+@pytest.mark.parametrize(("field", "private_text", "illustrated"), [
+    pytest.param("title", "sample@example.invalid", False, id="title-email"),
+    pytest.param("pages", "１３８００００００００", False, id="page-full-width-phone"),
+    pytest.param("choices", "138 0000 0000", False, id="choice-spaced-phone"),
+    pytest.param("imageScenes", "家庭住址", True, id="scene-private-information"),
+    pytest.param("imageCharacters.keys", "character@example.invalid", True, id="character-name-email"),
+    pytest.param("imageCharacters.values", "＋８６ １３８ ００００ ００００", True, id="appearance-country-code"),
+    pytest.param("pages", "0086-138-0000-0000", True, id="illustrated-page-country-code"),
+    pytest.param("imageCast", "cast@example.invalid", False, id="optional-image-cast"),
+])
+def test_generation_rejects_sensitive_model_output(cont_env, monkeypatch, caplog, field, private_text, illustrated):
+    from unittest.mock import AsyncMock
+
+    from app.api.v1 import story_generations
+
+    parent, _, db_path, _ = cont_env
+    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "fake-protocol-only")
+    image_provider = AsyncMock()
+    monkeypatch.setattr(story_generations, "generate_story_illustrations", image_provider)
+
+    output = {
+        "title": "海边的蓝纽扣",
+        "pages": [f"小海獭走到第{page}块石头旁。" for page in range(1, 6)],
+        "choices": ["走向浅滩", "绕过礁石"],
+    }
+    if illustrated:
+        output.update(
+            imageScenes=[f"潮间带水彩场景 {page}" for page in range(1, 6)],
+            imageCharacters={"小海獭": "浅棕色绒毛"},
+            imageCast=[["小海獭"] for _ in range(5)],
+        )
+    if field == "title":
+        output["title"] = private_text
+    elif field == "imageCharacters.keys":
+        output["imageCharacters"] = {private_text: "浅棕色绒毛"}
+        output["imageCast"] = [[private_text] for _ in range(5)]
+    elif field == "imageCharacters.values":
+        output["imageCharacters"]["小海獭"] = private_text
+    elif field == "imageCast":
+        output["imageCast"] = [[private_text]]
+    else:
+        output[field][0] = private_text
+    model = AsyncMock()
+    model.generate.return_value = ModelGenerateResult(success=True, text=json.dumps(output, ensure_ascii=False))
+    monkeypatch.setattr(parent.app.state, "model_adapter", model)
+
+    with closing(sqlite3.connect(db_path)) as db:
+        versions_before = db.execute("SELECT COUNT(*) FROM story_versions").fetchone()[0]
+        books_before = db.execute("SELECT COUNT(*) FROM storybooks").fetchone()[0]
+    payload = {
+        "ageBand": "AGE_4_5", "topic": "友谊", "scene": "海边", "characters": ["小海獭"],
+        "branching": True, "generateIllustrations": illustrated, "clientRequestId": "private-output",
+    }
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    for _ in range(2):
+        response = parent.post("/api/v1/story-generations", json=payload, headers=headers)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert private_text not in response.text
+    model.generate.assert_awaited_once()
+    image_provider.assert_not_awaited()
+    assert private_text not in caplog.text
+    with closing(sqlite3.connect(db_path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone()[0] == books_before
+        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone()[0] == versions_before
+        status, receipt = db.execute(
+            "SELECT status, response_body FROM request_executions WHERE client_request_id = 'private-output'"
+        ).fetchone()
+        assert status == "FAILED" and private_text not in receipt
+
+
+@pytest.mark.parametrize("field", ["title", "page", "choice"])
+def test_legacy_draft_contacts_block_restore_and_approval(cont_env, field):
+    parent, _, path, _ = cont_env
+    headers = {"X-CSRF-Token": parent.cookies["zhiya_csrf"]}
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE story_versions SET status='PENDING_REVIEW', reviewed_by_id=NULL, reviewed_at=NULL WHERE id=301")
+        if field == "title":
+            db.execute("UPDATE story_versions SET title='sample@example.invalid' WHERE id=301")
+        elif field == "page":
+            db.execute("UPDATE story_pages SET body_text='１３８ ００００ ００００' WHERE version_id=301 AND page_no=1")
+        else:
+            db.execute("UPDATE story_versions SET branching=1 WHERE id=301")
+            db.execute("INSERT INTO story_pages (version_id,page_no,body_text,image_ref) VALUES (301,5,'回家','none')")
+            db.execute("UPDATE story_pages SET default_next_page_number=5 WHERE version_id=301 AND page_no=4")
+            db.execute("UPDATE story_pages SET default_next_page_number=NULL WHERE version_id=301 AND page_no=2")
+            db.executemany("""INSERT INTO story_branches (version_id,from_page_no,next_page_no,choice_label,review_status)
+                              VALUES (301,2,?,?,'PENDING')""", [(3, "sample@example.invalid"), (4, "去森林")])
+    restored = parent.get("/api/v1/story-generations/301")
+    approved = parent.post("/api/v1/story-versions/301/approvals", headers=headers,
+                           json={"versionNumber": 1, "reviewedAllBranches": True})
+    for response in (restored, approved):
+        assert response.status_code == 422 and response.json()["error"]["code"] == "VALIDATION_ERROR"
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT status FROM story_versions WHERE id=301").fetchone() == ("PENDING_REVIEW",)
+
+
+def test_creation_listing_paginates_owner_versions_and_keeps_legacy_drafts_queryable(cont_env):
+    parent, other, db_path, _ = cont_env
+    with closing(sqlite3.connect(db_path)) as db, db:
+        for number in range(1, 14):
+            status = "DRAFT" if number == 13 else "PENDING_REVIEW" if number % 2 else "APPROVED_PRIVATE"
+            storybook_id = 200 + number + 1
+            db.execute("INSERT INTO storybooks VALUES (?, 1, 'ORIGINAL', ?)", (storybook_id, number + 1))
+            db.execute(
+                """INSERT INTO story_versions (id, storybook_id, version_no, title, topics_json, age_min,
+                          age_max, license_note, status, reviewed_by_id, reviewed_at, created_at, branching)
+                   SELECT ?, ?, 1, ?, topics_json, age_min, age_max, license_note,
+                          ?, ?, ?, created_at + ?, 0 FROM story_versions WHERE id = 301""",
+                (400 + number, storybook_id, f"合成绘本 {number}", status,
+                 1 if status == "APPROVED_PRIVATE" else None, 100 if status == "APPROVED_PRIVATE" else None, number),
+            )
+
+    path = "/api/v1/story-generations"
+    first = parent.get(path).json()["data"]
+    second = parent.get(path, params={"page": 2}).json()["data"]
+    assert first["page"] == 1 and first["hasMore"]
+    assert [item["storyVersionId"] for item in first["items"]] == list(range(413, 401, -1))
+    assert second["page"] == 2 and not second["hasMore"]
+    assert [item["storyVersionId"] for item in second["items"]] == [401, 301]
+    for status, count in (("PENDING_REVIEW", 6), ("APPROVED_PRIVATE", 7), ("DRAFT", 1)):
+        items = parent.get(path, params={"status": status}).json()["data"]["items"]
+        assert len(items) == count and all(item["status"] == status for item in items)
+    assert other.get(path).json()["data"]["items"] == []
 
 
 @pytest.mark.parametrize(("advance_source", "locked"), [(False, False), (True, False), (False, True)],
@@ -120,6 +655,9 @@ def test_generation_approval_and_continuation_switch(cont_env, monkeypatch, tmp_
     Image.new("RGB", (2, 2), "red").save(third_image)
     assert client.get(preview_url).content == preview_bytes
     assert other.get(preview_url).status_code == 404
+    restored = client.get(f"/api/v1/story-generations/{version}").json()["data"]
+    assert restored["continuation"] == data["continuation"]
+    assert client.get(f"/api/v1/media/{restored['pages'][2]['imageRef']}").content == preview_bytes
     assert model_contexts[0]["previousPages"] == ["v1第1页", "v1第2页"]
     assert model_contexts[0]["ageBand"] == "AGE_4_5"
     replay = client.post("/api/v1/story-generations", headers=headers, json=payload)
@@ -255,10 +793,14 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key")
     monkeypatch.setenv("ZHIYA_MEDIA_ROOT", str(tmp_path))
     title = "森林里的朋友"
-    original_pages = ["兔子到森林散步。", "兔子遇见了松鼠。", "兔子和松鼠一起找松果。", "他们带着松果回家。"]
-    continued_pages = ["兔子和松鼠读了一本书。", "他们约好明天再见。"]
-    original_scenes = ["林间小径上的兔子", "树根旁相遇的兔子与松鼠", "松树下拾取松果", "兔子和松鼠提篮走向家门"]
-    continued_scenes = ["树荫下两只动物翻开绘本", "傍晚的小径上兔子和松鼠挥手道别"]
+    original_pages = ["小兔到森林散步。", "小兔遇见了熊妈妈，熊妈妈送给她一本书。", "小兔跟熊妈妈一起找松果。", "小兔带着松果回家。"]
+    continued_pages = ["小兔翻开那本书读了起来。", "小兔把书签夹在喜欢的那一页。"]
+    original_scenes = ["林间小径上的小兔", "树根旁小兔接过熊妈妈手里的书", "松树下小兔与熊妈妈各捧一枚松果",
+                       "小兔提篮走向家门"]
+    continued_scenes = ["树荫下小兔捧着打开的绘本", "桌旁小兔把一片叶子放进书里"]
+    appearances = {"小兔": "奶白色长耳", "熊妈妈": "棕色绒毛、蓝围裙"}
+    original_cast = [["小兔"], ["小兔", "熊妈妈"], ["小兔", "熊妈妈"], ["小兔"]]
+    continued_cast = [["小兔"], ["小兔"]]
     model_calls = []
     image_calls = []
     png_batches = []
@@ -275,8 +817,17 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
             context = json.loads(request.context_text)
             model_calls.append(context["newPageCount"])
             assert "imageScenes" in request.system_prompt
-            pages, scenes = (continued_pages, continued_scenes) if context["previousPages"] else (original_pages, original_scenes)
-            return ModelGenerateResult(success=True, text=json.dumps({"title": title, "pages": pages, "imageScenes": scenes}))
+            assert context["characters"] == ["小兔", "熊妈妈"]
+            assert "“家人”表示亲属关系" in request.system_prompt
+            assert "只画本页明确出场的角色" in request.system_prompt
+            if context["previousPages"]:
+                pages, scenes, casts = continued_pages, continued_scenes, continued_cast
+                profiles = {"小兔": appearances["小兔"]}
+            else:
+                pages, scenes, casts = original_pages, original_scenes, original_cast
+                profiles = appearances
+            return ModelGenerateResult(success=True, text=json.dumps({"title": title, "pages": pages, "imageScenes": scenes,
+                "imageCharacters": profiles, "imageCast": casts}))
 
     async def generate_images(settings, scenes, **brief):
         batch = png_batches[len(image_calls)]
@@ -286,14 +837,17 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
     monkeypatch.setattr(client.app.state, "model_adapter", StoryModel())
     monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", generate_images)
     generations = "/api/v1/story-generations"
-    payload = {"topic": "互助", "characters": ["小兔子"], "scene": "森林", "branching": False,
+    payload = {"topic": "互助", "characters": ["小兔", "熊妈妈"], "scene": "森林", "branching": False,
                "generateIllustrations": True}
-    expected_brief = {key: payload[key] for key in ("topic", "characters", "scene")}
+    expected_brief = {**{key: payload[key] for key in ("topic", "scene")}, "allow_partial": True}
+    original_brief = {**expected_brief, "page_casts": [{name: appearances[name] for name in cast} for cast in original_cast]}
+    continued_brief = {**expected_brief, "page_casts": [{name: appearances[name] for name in cast} for cast in continued_cast]}
     original = {**payload, "ageBand": "AGE_4_5", "clientRequestId": "ai-original"}
     generated = client.post(generations, headers=headers, json=original)
     assert generated.status_code == 201, generated.text
     draft = generated.json()["data"]
     version = draft["storyVersionId"]
+    assert draft["illustration"] == {"mode": "AI", "status": "AI_GENERATED"}
     assert [page["imageSource"] for page in draft["pages"]] == ["AI_GENERATED"] * 4
     refs = [page["imageRef"] for page in draft["pages"]]
     assert refs == [f"asset-{version}-page-{page}" for page in range(1, 5)]
@@ -307,7 +861,7 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
     replay = client.post(generations, headers=headers, json=original)
     assert replay.status_code == 200 and replay.json()["data"] == draft
     assert model_calls == [4]
-    assert image_calls == [(original_scenes, expected_brief)]
+    assert image_calls == [(original_scenes, original_brief)]
     approved = client.post(f"/api/v1/story-versions/{version}/approvals", headers=headers,
                            json={"versionNumber": draft["versionNumber"], "reviewedAllBranches": True})
     assert approved.status_code == 200, approved.text
@@ -337,7 +891,7 @@ def test_ai_illustrations_survive_approval_and_are_carried_into_continuation(con
         png_batches[0][:2] + png_batches[1]
     )
     assert model_calls == [4, 2]
-    assert image_calls == [(original_scenes, expected_brief), (continued_scenes, expected_brief)]
+    assert image_calls == [(original_scenes, original_brief), (continued_scenes, continued_brief)]
 
 
 @pytest.mark.parametrize("generate_illustrations", [False, True], ids=["template", "ai"])
@@ -352,6 +906,9 @@ def test_generated_cover_matches_the_first_illustration_before_and_after_approva
 
     client, other, _, _ = cont_env
     headers = {"X-CSRF-Token": client.cookies["zhiya_csrf"]}
+    monkeypatch.setattr(client.app.state, "model_settings", replace(
+        client.app.state.model_settings, model_workshop_illustration_max_tokens=1024,
+    ))
     monkeypatch.setenv("ZHIYA_MEDIA_ROOT", str(tmp_path))
     monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key")
@@ -371,11 +928,15 @@ def test_generated_cover_matches_the_first_illustration_before_and_after_approva
         async def generate(self, request):
             draft = {
                 "title": "森林里的朋友",
-                "pages": ["下雨了。", "兔子遇见了松鼠。", "他们一起找松果。", "他们带着松果回家。"],
+                "pages": ["下雨了。", "小兔子遇见了松鼠。", "他们一起找松果。", "他们带着松果回家。"],
             }
             assert ("imageScenes" in request.system_prompt) == generate_illustrations
+            assert request.max_output_token_budget == (1024 if generate_illustrations else None)
             if generate_illustrations:
-                draft["imageScenes"] = ["下雨了以后的林间小径", "树根旁相遇", "树下捡松果", "提着松果走向家门"]
+                draft["imageScenes"] = ["下雨了以后的林间小径", "小兔子在树根旁望向摇动的树枝",
+                                        "树下捡松果", "提着松果走向家门"]
+                draft["imageCharacters"] = {"小兔子": "雪白短毛、红雨靴"}
+                draft["imageCast"] = [[], ["小兔子"], [], []]
             return ModelGenerateResult(success=True, text=json.dumps(draft))
 
     async def generate_images(settings, pages, **brief):
@@ -413,39 +974,61 @@ def test_generated_cover_matches_the_first_illustration_before_and_after_approva
     assert other.get(cover_url).status_code == 404
 
 
-def test_ai_illustration_failure_replays_without_creating_a_draft(cont_env, monkeypatch):
+@pytest.mark.parametrize(("mode", "illustration_reason"), [
+    ("QUICK", "NOT_CONFIGURED"), ("FREE", "NOT_CONFIGURED"), ("QUICK", "PROVIDER_UNAVAILABLE"),
+])
+def test_ai_illustration_fallback_preserves_story_and_replays(cont_env, monkeypatch, mode, illustration_reason):
     from app.services.image_generation import ImageGenerationError
 
-    client, _, db_path, _ = cont_env
+    client, other, db_path, _ = cont_env
     headers = {"X-CSRF-Token": client.cookies["zhiya_csrf"]}
-    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate")
-    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key")
+    configured = illustration_reason == "PROVIDER_UNAVAILABLE"
+    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate" if configured else "")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key" if configured else "")
     calls = []
+    pages = ["小兔子到森林散步。", "它见到了松鼠。", "它们一同玩耍。", "它们回家了。"]
 
     class StoryModel:
         async def generate(self, request):
             calls.append("text")
-            return ModelGenerateResult(success=True, text=json.dumps({
-                "title": "森林里的朋友", "pages": ["兔子到森林散步。", "它见到了松鼠。", "它们一同玩耍。", "它们回家了。"],
-                "imageScenes": ["林间小径上的兔子", "树根旁相遇", "树下玩耍", "两只动物走向家门"],
-            }))
+            draft = {"title": "森林里的朋友", "pages": pages}
+            assert ("imageScenes" in request.system_prompt) is configured
+            if configured:
+                draft["imageScenes"] = ["林间小径上的小兔子", "树根旁相遇", "树下玩耍", "两只动物走向家门"]
+                draft["imageCharacters"] = {"小兔子": "奶白色长耳"}
+                draft["imageCast"] = [["小兔子"], [], [], []]
+            return ModelGenerateResult(success=True, text=json.dumps(draft))
 
     async def generate_images(settings, pages, **brief):
         calls.append("image")
-        raise ImageGenerationError("image provider unavailable")
+        raise ImageGenerationError("IMAGE_PROVIDER_ERROR")
 
     monkeypatch.setattr(client.app.state, "model_adapter", StoryModel())
     monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", generate_images)
     payload = {"ageBand": "AGE_4_5", "topic": "互助", "characters": ["小兔子"], "scene": "森林",
                "branching": False, "generateIllustrations": True, "clientRequestId": "ai-failure"}
-    for _ in range(2):
-        response = client.post("/api/v1/story-generations", headers=headers, json=payload)
-        assert response.status_code == 503, response.text
-        assert response.json()["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
-    assert calls == ["text", "image"]
+    if mode == "FREE":
+        payload = {"ageBand": "AGE_4_5", "creationMode": "FREE", "creativeBrief": "小兔和松鼠一起散步",
+                   "branching": False, "generateIllustrations": True, "clientRequestId": "ai-failure"}
+    first, replay = (client.post("/api/v1/story-generations", headers=headers, json=payload) for _ in range(2))
+    assert first.status_code == 201 and replay.status_code == 200, first.text
+    draft = first.json()["data"]
+    assert replay.json()["data"] == draft
+    assert draft["status"] == "PENDING_REVIEW"
+    assert draft["illustration"]["status"] == "INCOMPLETE"
+    assert draft["illustration"]["reason"] == ("IMAGE_PROVIDER_ERROR" if configured else "IMAGE_NOT_CONFIGURED")
+    assert [page["text"] for page in draft["pages"]] == pages
+    assert all(page.get("imageSource") != "AI_GENERATED" for page in draft["pages"])
+    assert all(page["imageRef"] is None for page in draft["pages"])
+    assert client.get(f"/api/v1/story-generations/{draft['storyVersionId']}").json()["data"]["status"] == "PENDING_REVIEW"
+    assert calls == (["text", "image"] if configured else ["text"])
     with closing(sqlite3.connect(db_path)) as db:
-        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone() == (1,)
-        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone() == (1,)
+        assert db.execute("SELECT COUNT(*) FROM storybooks").fetchone() == (2,)
+        assert db.execute("SELECT COUNT(*) FROM story_versions").fetchone() == (2,)
+        assert db.execute("SELECT status FROM request_executions WHERE client_request_id = 'ai-failure'").fetchall() == [("SUCCEEDED",)]
+    approved = client.post(f"/api/v1/story-versions/{draft['storyVersionId']}/approvals", headers=headers,
+                           json={"versionNumber": draft["versionNumber"], "reviewedAllBranches": True})
+    assert approved.status_code == 409 and approved.json()["error"]["code"] == "ILLUSTRATIONS_INCOMPLETE"
 
 
 @pytest.mark.parametrize("scenes", [
@@ -468,6 +1051,7 @@ def test_invalid_illustration_scenes_never_reach_image_provider(cont_env, monkey
     draft = {"title": "森林里的朋友", "pages": ["小兔今天去了森林。", "它遇到了松鼠。", "它们一同玩耍。", "小兔回家了。"]}
     if scenes is not None:
         draft["imageScenes"] = scenes
+        draft["imageCast"] = [[], [], [], []]
     text_provider = AsyncMock(return_value=ModelGenerateResult(success=True, text=json.dumps(draft)))
     image_provider = AsyncMock()
     monkeypatch.setattr(client.app.state, "model_adapter", SimpleNamespace(generate=text_provider))
@@ -477,12 +1061,17 @@ def test_invalid_illustration_scenes_never_reach_image_provider(cont_env, monkey
         "branching": False, "generateIllustrations": True, "clientRequestId": "ai-invalid-scenes",
     })
     image_provider.assert_not_awaited()
-    assert response.status_code == 422, response.text
+    expected_status = 422 if scenes and "画面里写下电话号码" in scenes else 201
+    assert response.status_code == expected_status, response.text
+    if expected_status == 201:
+        result = response.json()["data"]
+        assert result["illustration"]["status"] == "INCOMPLETE"
+        assert [page["text"] for page in result["pages"]] == draft["pages"]
     with closing(sqlite3.connect(db_path)) as db:
-        assert db.execute("SELECT COUNT(*) FROM story_versions WHERE status = 'PENDING_REVIEW'").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM story_versions WHERE status = 'PENDING_REVIEW'").fetchone() == (int(expected_status == 201),)
 
 
-def test_ai_illustration_checks_media_before_calling_providers(cont_env, monkeypatch, tmp_path):
+def test_ai_storage_failure_preserves_text_without_calling_templates(cont_env, monkeypatch, tmp_path):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -491,21 +1080,26 @@ def test_ai_illustration_checks_media_before_calling_providers(cont_env, monkeyp
     monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key")
     monkeypatch.setenv("ZHIYA_MEDIA_ROOT", str(tmp_path / "missing-media"))
-    text_provider = AsyncMock()
-    image_provider = AsyncMock()
+    from app.api.v1 import story_generations as stories
+    story = {"title": "林间散步", "pages": ["小兔子来了。", "树叶落下来。", "风停了。", "回到家里。"],
+             "imageScenes": ["小兔子站在桥边", "树上的叶片", "静静的山林", "远处的房子"],
+             "imageCharacters": {"小兔子": "白色绒毛"}, "imageCast": [["小兔子"], [], [], []]}
+    text_provider = AsyncMock(return_value=ModelGenerateResult(success=True, text=json.dumps(story)))
+    image_provider = AsyncMock(return_value=[stories.ImageGenerationError("IMAGE_STORAGE_FAILED")] * 4)
+    monkeypatch.setattr(stories, "pin_generation_illustrations", lambda *args: pytest.fail("unexpected templates"))
     monkeypatch.setattr(client.app.state, "model_adapter", SimpleNamespace(generate=text_provider))
     monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", image_provider)
     response = client.post("/api/v1/story-generations", headers=headers, json={
         "ageBand": "AGE_4_5", "topic": "互助", "characters": ["小兔子"], "scene": "森林",
         "branching": False, "generateIllustrations": True, "clientRequestId": "ai-missing-media",
     })
-    assert response.status_code == 503, response.text
-    assert response.json()["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
-    assert response.json()["error"]["retryable"] is True
-    text_provider.assert_not_awaited()
-    image_provider.assert_not_awaited()
-    with closing(sqlite3.connect(db_path)) as db:
-        assert db.execute("SELECT COUNT(*) FROM story_versions WHERE status = 'PENDING_REVIEW'").fetchone() == (0,)
+    assert response.status_code == 201, response.text
+    draft = response.json()["data"]
+    assert draft["illustration"]["reason"] == "IMAGE_STORAGE_FAILED"
+    assert [page["text"] for page in draft["pages"]] == story["pages"]
+    assert all(page["imageRef"] is None for page in draft["pages"])
+    text_provider.assert_awaited_once()
+    image_provider.assert_awaited_once()
 
 
 @pytest.mark.parametrize("locked", [False, True], ids=["missing", "locked"])
@@ -580,10 +1174,12 @@ def test_template_selection_prefers_topic_within_requested_age_band(band, topic)
     assert selected in [entry["assets"][:4] for entry in matching or eligible]
 
 
-@pytest.mark.parametrize(("licensed_count", "custom_root"), [(5, True), (2, True), (0, True), (5, False)],
-                         ids=["custom-complete", "custom-partial", "custom-empty", "default-complete"])
+@pytest.mark.parametrize(("licensed_count", "custom_root", "illustration_reason"), [
+    (5, True, None), (2, True, None), (0, True, None), (5, False, None),
+    (5, True, "NOT_CONFIGURED"), (5, True, "PROVIDER_UNAVAILABLE"),
+], ids=["custom-complete", "custom-partial", "custom-empty", "default-complete", "unconfigured", "provider-failed"])
 def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, monkeypatch, tmp_path,
-                                                                   licensed_count, custom_root):
+                                                                   licensed_count, custom_root, illustration_reason):
     from unittest.mock import AsyncMock
     from PIL import Image
     from app.services import story_media
@@ -615,9 +1211,21 @@ def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, mo
         monkeypatch.setattr(story_media, name, catalog)
 
     model = AsyncMock()
-    model.generate.return_value = ModelGenerateResult(success=True, text=json.dumps({
+    draft_text = {
         "title": "一起散步", "pages": ["来到岔路口。", "走过树林。", "一起回家。"], "choices": ["走进树林", "去找朋友"],
-    }))
+    }
+    from app.services.image_generation import ImageGenerationError
+
+    configured = illustration_reason == "PROVIDER_UNAVAILABLE"
+    monkeypatch.setenv("IMAGE_API_URL", "https://images.test/generate" if configured else "")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test-image-api-key" if configured else "")
+    image_provider = AsyncMock(side_effect=ImageGenerationError("IMAGE_PROVIDER_ERROR"))
+    monkeypatch.setattr("app.api.v1.story_generations.generate_story_illustrations", image_provider)
+    if configured:
+        draft_text["pages"][0] = "小兔来到岔路口。"
+        draft_text.update(imageScenes=["树下的小兔", "穿过树林的小兔", "门边的小兔"],
+                          imageCharacters={"小兔": "奶白色长耳"}, imageCast=[["小兔"]] * 3)
+    model.generate.return_value = ModelGenerateResult(success=True, text=json.dumps(draft_text))
     monkeypatch.setattr(client.app.state, "model_adapter", model)
     session = client.post("/api/v1/reading-sessions", headers=headers, json={
         "childProfileId": profile, "storyVersionId": 301, "mode": "PARENT_CHILD",
@@ -629,15 +1237,18 @@ def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, mo
         assert advanced.status_code == 201
     request = {"sourceReadingSessionId": session, "expectedRevision": 3, "topic": "互助",
                "characters": ["小兔"], "scene": "树林", "branching": True, "clientRequestId": "short-templates"}
+    if illustration_reason:
+        request["generateIllustrations"] = True
     created = client.post("/api/v1/story-generations", headers=headers, json=request)
     assert created.status_code == 201, created.text
     draft = created.json()["data"]
+    assert draft["illustration"]["status"] == ("INCOMPLETE" if illustration_reason else "TEMPLATE")
     assert [p["text"] for p in draft["pages"][:3]] == [f"v1第{n}页" for n in (1, 2, 3)]
     with closing(sqlite3.connect(db_path)) as db:
         new_rows = db.execute("SELECT image_ref, image_license_note FROM story_pages "
                               "WHERE version_id = ? AND page_no > 3 ORDER BY page_no",
                               (draft["storyVersionId"],)).fetchall()
-    available = min(licensed_count, 3)
+    available = 0 if illustration_reason else min(licensed_count, 3)
     assert len(new_rows) == 3
     assert len({ref for ref, _ in new_rows[:available]}) == available
     licensed_refs = {f"1-{n}.png" for n in range(1, licensed_count + 1)}
@@ -648,11 +1259,15 @@ def test_continuation_uses_readable_licensed_template_for_new_pages(cont_env, mo
     assert all(p["imageRef"] is None for p in draft["pages"][3 + available:])
     assert client.post("/api/v1/story-generations", headers=headers, json=request).json()["data"] == draft
     model.generate.assert_awaited_once()
+    assert image_provider.await_count == int(configured)
     approved = client.post(f"/api/v1/story-versions/{draft['storyVersionId']}/approvals", headers=headers,
                            json={"versionNumber": draft["versionNumber"], "reviewedAllBranches": True})
-    assert approved.status_code == 200, approved.text
-    approved_refs = [page["imageRef"] for page in approved.json()["data"]["pages"][3:]]
-    assert approved_refs == [page["imageRef"] for page in draft["pages"][3:]]
+    if illustration_reason:
+        assert approved.status_code == 409 and approved.json()["error"]["code"] == "ILLUSTRATIONS_INCOMPLETE"
+    else:
+        assert approved.status_code == 200, approved.text
+        approved_refs = [page["imageRef"] for page in approved.json()["data"]["pages"][3:]]
+        assert approved_refs == [page["imageRef"] for page in draft["pages"][3:]]
 
 
 def test_story_generation_validation_limits_and_mode_guards(cont_env, monkeypatch):
@@ -778,6 +1393,7 @@ def test_story_generation_validation_limits_and_mode_guards(cont_env, monkeypatc
             "mode": "CHILD_SOLO", "allowedStoryVersionIds": [399], "timeLimitSeconds": 300,
         }).status_code == 200
         assert child_client.get(preview_url).status_code == 404
+        assert child_client.get(f"/api/v1/story-generations/{ok_branch.json()['data']['storyVersionId']}").status_code == 403
         child_csrf = {"X-CSRF-Token": child_client.cookies["zhiya_csrf"]}
         forbidden = child_client.post("/api/v1/story-generations", headers=child_csrf, json={
             "ageBand": "AGE_4_5", "topic": "互助", "characters": ["小兔"], "scene": "森林",
@@ -1018,7 +1634,8 @@ def test_story_generation_gateway_60s_budget_and_template_illustrations_4_pages(
         })
         assert resp.status_code == 201, resp.text
         assert provider_calls == 2
-        assert transport_budgets == [{0.04}, {60.0}]
+        assert transport_budgets[0] == {0.04}
+        assert all(59 < actual <= 60 for actual in transport_budgets[1])
         data = resp.json()["data"]
         vid = data["storyVersionId"]
         assert data["checkResults"]["licensePassed"] is True

@@ -1,0 +1,24 @@
+{
+  "totalSessions": 100000,
+  "captureVerifyAndRestoreMs": 3541,
+  "receipt": {
+    "format": "zhiya-backup-receipt-v1",
+    "snapshotId": "2bf450e2bfb24967831e612bbaa43068",
+    "capturedAt": "2026-12-01T12:00:23.121261+00:00",
+    "verifiedAt": "2026-12-01T12:00:25.597326+00:00",
+    "status": "VERIFIED",
+    "sqliteIntegrity": "OK",
+    "foreignKeyViolations": 0,
+    "mediaFiles": 2
+  },
+  "expectedMediaSha256": "6596bb4c3bef0a822ed7ecd48f5843672e3cd8b1480187fc5bded57571a8b794",
+  "browser": "158.0.8127.38",
+  "viewports": [
+    "1366x768",
+    "390x844"
+  ],
+  "page200Size": 50,
+  "mediaStatus": 200,
+  "pageErrors": [],
+  "source": "Isolated local verified recovery, synthetic households only; real FastAPI, Vue and Chrome."
+}

@@ -28,6 +28,8 @@ class ModelGenerateRequest(BaseModel):
     context_text: str
     user_input: str
     timeout_seconds: Optional[float] = None
+    max_output_token_budget: int | None = Field(default=None, ge=1, le=4096, strict=True)
+    use_workshop_illustration_budget: bool = Field(default=False, strict=True)
     json_object: bool = False
     page_image_url: str | None = Field(default=None, repr=False, max_length=700_000)
 
@@ -48,7 +50,14 @@ class AgentResult(BaseModel):
     # 对应 API-016/017 的 data 部分
     status: Literal["GENERATED", "FALLBACK", "BLOCKED"]
     outputText: str
-    strategyType: Literal["CONTEXT_QUESTION", "CONCRETE_RECALL", "SKIP", "TIMEOUT_FALLBACK", "NO_KNOWLEDGE_FALLBACK", "SAFETY_BLOCK"]
+    strategyType: Literal[
+        "CONTEXT_QUESTION", "CONCRETE_RECALL", "SKIP", "TIMEOUT_FALLBACK", "NO_KNOWLEDGE_FALLBACK", "SAFETY_BLOCK",
+        "API_TIMEOUT", "API_CONNECTION_ERROR", "API_HTTP_ERROR", "MODEL_OUTPUT_INVALID", "QUESTION_FORMAT",
+        "BUDGET_LIMIT", "GUARDIAN_CALL_LIMIT", "SESSION_CALL_LIMIT", "AGENT_BUSY", "CONTEXT_LIMIT",
+        "CLIENT_DISCONNECTED", "DEPENDENCY_UNAVAILABLE",
+        "GUARDIAN_NOT_ENROLLED", "PROFILE_NOT_AUTHORIZED", "PROFILE_CONSENT_REQUIRED", "BOOK_SOURCE_NOT_ALLOWED",
+        "BOOK_EVIDENCE_UNAVAILABLE", "MODEL_GATEWAY_UNAVAILABLE", "BUDGET_LEDGER_UNAVAILABLE",
+    ]
     sources: List[AgentSource] = []
     
     # 以下字段由业务后端在保存数据库时补充，Agent 内部不直接生成

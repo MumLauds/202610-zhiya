@@ -11,8 +11,10 @@ export async function createReadingSession(payload) {
   return result.data
 }
 
-export async function listReadingSessions(page = 1, pageSize = 30) {
-  const result = await apiRequest(`/reading-sessions?page=${page}&pageSize=${pageSize}`)
+export async function listReadingSessions(page = 1, pageSize = 30, childProfileId, { signal } = {}) {
+  const params = new URLSearchParams({ page, pageSize })
+  if (childProfileId) params.set('childProfileId', childProfileId)
+  const result = await apiRequest(`/reading-sessions?${params}`, { signal })
   return result.data.items
 }
 

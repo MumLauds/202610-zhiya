@@ -22,6 +22,14 @@
 
 软件可独立运行。可选硬件使用 Waveshare ESP32-S3-Touch-LCD-4.3C（SKU 33799，无外壳版），按独立样机验收。课程交付范围沿用选题报告，原“知构”项目的代码与功能不计入本项目成果。[硬件工程说明](hardware/README.md)
 
+## 馆藏原创绘本升级
+
+首批温暖水彩版选了三本。《猫咪和蝴蝶》让孩子观察小猫收回爪子后发生的变化；《小刺猬的礼物》用一片枫叶运苹果；《图书馆的小老鼠》让小读者用封面的记号向管理员求助。每本有独立封面和五页图文。可在仓库查看[三本分镜与共读邀请](docs/content/original-picture-book-pilot-upgrades.md)及[试点正文与图片索引](data/seed/original_upgrade_pilots.json)。
+
+维护者先在[20 本升级台账](docs/content/original-picture-book-upgrade-backlog.md)选书，按[内容标准](docs/design/original-picture-book-content-standard.md)、[水彩美术规范](docs/design/original-picture-book-art-guideline.md)与[制作流程](docs/design/original-picture-book-production-workflow.md)完成审阅。新版本沿用原书目，发布后供新阅读选取，已经开始的会话与小结继续引用各自的版本。[升级方案](docs/design/original-picture-book-upgrade-plan.md) · [版本管理与回切](docs/design/original-picture-book-versioning.md)
+
+在仓库根目录运行 `python -m pytest -q -c backend/pytest.ini backend/tests/test_original_library_pilots.py`，可用临时 SQLite 和随仓图片复现三本书的换版、阅读和回切。种子首次导入仍提供原版；试点正式切换由内容管理员按[试点入库与验收步骤](docs/content/original-picture-book-pilot-upgrades.md#试点入库与验收)执行。
+
 ## 技术与部署
 
 - **应用**　桌面端和移动端使用 Vue 3、Vite；FastAPI 提供账号、档案、绘本、阅读会话和受控媒体接口，业务数据保存在 SQLite 中。[前端说明](frontend/README.md) · [后端说明](backend/README.md)

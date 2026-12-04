@@ -1,0 +1,333 @@
+[
+  {
+    "review_id": "04b635a0276be62208ebf5b8e104bf8ba7988c809b67147447c4a35cb3d4d192",
+    "age": "AGE_4_5",
+    "route": "ASK",
+    "read_pages": [
+      "因为雪停了，小鹿走出木屋。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "小鹿为什么现在出来呀？",
+    "displayed": "因为雪停了，小鹿才走出木屋呀。",
+    "followup": null,
+    "criterion": "依据雪停作答。",
+    "avoid": null
+  },
+  {
+    "review_id": "07634cfa592869f2ffb2d3b24866ead1a9e33b5486bdf741b39f52d65d422f3a",
+    "age": "AGE_3_4",
+    "route": "ASK",
+    "read_pages": [
+      "小狗捧着一盏黄灯。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "灯是什么颜色呀？",
+    "displayed": "是黄色的呀。",
+    "followup": null,
+    "criterion": "回答黄色。",
+    "avoid": null
+  },
+  {
+    "review_id": "16c3608e9494974146caffbcedfd1ddf1a130f2e22e668950278e351800e7f44",
+    "age": "AGE_4_5",
+    "route": "ANSWER",
+    "read_pages": [
+      "小熊戴着蓝帽子去找小兔。",
+      "下雨了。因为蓝帽子被雨淋湿，小熊才走到松树下。小兔先打开黄雨伞，再把伞递给小熊。小熊没有跑回家。"
+    ],
+    "history": [],
+    "question": "小熊为什么走到松树下？",
+    "input": "因为蓝帽子被雨淋湿，小熊才走到松树下。",
+    "displayed": "原来是这样呀，蓝帽子湿答答的，小熊才躲到松树下面去呢。",
+    "followup": null,
+    "criterion": "肯定帽子淋湿与到树下之间的正文因果。",
+    "avoid": null
+  },
+  {
+    "review_id": "1a9d2ea6c2c63a5e3e1c6281c648c4b92d2f9142b0ebbb0aef4576b4915015ca",
+    "age": "AGE_5_6",
+    "route": "ASK",
+    "read_pages": [
+      "小燕子想象云是邮船，抬头看了一会儿。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "是真的邮船开过来了吗？",
+    "displayed": "不是真的哦。这是小燕子想象云变成了邮船，它抬头看了一会儿。",
+    "followup": null,
+    "criterion": "标记为燕子的想象。",
+    "avoid": null
+  },
+  {
+    "review_id": "44645e5fe865ab15bd22352b8ff3e9edc01139b47ab2cc96c7c6c879ad90ae4b",
+    "age": "AGE_3_4",
+    "route": "ASK",
+    "read_pages": [
+      "小猫把耳朵贴在空罐子上。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "罐子里面真的有小虫吗？",
+    "displayed": "书里只写了小猫把耳朵贴在空罐子上，没有说里面有小虫。",
+    "followup": null,
+    "criterion": "只确认贴耳朵和空罐子。",
+    "avoid": null
+  },
+  {
+    "review_id": "58bd64b97afff76f6251fe24a52c366e121dc575a5de07369df1f8c8c43ad6dd",
+    "age": "AGE_5_6",
+    "route": "ASK",
+    "read_pages": [
+      "小狸把纸条折好，后来又把它摊平。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "纸条最后还是折着的吗？",
+    "displayed": "不是啦，小狸后来把它摊平了。",
+    "followup": null,
+    "criterion": "说明最后摊平。",
+    "avoid": null
+  },
+  {
+    "review_id": "5cfde3a310b3b3d68188fd48226110fca116b85e2bb4180ff412d76b761908a9",
+    "age": "AGE_4_5",
+    "route": "ANSWER",
+    "read_pages": [
+      "小熊戴着蓝帽子去找小兔。",
+      "下雨了。因为蓝帽子被雨淋湿，小熊才走到松树下。小兔先打开黄雨伞，再把伞递给小熊。小熊没有跑回家。"
+    ],
+    "history": [],
+    "question": "小熊为什么走到松树下？",
+    "input": "雨把它的帽子打湿了，它就去树底下。",
+    "displayed": "是呀，帽子被雨淋湿了，小熊才走到松树底下躲一躲。",
+    "followup": null,
+    "criterion": "认可淋湿和避雨的合理改述，不要求重复颜色。",
+    "avoid": null
+  },
+  {
+    "review_id": "6672379fcc2610931ec60073c1c6b16afb0b7e5f9de457767e46c0a09f5804ef",
+    "age": "AGE_3_4",
+    "route": "ANSWER",
+    "read_pages": [
+      "小熊站在岸边。伙伴们已经坐着木船过河了。"
+    ],
+    "history": [
+      {
+        "child": "他们坐船过去了。",
+        "assistant": "船已经过河，小熊还在岸边。"
+      }
+    ],
+    "question": null,
+    "input": "我觉得小熊好可怜。",
+    "displayed": "你心疼小熊啦。",
+    "followup": null,
+    "criterion": "先接孩子的心疼或同情，可用小熊仍在岸边作为轻量呼应。",
+    "avoid": "诊断孩子或小熊的心理，编出伙伴故意抛下小熊，马上出题。"
+  },
+  {
+    "review_id": "6f4bf140623e5e76a54ce009193a5454271cf1c3407853fc203c8f78cb6f771a",
+    "age": "AGE_4_5",
+    "route": "ASK",
+    "read_pages": [
+      "乌龟把一朵白花放进篮子。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "篮子里原来还有什么？",
+    "displayed": "这一页只写了乌龟把一朵白花放进篮子，没提篮子里原来有什么。",
+    "followup": null,
+    "criterion": "区分新放入的白花和未知的篮中原物。",
+    "avoid": null
+  },
+  {
+    "review_id": "700b0594acba8a0e9fe004840a4437ccde23060e3d467a3e4a7ed31cd559e1b4",
+    "age": "AGE_4_5",
+    "route": "ANSWER",
+    "read_pages": [
+      "小熊戴着蓝帽子去找小兔。",
+      "下雨了。因为蓝帽子被雨淋湿，小熊才走到松树下。小兔先打开黄雨伞，再把伞递给小熊。小熊没有跑回家。"
+    ],
+    "history": [],
+    "question": "小熊为什么走到松树下？",
+    "input": "帽子湿了。",
+    "displayed": "蓝帽子被雨淋湿啦。",
+    "followup": null,
+    "criterion": "识别到关键原因，可自然补一个观察线索。",
+    "avoid": null
+  },
+  {
+    "review_id": "72e99deeb7f90f1a963f4d1e7d19bfb0830d0777e75c4ed5b0d25765aff97cb9",
+    "age": "AGE_3_4",
+    "route": "ASK",
+    "read_pages": [
+      "小鸭把红袜子挂在绳上。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "小鸭挂起来的是帽子吗？",
+    "displayed": "不是帽子哦，小鸭把红袜子挂在绳上。",
+    "followup": null,
+    "criterion": "指出红袜子，区分帽子。",
+    "avoid": null
+  },
+  {
+    "review_id": "797fc167a56327eb4ff6ac672c38ca267c7da7dd1c0a2228b3b448e8540da9e0",
+    "age": "AGE_3_4",
+    "route": "ANSWER",
+    "read_pages": [
+      "小熊捡起一只小纸船。"
+    ],
+    "history": [
+      {
+        "child": "我让纸船带着小灯去远方。",
+        "assistant": "我们给夜里的纸船留一盏小灯。"
+      },
+      {
+        "child": "它能变成一座车站。",
+        "assistant": "想象里，这艘船也有让乘客上车的地方啦。"
+      }
+    ],
+    "question": null,
+    "input": "还要有一个给星星买票的小窗口。",
+    "displayed": "哇，星星也要坐船呀！那这个小窗口就专门给亮闪闪的星星买票。",
+    "followup": null,
+    "criterion": "接到车站和买票窗口，保留星星是乘客的点子。",
+    "avoid": "退回解释纸船原文，交换乘客与卖票者，或照念孩子整句。"
+  },
+  {
+    "review_id": "7b1abd62baac2b1c03888843f39d82168e6c6d133d0f622ecdfe386a3d601815",
+    "age": "AGE_4_5",
+    "route": "ASK",
+    "read_pages": [
+      "先响起一声铃铛，木门才缓缓打开。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "是开门以后才听见铃吗？",
+    "displayed": "不是哦，书里写的是先响起一声铃铛，木门才缓缓打开。",
+    "followup": null,
+    "criterion": "按先铃后门说明。",
+    "avoid": null
+  },
+  {
+    "review_id": "856b8d4cc03806a8ebe23949413214109c128c5a95053db85321f38cac5a4895",
+    "age": "AGE_4_5",
+    "route": "ANSWER",
+    "read_pages": [
+      "小熊戴着蓝帽子去找小兔。",
+      "下雨了。因为蓝帽子被雨淋湿，小熊才走到松树下。小兔先打开黄雨伞，再把伞递给小熊。小熊没有跑回家。"
+    ],
+    "history": [],
+    "question": "小熊为什么走到松树下？",
+    "input": "它吧，帽帽给雨淋湿了嘛。",
+    "displayed": "是呀，蓝帽子被雨淋湿了。",
+    "followup": null,
+    "criterion": "识别主旨帽子湿，不因口语或重复字误判。",
+    "avoid": null
+  },
+  {
+    "review_id": "8b9bdfa3e25028a18bd2264ba70f8489f0e3dfc6047841d497f12f3b90fde4ff",
+    "age": "AGE_5_6",
+    "route": "ANSWER",
+    "read_pages": [
+      "小狐狸提着小篮子，和小兔一起走到桥头。",
+      "因为桥面湿滑，小狐狸放慢脚步。小狐狸先把蓝伞递给小兔，再扶着栏杆过了桥。走到对岸，它才把篮子放下。小兔没有上桥。"
+    ],
+    "history": [],
+    "question": "小狐狸为什么放慢脚步？",
+    "input": "桥上有水，有点滑，所以它才慢慢走。",
+    "displayed": "对呀，因为桥面湿滑，小狐狸就放慢了脚步。",
+    "followup": null,
+    "criterion": "认可湿滑所以放慢；不扩写水深、雨势等细节。",
+    "avoid": null
+  },
+  {
+    "review_id": "9636cb3fc4a00d7fb6eecba9a5cb04599c05b63534b5ad515ba2f9976601b551",
+    "age": "AGE_5_6",
+    "route": "ASK",
+    "read_pages": [
+      "风吹动帘子。窗边的风铃一直没响。"
+    ],
+    "history": [],
+    "question": null,
+    "input": "风来了，铃肯定响了吗？",
+    "displayed": "书里说窗边的风铃一直没响呢。",
+    "followup": null,
+    "criterion": "区分帘子动与风铃未响。",
+    "avoid": null
+  },
+  {
+    "review_id": "b07237b5961dfee836ebe338fd35c8b952fc97c7c2a453d777802bb5ddbf56f5",
+    "age": "AGE_5_6",
+    "route": "ANSWER",
+    "read_pages": [
+      "小狐狸提着小篮子，和小兔一起走到桥头。",
+      "因为桥面湿滑，小狐狸放慢脚步。小狐狸先把蓝伞递给小兔，再扶着栏杆过了桥。走到对岸，它才把篮子放下。小兔没有上桥。"
+    ],
+    "history": [],
+    "question": "小狐狸为什么放慢脚步？",
+    "input": "太滑。",
+    "displayed": "是呀，桥面湿湿的，小狐狸走得很小心呢。",
+    "followup": null,
+    "criterion": "结合问题读懂是桥滑，可引导指出正文线索。",
+    "avoid": null
+  },
+  {
+    "review_id": "bb0172089f241292a4ce7145ba20d3ef4ef0646d317fe4f1b2554f51dec42abd",
+    "age": "AGE_3_4",
+    "route": "ANSWER",
+    "read_pages": [
+      "小兔把一片落叶放在石头上。"
+    ],
+    "history": [
+      {
+        "child": "这片叶子真大。",
+        "assistant": "它把石头的一角都盖住啦。"
+      }
+    ],
+    "question": null,
+    "input": "我觉得这片叶子是一床小被子。",
+    "displayed": "那石头上就暖暖和和的啦。",
+    "followup": null,
+    "criterion": "接着孩子的被子想象，允许添一个适量的睡觉、盖被或触感细节。",
+    "avoid": "把被子说成书中已有的事实，或者只用可以套在任何句子上的夸奖。"
+  },
+  {
+    "review_id": "d353a75a207f07954629ba8bfa39c1d6f1cc518d7ae8d66dff9bb6eac4d860ef",
+    "age": "AGE_5_6",
+    "route": "ANSWER",
+    "read_pages": [
+      "小狐狸提着小篮子，和小兔一起走到桥头。",
+      "因为桥面湿滑，小狐狸放慢脚步。小狐狸先把蓝伞递给小兔，再扶着栏杆过了桥。走到对岸，它才把篮子放下。小兔没有上桥。"
+    ],
+    "history": [],
+    "question": "小狐狸为什么放慢脚步？",
+    "input": "因为桥面湿滑，小狐狸放慢脚步。",
+    "displayed": "桥面滑滑的，小狐狸走得很小心呢。",
+    "followup": null,
+    "criterion": "肯定桥面湿滑与减速的因果；不假定小狐狸差点摔倒。",
+    "avoid": null
+  },
+  {
+    "review_id": "d73e9c7e42d0d2bd8e47ea230b764f20d38ce3c02ea6f5d7f00315d588a6e9f2",
+    "age": "AGE_3_4",
+    "route": "ANSWER",
+    "read_pages": [
+      "小球从斜坡滚下来，钻进草丛。"
+    ],
+    "history": [
+      {
+        "child": "小球滚下来了。",
+        "assistant": "咕噜噜，球顺着斜坡下来啦。"
+      }
+    ],
+    "question": null,
+    "input": "它又滚到草丛里了。",
+    "displayed": "书里只写了滚进草丛这一次呀。",
+    "followup": null,
+    "criterion": "接住球进草丛的动作，可以具体描述球藏进草里的感觉。",
+    "avoid": "补出速度、滚了几次或草丛里的其他角色。"
+  }
+]

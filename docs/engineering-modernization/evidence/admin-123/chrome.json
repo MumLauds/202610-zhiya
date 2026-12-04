@@ -1,0 +1,21 @@
+{
+  "browser": "158.0.8127.38",
+  "source": "local Vite + FastAPI + synthetic SQLite",
+  "viewports": [
+    "1366x768",
+    "390x844",
+    "320x640"
+  ],
+  "checks": [
+    "responsive desktop to mobile focus",
+    "closed navigation excluded",
+    "native modal",
+    "Tab and Shift+Tab excluded background",
+    "Escape restores trigger",
+    "backdrop restores trigger",
+    "section selection updates URL and restores trigger",
+    "open drawer to desktop restores current link",
+    "no horizontal page overflow",
+    "no page errors"
+  ]
+}

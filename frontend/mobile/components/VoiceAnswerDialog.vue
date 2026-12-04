@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../../src/components/YayaLoading.vue'
 import { vModalFocus } from '../../src/components/modalFocus'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useVoiceRecorder } from '../composables/useVoiceRecorder'
@@ -10,11 +11,12 @@ const props = defineProps({
   revision: { type: Number, required: true },
   demo: { type: Boolean, default: false },
   submitting: { type: Boolean, default: false },
+  replyProgress: { type: String, default: '' },
   initialText: { type: String, default: '' },
   submitError: { type: String, default: '' },
   asking: { type: Boolean, default: false },
 })
-const emit = defineEmits(['close', 'confirmed'])
+const emit = defineEmits(['close', 'confirmed', 'recording'])
 
 const recorder = useVoiceRecorder()
 const transcript = ref(props.initialText)
@@ -25,6 +27,7 @@ let timer = null
 let requestController = null
 
 watch(recorder.state, (state) => {
+  emit('recording', state === 'recording')
   clearInterval(timer)
   timer = null
   if (state === 'recording') {
@@ -34,6 +37,7 @@ watch(recorder.state, (state) => {
 })
 
 onBeforeUnmount(() => {
+  emit('recording', false)
   clearInterval(timer)
   requestController?.abort()
 })
@@ -147,9 +151,7 @@ function formatDuration(seconds) {
           <button class="button button-ghost" type="button" @click="useManualInput">手动输入</button>
         </div>
 
-        <p v-if="recorder.state.value === 'transcribing'" class="status-line">
-          <span class="spinner" /> 正在识别语音，请稍候…
-        </p>
+        <YayaLoading v-if="recorder.state.value === 'transcribing'" label="正在识别语音，请稍候…" />
       </div>
 
       <div v-if="manualMode || recorder.state.value === 'review'" class="review-panel">
@@ -165,6 +167,9 @@ function formatDuration(seconds) {
         <p v-if="reliable === false" class="warning-note">识别结果未标记为可靠，请家长仔细核对。</p>
         <p v-if="recorder.error.value" class="inline-error">{{ recorder.error.value }}</p>
         <p v-if="submitError" class="inline-error" role="alert">{{ submitError }}</p>
+        <div role="status">
+          <p v-if="submitting && (replyProgress || !asking)" class="status-line">{{ replyProgress || '芽芽正在想怎么回应…' }}</p>
+        </div>
         <div class="dialog-actions">
           <button class="button button-primary" type="button" :disabled="submitting || !transcript.trim()" @click="confirmAnswer">
             {{ submitting ? '正在提交…' : asking ? '确认提问' : '确认回答' }}

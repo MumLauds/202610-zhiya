@@ -144,10 +144,20 @@ describe('workshop state and API sequencing', () => {
       scene: '森林',
       branching: true,
       clientRequestId: expect.stringMatching(/^story-/),
-    }))
+    }), expect.any(Function))
     expect(state.workshop.generationStatus).toBe('review')
     expect(state.workshop.draft).toEqual(draft)
     expect(state.workshop.pendingGeneration).toBeNull()
+  })
+
+  it('sends free creation without inserting the quick form defaults', async () => {
+    await open()
+    const creativeBrief = '  海獭把蓝纽扣送给小螃蟹  '
+    expect(await actions.generateWorkshopDraft({ ...form, creationMode: 'FREE', creativeBrief, tone: '温暖', length: 'STANDARD' })).toBe(true)
+    expect(storyWorkshop.generateStory).toHaveBeenCalledWith({
+      ageBand: form.ageBand, creationMode: 'FREE', creativeBrief: creativeBrief.trim(), tone: '温暖', length: 'STANDARD',
+      branching: true, clientRequestId: expect.stringMatching(/^story-/),
+    }, expect.any(Function))
   })
 
   it('confirms an uncertain generation with the exact original payload and idempotency key', async () => {
@@ -166,6 +176,58 @@ describe('workshop state and API sequencing', () => {
     expect(state.workshop.generationStatus).toBe('review')
   })
 
+  it('keeps the active continuation editable after redrawing its draft', async () => {
+    books.getStoryVersion.mockResolvedValue({ ...draft, status: 'APPROVED_PRIVATE' })
+    await open('workshop/continue/55')
+    const original = { ...draft, continuation: { sourceReadingSessionId: 55, sourceRevision: 4, resumePageNumber: 3 } }
+    storyWorkshop.generateStory.mockResolvedValue(original)
+    expect(await actions.generateWorkshopDraft(form)).toBe(true)
+    const refreshed = { ...original, illustrationReviewToken: 'updated' }
+    expect(actions.restoreWorkshopDraft(refreshed)).toBe(true)
+    expect(state.workshop.draft).toEqual(refreshed)
+    expect(actions.resetWorkshopDraft()).toBe(true)
+    expect(state.workshop.draft).toBeNull()
+    expect(state.workshop.continuation.session.readingSessionId).toBe(55)
+    expect(await actions.generateWorkshopDraft(form)).toBe(true)
+    expect(storyWorkshop.generateStory.mock.lastCall[0]).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: 4 })
+  })
+
+  it.each([true, false])('resets a reopened continuation through its source session (readable: %s)', async (readable) => {
+    await open()
+    const restored = { ...draft, continuation: { sourceReadingSessionId: 55, sourceRevision: 2, resumePageNumber: 3 } }
+    expect(actions.restoreWorkshopDraft(restored)).toBe(true)
+    if (readable) books.getStoryVersion.mockResolvedValue({ ...draft, status: 'APPROVED_PRIVATE' })
+    else reading.getReadingSession.mockRejectedValue(new ApiError('源会话不可用', { status: 404 }))
+    expect(actions.resetWorkshopDraft()).toBe(true)
+    expect(window.location.hash).toBe('#workshop/continue/55')
+    await actions.syncRoute()
+    expect(reading.getReadingSession).toHaveBeenCalledWith(55)
+    expect(storyWorkshop.generateStory).not.toHaveBeenCalled()
+    expect(await actions.generateWorkshopDraft(form)).toBe(readable)
+    if (readable) {
+      const [request] = storyWorkshop.generateStory.mock.calls[0]
+      expect(request).toMatchObject({ sourceReadingSessionId: 55, expectedRevision: sourceSession.revision })
+      expect(request).not.toHaveProperty('ageBand')
+    } else {
+      expect(state.workshop.continuationError).toBeTruthy()
+      expect(storyWorkshop.generateStory).not.toHaveBeenCalled()
+    }
+  })
+
+  it('approves a reopened draft and switches a continuation using its frozen revision', async () => {
+    await open()
+    const restored = { ...draft, continuation: { sourceReadingSessionId: 55, sourceRevision: 2, resumePageNumber: 3 } }
+    expect(actions.restoreWorkshopDraft(restored)).toBe(true)
+    expect(state.workshop.draft).toEqual(restored)
+    storyWorkshop.approveStoryVersion.mockResolvedValue({ ...restored, status: 'APPROVED_PRIVATE' })
+    expect(await actions.approveWorkshopDraft()).toBe(true)
+    expect(await actions.switchWorkshopContinuation()).toBe(true)
+    expect(reading.createReadingSession).toHaveBeenCalledWith(expect.objectContaining({
+      storyVersionId: 31, childProfileId: 7, sourceReadingSessionId: 55, expectedRevision: 2,
+    }))
+    expect(storyWorkshop.generateStory).not.toHaveBeenCalled()
+  })
+
   it('approves the reviewed version and exposes the approved private result', async () => {
     await open()
     storyWorkshop.approveStoryVersion.mockResolvedValue({
@@ -174,8 +236,9 @@ describe('workshop state and API sequencing', () => {
     })
     await actions.generateWorkshopDraft(form)
 
-    expect(await actions.approveWorkshopDraft()).toBe(true)
-    expect(storyWorkshop.approveStoryVersion).toHaveBeenCalledWith(31, 1)
+    const pages = draft.pages.map(page => page.pageNumber)
+    expect(await actions.approveWorkshopDraft(pages)).toBe(true)
+    expect(storyWorkshop.approveStoryVersion).toHaveBeenCalledWith(31, 1, undefined, pages)
     expect(state.workshop.generationStatus).toBe('approved')
     expect(state.workshop.approvedVersion.status).toBe('APPROVED_PRIVATE')
   })

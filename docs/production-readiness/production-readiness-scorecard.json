@@ -1,0 +1,269 @@
+{
+  "schema_version": 1,
+  "as_of": "2026-11-29",
+  "status": "PENDING_HUMAN_APPROVAL",
+  "production_source_revision": "48844b2ee267bc539ed0580a358470beca13e449",
+  "experiment_revision": "1eb9fb4",
+  "target_model": {
+    "id": "qwen3.8-flash",
+    "region": "cn-beijing"
+  },
+  "scale": {
+    "0": "缺证据",
+    "1": "有方案或局部工程",
+    "2": "已有实现与可定位的合成或自动化证据",
+    "3": "新链路独立 Staging 实测通过",
+    "4": "有获批 Pilot 或生产运行区间证据"
+  },
+  "formula": "sum(weight_percent * score / 4)",
+  "weighted_score_out_of_100": 60.0,
+  "score_is_release_approval": false,
+  "dimensions": [
+    {
+      "dimension": "Agent 功能完整性",
+      "weight_percent": 20,
+      "score": 3,
+      "status": "STAGING_VERIFIED",
+      "risk": null,
+      "evidence": [
+        "E02",
+        "E03",
+        "E06",
+        "E10",
+        "E13",
+        "E26",
+        "E28"
+      ],
+      "gaps": [],
+      "completion_condition": "正式服务接口、已读版本隔离和可恢复回执在 Staging 验收",
+      "suggested_owners": [
+        "G07",
+        "G08",
+        "G09"
+      ]
+    },
+    {
+      "dimension": "模型质量",
+      "weight_percent": 20,
+      "score": 2,
+      "status": "PARTIAL",
+      "risk": "P1",
+      "evidence": [
+        "E03",
+        "E04",
+        "E05",
+        "E10",
+        "E13"
+      ],
+      "gaps": [
+        "R07"
+      ],
+      "completion_condition": "独立样本上双人核验通过，关键事实和安全样本零失败",
+      "suggested_owners": [
+        "G09",
+        "内容 QA"
+      ]
+    },
+    {
+      "dimension": "API 与后端稳定性",
+      "weight_percent": 20,
+      "score": 3,
+      "status": "STAGING_VERIFIED",
+      "risk": null,
+      "evidence": [
+        "E01",
+        "E06",
+        "E08",
+        "E10",
+        "E13",
+        "E26",
+        "E28"
+      ],
+      "gaps": [],
+      "completion_condition": "幂等与断开、授权及上游失败分类在正式新链路通过",
+      "suggested_owners": [
+        "G07",
+        "G08",
+        "G13"
+      ]
+    },
+    {
+      "dimension": "数据隐私与儿童安全",
+      "weight_percent": 15,
+      "score": 2,
+      "status": "BLOCKED",
+      "risk": "P1",
+      "evidence": [
+        "E01",
+        "E09",
+        "E10",
+        "E13",
+        "E26",
+        "E28"
+      ],
+      "gaps": [
+        "R03",
+        "R04"
+      ],
+      "completion_condition": "正式家长端逐档案授权及撤回 API/UI 经端到端验证，完成真实数据与儿童安全审批",
+      "suggested_owners": [
+        "数据负责人",
+        "儿童安全",
+        "产品",
+        "G08"
+      ]
+    },
+    {
+      "dimension": "前端体验",
+      "weight_percent": 10,
+      "score": 2,
+      "status": "PARTIAL",
+      "risk": "P1",
+      "evidence": [
+        "E01",
+        "E06",
+        "E08",
+        "E10",
+        "E13"
+      ],
+      "gaps": [
+        "R06"
+      ],
+      "completion_condition": "桌面移动真实浏览器、语音、刷新及对话动作经验收",
+      "suggested_owners": [
+        "G11",
+        "G12",
+        "G13"
+      ]
+    },
+    {
+      "dimension": "部署与监控",
+      "weight_percent": 10,
+      "score": 2,
+      "status": "BLOCKED",
+      "risk": "P1",
+      "evidence": [
+        "E01",
+        "E07",
+        "E10",
+        "E13",
+        "E37"
+      ],
+      "gaps": [
+        "R08",
+        "R10",
+        "R11",
+        "R12",
+        "R13"
+      ],
+      "completion_condition": "独立环境、真实 HTTPS、监测告警和实际回滚有审查回执",
+      "suggested_owners": [
+        "G15",
+        "运维",
+        "QA"
+      ]
+    },
+    {
+      "dimension": "成本管理",
+      "weight_percent": 5,
+      "score": 2,
+      "status": "PARTIAL",
+      "risk": "P1",
+      "evidence": [
+        "E03",
+        "E04",
+        "E10",
+        "E13"
+      ],
+      "gaps": [
+        "R09"
+      ],
+      "completion_condition": "用量、预算、限额和实际账单闭环，超预算可读可恢复",
+      "suggested_owners": [
+        "G08",
+        "运维",
+        "预算负责人"
+      ]
+    }
+  ],
+  "gates": [
+    {
+      "id": 0,
+      "name": "实验版本稳定",
+      "status": "ENGINEERING_MET_APPROVAL_PENDING",
+      "open_risks": []
+    },
+    {
+      "id": 1,
+      "name": "Staging Ready",
+      "status": "PASS",
+      "open_risks": [],
+      "acceptance_scope": "本轮同域隔离候选工程验收，Android 实录按用户确认接受"
+    },
+    {
+      "id": 2,
+      "name": "Controlled Pilot Ready",
+      "status": "BLOCKED",
+      "requires_gate": 1,
+      "open_risks": [
+        "R03",
+        "R04",
+        "R07",
+        "R09",
+        "R10",
+        "R12",
+        "R13"
+      ],
+      "acceptance_scope": "R03 的家长端逐档案授权及撤回 API/UI 待接入，R10 真实异机恢复待验证"
+    },
+    {
+      "id": 3,
+      "name": "Production Ready",
+      "status": "BLOCKED",
+      "requires_gate": 2,
+      "open_risks": [
+        "R11"
+      ],
+      "acceptance_scope": "前置 Gate 2、获批真实试运行结果及正式切换授权待完成"
+    }
+  ],
+  "hard_blocks": [
+    "R03",
+    "R04"
+  ],
+  "historical_weighted_score_out_of_100": 42.5,
+  "assessment_scope": "PR #97 候选工程验收。Gate 1 PASS，Gate 2/3 BLOCKED。家长端逐档案授权及撤回 API/UI 待接入，纳入 R03。E37 仅验证同机合成恢复，正式异机恢复在 R10 阻断。",
+  "candidate_decision": "READY_FOR_REVIEW",
+  "code_merge_blockers": [],
+  "code_merge_condition": "Agent 2.0 默认关闭，完整 CI 通过并完成仓库人工审查",
+  "closed_engineering_risks": {
+    "R01": {
+      "original_severity": "P0",
+      "evidence": [
+        "E26",
+        "E28"
+      ],
+      "status": "ENGINEERING_CLOSED",
+      "blocks_code_merge": false
+    },
+    "R02": {
+      "original_severity": "P0",
+      "evidence": [
+        "E26",
+        "E27",
+        "E28"
+      ],
+      "status": "ENGINEERING_CLOSED",
+      "blocks_code_merge": false
+    },
+    "R05": {
+      "original_severity": "P1",
+      "evidence": [
+        "E28"
+      ],
+      "status": "ENGINEERING_CLOSED",
+      "blocks_code_merge": false
+    }
+  },
+  "hard_blocks_scope": "R03、R04 是真实儿童试运行与正式开放的 P1 阻断项"
+}

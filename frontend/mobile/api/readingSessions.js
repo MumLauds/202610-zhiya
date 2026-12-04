@@ -1,5 +1,8 @@
 import { requestJson } from './client'
 
+// The model may take 20 seconds, and the server still needs to commit the receipt.
+const REPLY_TIMEOUT_MS = 30000
+
 export class ReadingSessionsApi {
   constructor(request = requestJson) {
     this.request = request
@@ -32,6 +35,7 @@ export class ReadingSessionsApi {
   addEvent(sessionId, payload, { signal } = {}) {
     return this.request(`/api/v1/reading-sessions/${sessionId}/events`, {
       method: 'POST',
+      timeoutMs: payload.eventType === 'ANSWER' ? REPLY_TIMEOUT_MS : undefined,
       body: payload,
       signal,
     })
@@ -48,6 +52,7 @@ export class ReadingSessionsApi {
   submitQuestion(sessionId, payload, { signal } = {}) {
     return this.request(`/api/v1/reading-sessions/${sessionId}/questions`, {
       method: 'POST',
+      timeoutMs: REPLY_TIMEOUT_MS,
       body: payload,
       signal,
     })

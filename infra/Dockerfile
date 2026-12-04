@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir -r backend/requirements.txt \
 COPY backend/app /app/backend/app
 COPY backend/smoke_model.py backend/smoke_voice.py /app/backend/
 COPY database/*.py database/schema.sql /app/database/
+COPY database/migrations/library_edition_reviews.sql /app/database/migrations/
 COPY data/seed/*.json /app/data/seed/
 COPY knowledge-base_v2.5/图片/ /app/knowledge-base_v2.5/图片/
 USER 10001:10001

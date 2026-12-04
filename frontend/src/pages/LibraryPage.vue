@@ -1,6 +1,8 @@
 <script setup>
+import YayaLoading from '../components/YayaLoading.vue'
 import { computed, ref } from 'vue'
 import BookCarousel from '../components/BookCarousel.vue'
+import EmptyState from '../components/EmptyState.vue'
 import { bookStatusLabel } from '../data/preview'
 
 const props = defineProps({
@@ -97,12 +99,9 @@ function chooseFilter(value) {
           </section>
         </aside>
 
-        <div v-if="loading && (nextPage === null || !selected)" class="library-feature-card">
-          <div class="library-feature-cover skeleton" />
-          <div><div class="skeleton" style="height:22px;width:46%" /><div class="skeleton" style="height:38px;width:68%;margin-top:13px" /></div>
-        </div>
+        <YayaLoading v-if="loading && (nextPage === null || !selected)" mode="book" label="正在加载绘本" />
         <article v-else-if="selected" class="library-feature-card">
-          <div class="library-feature-cover"><img :src="selected.cover" :alt="`${selected.title}封面`"></div>
+          <div class="library-feature-cover"><img :src="selected.cover" :alt="`${selected.title}封面`" fetchpriority="high" decoding="async" width="240" height="320"></div>
           <div class="library-feature-copy">
             <span class="pill">{{ bookStatusLabel(selected.status) }} · 亲子共读</span>
             <h2>{{ selected.title }}</h2>
@@ -118,15 +117,11 @@ function chooseFilter(value) {
           </div>
         </article>
         <div v-else-if="error && books.length" class="empty-state">所选绘本尚未加载，可以重试或选择其他绘本。</div>
-        <div v-else class="empty-state">
-          <div>
-            <h2>没有找到符合条件的可见绘本</h2>
-            <p>当前账号可读取的绘本为空，可切换条件或等待内容发布。</p>
-            <button class="primary" type="button" @click="resetFilters">查看全部</button>
-          </div>
-        </div>
+        <EmptyState v-else title="没有找到符合条件的可见绘本" description="当前账号可读取的绘本为空，可切换条件或等待内容发布。">
+          <button class="primary" type="button" @click="resetFilters">查看全部</button>
+        </EmptyState>
       </div>
-      <BookCarousel v-if="books.length" :books="books" :selected-id="selected?.id" @select="emit('select', $event)" />
+      <BookCarousel v-if="books.length" :books="books" :selected-id="selected?.id" :starting="starting" @select="emit('select', $event)" @start="emit('start', $event)" />
       <div v-if="nextPage !== null">
         <p v-if="error" role="alert">{{ error }}</p>
         <button class="secondary" type="button" :disabled="loading" @click="emit('more')">

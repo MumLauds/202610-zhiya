@@ -56,6 +56,8 @@ X-Request-ID 响应头与响应体一致。/docs 可查看健康、账号、档�
 
 文本、语音与可选的 AI 插画使用阿里云百炼。文本默认 qwen3.6-plus，默认发送 enable_thinking=false；识别使用北京地域 Qwen-ASR，合成使用支持模型语速的 Qwen-Audio-3.1-TTS-Flash。新合成接口须填写本人业务空间地址，声线与语速配置见[交接说明](../docs/design/speech-preferences-handoff.md)。详见[文本与语音接入说明](bailian.md)。文本与语音／插画的密钥分别配置；切换语音地域须同步核对密钥、端点与音频下载白名单。
 
+芽芽 2.0 在线共读沿用服务端会话访问检查，适用于已绑定 2.0 的合法家长共读会话。私人原创、退役原创及续写保留本地共读，档案授权只覆盖馆藏在线回应。馆藏可使用通过正文指纹校验的结构化书证。隔离合成验收见[独立 Staging](../infra/staging/README.md)。
+
 | 环境变量 | 默认值 | 含义 |
 | --- | --- | --- |
 | MODEL_API_URL | 未配置密钥时使用百炼示例地址 | 配置 `MODEL_API_KEY` 时须显式填写完整 HTTPS 请求地址，包含 `/chat/completions`。缺少地址时文本调用停用。禁止 URL 用户名、密码、查询参数、fragment、空白和控制字符。 |
@@ -65,12 +67,17 @@ X-Request-ID 响应头与响应体一致。/docs 可查看健康、账号、档�
 | MODEL_TIMEOUT_SECONDS | 20 | 请求及响应读取的总预算，必须大于 0 且不超过 20 秒。 |
 | MODEL_SEND_THINKING | true | 默认发送 `enable_thinking=false`。DeepSeek 官方地址使用 `thinking.type=disabled`。兼容端点明确拒绝该字段时设为 `false` 以省略。 |
 | MODEL_MAX_TOKENS | 512 | 最大输出令牌数，整数 1～4096；供应商需支持 max_tokens。 |
+| MODEL_WORKSHOP_ILLUSTRATION_MAX_TOKENS | 1536 | 工坊生成正文和逐页 AI 插画描述时的独立文本输出上限，整数 1～4096。由工坊后端选择，默认全局上限仍适用于纯文字创作、阅读提示和小结。 |
 
 .env 由 Uvicorn 的 --env-file 或本地连通性脚本加载，已有进程环境变量优先；Settings.from_env 本身只读取进程环境。仓库已有规则忽略 .env，保留 .env.example。配置值不出现在健康检查或 OpenAPI 中。此适配器关闭环境代理读取，避免无意将凭证交给本机代理；如运行环境必须经代理，应另行明确配置与信任边界。
 
 ## 工坊 AI 插画（可选）
 
-工坊的 AI 插画默认使用 `qwen-image-3.0-pro`。当 `IMAGE_API_URL` 为空时，自动复用 `TTS_API_URL` 中的百炼官方工作空间域名及 `DASHSCOPE_API_KEY`。使用独立工作空间时，在后端环境中填写完整的 HTTPS 文生图同步 `IMAGE_API_URL`，并确认密钥有该空间的模型调用权限。缺少有效工作空间或密钥时仍可用授权模板。需要关闭 AI 插画时显式设置 `IMAGE_MODEL=`。[示例配置](.env.example) · [百炼文生图同步 API](https://help.aliyun.com/en/model-studio/qwen-image-generation-and-editing-api-reference)
+工坊文本模型调用会记录 `model_response_diagnostic`，可按应用 `request_id` 与模型网关 `call_id` 关联。供应商编号优先取响应头中通过校验的编号，随后检查响应 JSON 的 `request_id` 和 `id`。工坊等待模型超过总时限时，诊断结果为 `MODEL_TIMEOUT`。日志包括实际出站额度、供应商 HTTP 状态、已知结束原因、用量，以及供应商响应封装和绘本文字 JSON 的校验结果。基础结构通过后，诊断记录页数、分支选项数、插画描述数、角色列表数和角色引用是否吻合。关闭 AI 插画时，三项插画匹配结果为 `null`。实际内容安全检查结果单独记录。`image_scene_copies_page` 表示插画描述是否复述新增或续写继承的正文，未执行该检查时为 `null`。诊断检查抛出普通异常时只记失败阶段，原有生成校验继续执行。缺失的供应商字段保持为空，未知结束原因记为 `OTHER`。日志不保存提示词、故事内容、响应正文、服务端点或凭证。该诊断不调整超时、重试或预算。
+
+创作页面通过健康接口的可选能力字段检查配置。配置缺失或供应商调用失败时，已通过检查的故事仍可使用授权模板插图完成草稿。生成回执区分默认模板、AI 插画成功和降级，重放同一请求不会重新调用供应商。
+
+工坊的 AI 插画默认使用 `qwen-image-2.1-turbo`。如已有部署显式设置了 `IMAGE_MODEL`，该值继续优先，采用 Turbo 时需更新该配置。当 `IMAGE_API_URL` 为空时，自动复用 `TTS_API_URL` 中的百炼官方工作空间域名及 `DASHSCOPE_API_KEY`。使用独立工作空间时，在后端环境中填写完整的 HTTPS 文生图同步 `IMAGE_API_URL`，并确认密钥有该空间的模型调用权限。缺少有效工作空间或密钥时仍可用授权模板。需要关闭 AI 插画时显式设置 `IMAGE_MODEL=`。[示例配置](.env.example) · [百炼文生图同步 API](https://help.aliyun.com/en/model-studio/qwen-image-generation-and-editing-api-reference)
 
 家长在工坊勾选「使用 AI 生成专属插画」才会调用文生图。每个新增页调用一次，调用受百炼额度和计费约束。续写沿用已读页的冻结配图。生成结果保存在数据库同卷的媒体存储，只有本人家长可在审核前预览。请逐页核对画面后再审核，生成失败可在工坊取消该选项并改用模板。
 
@@ -93,7 +100,7 @@ input_text 去除首尾空白后为 1～200 字符，与契约中的用户文本
 | --- | --- |
 | Settings.model_name | 请求 model |
 | system_prompt / input_text | 请求 messages 中 system / user 消息的 content |
-| Settings.model_max_tokens | 请求 max_tokens；stream 固定为 false |
+| Settings.model_max_tokens | 请求 max_tokens 的全局上限。工坊开启 AI 配图时同时遵守工坊上限；stream 固定为 false。 |
 | Settings.model_send_thinking | 启用时按端点发送关闭思考的参数。百炼发送 `enable_thinking=false`，DeepSeek 官方地址发送 `thinking.type=disabled`。 |
 | 响应 choices[0].message.content | 校验后作为字符串返回；本地脚本使用知芽 camelCase 字段 outputText，不透传供应商完整对象 |
 

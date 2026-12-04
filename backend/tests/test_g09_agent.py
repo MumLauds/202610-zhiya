@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 from app.agent import G09ContentService, KnowledgeRetriever, build_prompt
+from app.errors import ServiceError
 from app.schemas.agent import (
     AgentResult,
     KnowledgeQuery,
@@ -89,13 +90,20 @@ class KnowledgeRetrieverTests(G09DatabaseMixin, unittest.TestCase):
         result = KnowledgeRetriever(self.db_path, limit=1).retrieve(query)
         self.assertEqual([item.item_key for item in result.items], ["KN-AGE-001"])
 
-    def test_missing_database_returns_empty_result(self):
+    def test_missing_or_uninitialized_database_reports_dependency_failure(self):
         query = KnowledgeQuery(
             age_band="AGE_3_4", topics=["动物"], task_type="GUIDANCE", query_text="",
         )
-        result = KnowledgeRetriever(Path(self._tmp.name) / "missing.sqlite3").retrieve(query)
-        self.assertFalse(result.has_results)
-        self.assertEqual(result.items, [])
+        missing = Path(self._tmp.name) / "missing.sqlite3"
+        uninitialized = Path(self._tmp.name) / "uninitialized.sqlite3"
+        uninitialized.touch()
+        for path in (missing, uninitialized):
+            with self.subTest(path=path.name):
+                with self.assertRaises(ServiceError) as failed:
+                    KnowledgeRetriever(path).retrieve(query)
+                self.assertEqual(failed.exception.code, "DEPENDENCY_UNAVAILABLE")
+                self.assertEqual(failed.exception.status_code, 503)
+        self.assertFalse(missing.exists())
 
     def test_natural_chinese_question_ranks_relevant_item_first(self):
         """A contiguous Chinese question must not collapse to topic/id ordering."""
@@ -248,7 +256,7 @@ class G09ContentServiceTests(G09DatabaseMixin, unittest.IsolatedAsyncioTestCase)
         self.assertEqual(len(adapter.calls), 1)
 
     async def test_no_approved_knowledge_short_circuits_model_call(self):
-        """Empty / all-DRAFT / missing DB: never call the model, return no-knowledge draft."""
+        """Neither database failure nor healthy emptiness may dispatch a model call."""
         from app.agent import ContentGenerator
 
         scenarios = {
@@ -264,6 +272,13 @@ class G09ContentServiceTests(G09DatabaseMixin, unittest.IsolatedAsyncioTestCase)
                 service = G09ContentService(
                     KnowledgeRetriever(db_path), ContentGenerator(adapter),
                 )
+                if name == "missing_db":
+                    with self.assertRaises(ServiceError) as failed:
+                        await service.generate("CONTEXT_QUESTION", age_band="AGE_3_4", page_text="当前页。",
+                                               user_input="提个问题。", topics=["动物"])
+                    self.assertEqual(failed.exception.code, "DEPENDENCY_UNAVAILABLE")
+                    self.assertEqual(adapter.calls, [])
+                    continue
                 draft = await service.generate(
                     "CONTEXT_QUESTION", age_band="AGE_3_4", page_text="当前页。",
                     user_input="提个问题。", topics=["动物"], query_text="雨伞",

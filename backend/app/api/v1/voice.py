@@ -1,9 +1,11 @@
 """API-022/023 and audio part of API-024; no client-supplied text or identity."""
 
 import asyncio
+import hashlib
 import json
 import re
 import sqlite3
+from time import perf_counter
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Request
@@ -14,6 +16,7 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
 from app.api.v1.auth import authorized_db
+from app.services.story_media import SEED_COVER_SOURCE_REF
 from app.api.v1.storybooks import owned_generation_version, readable_story_version
 from app.audio_conversion import MAX_UPLOAD_BYTES, normalize_recording
 from app.errors import ServiceError
@@ -133,7 +136,8 @@ async def synthesize(request: Request):
         raise invalid() from None
     snapshot = read_voice_source(principal, session_id=fields.reading_session_id,
                                  page_number=fields.page_number, revision=fields.revision,
-                                 event_id=fields.interaction_event_id, visit_scoped=fields.preload)
+                                 event_id=fields.interaction_event_id, visit_scoped=fields.preload, read_reply=fields.read_reply,
+                                 replay_event=fields.replay_event)
     config = request.app.state.speech_settings
     if not config.tts_configured:
         raise ServiceError("TTS_NOT_CONFIGURED", "语音合成尚未配置", 503)
@@ -166,6 +170,7 @@ def _unavailable_read() -> ServiceError:
 
 
 def _read_story_image(request: Request, version_id: int, page_no: int | None, variant: ImageVariant | None) -> Response:
+    timings = request.state.performance = {}
     try:
         for cache_write in (False, True):
             with authorized_db(request, cache_write=cache_write, allow_admin=True) as (db, principal, failure):
@@ -174,13 +179,27 @@ def _read_story_image(request: Request, version_id: int, page_no: int | None, va
                 if principal.role == "ADMIN":
                     version = db.execute(
                         """SELECT v.* FROM story_versions v JOIN storybooks b ON b.id=v.storybook_id
-                           WHERE v.id=? AND b.source_type='LIBRARY' AND ? IS NOT NULL
-                             AND v.status IN ('DRAFT','PENDING_REVIEW','PUBLISHED')""",
-                        (version_id, page_no),
+                           WHERE v.id=? AND b.source_type='LIBRARY' AND ((? IS NOT NULL
+                             AND v.status IN ('DRAFT','PENDING_REVIEW','PUBLISHED')) OR
+                             (v.source_ref=? AND v.status IN ('DRAFT','PENDING_REVIEW','PUBLISHED','RETIRED')) OR
+                             (v.status='RETIRED' AND v.version_no>1 AND v.source_ref IS NULL
+                              AND v.reviewed_by_id IS NOT NULL AND v.reviewed_at IS NOT NULL AND EXISTS
+                              (SELECT 1 FROM story_versions origin WHERE origin.storybook_id=v.storybook_id
+                               AND origin.source_ref=?)))""",
+                        (version_id, page_no, SEED_COVER_SOURCE_REF, SEED_COVER_SOURCE_REF),
                     ).fetchone()
-                    preview = version is not None and version["status"] != "PUBLISHED"
+                    preview = page_no is not None and version is not None and version["status"] in ('DRAFT','PENDING_REVIEW')
                 else:
                     version = readable_story_version(db, principal, version_id)
+                    if version is None and page_no is None and principal.role == "GUARDIAN":
+                        version = db.execute("""SELECT v.* FROM story_versions v JOIN storybooks b ON b.id=v.storybook_id
+                            WHERE v.id=? AND b.source_type='LIBRARY' AND v.status='RETIRED'
+                            AND (v.source_ref=? OR (v.version_no>1 AND v.source_ref IS NULL AND EXISTS
+                                (SELECT 1 FROM story_versions origin WHERE origin.storybook_id=v.storybook_id AND origin.source_ref=?)))
+                            AND v.reviewed_by_id IS NOT NULL AND v.reviewed_at IS NOT NULL AND EXISTS
+                            (SELECT 1 FROM reading_sessions s JOIN child_profiles p ON p.id=s.profile_id
+                             WHERE s.version_id=v.id AND p.guardian_id=?)""",
+                            (version_id, SEED_COVER_SOURCE_REF, SEED_COVER_SOURCE_REF, principal.guardian_id)).fetchone()
                     preview = version is None and page_no is not None and principal.role == "GUARDIAN"
                     if preview:
                         version = owned_generation_version(db, principal.guardian_id, version_id)
@@ -194,20 +213,35 @@ def _read_story_image(request: Request, version_id: int, page_no: int | None, va
                         continue
                     version = dict(version)
                     version["approved_page_media_json"] = freeze_approval_page_media(db, version, preview_page_no=page_no)
-                asset = read_pinned_asset_bytes(db, version, page_no)
+                asset = read_pinned_asset_bytes(db, version, page_no, timings=timings)
                 if asset is None:
                     raise ServiceError("RESOURCE_NOT_FOUND", "请求的资源不存在", 404)
                 break
         data, media_type = asset
+        variant_started = perf_counter()
         try:
-            data, media_type = delivery_image(data, media_type, variant)
+            data, media_type = delivery_image(data, media_type, variant, timings=timings)
         except (OSError, ValueError):
             # Encoding failures do not prevent the already verified original from loading.
-            pass
-        return Response(data, media_type=media_type, headers={
-            "Cache-Control": "private, no-store",
+            timings['variant_cache'] = 'fallback'
+        timings['variant_ms'] = round((perf_counter() - variant_started) * 1000, 2)
+        if preview or version["status"] in ("DRAFT", "PENDING_REVIEW"):
+            return Response(data, media_type=media_type, headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            })
+        etag = '"' + hashlib.sha256(data).hexdigest() + '"'
+        headers = {
+            "Cache-Control": "private, no-cache",
+            "Vary": "Cookie",
+            "ETag": etag,
             "X-Content-Type-Options": "nosniff",
-        })
+        }
+        validators = request.headers.getlist("if-none-match")
+        if any(tag.strip().removeprefix("W/") in (etag, "*")
+               for value in validators for tag in value.split(",")):
+            return Response(status_code=304, headers=headers)
+        return Response(data, media_type=media_type, headers=headers)
     except (sqlite3.Error, MediaDependencyError):
         raise _unavailable_read() from None
 

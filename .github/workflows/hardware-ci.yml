@@ -1,0 +1,154 @@
+name: Hardware validation
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+    paths:
+      - 'hardware/**'
+      - 'backend/**'
+      - 'database/**'
+      - 'frontend/**'
+      - 'data/**'
+      - 'knowledge-base_v2.5/**'
+      - 'infra/hk/**'
+      - 'docs/design/hardware-api-contract*'
+      - 'docs/testing/g13/round2/verify.py'
+      - '.github/workflows/hardware-ci.yml'
+      - '.gitattributes'
+  push:
+    branches:
+      - 'feat/hw-*'
+      - 'integration/hw-*'
+    paths:
+      - 'hardware/**'
+      - '!hardware/docs/**'
+      - 'backend/**'
+      - 'database/**'
+      - 'frontend/**'
+      - 'data/**'
+      - 'knowledge-base_v2.5/**'
+      - 'infra/hk/**'
+      - 'docs/design/hardware-api-contract*'
+      - 'docs/testing/g13/round2/verify.py'
+      - '.github/workflows/hardware-ci.yml'
+      - '.gitattributes'
+  workflow_dispatch:
+
+concurrency:
+  group: hardware-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  ZHIYA_DEVICE_API_ENABLED: 'false'
+  MODEL_API_KEY: ''
+  DASHSCOPE_API_KEY: ''
+  YAYA_AGENT2_API_KEY: ''
+  YAYA_AGENT2_MODE: 'off'
+
+jobs:
+  device:
+    name: Device contracts, database and media
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Check Git diff
+        env:
+          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        shell: bash
+        run: |
+          base="$EVENT_BASE"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            base="$(git merge-base HEAD refs/remotes/origin/main)"
+          fi
+          git diff --check "$base" HEAD
+      - name: Install Python test dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Validate H09 contract examples
+        run: python -B hardware/tests/contract/device-draft/validate_examples.py
+      - name: Run H05 Mock tests
+        run: python -B -m unittest discover -s hardware/tests/mock -v
+      - name: Run H10-A and H10-B isolated device tests
+        run: >-
+          python -B -m pytest -q --tb=short --assert=plain -c backend/pytest.ini
+          backend/tests/test_device_a1.py backend/tests/test_device_pairing_draft.py
+          backend/tests/test_device_a2_a3_integration.py backend/tests/test_controlled_media.py
+          backend/tests/test_device_paid_draft.py
+          backend/tests/test_device_ask_draft.py
+          backend/tests/test_device_ask_execution_draft.py
+          backend/tests/test_device_ask_result_draft.py
+          backend/tests/test_device_asr_draft.py
+          backend/tests/test_device_tts_draft.py
+          backend/tests/test_device_b_http_simulation.py
+          backend/tests/test_device_capability_draft.py
+          backend/tests/test_device_b_final_recovery.py
+          backend/tests/test_device_release_foundation.py
+          backend/tests/test_device_paid_release_boundary.py
+          backend/tests/test_device_guardian_consents.py
+          backend/tests/test_device_voice_accounting.py
+          backend/tests/test_virtual_esp32.py
+          database/tests/test_database.py
+      - name: Initialize and verify a disposable database
+        shell: bash
+        run: |
+          export ZHIYA_DB_PATH="$(mktemp -d)/h10.sqlite3"
+          python -B database/init_db.py
+          python -B database/init_db.py --check
+      - name: Verify combined legacy migrations
+        run: python -B hardware/tests/integration/h10_check_database.py
+      - name: Verify JPEG and report timing
+        run: python -B hardware/tests/integration/h10_measure_media.py
+
+  browser:
+    name: Desktop and mobile device pairing
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install -r backend/requirements-dev.txt playwright==1.65.2
+          python -m playwright install --with-deps chromium
+          npm --prefix frontend ci
+      - name: Build public and isolated frontends
+        id: build
+        run: |
+          VITE_ZHIYA_DEVICE_PAIRING_UI=false npm --prefix frontend run build:public
+          VITE_ZHIYA_DEVICE_PAIRING_UI=true npm --prefix frontend run build:public -- --outDir "$RUNNER_TEMP/h10-isolated"
+      - name: Verify the default public build on desktop
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python -B hardware/tests/integration/h10_browser_acceptance.py frontend/dist desktop --default-off --browser-channel chromium
+      - name: Verify isolated pairing and passive sync on desktop
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python -B hardware/tests/integration/h10_browser_acceptance.py "$RUNNER_TEMP/h10-isolated" desktop --browser-channel chromium
+      - name: Verify the default public build on mobile
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python -B hardware/tests/integration/h10_browser_acceptance.py frontend/dist mobile --default-off --browser-channel chromium
+      - name: Verify isolated pairing and passive sync on mobile
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python -B hardware/tests/integration/h10_browser_acceptance.py "$RUNNER_TEMP/h10-isolated" mobile --browser-channel chromium

@@ -1,4 +1,5 @@
 <script setup>
+import YayaLoading from '../components/YayaLoading.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { describeApiError } from '../api/client'
 
@@ -74,7 +75,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
         <p v-if="identityError" role="alert">{{ identityError }}</p>
         <button class="secondary" type="button" :disabled="identityLoading" @click="emit('recheck-identity')">{{ identityLoading ? '正在读取设备身份…' : '重新核对设备身份' }}</button>
       </div>
-      <p v-else-if="loading" class="child-handoff-loading" role="status">正在核对当前儿童授权的会话信息…</p>
+      <YayaLoading v-else-if="loading" class="child-handoff-loading" label="正在核对当前儿童授权的会话信息…" />
       <form v-else class="child-handoff-unlock" @submit.prevent="unlock">
         <h2>家长解锁</h2>
         <label class="form-field"><span>家长账号</span><input v-model="account" autocomplete="username"></label>

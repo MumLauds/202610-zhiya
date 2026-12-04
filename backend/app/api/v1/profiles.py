@@ -6,13 +6,24 @@ import time
 from typing import Literal
 
 from fastapi import APIRouter, Path, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.api.v1.auth import authorized_db, error
+from app.db.yaya_agent import (
+    YAYA_CONSENT_NOTICE_VERSION, consent_is_current, grant_input_consent, input_consent, revoke_input_consent,
+)
 from app.services.cleanup import delete_session_rows, purge_voice_media
 
 router = APIRouter(prefix="/api/v1/child-profiles")
 AgeBand = Literal["AGE_3_4", "AGE_4_5", "AGE_5_6"]
+YAYA_CONSENT_DAYS = 30
+
+
+class YayaConsentGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmed: bool = Field(strict=True)
+    notice_version: str = Field(alias="noticeVersion", max_length=64)
 
 
 class ProfileFields(BaseModel):
@@ -162,3 +173,73 @@ def delete_profile(request: Request, profile_id: int = Path(ge=1, le=90071992547
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用")
     purge_voice_media(request.app.state, session_ids)
     return Response(status_code=204)
+
+
+def manage_yaya_consent(request, profile_id, payload=None):
+    write = request.method != "GET"
+    headers = {"Cache-Control": "private, no-store"}
+    try:
+        with authorized_db(request, write=write, guardian_only=True, settle_guardian=False) as (db, principal, failure):
+            if failure:
+                return failure
+            guardian = principal.guardian_id
+            if not db.execute(
+                "SELECT 1 FROM child_profiles WHERE id=? AND guardian_id=?", (profile_id, guardian)
+            ).fetchone():
+                return error(request, 404, "RESOURCE_NOT_FOUND", "档案不可用", headers=headers)
+            now = int(time.time() * 1000)
+            saved = dict(input_consent(db, profile_id) or {})
+            if payload is not None:
+                if not payload.confirmed:
+                    return error(request, 422, "VALIDATION_ERROR", "请先阅读并确认授权说明", headers=headers)
+                if payload.notice_version != YAYA_CONSENT_NOTICE_VERSION:
+                    return error(request, 409, "CONSENT_NOTICE_CHANGED", "授权说明已更新", headers=headers)
+                expiry = saved.get("expires_at")
+                active = type(expiry) is int and expiry > now
+                if not consent_is_current(saved, now):
+                    expiry = expiry if active else now + YAYA_CONSENT_DAYS * 86_400_000
+                    grant_input_consent(guardian, profile_id, expiry,
+                                        notice_version=payload.notice_version, connection=db, now_ms=now)
+                    saved = dict(input_consent(db, profile_id))
+            elif request.method == "DELETE":
+                revoke_input_consent(guardian, profile_id, connection=db)
+                saved = {}
+
+            expiry = saved.get("expires_at")
+            expiry = expiry if type(expiry) is int and expiry > 0 else None
+            current = consent_is_current(saved, now)
+            if not saved:
+                status = "NOT_GRANTED"
+            elif current:
+                status = "ACTIVE"
+            else:
+                status = "EXPIRED" if expiry is not None and expiry <= now else "REVIEW_REQUIRED"
+            settings = request.app.state.yaya_agent.settings
+            return JSONResponse(
+                {"data": {
+                    "status": status, "expiresAt": expiry,
+                    "grantedAt": None if status == "REVIEW_REQUIRED" else saved.get("granted_at"),
+                    "grantedNoticeVersion": saved.get("notice_version"),
+                    "noticeVersion": YAYA_CONSENT_NOTICE_VERSION, "durationDays": YAYA_CONSENT_DAYS,
+                    "deploymentEligible": settings.authorizes_model_input(guardian, profile_id),
+                }, "requestId": request.state.request_id},
+                headers=headers,
+            )
+    except sqlite3.Error:
+        return error(request, 503, "DEPENDENCY_UNAVAILABLE", "授权服务暂不可用", retryable=not write, headers=headers)
+
+
+@router.get("/{profile_id}/yaya-consent")
+def get_yaya_consent(request: Request, profile_id: int = Path(ge=1, le=9007199254740991)):
+    return manage_yaya_consent(request, profile_id)
+
+
+@router.put("/{profile_id}/yaya-consent")
+def put_yaya_consent(payload: YayaConsentGrant, request: Request,
+                     profile_id: int = Path(ge=1, le=9007199254740991)):
+    return manage_yaya_consent(request, profile_id, payload)
+
+
+@router.delete("/{profile_id}/yaya-consent")
+def delete_yaya_consent(request: Request, profile_id: int = Path(ge=1, le=9007199254740991)):
+    return manage_yaya_consent(request, profile_id)
