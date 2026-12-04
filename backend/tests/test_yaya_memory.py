@@ -457,3 +457,68 @@ def test_retrieval_includes_older_full_text_match(memory_env):
                           {source: {"created_at": now - 250 + index}}, now)
         result = retriever.retrieve(db, profile, consent["agent_generation"], "三角龙", now)
         assert [item[3] for item in result] == ["我喜欢三角龙"]
+
+
+@pytest.mark.parametrize(("text", "key", "kind", "expected"), [
+    ("下次聊雨伞", "雨伞", "INTERACTION_PREFERENCE", "OPEN_TOPIC"),
+    ("明天还想看小兔子的故事", "小兔子", "INTEREST", "OPEN_TOPIC"),
+    ("以后我们再讲海洋动物", "海洋动物", "OPEN_TOPIC", "OPEN_TOPIC"),
+    ("我希望芽芽慢一点说", "慢一点", "INTERACTION_PREFERENCE", "INTERACTION_PREFERENCE"),
+    ("下次不要聊雨伞", "雨伞", "OPEN_TOPIC", None),
+    ("如果下次聊雨伞就好了", "雨伞", "OPEN_TOPIC", None),
+    ("我今天正在聊雨伞", "雨伞", "OPEN_TOPIC", None),
+    ("下次聊这个话题", "话题", "OPEN_TOPIC", None),
+])
+def test_evidence_controls_topic_type(text, key, kind, expected):
+    candidate = validator.Candidate(type=kind, key=key, value=text, evidence_event_ids=[12],
+                                    confidence=.95, explicit=True)
+    result = validator.validate(candidate, {12: {"input_text": text}})
+    assert (result.kind if result else None) == expected
+    if result:
+        assert (result.status, result.event_ids) == ("ACTIVE", (12,))
+    assert validator.validate(candidate, {12: {"input_text": "另一个话题"}}) is None
+
+
+@pytest.mark.parametrize("subject", ["森林", "小兔子"])
+def test_memory_does_not_supply_page_facts(subject):
+    from app.services.yaya_memory.context_builder import grounded_reply
+
+    entries = [{"类型": "INTEREST", "内容": "我喜欢" + subject}]
+    claim = f"这里有{subject}。"
+    question = "这页画了什么？"
+    assert grounded_reply(claim, None, question, entries, [claim]) is None
+    for page in ("小熊戴着帽子。", f"这里没有{subject}。"):
+        repaired = grounded_reply(claim, None, question, entries, [page])
+        assert repaired and subject not in repaired
+    for prompt in ("今天我们读什么？", "还记得我喜欢什么吗？"):
+        repaired = grounded_reply(claim, None, prompt, entries, ["小熊戴着帽子。"])
+        assert "我喜欢" + subject in repaired and claim not in repaired
+
+
+def test_successor_keeps_original_interest_source(memory_env):
+    client, _, _, agent, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    first = session(client, profile, headers)
+    original = event(client, headers, first, 1, "我最喜欢小兔子")
+    finish(client, headers, first, 2)
+    assert asyncio.run(worker.run_once(agent))
+    with store.transaction(write=True) as db:
+        generation = yaya_agent.input_consent(db, profile)["consent_generation"]
+        def interests():
+            return retriever.retrieve(db, profile, generation, "今天我们读什么？", store.now_ms())
+        assert interests()
+        db.execute("UPDATE story_versions SET status='RETIRED' WHERE id=11")
+        assert not interests()
+        db.execute("CREATE TABLE library_edition_reviews(version_id INTEGER PRIMARY KEY, previous_version_id INTEGER)")
+        db.execute("""INSERT INTO story_versions(id,storybook_id,version_no,title,topics_json,age_min,age_max,
+                   license_note,status,reviewed_by_id,reviewed_at,created_at,branching)
+                   SELECT 99011,storybook_id,99,title,topics_json,age_min,age_max,license_note,'PUBLISHED',
+                   reviewed_by_id,reviewed_at,created_at,branching FROM story_versions WHERE id=11""")
+        assert not interests()
+        db.execute("INSERT INTO library_edition_reviews VALUES(99011,11)")
+        assert interests()
+        assert db.execute("SELECT 1 FROM yaya_memory_sources WHERE event_id=?",
+                          (original["interactionEventId"],)).fetchone()
+        db.execute("UPDATE story_versions SET status='WITHDRAWN' WHERE id=11")
+        assert not interests()

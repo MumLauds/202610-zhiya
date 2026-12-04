@@ -7,6 +7,7 @@ from app.db import yaya_memory as store
 from app.services.yaya_memory.validator import normalize, safe_text
 
 BOOK_REQUEST = re.compile(r"(?:今天|接下来|下次|现在)?\s*(?:我们)?(?:一起)?(?:读|看)(?:什么|哪(?:一)?本)|推荐.{0,6}(?:书|绘本)|想读什么")
+RECALL_REQUEST = re.compile(r"记得.{0,8}(?:喜欢|想聊|兴趣)|我(?:以前|之前)?喜欢什么")
 TERMS = re.compile(r"[\u3400-\u9fff]+|[a-z0-9]+")
 LIMIT = 4
 
@@ -25,10 +26,24 @@ def retrieve(db, profile_id, agent_generation, text, now):
     if not consent:
         return ()
     args = (profile_id, consent["consent_generation"], now - 30 * store.DAY_MS)
-    scoped = """WHERE m.profile_id=? AND m.consent_generation=? AND m.status='ACTIVE'
+    source_status = "v.status='PUBLISHED'"
+    if store.table_exists(db, "library_edition_reviews"):
+        # Only traverse documented successor links on this library book. UNION
+        # terminates even if damaged edition metadata contains a cycle.
+        source_status += """ OR (v.status='RETIRED' AND m.kind!='SHARED_EXPERIENCE'
+            AND EXISTS (WITH RECURSIVE successors(id,status) AS (
+                SELECT v.id,v.status UNION
+                SELECT n.id,n.status FROM successors prev
+                JOIN library_edition_reviews link ON link.previous_version_id=prev.id
+                JOIN story_versions n ON n.id=link.version_id AND n.storybook_id=v.storybook_id
+                WHERE prev.status='RETIRED' AND n.status IN ('PUBLISHED','RETIRED')
+                AND n.reviewed_at IS NOT NULL AND n.reviewed_by_id IS NOT NULL
+            ) SELECT 1 FROM successors WHERE status='PUBLISHED'))"""
+    scoped = f"""WHERE m.profile_id=? AND m.consent_generation=? AND m.status='ACTIVE'
                 AND (m.kind!='OPEN_TOPIC' OR m.observed_at>=?)
                 AND EXISTS (SELECT 1 FROM yaya_memory_sources s JOIN interaction_events e ON e.id=s.event_id
-                    JOIN story_versions v ON v.id=e.version_id WHERE s.memory_id=m.id AND v.status='PUBLISHED')"""
+                    JOIN story_versions v ON v.id=e.version_id JOIN storybooks b ON b.id=v.storybook_id AND b.source_type='LIBRARY'
+                    WHERE s.memory_id=m.id AND ({source_status}))"""
     terms = stable_terms(text)
     fts_terms = [word for word in terms if len(word) == 3][:30]
     candidates = {row["id"]: row for row in db.execute(
@@ -40,7 +55,7 @@ def retrieve(db, profile_id, agent_generation, text, now):
                    JOIN yaya_memories m ON m.id=yaya_memory_search.rowid
                    {scoped} AND yaya_memory_search MATCH ? ORDER BY rank LIMIT 100""", (*args, query))}
         candidates.update(fts_matches)
-    reading_request = BOOK_REQUEST.search(text) is not None
+    reading_request = bool(BOOK_REQUEST.search(text) or RECALL_REQUEST.search(text))
     scores = []
     input_text = normalize(text)
     for row in candidates.values():

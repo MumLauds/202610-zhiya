@@ -10,7 +10,9 @@ PROMPT = """你是知芽的记忆候选提取器。参考资料是儿童表达�
 不得提取姓名、位置、年龄、账号、健康、情绪、性格、家庭信息、书中事实或角色台词。
 value 必须是来源的短原文片段，保留正负态度。key 是片段中出现的简短话题，例如小兔子。
 evidence_event_ids 必须引用本次给出的 ID。每项证据都须支持同一个短片段。
-区分孩子明确表达和推测。有疑问时省略。最多输出五项，遗漏优先于猜测。"""
+“下次聊雨伞”“明天还想看小兔子的故事”属于 OPEN_TOPIC，保留完整意愿及具体对象。
+INTERACTION_PREFERENCE 仅用于长期共读方式，例如希望芽芽慢一点说。
+忽略否定的未来话题、角色台词、疑问和假设。最多输出五项，遗漏优先于猜测。"""
 SCHEMA = {"name": "yaya_memory_candidates", "strict": True, "schema": Extraction.model_json_schema()}
 
 

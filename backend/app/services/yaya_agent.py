@@ -821,11 +821,12 @@ class YayaAgent:
         memory_outbound = outbound
         memories = ()
         if self.memory_enabled and not context.input_projection.redacted:
-            from app.services.yaya_memory.context_builder import augment
+            from app.services.yaya_memory.context_builder import augment, grounded_reply
             from app.services.yaya_memory.retriever import for_turn
 
             memories = await run_in_threadpool(for_turn, context.child_profile_id, context.consent_generation, text)
-            memory_outbound = json.dumps(augment(material, memories), ensure_ascii=False, separators=(",", ":"))
+            augmented = augment(material, memories)
+            memory_outbound = json.dumps(augmented, ensure_ascii=False, separators=(",", ":"))
         key = self.settings.model.model_api_key
         if key in text or key in outbound:
             return record(handoff())
@@ -926,6 +927,10 @@ class YayaAgent:
                                   child_mentioned_phrase=child_mentioned,
                                   child_text=text, story_quotes=quotes, current_page_quotes=current_quotes)
                 if memory_dispatched and outcome.decision in {"UNCHANGED", "REPLY_ONLY"}:
+                    entries = augmented["孩子长期记忆"]["条目"]
+                    replacement = grounded_reply(outcome.reply, outcome.followup, text, entries, current_quotes)
+                    if replacement:
+                        outcome = Outcome(replacement, decision="REPLY_ONLY", upstream=reply)
                     outcome = replace(outcome, memory_snapshot=(context.consent_generation, memories))
         except ServiceError as exc:
             outcome = fallback(ERROR_CODES.get(exc.code, "DEPENDENCY_UNAVAILABLE"), upstream=usage)

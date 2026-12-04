@@ -16,6 +16,10 @@ EXPLICIT = {
     "OPEN_TOPIC": r"(?:我想|我们|芽芽[，, ]*)?(?:下次|明天|以后)(?:我们|我想|想|请|再|接着|继续|还想|一起)*",
 }
 SENTENCE = re.compile(r"([^。.!;?]+)([。.!;?]*)")
+FUTURE_TOPIC = re.compile(
+    r"(?:下次|明天|以后)(?:我们|我|还想|希望|想|再|继续|接着|一起)*"
+    r"(?:聊聊|聊|讲讲|讲|读读|读|看看|看)(?P<topic>[\u3400-\u9fff]{1,24})"
+)
 KEY_CHARS = re.compile(r"[a-zA-Z\u3400-\u9fff][a-zA-Z\u3400-\u9fff0-9 ]{0,47}")
 
 
@@ -78,10 +82,20 @@ def validate(candidate, evidence):
         return None
     if any(normalize(value) not in normalize(evidence[event_id]["input_text"]) for event_id in ids):
         return None
-    rule = EXPLICIT[candidate.type]
+    kind = candidate.type
+    future = FUTURE_TOPIC.fullmatch(normalize(value).rstrip("。.!"))
+    supported = all(supports_statement(evidence[event_id]["input_text"], value) for event_id in ids)
+    if (future and supported and key in future["topic"]
+            and future["topic"] not in {"这个", "那个", "这个话题", "什么", "一下"}
+            and not re.search(r"不要|不想|别聊|如果|也许|可能|[吗呢么]$", future["topic"])
+            and all(not re.search(r"如果|也许|假如|可能|说[：:]|[「“]", evidence[i]["input_text"]) for i in ids)):
+        kind = "OPEN_TOPIC"
+    elif kind == "OPEN_TOPIC":
+        return None
+    rule = EXPLICIT[kind]
     # The provider's claim of explicitness is insufficient for automatic activation.
     explicit = (candidate.explicit and candidate.confidence >= 0.8
                 and re.match(rule, value) is not None
                 and not re.search(r"也许|可能|好像|猜|如果|故事里|说[：:]|今天|现在|一次|刚才|为什么", value)
-                and all(supports_statement(evidence[event_id]["input_text"], value) for event_id in ids))
-    return Memory(candidate.type, key, value, ids, candidate.confidence, "ACTIVE" if explicit else "PENDING_REVIEW")
+                and supported)
+    return Memory(kind, key, value, ids, candidate.confidence, "ACTIVE" if explicit else "PENDING_REVIEW")
