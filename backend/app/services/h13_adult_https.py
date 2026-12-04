@@ -292,9 +292,16 @@ def build_demo_app(*, speech, model, token, clock=time.monotonic):
         async with asyncio.timeout(3):
             body = await read_body(request, True)
         require(request)
-        if type(body) is not dict or set(body) != {"turnId"} or type(body["turnId"]) is not int:
+        if (type(body) is not dict or set(body) not in ({"turnId"}, {"turnId", "endSession"})
+                or type(body["turnId"]) is not int
+                or ("endSession" in body and body["endSession"] is not True)):
             raise DeviceAuthError(422, "VALIDATION_ERROR")
-        await turn.reset(body["turnId"])
+        if body["turnId"] != turn.generation:
+            raise DeviceAuthError(409, "SESSION_CONFLICT")
+        if body.get("endSession") is True:
+            turn.discard("CANCELLED")
+        else:
+            await turn.reset(body["turnId"])
         return response(request)
 
     return app
