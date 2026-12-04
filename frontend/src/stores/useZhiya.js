@@ -164,6 +164,7 @@ let knownCsrf = readCsrfCookie()
 let profilesRequest = 0
 let profilesPending = null
 let identityPending = null
+let signInEpoch = null
 let sessionListPending = null
 let booksRequest = 0
 let firstShelfPage = null
@@ -1114,8 +1115,10 @@ function beginHandoffCheck(sessionId, { resumeReader = false, account = state.au
   replaceRoute(sessionId ? `child/${sessionId}` : 'child')
 }
 
-function refreshIdentity() {
+function refreshIdentity(event) {
   if (state.auth.status === 'signing-out') return
+  // A focus refresh would treat the login's new cookie as an external identity change.
+  if (event?.type === 'focus' && signInEpoch === authEpoch) return
   invalidateChangedIdentity()
   if (identityPending?.epoch === authEpoch) return identityPending.promise
   identityPending?.controller.abort()
@@ -1223,17 +1226,21 @@ async function signIn(account, password, registration = null) {
   const epoch = authEpoch
   const entryHash = location.hash
   let result
+  let identity
+  signInEpoch = epoch
   try {
     result = await login(account, password)
+    if (epoch !== authEpoch) return
+    identity = await currentIdentity()
   } catch (error) {
-    if (epoch === authEpoch && error.status === 403 && error.code === 'FORBIDDEN') {
+    if (!result && epoch === authEpoch && error.status === 403 && error.code === 'FORBIDDEN') {
       state.auth = { ...state.auth, status: 'handoff', role: null, account }
       replaceRoute('child')
     }
     throw error
+  } finally {
+    if (signInEpoch === epoch) signInEpoch = null
   }
-  if (epoch !== authEpoch) return
-  const identity = await currentIdentity()
   if (epoch !== authEpoch) return
   if (identity.accountId !== result.data.accountId || !['ADMIN', 'GUARDIAN'].includes(identity.role)) {
     throw new Error('登录身份已变化，请刷新后重试。')

@@ -148,20 +148,27 @@ def full_flow(browser, origin, screenshots):
         page.on("response", lambda reply: events.append((reply.request.method, reply.url.split("?")[0].removeprefix(origin), reply.status)))
 
         def check_pending_profiles(route):
-            assert not welcome(page).count()
-            assert page.evaluate("location.hash") == "#auth"
+            pending_profiles.append((welcome(page).count(), page.evaluate("location.hash")))
             route.continue_()
 
+        def focus_during_identity_check(route):
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+            route.continue_()
+
+        pending_profiles = []
+        page.route("**" + IDENTITY, focus_during_identity_check, times=1)
         page.route("**" + PROFILES, check_pending_profiles, times=1)
         account_id = register(page, credentials("full"))
         expect(page).to_have_url(re.compile(r"#home$"))
         expect(welcome(page)).to_be_visible()
+        assert pending_profiles == [(0, "#auth")]
+        assert events.count(("GET", IDENTITY, 200)) == 1
         assert events.index(("POST", REGISTRATION, 201)) < events.index(("POST", LOGIN, 201)) < \
             events.index(("GET", IDENTITY, 200)) < events.index(("GET", PROFILES, 200))
         assert record(page, account_id) == WELCOME
         assert welcome(page).locator("img").evaluate("image => image.decode().then(() => image.naturalWidth > 0)")
         page.screenshot(path=screenshots / "desktop-registration-welcome.png", animations="disabled")
-        print("PASS A browser registration, cookie login, verified identity, profiles, home and welcome", flush=True)
+        print("PASS A browser registration through welcome, including focus during identity check", flush=True)
 
         button(welcome(page), "关闭使用指南").click()
         with page.expect_response(response_for(PROFILES, "GET")):
