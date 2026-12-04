@@ -33,7 +33,7 @@ endif()
 
 if(h13_adult)
     list(APPEND sources h13_adult.c demo_resource_gate.c)
-    list(APPEND deps voice_session esp_timer esp_hw_support heap)
+    list(APPEND deps voice_session esp_timer esp_hw_support heap json)
 endif()
 idf_component_register(SRCS ${sources} PRIV_INCLUDE_DIRS "." PRIV_REQUIRES ${deps})
 if(h13_adult)
