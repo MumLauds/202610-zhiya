@@ -510,13 +510,14 @@ def test_successor_keeps_original_interest_source(memory_env):
         assert interests()
         db.execute("UPDATE story_versions SET status='RETIRED' WHERE id=11")
         assert not interests()
-        db.execute("CREATE TABLE library_edition_reviews(version_id INTEGER PRIMARY KEY, previous_version_id INTEGER)")
+        assert store.table_exists(db, "library_edition_reviews")
         db.execute("""INSERT INTO story_versions(id,storybook_id,version_no,title,topics_json,age_min,age_max,
                    license_note,status,reviewed_by_id,reviewed_at,created_at,branching)
                    SELECT 99011,storybook_id,99,title,topics_json,age_min,age_max,license_note,'PUBLISHED',
                    reviewed_by_id,reviewed_at,created_at,branching FROM story_versions WHERE id=11""")
         assert not interests()
-        db.execute("INSERT INTO library_edition_reviews VALUES(99011,11)")
+        db.execute("""INSERT INTO library_edition_reviews(version_id, previous_version_id, cover_ref)
+                      VALUES(99011,11,'upgrade-cover.png')""")
         assert interests()
         assert db.execute("SELECT 1 FROM yaya_memory_sources WHERE event_id=?",
                           (original["interactionEventId"],)).fetchone()
