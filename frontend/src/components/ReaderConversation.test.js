@@ -45,7 +45,7 @@ it.each(['visit', 'session', 'profile'])('ends audio waiting on a bounded timeou
   const request = vi.fn(() => new Promise(() => {}))
   const chat = scope.run(() => useConversationReplies(() => Object.values(reading.value).join(':'),
     { request, stopOther: vi.fn(), canPlay: () => true }))
-  const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。' }
+  const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。', emotion: 'curious', stickerId: 'yaya_curious_01' }
   try {
     chat.settle(chat.begin([], 'ASK', 1), event)
     await vi.advanceTimersByTimeAsync(20_001)
@@ -171,7 +171,7 @@ it('retries only the saved audio, renews an expired URL, and pauses the previous
   const stopOther = vi.fn()
   const scope = effectScope()
   const chat = scope.run(() => useConversationReplies(() => 'visit', { request, stopOther, canPlay: () => true }))
-  const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。' }
+  const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。', emotion: 'curious', stickerId: 'yaya_curious_01' }
   const earlier = { ...event, interactionEventId: 1 }
   try {
     chat.settle(chat.begin([], 'ASK', 1), event, () => true)
@@ -180,7 +180,7 @@ it('retries only the saved audio, renews an expired URL, and pauses the previous
     await chat.play(earlier)
     stopOther.mockClear()
     await chat.play(event, { retry: true })
-    expect(chat.entries.get(2).state).toBe('ready')
+    expect(chat.entries.get(2)).toMatchObject({ state: 'ready', event: { emotion: 'curious', stickerId: 'yaya_curious_01' } })
     expect(nodes[0].play).toHaveBeenCalledOnce()
     expect(nodes[0].pause).not.toHaveBeenCalled()
     expect(nodes[1].play).not.toHaveBeenCalled()

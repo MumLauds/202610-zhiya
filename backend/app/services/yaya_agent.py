@@ -689,7 +689,7 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
                 return Outcome(body, decision="REPLY_ONLY", reason="QUESTION_FORMAT", upstream=upstream, emotion=emotion)
             return fallback("QUESTION_FORMAT", upstream=upstream)
     if grounded != reply:
-        return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
+        return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream, emotion=emotion)
     if action == "ASK_FOLLOWUP" and (
         not allow_followup or not _line(followup, 60) or not _complete_reply(followup)
         or not re.fullmatch(r"[^。！？!?；;]+[?？]", followup.strip())

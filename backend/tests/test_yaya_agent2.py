@@ -18,6 +18,17 @@ from app.services.yaya_agent import (
 from app.services.yaya_agent_config import MODEL, YayaSettings
 
 
+@pytest.mark.parametrize(("emotion", "expected"), [("curious", "curious"), ("unknown", "neutral")])
+def test_project_keeps_valid_emotion_when_correcting_repeated_observation(emotion, expected):
+    outcome = project(
+        ModelReply(json.dumps({"reply": "小鹿又敲了一下木盒。", "next_action": "RESPOND", "emotion": emotion})),
+        (), child_text="又一下！", current_page_quotes=("小鹿敲了一下木盒。",),
+    )
+    assert outcome.reply == "小鹿敲了一下木盒。"
+    assert outcome.decision == "REPLY_ONLY"
+    assert outcome.emotion == expected
+
+
 def test_default_enrollment_needs_release_approval_and_separate_credentials(monkeypatch):
     monkeypatch.setenv("YAYA_AGENT2_MODE", "default")
     monkeypatch.delenv("YAYA_AGENT2_RELEASE_APPROVED", raising=False)

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { measureVoice } from './yayaVoice'
+import { sampleVoice } from './yayaVoice'
 
 const props = defineProps({
   media: Object,
@@ -70,28 +70,17 @@ function moveWithKeys(event) {
 function keepOnScreen() {
   if (position.value) place(position.value.left, position.value.top, position.value)
 }
-let actor, meter, loadVersion = 0, loadObserver
-const closedMouth = { open: 0, round: 0 }
-function sampleVoice() {
-  if (!props.media && !props.speaking) return closedMouth
-  const el = props.media
-  if (el && (el.paused || el.ended || el.readyState < 3)) return closedMouth
-  return meter?.sample() ?? closedMouth
-}
-watch(() => props.media, media => {
-  meter?.dispose()
-  meter = media && actor ? measureVoice(media) : null
-})
+let actor, loadVersion = 0, loadObserver
 async function mountActor(version) {
   try {
     const { createYaya } = await import('./yayaScene')
     if (version !== loadVersion) return
-    const scene = await createYaya(host.value, props, sampleVoice, () => { ready.value = false },
+    const scene = await createYaya(host.value, props, () => sampleVoice(props.media, props.speaking),
+      () => { ready.value = false },
       () => version === loadVersion)
     if (!scene) return
     if (version !== loadVersion) { scene.dispose(); return }
     actor = scene
-    meter = props.media ? measureVoice(props.media) : null
     ready.value = scene.ready()
   } catch { /* Keep the preview from the same model if WebGL is unavailable. */ }
 }
@@ -99,9 +88,8 @@ async function mountActor(version) {
 function releaseActor() {
   loadVersion++
   loadObserver?.disconnect()
-  meter?.dispose()
   actor?.dispose()
-  actor = meter = null
+  actor = null
   ready.value = false
 }
 

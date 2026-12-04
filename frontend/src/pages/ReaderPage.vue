@@ -933,7 +933,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             </button>
           </div>
           <p v-if="audioMessage" class="narration-status" role="status">{{ audioMessage }}</p>
-          <ReaderSoundControls v-if="session.status === 'IN_PROGRESS'" :sound="sound" />
+          <ReaderSoundControls v-if="session.status === 'IN_PROGRESS'" :sound="sound" :native-speech="Boolean(session.preview)" />
         </section>
         <section class="side-card question-card">
           <ReaderChatHeading :media="yayaMedia" :speaking="sound.speaking.value || previewYayaSpeaking"

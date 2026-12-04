@@ -1,12 +1,12 @@
 <script setup>
 import { channels, scenes } from '../audio/AudioManager'
 
-const props = defineProps({ sound: { type: Object, required: true } })
+const props = defineProps({ sound: { type: Object, required: true }, nativeSpeech: Boolean })
 const settings = props.sound.settings
 </script>
 
 <template>
-  <details class="reader-sound">
+  <details class="reader-sound" @toggle="sound.prepareAmbient($event.target.open)">
     <summary>声音与形象</summary>
     <div class="sound-settings">
       <label><input v-model="settings.muted" type="checkbox"> 总静音</label>
@@ -18,7 +18,9 @@ const settings = props.sound.settings
           <option v-for="(label, key) in scenes" :key="key" :value="key">{{ label }}</option>
         </select>
       </label>
-      <p v-if="settings.ambientEnabled && sound.ambientError.value" role="status">环境音暂未播放，点按页面可重试。</p>
+      <p v-if="settings.ambientEnabled && sound.ambientError.value" role="status">环境音暂未播放。
+        <button type="button" class="text-button" @click="sound.retryAmbient">重试</button>
+      </p>
       <label><input v-model="settings.sfxEnabled" type="checkbox"> 开启翻页音效</label>
       <label v-for="(label, channel) in channels" :key="channel" class="sound-row">
         <span>{{ label }}</span>
@@ -27,6 +29,7 @@ const settings = props.sound.settings
                :aria-valuetext="Math.round(settings[channel] * 100) + '%'">
         <output>{{ Math.round(settings[channel] * 100) }}%</output>
       </label>
+      <p v-if="nativeSpeech">浏览器语音在每次开始时应用音量。播放中可用总静音停止。</p>
       <label><input v-model="settings.avatar3d" type="checkbox"> 显示 3D 芽芽</label>
     </div>
   </details>

@@ -119,10 +119,9 @@ export async function createYaya(host, state, sampleVoice, onLost, isCurrent) {
     const eyelid = still.matches || phase < 0 ? 0 : phase * phase * (3 - 2 * phase)
     if (dt > .235) nextBlink = time + 2.7 + Math.random() * 2.1
     face.material = eyeMaterials[Math.round(eyelid * (eyeMaterials.length - 1))]
-    const mouth = sampleVoice()
-    const active = !still.matches && state.speaking
-    jaw = active ? jaw + (mouth.open - jaw) * (1 - Math.exp(-step * 21)) : 0
-    rounding = active ? rounding + (mouth.round - rounding) * (1 - Math.exp(-step * 15)) : 0
+    const mouth = !still.matches && state.speaking ? sampleVoice() : null
+    jaw = mouth ? jaw + (mouth.open - jaw) * (1 - Math.exp(-step * 21)) : 0
+    rounding = mouth ? rounding + (mouth.round - rounding) * (1 - Math.exp(-step * 15)) : 0
     face.morphTargetInfluences[face.morphTargetDictionary.MouthOpen] = jaw
     face.morphTargetInfluences[face.morphTargetDictionary.MouthRound] = rounding
     renderer.render(scene, camera)
