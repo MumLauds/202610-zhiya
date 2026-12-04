@@ -1,0 +1,172 @@
+"""Guided H11/H12 isolated board acceptance, using the existing loopback lab.
+Place alongside hardware/tests/integration/h11_loopback.py. Python 3.10+.
+"""
+import argparse
+import hashlib
+import importlib
+import ipaddress
+import json
+from pathlib import Path
+import re
+import secrets
+import sys
+import time
+from datetime import datetime, timezone
+
+PAIR = re.compile(r"ZYPAIR/1:([A-Za-z0-9_-]{16,64}):([A-Za-z0-9_-]{42}[AEIMQUYcgkosw048])(?::([0-9a-f]{4}-[0-9a-f]{4}))?")
+CASES = ('pairing', 'initial_state', 'media404', 'device_to_web', 'mediaslow', 'web_to_device', 'revoke')
+
+class Lab:
+    def __init__(self, scenario, ask=input, say=print, clock=time.monotonic, sleep=time.sleep):
+        self.scenario, self.ask, self.say = scenario, ask, say
+        self.clock, self.sleep = clock, sleep
+        self.results = {k: {'status':'NOT_RUN','evidence':{}} for k in CASES}
+        self.results['normal_image'] = {'status':'NOT_RUN','evidence':{}}
+        self.results['slow_touch_response'] = {'status':'NOT_RUN','evidence':{'reason':'Requires separate physical interaction test; no automated proof.'}}
+
+    def mark(self, key, status, **evidence):
+        self.results[key] = {'status':status, 'evidence':evidence}
+        self.say(f'[{status}] {key}')
+
+    def confirm(self, prompt):
+        while True:
+            x = self.ask(prompt + ' [y=是 / n=否 / s=跳过]: ').strip().lower()
+            if x in ('y','n','s'):
+                return {'y':'PASS','n':'FAIL','s':'BLOCKED'}[x]
+
+    def snapshot(self, browser, f):
+        r = browser.get('/api/v1/reading-sessions/1', headers=f.guardian_headers())
+        r.raise_for_status()
+        s = r.json()['data']['session']
+        return int(s['currentPage']), int(s['revision'])
+
+    def wait_state(self, browser, f, expected, seconds=15):
+        end = self.clock() + seconds
+        while True:
+            actual = self.snapshot(browser, f)
+            if actual == expected or self.clock() >= end:
+                return actual
+            self.sleep(0.5)
+
+    def fault(self, key, queue, prompt):
+        observed = self.confirm(prompt)
+        # The existing middleware pops only on an authorized GET with original 200.
+        # Pop proves activation, not delivery or device receipt.
+        consumed = not queue
+        status = observed if consumed else 'BLOCKED'
+        self.mark(key, status, injection_consumed=consumed, operator=observed,
+                  note='Consumption is not proof of HTTP delivery; operator verifies screen.')
+        return consumed
+
+    def run(self, browser, f, media_fault):
+        public = self.ask('在板上进入在线阅读，输入公开配对串（不保存）: ').strip()
+        m = PAIR.fullmatch(public)
+        if not m:
+            raise ValueError('Invalid public pairing format')
+        device_id, commitment, supplied = m.groups()
+        digest = hashlib.sha256(commitment.encode('ascii')).hexdigest()
+        short = digest[:4] + '-' + digest[4:8]
+        if supplied and supplied != short:
+            raise ValueError('Pairing fingerprint mismatch')
+        if self.confirm(f'确认板上短纹 {short} 一致') != 'PASS':
+            self.mark('pairing','BLOCKED',reason='fingerprint not confirmed')
+            return
+        issued = browser.post(f.PAIRINGS, headers=f.guardian_headers(),
+                              json={**f.issue_body(device=device_id),'deviceCommitment':commitment})
+        if issued.status_code != 201:
+            self.mark('pairing','FAIL',http=issued.status_code)
+            return
+        issue = issued.json()['data']
+        try:
+            # Arm 404 BEFORE claim so page 1 is an eligible authorized image.
+            if self.scenario == 'faults':
+                media_fault[:] = ['media404']
+            self.say(f"在私有串口输入 claim {issue['pairingCode']}（不要录屏或保存该码）。")
+            observed = self.confirm('设备是否完成绑定并进入第1页')
+            self.mark('pairing',observed,issue_http=201,operator=observed)
+            if observed != 'PASS':
+                return
+            start = self.snapshot(browser,f)
+            self.mark('initial_state','PASS' if start == (1,1) else 'FAIL',
+                      web_page=start[0],web_revision=start[1],operator_page1=observed,
+                      note='Assignment HTTP itself is not intercepted by this wrapper.')
+            if start != (1,1):
+                return
+            if self.scenario == 'faults':
+                if not self.fault('media404', media_fault, '第1页是否出现图片占位且正文仍在'):
+                    return
+                media_fault[:] = ['mediaslow']
+            else:
+                self.mark('normal_image',self.confirm('第1页授权图片是否正常显示'))
+            # Page 2 has an image. Keep page 3 for web-to-device sync.
+            self.say('慢图场景：点击下一页后观察加载与占位；不要返回首页或再次翻页。' if self.scenario == 'faults' else '正常场景：保持在线阅读。')
+            self.ask('在板上点击一次下一页（第2页），然后按 Enter: ')
+            actual = self.wait_state(browser,f,(2,2))
+            self.mark('device_to_web','PASS' if actual == (2,2) else 'FAIL',
+                      expected=[2,2],actual=list(actual))
+            if actual != (2,2):
+                return
+            if self.scenario == 'faults':
+                if not self.fault('mediaslow', media_fault, '刚才第2页慢加载是否最终正常占位且正文保留'):
+                    return
+            r = browser.post('/api/v1/reading-sessions/1/events', headers=f.guardian_headers(),
+                             json=f.turn_body(key='guided-'+secrets.token_hex(8),revision=2,page=3))
+            actual = self.wait_state(browser,f,(3,3)) if r.status_code == 201 else self.snapshot(browser,f)
+            seen = self.confirm('不碰板上翻页键，设备是否自动同步第3页（此页原本无图片）') if actual == (3,3) else 'FAIL'
+            status = seen if r.status_code == 201 and actual == (3,3) else 'FAIL'
+            self.mark('web_to_device',status,http=r.status_code,actual=list(actual),operator=seen)
+        finally:
+            media_fault.clear()
+            # Always revoke this isolated pairing; do not keep credential material in report.
+            r = browser.delete(f"{f.PAIRINGS}/{issue['pairingId']}",headers=f.guardian_headers())
+            if r.status_code != 204:
+                self.mark('revoke','FAIL',http=r.status_code)
+            elif self.results['pairing']['status'] == 'PASS':
+                seen = self.confirm('授权撤销后，设备私人正文与图片是否清除')
+                self.mark('revoke',seen,http=204,operator=seen,
+                          note='Physical observation only; no timing or audio claim.')
+            else:
+                self.mark('revoke','BLOCKED',http=204,reason='no confirmed board view')
+
+    def save(self, path):
+        report = {'schema':1,'scenario':self.scenario,'utc':datetime.now(timezone.utc).isoformat(),
+                  'scope':'isolated test; human screen observations; no credentials/raw logs',
+                  'results':self.results}
+        with path.open('x',encoding='utf-8') as fp:
+            json.dump(report,fp,ensure_ascii=False,indent=2)
+            fp.write('\n')
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--backend',required=True,type=Path)
+    p.add_argument('--lab-ca-dir',required=True,type=Path)
+    p.add_argument('--lan',required=True,type=ipaddress.IPv4Address)
+    p.add_argument('--port',type=int,default=8443)
+    p.add_argument('--scenario',choices=('faults','normal'),default='faults')
+    p.add_argument('--report',required=True,type=Path)
+    a=p.parse_args()
+    if a.report.exists() or not a.report.parent.is_dir():
+        p.error('report must be a new file in an existing directory')
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        p.error('Use a private interactive terminal without recording')
+    lab=Lab(a.scenario)
+    loop=importlib.import_module('h11_loopback')
+    original=loop.pair_at_console
+    old_argv=sys.argv[:]
+    try:
+        loop.pair_at_console=lab.run
+        sys.argv=[str(Path(loop.__file__)), '--backend',str(a.backend), '--lab-ca-dir',str(a.lab_ca_dir),
+                  '--serve','--console','--lan',str(a.lan),'--port',str(a.port)]
+        loop.main()
+    finally:
+        loop.pair_at_console=original
+        sys.argv=old_argv
+        lab.save(a.report)
+        print('Report saved:',a.report)
+    required=set(CASES)-({'media404','mediaslow'} if a.scenario=='normal' else set())
+    if a.scenario=='normal': required.add('normal_image')
+    return 0 if all(lab.results[k]['status']=='PASS' for k in required) else 1
+
+if __name__=='__main__':
+    raise SystemExit(main())
