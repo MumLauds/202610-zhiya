@@ -54,7 +54,7 @@ it.each([true, false])('keeps valid consent separate from deployment in compact 
   expect(wrapper.find('.consent-details').exists()).toBe(false)
 })
 
-it('refreshes a failed lookup into a read-only review state without granting consent', async () => {
+it('refreshes a failed lookup and lets a guardian explicitly reconfirm a legacy grant', async () => {
   const request = vi.fn().mockRejectedValueOnce(new Error('暂时无法读取')).mockResolvedValue({
     data: { ...consent, status: 'REVIEW_REQUIRED', expiresAt: Date.now() + 86400000 },
   })
@@ -64,9 +64,14 @@ it('refreshes a failed lookup into a read-only review state without granting con
   await wrapper.get('.consent-manage').trigger('click')
   await wrapper.get('.consent-refresh').trigger('click')
   await flushPromises()
-  expect(wrapper.get('[role=status]').text()).toContain('授权记录需要核对，请联系管理员')
+  expect(wrapper.get('[role=status]').text()).toContain('请阅读当前说明，重新确认智能共读授权')
   expect(wrapper.find('[role=alert]').exists()).toBe(false)
   await wrapper.get('[aria-haspopup=dialog]').trigger('click')
-  expect(dialog().find('form').exists()).toBe(false)
+  expect(dialog().get('input').element.checked).toBe(false)
   expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET'])
+  await dialog().get('input').setValue(true)
+  await dialog().get('form').trigger('submit')
+  expect(request).toHaveBeenLastCalledWith('/child-profiles/13/yaya-consent', expect.objectContaining({
+    method: 'PUT', body: { confirmed: true, noticeVersion: 'yaya-parent-v2' },
+  }))
 })
