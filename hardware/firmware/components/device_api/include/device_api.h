@@ -100,6 +100,18 @@ typedef struct {
     /* Only the explicit private-LAN contract mode accepts these fields. */
     const char *bearer;
     int64_t deadline_ms; /* Absolute ESP monotonic deadline, including dispatch. */
+    /* H13 candidate: only explicit isolated HTTPS requests to the fixed B
+     * endpoints. No change to production authorization or the A-only path.
+     * For ASR, upload_read produces the exact declared body_size once; caller
+     * owns the multipart cursor and must cancel/erase its lease after return.
+     * Return false for cancellation/error; success must write 1..capacity bytes.
+     * Boundary and original key are bounded ASCII tokens, never arbitrary headers. */
+    bool voice_contract;
+    const char *idempotency_key;
+    const char *multipart_boundary;
+    bool (*upload_read)(void *context, void *dest, size_t capacity, size_t *written);
+    void *upload_context;
+
 } device_request_t;
 
 /* There is one network owner. None of these functions may block the LVGL task.
