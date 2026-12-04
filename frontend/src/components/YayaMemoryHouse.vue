@@ -22,10 +22,13 @@ const consentLabels = {
   NOT_GRANTED: '尚未授权', AGENT_CONSENT_REQUIRED: '需要重新确认授权',
 }
 const settings = ref(null)
+const canEnroll = computed(() => settings.value?.enabled && settings.value.deploymentEligible === true)
+const canGrant = computed(() => canEnroll.value && settings.value.agentConsentReady
+  && !['ACTIVE', 'PAUSED'].includes(settings.value.status))
 const statusLabel = computed(() => {
   if (!settings.value) return '正在读取设置'
   if (!settings.value.enabled) return '暂未开放'
-  if (settings.value.deploymentEligible === false) return '当前档案未参与试运行'
+  if (!canEnroll.value) return '当前档案未参与试运行'
   return consentLabels[settings.value.status]
 })
 const cards = ref([])
@@ -93,7 +96,7 @@ function submit() {
   return run(async () => {
     const { action, card, value, status } = dialog.value
     if (action === 'grant') {
-      if (!confirmed.value || settings.value.noticeVersion !== 'yaya-memory-v1') return
+      if (!canGrant.value || !confirmed.value || settings.value.noticeVersion !== 'yaya-memory-v1') return
       settings.value = (await call('/memory-consent', {
         method: 'PUT', body: { confirmed: true, noticeVersion: 'yaya-memory-v1' },
       })).data
@@ -132,20 +135,23 @@ onUnmounted(() => lifetime.abort())
     <div class="account-card memory-intro">
       <div>
         <span class="memory-status"><AccountIcon name="sprout" />{{ statusLabel }}</span>
-        <h2>{{ settings?.enabled && !settings.hasConsent ? '让芽芽记住孩子的阅读小发现' : (nickname || '孩子') + '的共读记忆' }}</h2>
-        <p v-if="settings?.enabled">芽芽可以记住孩子喜欢的故事、感兴趣的主题，以及希望下次继续聊的话题。是否开启，由你决定。</p>
-        <p v-if="settings?.enabled && !settings.hasConsent">记忆仅用于这个档案的共读。授权最长 {{ settings.durationDays }} 天，到期停止使用。已保存的记忆可以随时查看、修改或删除，撤销授权会清空记忆。</p>
-        <template v-if="settings?.enabled && settings.deploymentEligible !== false && !settings.agentConsentReady">
+        <h2>{{ canEnroll && !settings.hasConsent ? '让芽芽记住孩子的阅读小发现' : (nickname || '孩子') + '的共读记忆' }}</h2>
+        <p v-if="canEnroll && !settings.hasConsent">芽芽可以记住孩子喜欢的故事、感兴趣的主题，以及希望下次继续聊的话题。</p>
+        <p v-if="canEnroll && !settings.hasConsent">记忆仅用于这个档案的共读。授权最长 {{ settings.durationDays }} 天，到期停止使用。</p>
+        <p v-if="canEnroll && settings.hasConsent">你可以查看、修改或删除这个档案的记忆。撤销授权会清空记忆。</p>
+        <p v-if="settings?.enabled && !canEnroll && !settings.hasConsent">当前档案暂不能开启长期记忆，正常共读不受影响。</p>
+        <p v-if="settings?.enabled && !canEnroll && settings.hasConsent">当前档案的记忆暂不用于后续共读。你仍可查看、修改或删除记忆，也可以撤销授权。正常共读不受影响。</p>
+        <template v-if="canEnroll && !settings.agentConsentReady">
           <p>请先为这个档案确认智能共读授权。完成后，你可以单独决定是否保存长期记忆。</p>
           <YayaConsentPanel :profile-id="profileId" :request="request" @changed="refresh" />
         </template>
-        <p v-if="settings?.status === 'AGENT_CONSENT_REQUIRED' && settings.agentConsentReady">智能共读授权已更新，请为当前档案重新确认长期记忆授权。</p>
-        <p v-if="settings?.enabled && settings.hasConsent && settings.expiresAt">本次授权有效至 {{ dates.format(settings.expiresAt) }}。</p>
+        <p v-if="canEnroll && settings.status === 'AGENT_CONSENT_REQUIRED' && settings.agentConsentReady">智能共读授权已更新，请为当前档案重新确认长期记忆授权。</p>
+        <p v-if="canEnroll && settings.hasConsent && settings.expiresAt">本次授权有效至 {{ dates.format(settings.expiresAt) }}。</p>
         <p v-if="settings?.hasConsent && !settings.enabled">记忆功能已关闭，您仍可撤销已有授权并删除记忆。</p>
-        <div v-if="settings?.enabled || settings?.hasConsent" class="memory-actions">
-          <button v-if="settings.enabled && settings.agentConsentReady && !['ACTIVE', 'PAUSED'].includes(settings.status)"
+        <div v-if="canEnroll || settings?.hasConsent" class="memory-actions">
+          <button v-if="canGrant"
                   class="primary" type="button" :disabled="busy || checkRequired" @click="open($event, 'grant')">查看授权说明并开启</button>
-          <button v-if="settings.enabled && ['ACTIVE', 'PAUSED'].includes(settings.status)" class="secondary" type="button"
+          <button v-if="canEnroll && ['ACTIVE', 'PAUSED'].includes(settings.status)" class="secondary" type="button"
                   :disabled="busy || checkRequired" @click="pause(settings.status === 'ACTIVE')">{{ settings.status === 'ACTIVE' ? '暂停记忆' : '恢复记忆' }}</button>
           <button v-if="settings.hasConsent" class="secondary memory-danger" type="button"
                   :disabled="busy || checkRequired" @click="open($event, 'revoke')">撤销并删除全部</button>
