@@ -209,6 +209,11 @@ def _read_story_image(request: Request, version_id: int, page_no: int | None, va
             # Encoding failures do not prevent the already verified original from loading.
             timings['variant_cache'] = 'fallback'
         timings['variant_ms'] = round((perf_counter() - variant_started) * 1000, 2)
+        if preview:
+            return Response(data, media_type=media_type, headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            })
         etag = '"' + hashlib.sha256(data).hexdigest() + '"'
         headers = {
             "Cache-Control": "private, no-cache",

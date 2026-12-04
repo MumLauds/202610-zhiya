@@ -88,9 +88,11 @@ def check_loading_states(desktop, phone, origin, version, title, screenshots=Non
                 expect(job).to_have_count(0)
                 page.route("**/api/v1/reading-sessions?*", lambda route: held.append(route))
                 page.evaluate("location.hash = 'account/shelf'")
-                shelf = page.get_by_role("dialog", name="正在打开你的书架……")
+                shelf = page.locator(".family-shelf-section .yaya-loading").first
                 expect(shelf).to_be_visible()
-                expect(page.locator("dialog.yaya-loading[open]")).to_have_count(1)
+                expect(page.locator(".family-shelf-toolbar")).to_be_visible()
+                expect(page.locator("dialog.yaya-loading[open]")).to_have_count(0)
+                assert len(held) == 1 and "childProfileId=" in held[0].request.url
                 page.go_back()
                 expect(shelf).to_have_count(0)
                 for request in held:

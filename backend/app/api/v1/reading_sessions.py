@@ -437,13 +437,15 @@ def list_sessions(request: Request, page: int = Query(default=1, ge=1, le=MAX_ID
             ).fetchall()
             items = [
                 session_object(row) | {
-                    "childProfileId": row["profile_id"],
                     "createdAt": iso_utc(row["created_at"]),
                     "startedAt": iso_utc(row["started_at"]) if row["started_at"] is not None else None,
                     "endedAt": iso_utc(row["ended_at"]) if row["ended_at"] is not None else None,
                 }
                 for row in rows
             ]
+            if child_profile_id is not None:
+                for item in items:
+                    item["childProfileId"] = child_profile_id
             return no_store_response(request, {"items": items, "page": page, "pageSize": pageSize})
     except sqlite3.Error:
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用", retryable=True)
