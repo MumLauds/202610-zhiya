@@ -36,4 +36,17 @@ class SerialParsingTests(unittest.TestCase):
         self.assertNotIn('12345678',str(lab.evidence()))
         self.assertNotIn('ZYPAIR',str(lab.evidence()))
 
+    def test_first_join_does_not_leave_uninitialized_wifi(self):
+        lab=SerialLab.__new__(SerialLab)
+        calls=[]
+        ready=['IP','-56','0','0','ESP_OK','SYNCED']
+        def query(command,key,timeout=3):
+            calls.append((command,key))
+            return 'ESP_OK'
+        lab.query=query
+        lab.wait_wifi=lambda seconds:ready
+        current=['UNCONFIGURED','0','0','0','ESP_OK','UNSYNCED']
+        self.assertEqual(lab.join('test','password',current),ready)
+        self.assertEqual(calls,[('join\ntest\npassword','join')])
+
 if __name__=='__main__': unittest.main()

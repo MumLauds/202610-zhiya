@@ -111,7 +111,9 @@ class SerialLab:
                 raise ValueError("Invalid Wi-Fi input")
         if password and len(password.encode("utf-8")) < 8:
             raise ValueError("Wi-Fi password must be blank or 8-63 bytes")
-        if current[0] != "STOPPED":
+        # An unconfigured device has not initialized the Wi-Fi owner yet;
+        # its leave command returns ESP_ERR_INVALID_STATE. Join initializes it.
+        if current[0] not in ("UNCONFIGURED", "STOPPED"):
             if self.query("leave", "leave") != "ESP_OK":
                 raise RuntimeError("Wi-Fi leave failed")
             deadline = time.monotonic() + 5
