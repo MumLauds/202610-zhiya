@@ -60,6 +60,13 @@ esp_err_t board_audio_stop(void);
 esp_err_t board_audio_cancel(void);
 esp_err_t board_audio_replay(void);
 esp_err_t board_audio_clear(void);
+/* H13: copy a completed recording into caller-owned WAV storage, without
+ * lending the worker's PSRAM pointer. Serialize with init/release as above.
+ * No allocation, logging, truncation or upload. On success *written is the
+ * exact size; on failure it is zero. Caller owns and must erase its copy
+ * after use/cancellation. Never call from an ISR or a UI callback. */
+esp_err_t board_audio_copy_recorded_wav(void *buffer, size_t capacity, size_t *written);
+
 esp_err_t board_audio_set_volume(unsigned percent);
 esp_err_t board_audio_set_mute(bool muted);
 bool board_audio_wav_header(uint8_t header[BOARD_AUDIO_WAV_HEADER_BYTES], size_t samples);
