@@ -298,6 +298,7 @@ def split_text_redacted(segments, credential=None):
 def displayed_question_cue(db, question, quotes, projection, history_since, consent_generation, *, segmented=False):
     """A short answer may refer to the active question. Send only its category and an exact safe book quote."""
     if (question is None or history_since is None or not consent_generation
+            or ("memory_used" in question.keys() and question["memory_used"])
             or question["created_at"] <= history_since or not projection.text
             or (not segmented and len(key_question(projection.text)) > 16)
             or re.search(r"[？?]|谁|什么|哪[个位里儿种]|怎么|多少|几[次个只]|吗[。！!]*$", projection.text)):
@@ -376,7 +377,8 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
         f"""SELECT json_extract(response_json,'$.data.agentReceipt.state') AS state,
                   json_extract(response_json,'$.data.agentReceipt.action') AS action,
                   json_extract(response_json,'$.data.agentReceipt.decision') AS decision,
-                  json_extract(response_json,'$.data.replyText') AS reply_text,
+                  CASE WHEN json_extract(response_json,'$._memoryUsed') IS NULL
+                       THEN json_extract(response_json,'$.data.replyText') END AS reply_text,
                   json_extract(response_json,'$.data.followupQuestion') AS followup,
                   input_text
            FROM interaction_events WHERE {visit_scope} ORDER BY id DESC LIMIT 4""",
@@ -438,11 +440,17 @@ class Outcome:
     reason: str | None = None
     upstream: ModelReply | None = field(default=None, repr=False)
     sticker_code: str | None = None
+    memory_snapshot: tuple | None = field(default=None, repr=False)
+
+    book_request: bool = False
+    recommended_book: dict | None = None
     emotion: str = "neutral"
 
     def public(self, *, input_redacted: bool = False):
         data = {"version": AGENT_VERSION, "action": self.action, "state": STATES[self.action],
                 "decision": self.decision, "reason": self.reason}
+        if self.recommended_book is not None:
+            data["recommendedBook"] = self.recommended_book
         if input_redacted:
             data["inputRedacted"] = True
         return data
@@ -455,6 +463,24 @@ def fallback(reason: str, *, upstream: ModelReply | None = None) -> Outcome:
 
 def handoff():
     return Outcome(HANDOFF, "HANDOFF", decision="FALLBACK", reason="SAFETY_BLOCK")
+
+
+def finalize_memory_turn(db, profile_id, text, now, outcome):
+    """Recheck consent, edits and catalog visibility inside the response write transaction."""
+    from app.services.library_recommendation import match_interest
+    from app.services.yaya_memory.retriever import current_snapshot
+
+    snapshot = outcome.memory_snapshot
+    if snapshot and not current_snapshot(db, profile_id, text, now, snapshot):
+        return fallback("PROFILE_CONSENT_REQUIRED")
+    if not outcome.book_request:
+        return outcome
+    match = match_interest(db, profile_id, snapshot[1]) if snapshot else None
+    if match is None:
+        return replace(outcome, reply="目前还没有找到符合你兴趣的馆藏绘本。", followup=None, decision="REPLY_ONLY")
+    interest, book = match
+    return replace(outcome, reply=f"你说过「{interest}」，我们可以一起读《{book['title']}》。",
+                   recommended_book=book, followup=None, decision="REPLY_ONLY")
 
 
 def question_result(outcome: Outcome) -> AgentResult:
@@ -719,6 +745,7 @@ class YayaAgent:
     def __init__(self, settings: YayaSettings, gateway: ModelGateway | None = None):
         self.settings = settings
         self.gateway = gateway
+        self.memory_enabled = False
 
     def reading_context(self, db, row, input_text, arrival, questions, *, active_question=None, segments=None):
         credential = self.settings.model.model_api_key if self.settings.model else None
@@ -827,6 +854,17 @@ class YayaAgent:
         assert text is not None  # local_turn handles blocked and empty inputs.
         material = context.material if allow_followup else {**context.material, "questionBudget": 0}
         outbound = json.dumps(material, ensure_ascii=False, separators=(",", ":"))
+        memory_outbound = outbound
+        memories = ()
+        book_request = False
+        if self.memory_enabled and not context.input_projection.redacted:
+            from app.services.yaya_memory.context_builder import augment, grounded_reply
+            from app.services.yaya_memory.retriever import BOOK_REQUEST, for_turn
+
+            book_request = bool(BOOK_REQUEST.search(text))
+            memories = await run_in_threadpool(for_turn, context.child_profile_id, context.consent_generation, text)
+            augmented = augment(material, memories)
+            memory_outbound = json.dumps(augmented, ensure_ascii=False, separators=(",", ":"))
         key = self.settings.model.model_api_key
         if key in text or key in outbound:
             return record(handoff())
@@ -836,6 +874,10 @@ class YayaAgent:
         input_bound = len(PROMPT.encode("utf-8")) + len(format_user_content(text, outbound).encode("utf-8")) + 256
         if input_bound > MAX_INPUT_TOKENS:
             return record(fallback("CONTEXT_LIMIT"))
+        memory_extra = len(memory_outbound.encode("utf-8")) - len(outbound.encode("utf-8"))
+        use_memory = 0 < memory_extra <= MAX_INPUT_TOKENS - input_bound and key not in memory_outbound
+        if use_memory:
+            input_bound += memory_extra
         output_bound = min(self.settings.model.model_max_tokens, MAX_OUTPUT_TOKENS)
         ceiling = self.settings.cost_micros(input_bound, output_bound)
 
@@ -855,7 +897,7 @@ class YayaAgent:
             # A SQLite transaction in the worker can still commit after the request was cancelled.
             with suppress(sqlite3.Error):
                 if await reservation is None:
-                    await settle(None)
+                    await settle(0)
             record(fallback("CLIENT_DISCONNECTED"))
             raise
         except sqlite3.Error:
@@ -868,13 +910,15 @@ class YayaAgent:
 
         usage = None
         dispatch_blocker = None
+        memory_dispatched = False
+        provider_started = False
 
         def receive_provider_id(provider_id: str):
             nonlocal usage
             usage = ModelReply("", request_id=provider_id)
 
         async def generate():
-            nonlocal usage, dispatch_blocker
+            nonlocal usage, dispatch_blocker, memory_dispatched, provider_started
             try:
                 active = await run_in_threadpool(
                     ledger.dispatch_consent_active, context.child_profile_id, context.consent_generation,
@@ -887,9 +931,14 @@ class YayaAgent:
             if not active:
                 dispatch_blocker = "PROFILE_CONSENT_REQUIRED"
                 return None
+            if use_memory:
+                current = await run_in_threadpool(for_turn, context.child_profile_id, context.consent_generation, text)
+                memory_dispatched = current == memories
             try:
+                provider_started = True
                 usage = await self.gateway.generate_detailed(
-                    input_text=text, context_text=outbound, system_prompt=PROMPT, json_schema=TURN_SCHEMA,
+                    input_text=text, context_text=memory_outbound if memory_dispatched else outbound,
+                    system_prompt=PROMPT, json_schema=TURN_SCHEMA,
                     require_model_match=True, max_output_token_budget=output_bound,
                     on_provider_id=receive_provider_id,
                 )
@@ -904,6 +953,10 @@ class YayaAgent:
                 outcome = fallback(dispatch_blocker)
             elif reply is None:
                 outcome = fallback("CLIENT_DISCONNECTED", upstream=usage)
+            elif memory_dispatched and memories != await run_in_threadpool(
+                for_turn, context.child_profile_id, context.consent_generation, text
+            ):
+                outcome = fallback("PROFILE_CONSENT_REQUIRED", upstream=usage)
             else:
                 current_quotes = (context.current_page_quotes if context.current_page_quotes is not None
                                   else tuple(context.material["currentQuotes"]))
@@ -913,13 +966,21 @@ class YayaAgent:
                 outcome = project(reply, context.previous_questions, allow_followup=allow_followup,
                                   child_mentioned_phrase=child_mentioned,
                                   child_text=text, story_quotes=quotes, current_page_quotes=current_quotes)
+                if memory_dispatched and outcome.decision in {"UNCHANGED", "REPLY_ONLY"}:
+                    entries = augmented["孩子长期记忆"]["条目"]
+                    replacement = grounded_reply(outcome.reply, outcome.followup, text, entries, current_quotes)
+                    if replacement:
+                        outcome = Outcome(replacement, decision="REPLY_ONLY", upstream=reply)
+                    outcome = replace(outcome, memory_snapshot=(context.consent_generation, memories))
+                if book_request and outcome.decision in {"UNCHANGED", "REPLY_ONLY"}:
+                    outcome = replace(outcome, book_request=True)
         except ServiceError as exc:
             outcome = fallback(ERROR_CODES.get(exc.code, "DEPENDENCY_UNAVAILABLE"), upstream=usage)
         except asyncio.CancelledError:
             record(fallback("CLIENT_DISCONNECTED", upstream=usage))
             raise
         finally:
-            actual = 0 if dispatch_blocker else None
+            actual = None if provider_started else 0
             if usage and usage.prompt_tokens and usage.completion_tokens is not None:
                 actual = self.settings.cost_micros(usage.prompt_tokens, usage.completion_tokens)
             await settle(actual)

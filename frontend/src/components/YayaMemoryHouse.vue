@@ -1,0 +1,228 @@
+<script setup>
+import { onMounted, onUnmounted, ref } from 'vue'
+import { apiRequest, describeApiError } from '../api/client'
+import AccountIcon from './AccountIcon.vue'
+import { vModalFocus } from './modalFocus'
+
+const props = defineProps({
+  profileId: { type: Number, required: true },
+  nickname: { type: String, default: '' },
+  request: { type: Function, default: apiRequest },
+})
+const kinds = {
+  INTEREST: '兴趣', STORY_PREFERENCE: '绘本偏好', INTERACTION_PREFERENCE: '共读偏好',
+  SHARED_EXPERIENCE: '一起读过', OPEN_TOPIC: '下次接着聊',
+}
+const states = {
+  ACTIVE: '芽芽记住了', PENDING_REVIEW: '等待确认', ARCHIVED: '已归档', REJECTED: '已拒绝',
+}
+const consentLabels = {
+  ACTIVE: '记忆已开启', PAUSED: '记忆已暂停', EXPIRED: '授权已过期',
+  NOT_GRANTED: '尚未授权', AGENT_CONSENT_REQUIRED: '请重新确认共读与记忆授权',
+}
+const settings = ref(null)
+const cards = ref([])
+const category = ref('')
+const page = ref(1)
+const hasMore = ref(false)
+const busy = ref(false)
+const error = ref('')
+const checkRequired = ref(false)
+const dialog = ref(null)
+const confirmed = ref(false)
+const lifetime = new AbortController()
+const base = `/child-profiles/${props.profileId}`
+const dates = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
+
+async function call(path, options = {}) {
+  return props.request(base + path, { cache: 'no-store', signal: lifetime.signal, ...options })
+}
+
+async function run(operation) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    await operation()
+  } catch (cause) {
+    if (!lifetime.signal.aborted) {
+      error.value = describeApiError(cause)
+      checkRequired.value = cause.code === 'REQUEST_OUTCOME_UNKNOWN' || cause.status === 409
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+async function load(next = 1) {
+  const params = new URLSearchParams({ page: next })
+  if (category.value) params.set('type', category.value)
+  const { data } = await call(`/memories?${params}`)
+  cards.value = data.items
+  page.value = data.page
+  hasMore.value = data.hasMore
+}
+
+function refresh() {
+  return run(async () => {
+    settings.value = (await call('/memory-settings')).data
+    if (settings.value.enabled) await load()
+    checkRequired.value = false
+  })
+}
+
+function open(event, action, card = null) {
+  event.currentTarget.focus()
+  confirmed.value = false
+  dialog.value = { action, card, value: card?.value, status: card?.status }
+}
+
+function close() {
+  if (!busy.value) dialog.value = null
+}
+
+function submit() {
+  return run(async () => {
+    const { action, card, value, status } = dialog.value
+    if (action === 'grant') {
+      if (!confirmed.value || settings.value.noticeVersion !== 'yaya-memory-v1') return
+      settings.value = (await call('/memory-consent', {
+        method: 'PUT', body: { confirmed: true, noticeVersion: 'yaya-memory-v1' },
+      })).data
+    } else if (action === 'revoke') {
+      settings.value = (await call('/memory-consent', { method: 'DELETE' })).data
+      cards.value = []
+    } else if (action === 'delete') {
+      await call(`/memories/${card.memoryId}`, { method: 'DELETE' })
+      cards.value = cards.value.filter(item => item.memoryId !== card.memoryId)
+    } else {
+      const body = { expectedRevision: card.revision, status }
+      if (value !== card.value) body.value = value
+      const { data } = await call(`/memories/${card.memoryId}`, { method: 'PATCH', body })
+      cards.value = cards.value.map(item => item.memoryId === card.memoryId ? data : item)
+    }
+    dialog.value = null
+    if (settings.value.enabled && settings.value.hasConsent) await load()
+  })
+}
+
+function pause(paused) {
+  return run(async () => {
+    settings.value = (await call('/memory-settings', { method: 'PATCH', body: { paused } })).data
+  })
+}
+
+onMounted(refresh)
+onUnmounted(() => lifetime.abort())
+</script>
+
+<template>
+  <section class="memory-house" :aria-busy="busy">
+    <div class="account-card memory-intro">
+      <div>
+        <span class="memory-status"><AccountIcon name="sprout" />{{ settings ? (settings.enabled ? consentLabels[settings.status] : '暂未开放') : '正在读取设置' }}</span>
+        <h2>{{ nickname || '孩子' }}的共读记忆</h2>
+        <p v-if="settings?.enabled">芽芽可以记住共读里的小发现。您可以查看来源、纠正内容，或随时暂停和撤销授权。</p>
+        <p v-if="settings?.enabled && !settings.agentConsentReady">请先到儿童档案确认芽芽智能共读授权。</p>
+        <p v-if="settings?.hasConsent && !settings.enabled">记忆功能已关闭，您仍可撤销已有授权并删除记忆。</p>
+        <div v-if="settings?.enabled || settings?.hasConsent" class="memory-actions">
+          <button v-if="settings.enabled && settings.agentConsentReady && !['ACTIVE', 'PAUSED'].includes(settings.status)"
+                  class="primary" type="button" :disabled="busy || checkRequired" @click="open($event, 'grant')">查看并授权</button>
+          <button v-if="settings.enabled && ['ACTIVE', 'PAUSED'].includes(settings.status)" class="secondary" type="button"
+                  :disabled="busy || checkRequired" @click="pause(settings.status === 'ACTIVE')">{{ settings.status === 'ACTIVE' ? '暂停记忆' : '恢复记忆' }}</button>
+          <button v-if="settings.hasConsent" class="secondary memory-danger" type="button"
+                  :disabled="busy || checkRequired" @click="open($event, 'revoke')">撤销并删除全部</button>
+        </div>
+      </div>
+      <img src="/assets/account-yaya.webp" alt="" width="110" height="110">
+    </div>
+    <p v-if="error && !dialog" class="account-data-error" role="alert">{{ error }} <button class="secondary" type="button" @click="refresh">重新读取</button></p>
+    <template v-if="settings?.enabled && settings.hasConsent">
+      <label class="memory-filter">记忆类别
+        <select v-model="category" :disabled="busy || checkRequired" @change="run(() => load())">
+          <option value="">全部类别</option>
+          <option v-for="(label, type) in kinds" :key="type" :value="type">{{ label }}</option>
+        </select>
+      </label>
+      <p v-if="!cards.length && !busy" class="account-card" role="status">这里还没有符合条件的记忆。</p>
+      <div class="memory-cards">
+        <article v-for="card in cards" :key="card.memoryId" class="account-card memory-card">
+          <div class="memory-card-label"><span>{{ kinds[card.type] }}</span><strong :data-status="card.status">{{ states[card.status] }}</strong></div>
+          <h3>{{ card.value }}</h3>
+          <details>
+            <summary>共读来源（{{ card.evidenceCount }}）</summary>
+            <ul>
+              <li v-for="source in card.sources" :key="source.eventId">
+                《{{ source.title }}》第 {{ source.pageNumber }} 页 · {{ dates.format(source.observedAt) }}
+              </li>
+            </ul>
+            <small v-if="card.sources.length < card.evidenceCount">显示最近 {{ card.sources.length }} 条来源。</small>
+          </details>
+          <div class="memory-actions">
+            <button class="secondary" type="button" :disabled="busy || checkRequired" @click="open($event, 'edit', card)">修改或审核</button>
+            <button class="secondary memory-danger" type="button" :disabled="busy || checkRequired" @click="open($event, 'delete', card)">删除</button>
+          </div>
+        </article>
+      </div>
+      <div v-if="page > 1 || hasMore" class="memory-actions">
+        <button class="secondary" type="button" :disabled="busy || checkRequired || page === 1" @click="run(() => load(page - 1))">上一页</button>
+        <span>第 {{ page }} 页</span>
+        <button class="secondary" type="button" :disabled="busy || checkRequired || !hasMore" @click="run(() => load(page + 1))">下一页</button>
+      </div>
+    </template>
+    <Teleport to="body">
+      <div v-if="dialog" class="modal-backdrop" @click.self="close">
+        <form v-modal-focus="close" class="modal-card confirm-card memory-dialog" role="dialog" aria-modal="true"
+              aria-labelledby="memory-dialog-title" @submit.prevent="submit">
+          <h2 id="memory-dialog-title">{{ { grant: '长期记忆授权', revoke: '撤销并删除全部记忆？', edit: '修改或审核记忆', delete: '删除这条记忆？' }[dialog.action] }}</h2>
+          <template v-if="dialog.action === 'grant'">
+            <p>独立授权最长 {{ settings.durationDays }} 天，并在芽芽智能共读授权到期时失效。授权后的合格共读输入可能由千问提取阅读兴趣、偏好或下次话题。</p>
+            <p>暂停会停止提取和使用，撤销会删除已保存的记忆和来源关联。原有阅读记录仍可在成长记录查看。</p>
+            <label><input v-model="confirmed" type="checkbox"> 我已阅读并同意为当前儿童档案开启记忆。</label>
+          </template>
+          <template v-else-if="dialog.action === 'edit'">
+            <label>记忆内容 <input v-model.trim="dialog.value" maxlength="60" required :readonly="dialog.card.type === 'SHARED_EXPERIENCE'"></label>
+            <label>状态
+              <select v-model="dialog.status">
+                <option v-for="(label, state) in states" :key="state" :value="state">{{ label }}</option>
+              </select>
+            </label>
+          </template>
+          <p v-else-if="dialog.action === 'revoke'">将删除当前档案已保存的记忆，并取消未完成的提取任务。</p>
+          <p v-else>{{ dialog.card.value }}</p>
+          <p v-if="error" role="alert">{{ error }}</p>
+          <div class="memory-actions">
+            <button class="secondary" type="button" :disabled="busy" @click="close">取消</button>
+            <button class="primary" type="submit" :disabled="busy || checkRequired || (dialog.action === 'grant' && !confirmed)">确认{{ { grant: '授权', revoke: '撤销', edit: '保存', delete: '删除' }[dialog.action] }}</button>
+          </div>
+        </form>
+      </div>
+    </Teleport>
+  </section>
+</template>
+
+<style scoped>
+.memory-house { display: grid; gap: 1rem; }
+.memory-intro { display: flex; justify-content: space-between; align-items: center; gap: .75rem; background: #f4f2e3; }
+.memory-intro img { inline-size: clamp(3.5rem, 15vw, 7rem); block-size: auto; flex: none; }
+.memory-intro h2, .memory-card h3 { margin-block: .45rem; overflow-wrap: anywhere; }
+.memory-intro p { max-inline-size: 54ch; }
+.memory-status, .memory-card-label, .memory-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.memory-status svg { inline-size: 1.25rem; }
+.memory-filter, .memory-dialog label { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.memory-filter select, .memory-dialog select, .memory-dialog input:not([type="checkbox"]) {
+  border: 1px solid #b7beaa; border-radius: .6rem; padding: .45rem; color: inherit; background: #fffdf7;
+}
+.memory-dialog input:not([type="checkbox"]) { flex: 1; min-inline-size: 0; }
+.memory-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: .85rem; }
+.memory-card-label { justify-content: space-between; font-size: .875rem; }
+.memory-card-label strong { padding: .2rem .55rem; border-radius: 2rem; background: #e5edda; color: #315239; }
+.memory-card-label strong[data-status="PENDING_REVIEW"] { background: #faebc6; color: #674718; }
+.memory-card-label strong[data-status="ARCHIVED"], .memory-card-label strong[data-status="REJECTED"] { background: #ede8e0; color: #574c42; }
+.memory-card details { margin-block: .8rem; }
+.memory-card details li { margin-block: .25rem; }
+.memory-card summary { cursor: pointer; }
+.memory-actions :is(button, span) { min-block-size: 2.6rem; align-content: center; }
+.memory-danger { color: #9a3728; }
+.memory-dialog { display: grid; gap: .85rem; }
+</style>

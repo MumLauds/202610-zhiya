@@ -170,7 +170,8 @@ def current_parent_question(
     question = current_question(db, session, after_id=arrival_id, before_id=before_id)
     # An answer without a follow-up does not replace an already-emitted question.
     followups = db.execute(
-        """SELECT id, event_type, output_text, created_at FROM interaction_events
+        """SELECT id, event_type, output_text, created_at,
+                  json_extract(response_json, '$._memoryUsed') AS memory_used FROM interaction_events
            WHERE session_id = ? AND version_id = ? AND page_no = ? AND id > ? AND id < ?
            AND event_type = 'ANSWER' AND result_status = 'SUCCESS' AND output_text IS NOT NULL
            ORDER BY id DESC""",
@@ -903,6 +904,22 @@ def fail_session_event(db, request: Request, owner: int, session_id: int, client
                           digest, status_code, code, message)
 
 
+def bind_memory_event(request, db, principal, session, event_id, event_type, context, now):
+    from app.db import yaya_memory as memory_db
+
+    agent = request.app.state.yaya_agent
+    if (not request.app.state.yaya_memory_enabled or principal.role != "GUARDIAN"
+            or session["mode"] != "PARENT_CHILD"
+            or not agent.settings.authorizes_model_input(principal.guardian_id, session["profile_id"])):
+        return
+    with memory_db.optional_write(db):
+        if event_type in {"STARTED", "PAGE_CHANGED"} and yaya_db.pinned(db, session["id"]):
+            memory_db.bind_event(db, event_id, session["profile_id"], now)
+        elif (isinstance(context, yaya.Context) and context.allow_provider
+              and context.consent_generation and not context.input_projection.redacted):
+            memory_db.bind_event(db, event_id, session["profile_id"], now, context.consent_generation)
+
+
 @router.post("/{session_id}/events", status_code=201)
 async def add_reading_event(payload: ReadingEvent, request: Request, session_id: int = Path(ge=1, le=MAX_ID)):
     model = getattr(request.app.state, "model_adapter", None)
@@ -1055,6 +1072,7 @@ def save_reading_event(request: Request, session_id: int, payload: ReadingEvent,
                 stored = {**response, "soloGrantId": principal.grant_id}
             db.execute("UPDATE interaction_events SET response_json = ? WHERE id = ?",
                        (json.dumps(stored, ensure_ascii=False), cursor.lastrowid))
+            bind_memory_event(request, db, principal, row, cursor.lastrowid, payload.eventType, context, now)
             token = record_session_event(db, principal.guardian_id, session_id, payload.clientEventId, digest, now,
                                          201, response, status="RUNNING" if context is not None else "SUCCEEDED")
             if context is not None:
@@ -1144,6 +1162,8 @@ def finalize_answer_reply(request: Request, session_id: int, payload: ReadingEve
         if (reply is not None and now < execution["deadline_at"] and session["status"] == "IN_PROGRESS"
                 and session["mode"] == "PARENT_CHILD" and session["current_page_no"] == payload.pageNumber
                 and session["revision"] == response["data"]["revision"]):
+            if isinstance(reply, yaya.Outcome) and (reply.memory_snapshot or reply.book_request):
+                reply = yaya.finalize_memory_turn(db, session["profile_id"], payload.turn_text, now, reply)
             if isinstance(reply, yaya.Outcome):
                 followup = reply.followup
                 reply_text = reply.reply + (f"\n{followup}" if followup else "")
@@ -1164,8 +1184,10 @@ def finalize_answer_reply(request: Request, session_id: int, payload: ReadingEve
                 finalized["data"]["followupQuestion"] = followup
                 finalized["data"]["revision"] = revision
                 db.execute("UPDATE reading_sessions SET revision = ? WHERE id = ?", (revision, session_id))
+            # Model-only history must never carry a memory-derived answer after its consent is gone.
+            stored = {**finalized, "_memoryUsed": True} if isinstance(reply, yaya.Outcome) and reply.memory_snapshot else finalized
             db.execute("UPDATE interaction_events SET response_json = ?, output_text = ?, revision_after = ? WHERE id = ?",
-                       (json.dumps(finalized, ensure_ascii=False), followup or None,
+                       (json.dumps(stored, ensure_ascii=False), followup or None,
                         finalized["data"]["revision"], response["data"]["interactionEventId"]))
         db.execute("UPDATE request_executions SET status = 'SUCCEEDED', completed_at = ?, response_body = ? WHERE id = ?",
                    (now, json.dumps(finalized, ensure_ascii=False), execution["id"]))
@@ -1275,6 +1297,11 @@ def finish_session(payload: Completion, request: Request, background: Background
                 db.execute("""UPDATE reading_sessions SET status = 'FINISHED', end_reason = 'USER_FINISH',
                            ended_at = ?, revision = revision + 1 WHERE id = ? AND revision = ?""",
                            (now, session_id, row["revision"]))
+                if request.app.state.yaya_memory_enabled and principal.role == "GUARDIAN":
+                    from app.db import yaya_memory as memory_db
+
+                    with memory_db.optional_write(db):
+                        memory_db.enqueue(db, session_id, row["revision"] + 1, row["profile_id"], now)
                 answered_report = answer_based_report(db, row, visited)
                 facts = fact_summary(visited)
                 content = report_context(db, row, visited, now)

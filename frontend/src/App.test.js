@@ -76,14 +76,14 @@ afterEach(() => {
   wrapper = undefined
 })
 
-it('reaches growth through the four main entries and six account sections', async () => {
+it('reaches growth through the four main entries and seven account sections', async () => {
   await open('home')
   const top = wrapper.findAll('.top-nav button')
   expect(top.map(button => button.text())).toEqual(['首页', '绘本馆', '创作工坊', '个人中心'])
   await top[3].trigger('click')
   await vi.waitFor(() => expect(wrapper.get('.account-nav .active').text()).toBe('个人中心首页'))
   const sections = wrapper.findAll('.account-nav button')
-  expect(sections.map(button => button.text())).toEqual(['个人中心首页', '个人资料', '儿童档案', '我的书架', '成长记录', '阅读计划'])
+  expect(sections.map(button => button.text())).toEqual(['个人中心首页', '个人资料', '儿童档案', '我的书架', '成长记录', '记忆小屋', '阅读计划'])
   await sections[4].trigger('click')
   await vi.waitFor(() => expect(wrapper.get('.family-growth-history h2').text()).toBe('阅读足迹'))
   expect(location.hash).toBe('#account/growth')

@@ -654,6 +654,7 @@ def test_followup_focus_uses_current_grant_and_fixed_categories():
         args = (("小熊拿着蓝布。",), project_input("蓝色。"), 10)
         assert displayed_question_cue(db, question, *args, "current") == {"focus": "COLOR"}
         assert displayed_question_cue(db, question, *args, "old") == {}
+        assert displayed_question_cue(db, {**question, "memory_used": True}, *args, "current") == {}
         assert displayed_question_cue(db, question, (), project_input("谁拿着布"), 10, "current") == {}
         assert displayed_question_cue(db, {**question, "created_at": 10}, *args, "current") == {}
         assert displayed_question_cue(db, {**question, "output_text": "我的家庭地址是什么？"}, *args, "current") == {}

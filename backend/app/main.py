@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import os
+import sqlite3
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from time import perf_counter
 from uuid import uuid4
@@ -23,9 +25,11 @@ from app.api.v1.voice import router as voice_router
 from app.api.v1.reading_sessions import router as reading_sessions_router
 from app.api.v1.reading_history import router as reading_history_router
 from app.api.v1.guidance import router as guidance_router
+from app.api.v1.yaya_memories import router as yaya_memories_router
 from app.adapters.model import ModelAdapter
 from app.config import Settings
 from app.db import yaya_agent as yaya_db
+from app.db import yaya_memory as memory_db
 from app.db import operational_events as operations
 from app.db import library_edition_migration
 from app.errors import ServiceError
@@ -41,18 +45,22 @@ from app.services.device_release import approved_a_route_registration
 from app.services import workshop_jobs
 from app.services.yaya_agent import YayaAgent
 from app.services.yaya_agent_config import YayaSettings
+from app.services.yaya_memory.worker import worker as memory_worker
 
 logger = logging.getLogger("zhiya.http")
 
 
 def create_app(settings: Settings | None = None, speech_settings: SpeechSettings | None = None,
                *, voice_auth: VoiceAuthenticator | None = None, yaya_settings: YayaSettings | None = None,
-               isolated_device_routes: bool = False, sealed_device_b_routes: bool = False) -> FastAPI:
+               isolated_device_routes: bool = False, sealed_device_b_routes: bool = False,
+               yaya_memory_enabled: bool | None = None) -> FastAPI:
     if sealed_device_b_routes and not isolated_device_routes:
         raise ValueError("sealed B routes require explicit isolated A factory")
     config = settings if settings is not None else Settings.from_env()
     speech_config = speech_settings if speech_settings is not None else SpeechSettings.from_env()
     yaya_config = yaya_settings if yaya_settings is not None else YayaSettings.from_env()
+    memory_requested = (os.getenv("YAYA_MEMORY_ENABLED", "false") == "true"
+                        if yaya_memory_enabled is None else yaya_memory_enabled)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     # HTTPX info/debug logs include provider URLs; keep this bootstrap's logs metadata-only.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -72,10 +80,20 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
             app.state.model_gateway = gateway
             app.state.model_adapter = ModelAdapter(gateway)
             app.state.voice_gateway = voice_gateway
+            memory_task = None
             if yaya_config.mode != "off":
                 yaya_db.install()
                 yaya_gateway = await stack.enter_async_context(ModelGateway(yaya_config.model))
                 app.state.yaya_agent = YayaAgent(yaya_config, yaya_gateway)
+                if memory_requested:
+                    try:
+                        memory_db.install()
+                    except sqlite3.Error as exc:
+                        logger.warning("memory migration unavailable error=%s", type(exc).__name__)
+                    else:
+                        app.state.yaya_memory_enabled = True
+                        app.state.yaya_agent.memory_enabled = True
+                        memory_task = asyncio.create_task(memory_worker(app.state.yaya_agent))
 
             async def expire_usage():
                 while True:
@@ -102,6 +120,10 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
                 expiry_task.cancel()
                 usage_task.cancel()
                 workshop_task.cancel()
+                if memory_task is not None:
+                    memory_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await memory_task
                 with suppress(asyncio.CancelledError):
                     await workshop_task
                 with suppress(asyncio.CancelledError):
@@ -112,6 +134,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
 
     app = FastAPI(title="知芽后端", version="0.1.0", lifespan=lifespan)
     app.state.yaya_agent = YayaAgent(yaya_config)
+    app.state.yaya_memory_enabled = False
     app.state.voice_auth = voice_auth if voice_auth is not None else GuardianVoiceAuthenticator()
     app.state.voice_media = VoiceMediaStore()
     app.state.speech_settings = speech_config
@@ -143,6 +166,8 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
                 response.headers["Cache-Control"] = "private, no-store"
                 if path.startswith("/api/v1/devices/me/media/"):
                     response.headers["X-Content-Type-Options"] = "nosniff"
+            if route_path.startswith("/api/v1/child-profiles/{profile_id}/memor"):
+                response.headers["Cache-Control"] = "private, no-store"
             # Avoid individual success audit rows on high-frequency private reads.
             quiet_read = response.status_code < 400 and request.method == "GET" and (passive_sync or route_path in {
                 "/api/v1/devices/me/assignment", "/api/v1/devices/me/media/{resource_key}", "/api/v1/devices/pairing-sessions"})
@@ -201,6 +226,7 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     app.include_router(admin_router)
     app.include_router(admin_console_router)
     app.include_router(profiles_router)
+    app.include_router(yaya_memories_router)
     app.include_router(storybooks_router)
     app.include_router(story_generations_router)
     app.include_router(voice_router)

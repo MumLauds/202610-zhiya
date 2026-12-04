@@ -16,6 +16,7 @@ import { describeApiError } from '../api/client'
 import { getStoryVersion } from '../api/storybooks'
 import { mapApiBook } from '../data/preview'
 import { accountSections } from '../data/accountSections'
+import YayaMemoryHouse from '../components/YayaMemoryHouse.vue'
 import { ageLabels } from '../data/bookMetadata'
 import { defaultPlan, readPlan, readingProfileKey, useReadingPlanProgress, storePlan } from '../data/readingPlan'
 import { historyStatusLabels as sessionStatusLabels } from '../data/readingHistory'
@@ -109,6 +110,7 @@ const sectionInfo = {
   children: ['儿童档案'],
   shelf: ['我的书架', '把读过的故事和想读的绘本收在一起。'],
   growth: ['成长记录'],
+  memory: ['记忆小屋'],
   plan: ['阅读计划', '设定适合孩子的阅读目标，把共读写进每周的日程。'],
 }
 const shelfFilters = [
@@ -449,7 +451,7 @@ async function confirmDelete() {
             {{ profilesLoading ? '正在重新读取…' : '重新读取家长资料' }}
           </button>
         </div>
-        <div v-if="sessionsError && section !== 'overview' && section !== 'growth'" class="account-data-error" role="alert">
+        <div v-if="sessionsError && !['overview', 'growth', 'memory'].includes(section)" class="account-data-error" role="alert">
           <span>阅读记录暂未更新。{{ sessionsError }}</span>
           <button class="secondary" type="button" :disabled="loading" @click="emit('reload-sessions')">重新读取阅读记录</button>
         </div>
@@ -641,6 +643,13 @@ async function confirmDelete() {
               <p v-else-if="auth.authenticated && auth.role === 'GUARDIAN' && auth.accountId">当前暂未开放在线注销。</p>
             </section>
           </div>
+        </template>
+
+        <template v-else-if="section === 'memory'">
+          <YayaMemoryHouse v-if="auth.authenticated && auth.role === 'GUARDIAN' && activeProfile"
+                           :key="auth.accountId + ':' + activeProfile.childProfileId"
+                           :profile-id="activeProfile.childProfileId" :nickname="activeProfile.nickname" />
+          <p v-else class="account-card" role="status">{{ profilesLoading ? '正在读取儿童档案…' : '请选择儿童档案以管理记忆。' }}</p>
         </template>
 
         <AccountOverview v-else-if="section === 'overview'" :auth="auth" :guardian-avatar="guardianAvatar" :profiles="profiles"

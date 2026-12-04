@@ -4,6 +4,20 @@
   "glossary": "../standards/glossary.md",
   "note": "所有示例为格式数据，不是真实模型输出、凭证或测试结果。",
   "common": {
+    "yayaMemory": {
+      "basePath": "/api/v1/child-profiles/{profile_id}",
+      "authorization": "仅限当前档案的家长。写请求执行现有 CSRF 校验，响应 private, no-store。",
+      "routes": [
+        {"method": "GET", "path": "/memory-settings", "status": 200},
+        {"method": "PATCH", "path": "/memory-settings", "status": 200, "body": {"paused": true}},
+        {"method": "PUT", "path": "/memory-consent", "status": 200, "body": {"confirmed": true, "noticeVersion": "yaya-memory-v1"}},
+        {"method": "DELETE", "path": "/memory-consent", "status": 200},
+        {"method": "GET", "path": "/memories", "status": 200, "query": "page, pageSize, type"},
+        {"method": "PATCH", "path": "/memories/{memory_id}", "status": 200, "body": {"expectedRevision": 0, "status": "ACTIVE"}},
+        {"method": "DELETE", "path": "/memories/{memory_id}", "status": 204}
+      ],
+      "details": "yaya-memory-api-contract.md"
+    },
     "authentication": "会话 Cookie zhiya_session 使用 Secure、HttpOnly 和 SameSite=Lax。受保护的写请求须在 X-CSRF-Token 中提交可读 Cookie zhiya_csrf 的值。进入儿童模式时，在同一事务内吊销当前设备的家长 auth_sessions、签发 child_grants 及版本范围并绑定会话。恢复家长权限时重新验证账号密码，撤销儿童授权并签发全新家长凭证。",
     "readingTurn": {
       "appliesTo": ["API-013", "API-015 ANSWER", "API-016"],

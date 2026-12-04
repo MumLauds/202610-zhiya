@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.v1.auth import Principal, authorized_db, error, no_store_response
 from app.core.config import ROOT
+from app.services.library_recommendation import AGES
 from app.services.reading_agent import contains_sensitive_story_content
 from app.services.story_media import (
     GENERATED_PAGE_LICENSE,
@@ -31,7 +32,6 @@ from app.services.story_media import (
 router = APIRouter(prefix="/api/v1")
 MAX_ID = 9007199254740991
 AgeBand = Literal["AGE_3_4", "AGE_4_5", "AGE_5_6"]
-AGES = {"AGE_3_4": (3, 4), "AGE_4_5": (4, 5), "AGE_5_6": (5, 6)}
 AGE_BANDS_BY_RANGE = {bounds: band for band, bounds in AGES.items()}
 AGE_LABELS = {"AGE_3_4": "3～4 岁", "AGE_4_5": "4～5 岁", "AGE_5_6": "5～6 岁"}
 SEED_AUTHORS = ROOT / "data" / "seed" / "story_authors.json"

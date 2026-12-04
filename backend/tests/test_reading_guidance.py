@@ -1602,8 +1602,8 @@ def test_guidance_retries_only_persistence(started_session, guidance_model, monk
     real_save = guidance_api.save_event
     attempts = []
 
-    def uncertain_save(*args):
-        response = real_save(*args)
+    def uncertain_save(*args, **kwargs):
+        response = real_save(*args, **kwargs)
         attempts.append(response)
         if len(attempts) == 1:
             raise sqlite3.OperationalError("temporary transaction failure")
