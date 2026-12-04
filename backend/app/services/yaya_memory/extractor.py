@@ -6,6 +6,7 @@ from collections import Counter
 
 from pydantic import ValidationError
 
+from app.model_gateway import InvalidModelOutput
 from app.services.yaya_memory.validator import Extraction, validate_with_reason
 
 logger = logging.getLogger("zhiya.yaya_memory")
@@ -36,9 +37,9 @@ async def extract(gateway, events, context):
     )
     try:
         candidates = Extraction.model_validate_json(reply.text).memories
-    except ValidationError:
+    except ValidationError as exc:
         log_counts(reply.request_id, None, {}, {"INVALID_SCHEMA": 1})
-        raise
+        raise InvalidModelOutput(reply) from exc
     memories = []
     rejected = Counter()
     for candidate in candidates:

@@ -434,9 +434,14 @@ class Outcome:
     sticker_code: str | None = None
     memory_snapshot: tuple | None = field(default=None, repr=False)
 
+    book_request: bool = False
+    recommended_book: dict | None = None
+
     def public(self, *, input_redacted: bool = False):
         data = {"version": AGENT_VERSION, "action": self.action, "state": STATES[self.action],
                 "decision": self.decision, "reason": self.reason}
+        if self.recommended_book is not None:
+            data["recommendedBook"] = self.recommended_book
         if input_redacted:
             data["inputRedacted"] = True
         return data
@@ -449,6 +454,24 @@ def fallback(reason: str, *, upstream: ModelReply | None = None) -> Outcome:
 
 def handoff():
     return Outcome(HANDOFF, "HANDOFF", decision="FALLBACK", reason="SAFETY_BLOCK")
+
+
+def finalize_memory_turn(db, profile_id, text, now, outcome):
+    """Recheck consent, edits and catalog visibility inside the response write transaction."""
+    from app.services.library_recommendation import match_interest
+    from app.services.yaya_memory.retriever import current_snapshot
+
+    snapshot = outcome.memory_snapshot
+    if snapshot and not current_snapshot(db, profile_id, text, now, snapshot):
+        return fallback("PROFILE_CONSENT_REQUIRED")
+    if not outcome.book_request:
+        return outcome
+    match = match_interest(db, profile_id, snapshot[1]) if snapshot else None
+    if match is None:
+        return replace(outcome, reply="目前还没有找到符合你兴趣的馆藏绘本。", followup=None, decision="REPLY_ONLY")
+    interest, book = match
+    return replace(outcome, reply=f"你说过「{interest}」，我们可以一起读《{book['title']}》。",
+                   recommended_book=book, followup=None, decision="REPLY_ONLY")
 
 
 def question_result(outcome: Outcome) -> AgentResult:
@@ -822,10 +845,12 @@ class YayaAgent:
         outbound = json.dumps(material, ensure_ascii=False, separators=(",", ":"))
         memory_outbound = outbound
         memories = ()
+        book_request = False
         if self.memory_enabled and not context.input_projection.redacted:
             from app.services.yaya_memory.context_builder import augment, grounded_reply
-            from app.services.yaya_memory.retriever import for_turn
+            from app.services.yaya_memory.retriever import BOOK_REQUEST, for_turn
 
+            book_request = bool(BOOK_REQUEST.search(text))
             memories = await run_in_threadpool(for_turn, context.child_profile_id, context.consent_generation, text)
             augmented = augment(material, memories)
             memory_outbound = json.dumps(augmented, ensure_ascii=False, separators=(",", ":"))
@@ -861,7 +886,7 @@ class YayaAgent:
             # A SQLite transaction in the worker can still commit after the request was cancelled.
             with suppress(sqlite3.Error):
                 if await reservation is None:
-                    await settle(None)
+                    await settle(0)
             record(fallback("CLIENT_DISCONNECTED"))
             raise
         except sqlite3.Error:
@@ -875,13 +900,14 @@ class YayaAgent:
         usage = None
         dispatch_blocker = None
         memory_dispatched = False
+        provider_started = False
 
         def receive_provider_id(provider_id: str):
             nonlocal usage
             usage = ModelReply("", request_id=provider_id)
 
         async def generate():
-            nonlocal usage, dispatch_blocker, memory_dispatched
+            nonlocal usage, dispatch_blocker, memory_dispatched, provider_started
             try:
                 active = await run_in_threadpool(
                     ledger.dispatch_consent_active, context.child_profile_id, context.consent_generation,
@@ -898,6 +924,7 @@ class YayaAgent:
                 current = await run_in_threadpool(for_turn, context.child_profile_id, context.consent_generation, text)
                 memory_dispatched = current == memories
             try:
+                provider_started = True
                 usage = await self.gateway.generate_detailed(
                     input_text=text, context_text=memory_outbound if memory_dispatched else outbound,
                     system_prompt=PROMPT, json_schema=TURN_SCHEMA,
@@ -934,13 +961,15 @@ class YayaAgent:
                     if replacement:
                         outcome = Outcome(replacement, decision="REPLY_ONLY", upstream=reply)
                     outcome = replace(outcome, memory_snapshot=(context.consent_generation, memories))
+                if book_request and outcome.decision in {"UNCHANGED", "REPLY_ONLY"}:
+                    outcome = replace(outcome, book_request=True)
         except ServiceError as exc:
             outcome = fallback(ERROR_CODES.get(exc.code, "DEPENDENCY_UNAVAILABLE"), upstream=usage)
         except asyncio.CancelledError:
             record(fallback("CLIENT_DISCONNECTED", upstream=usage))
             raise
         finally:
-            actual = 0 if dispatch_blocker else None
+            actual = None if provider_started else 0
             if usage and usage.prompt_tokens and usage.completion_tokens is not None:
                 actual = self.settings.cost_micros(usage.prompt_tokens, usage.completion_tokens)
             await settle(actual)

@@ -404,7 +404,7 @@ def test_cancellation_waits_for_reservation_then_releases_lease(usage_db, monkey
 
     asyncio.run(run())
     with closing(sqlite3.connect(usage_db)) as db:
-        assert db.execute("SELECT lease_until FROM yaya_agent_calls WHERE call_id='cancel-reserve'").fetchone() == (0,)
+        assert db.execute("SELECT lease_until, settled_micros FROM yaya_agent_calls WHERE call_id='cancel-reserve'").fetchone() == (0, 0)
 
 
 def test_settlement_changes_available_budget_but_keeps_call_counts(usage_db):
@@ -474,3 +474,53 @@ def test_old_ledger_migration_preserves_unsettled_reservations(tmp_path, monkeyp
         assert db.execute("SELECT ceiling_micros, settled_micros, priced FROM yaya_agent_calls").fetchone() == (75, None, 0)
     now[0] += 86400
     assert ledger.reserve(YayaSettings(daily_micros=100), "next-day", 2, 2, 100, profile_id=4)
+
+
+def test_group_admission_serializes_two_business_databases(usage_db, tmp_path, monkeypatch):
+    peer = tmp_path / "peer.sqlite3"
+    with closing(sqlite3.connect(usage_db)) as src, closing(sqlite3.connect(peer)) as dst:
+        src.backup(dst)
+    manifest = tmp_path / "group.json"
+    manifest.write_text(json.dumps({"daily_micros": 100, "ledgers": [str(usage_db), str(peer)]}))
+    monkeypatch.setenv("YAYA_BUDGET_GROUP_FILE", str(manifest))
+    barrier = Barrier(2)
+    settings = YayaSettings(daily_micros=1000)
+
+    def contender(path):
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=3)) as db, db:
+            generation = ledger.input_consent(db, 3)["consent_generation"]
+            barrier.wait(timeout=5)
+            db.execute("BEGIN IMMEDIATE")
+            reason, _ = ledger.reserve_in_transaction(db, settings, path.stem, 1, 1, 100, 3, generation)
+            return reason
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(contender, [usage_db, peer]))
+    assert results.count(None) == results.count("BUDGET_LIMIT") == 1
+    winner, other = (usage_db, peer) if results[0] is None else (peer, usage_db)
+    monkeypatch.setenv("ZHIYA_DB_PATH", str(winner))
+    ledger.settle(winner.stem, None)
+    monkeypatch.setenv("ZHIYA_DB_PATH", str(other))
+    assert not ledger.reserve(settings, "blocked", 2, 2, 1, 4)
+    with closing(sqlite3.connect(other)) as db:
+        assert db.execute("SELECT count(*) FROM yaya_agent_calls").fetchone()[0] == 0
+
+
+def test_group_counts_historical_worker_and_known_release(usage_db, tmp_path, monkeypatch):
+    peer = tmp_path / "historical.sqlite3"
+    with closing(sqlite3.connect(usage_db)) as src, closing(sqlite3.connect(peer)) as dst, dst:
+        src.backup(dst)
+        dst.execute("CREATE TABLE yaya_memory_events(action TEXT, reserved_micros INTEGER, created_at INTEGER)")
+        dst.execute("INSERT INTO yaya_memory_events VALUES ('MODEL_DISPATCH',40,unixepoch()*1000)")
+    manifest = tmp_path / "group.json"
+    manifest.write_text(json.dumps({"daily_micros": 100, "ledgers": [str(usage_db), str(peer)]}))
+    monkeypatch.setenv("YAYA_BUDGET_GROUP_FILE", str(manifest))
+    settings = YayaSettings(daily_micros=100)
+    assert not ledger.reserve(settings, "too-much", 1, 1, 61, 3)
+    assert ledger.reserve(settings, "exact", 1, 1, 60, 3)
+    ledger.settle("exact", 0)
+    assert ledger.reserve(settings, "reuse", 2, 2, 60, 4)
+    peer.rename(tmp_path / "moved.sqlite3")
+    with pytest.raises(sqlite3.OperationalError):
+        ledger.reserve(settings, "missing", 1, 3, 1, 3)
+    assert not peer.exists()

@@ -80,6 +80,7 @@ SCHEMA = (
         action TEXT NOT NULL CHECK (action IN ('GRANT','PAUSE','RESUME','REVOKE','EDIT','DELETE','MODEL_DISPATCH')),
         fingerprint TEXT,
         reserved_micros INTEGER NOT NULL DEFAULT 0 CHECK (reserved_micros >= 0),
+        settled_micros INTEGER CHECK (settled_micros >= 0),
         created_at INTEGER NOT NULL
     ) STRICT""",
     """CREATE INDEX IF NOT EXISTS idx_yaya_memories_profile
@@ -117,6 +118,8 @@ def install(*, enable_fts=True):
     with transaction(write=True) as db:
         for statement in SCHEMA:
             db.execute(statement)
+        if "settled_micros" not in {r[1] for r in db.execute("PRAGMA table_info(yaya_memory_events)")}:
+            db.execute("ALTER TABLE yaya_memory_events ADD COLUMN settled_micros INTEGER CHECK (settled_micros >= 0)")
         if not enable_fts or table_exists(db, "yaya_memory_search"):
             return
         try:

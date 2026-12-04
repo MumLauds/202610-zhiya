@@ -96,7 +96,7 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
 
 
 def finish_guidance(request, session_id, payload, digest, token, result: AgentResult | None, receipt=None,
-                    consent_generation=None, sticker_code=None, memory_generation=None, memory_snapshot=None):
+                    consent_generation=None, sticker_code=None, memory_generation=None, memory_outcome=None):
     with authorized_db(request, write=True) as (db, principal, failure):
         session = None if failure else owned_session(db, session_id, principal)
         if not failure:
@@ -131,15 +131,13 @@ def finish_guidance(request, session_id, payload, digest, token, result: AgentRe
         if failure:
             return failure
 
-        if memory_snapshot:
-            from app.services.yaya_memory.retriever import current_snapshot
-
-            if not current_snapshot(db, session["profile_id"], payload.turn_text, now, memory_snapshot):
-                withheld = yaya.fallback("PROFILE_CONSENT_REQUIRED")
-                result, receipt, memory_snapshot = yaya.question_result(withheld), withheld.public(), None
-                sticker_code = None
+        memory_used = False
+        if memory_outcome is not None:
+            checked = yaya.finalize_memory_turn(db, session["profile_id"], payload.turn_text, now, memory_outcome)
+            result, receipt, sticker_code = yaya.question_result(checked), checked.public(), checked.sticker_code
+            memory_used = checked.memory_snapshot is not None
         response = save_event(db, request, session, payload, digest, result, now, receipt, sticker_code,
-                              memory_used=memory_snapshot is not None)
+                              memory_used=memory_used)
         yaya_db.bind_event_consent(db, response["data"]["interactionEventId"], consent_generation)
         if (memory_generation and request.app.state.yaya_memory_enabled and result.status != "BLOCKED"
                 and not (receipt or {}).get("inputRedacted")):
@@ -172,7 +170,7 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
     page_image = None
     new_context = None
     memory_generation = None
-    memory_snapshot = None
+    memory_outcome = None
     sticker_code = None
     receipt = None
     try:
@@ -298,7 +296,9 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
                    VALUES (?, ?, 'SESSION_EVENT', ?, ?, ?, 'RUNNING', ?, ?, ?)""",
                 (owner, session_id, session_id, key, digest, token, now, now + 25_000),
             )
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        logger.warning("guidance database failure request_id=%s phase=prepare error=%s",
+                       request.state.request_id, type(exc).__name__)
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用", retryable=True)
 
     try:
@@ -315,7 +315,8 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
                 receipt = outcome.public(input_redacted=new_context.input_projection.redacted)
                 sticker_code = outcome.sticker_code
             result = yaya.question_result(outcome)
-            memory_snapshot = outcome.memory_snapshot
+            if outcome.memory_snapshot or outcome.book_request:
+                memory_outcome = outcome
         else:
             result = await legacy_guidance(model, ask, payload, context, page_image, session, previous_question,
                                            confirmed_answer, earlier_pages, seen_questions, recent_turns)
@@ -338,9 +339,10 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
         try:
             return await run_in_threadpool(finish_guidance, request, session_id, payload, digest, token,
                                            result, receipt, consent_generation, sticker_code,
-                                           memory_generation, memory_snapshot)
-        except sqlite3.Error:
-            continue
+                                           memory_generation, memory_outcome)
+        except sqlite3.Error as exc:
+            logger.warning("guidance database failure request_id=%s phase=save error=%s",
+                           request.state.request_id, type(exc).__name__)
     return error(request, 503, "DEPENDENCY_UNAVAILABLE", "暂时无法保存引导结果，请先查询会话", retryable=True)
 
 

@@ -1156,11 +1156,8 @@ def finalize_answer_reply(request: Request, session_id: int, payload: ReadingEve
         if (reply is not None and now < execution["deadline_at"] and session["status"] == "IN_PROGRESS"
                 and session["mode"] == "PARENT_CHILD" and session["current_page_no"] == payload.pageNumber
                 and session["revision"] == response["data"]["revision"]):
-            if isinstance(reply, yaya.Outcome) and reply.memory_snapshot:
-                from app.services.yaya_memory.retriever import current_snapshot
-
-                if not current_snapshot(db, session["profile_id"], payload.turn_text, now, reply.memory_snapshot):
-                    reply = yaya.fallback("PROFILE_CONSENT_REQUIRED")
+            if isinstance(reply, yaya.Outcome) and (reply.memory_snapshot or reply.book_request):
+                reply = yaya.finalize_memory_turn(db, session["profile_id"], payload.turn_text, now, reply)
             if isinstance(reply, yaya.Outcome):
                 followup = reply.followup
                 reply_text = reply.reply + (f"\n{followup}" if followup else "")

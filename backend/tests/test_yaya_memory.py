@@ -644,3 +644,103 @@ def test_extraction_diagnostics_omit_private_values(caplog, monkeypatch):
     monkeypatch.setattr(extractor.logger, "info", unavailable)
     _, result = asyncio.run(extractor.extract(gateway, {8: {"input_text": "下次聊雨伞"}}, "synthetic"))
     assert len(result) == 1 and result[0].status == "ACTIVE"
+
+
+def test_verified_catalog_and_corrected_interest_on_guardian_questions(memory_env):
+    client, _, _, agent, calls = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    first = session(client, profile, headers)
+    event(client, headers, first, 1, "我最喜欢小兔子，我喜欢森林冒险")
+    finish(client, headers, first, 2)
+    assert asyncio.run(worker.run_once(agent))
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE story_versions SET topics_json=? WHERE id=11", ('["自然观察"]',))
+        db.execute("UPDATE story_versions SET topics_json=? WHERE id<>11", ('["鲸鱼"]',))
+        assert db.execute("SELECT settled_micros FROM yaya_memory_events WHERE action='MODEL_DISPATCH'").fetchone()[0] > 0
+    second = session(client, profile, headers)
+    answer = event(client, headers, second, 1, "今天我们读什么？", route="questions")
+    book = answer["agentReceipt"]["recommendedBook"]
+    assert book == {"storybookId": 1, "storyVersionId": 11, "title": "小兔子的森林"}
+    assert book["title"] in answer["outputText"] and "森林冒险" in answer["outputText"]
+    assert client.get(f"/api/v1/story-versions/{book['storyVersionId']}").json()["data"]["title"] == book["title"]
+    card = next(x for x in memories(client, base) if x["type"] == "INTEREST")
+    edited = client.patch(base + "/memories/" + str(card["memoryId"]), headers=headers,
+                          json={"value": "我喜欢鲸鱼", "expectedRevision": card["revision"]})
+    assert edited.status_code == 200
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE story_versions SET status='PUBLISHED',title='鲸鱼游大海',topics_json=? WHERE id=42",
+                   ('["自然观察"]',))
+    third = session(client, profile, headers)
+    answer = event(client, headers, third, 1, "今天我们读什么？", route="questions")
+    entries = json.loads(calls[-1]["context_text"])["孩子长期记忆"]["条目"]
+    assert any("鲸鱼" in x["内容"] for x in entries) and all("小兔子" not in x["内容"] for x in entries)
+    assert "我喜欢鲸鱼" in answer["outputText"]
+    whale = answer["agentReceipt"]["recommendedBook"]
+    assert whale == {"storybookId": 4, "storyVersionId": 42, "title": "鲸鱼游大海"}
+    assert whale["title"] in answer["outputText"] and "小兔子" not in answer["outputText"]
+    assert client.get(f"/api/v1/story-versions/{whale['storyVersionId']}").json()["data"]["title"] == whale["title"]
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE story_versions SET topics_json='[]' WHERE id IN (11,42)")
+    missing = event(client, headers, third, 2, "今天我们读什么？")
+    assert "没有找到" in missing["replyText"] and "recommendedBook" not in missing["agentReceipt"]
+
+
+def test_reading_and_worker_refuse_before_dispatch_when_combined_cap_is_full(memory_env):
+    from dataclasses import replace
+
+    client, _, _, agent, calls = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    url = session(client, profile, headers)
+    event(client, headers, url, 1, "我最喜欢小兔子")
+    finish(client, headers, url, 2)
+    with store.transaction(write=True) as db:
+        spent = db.execute("SELECT sum(coalesce(settled_micros,ceiling_micros)) FROM yaya_agent_calls").fetchone()[0]
+        db.execute("INSERT INTO yaya_memory_events(profile_id,action,reserved_micros,created_at) "
+                   "VALUES(?,'MODEL_DISPATCH',100,?)", (profile, store.now_ms()))
+    agent.settings = replace(agent.settings, daily_micros=spent + 100)
+    before = len(calls)
+    assert asyncio.run(worker.run_once(agent))
+    next_session = session(client, profile, headers)
+    blocked = event(client, headers, next_session, 1, "今天我们读什么？", route="questions")
+    assert blocked["agentReceipt"]["reason"] == "BUDGET_LIMIT" and len(calls) == before
+    with store.transaction() as db:
+        assert db.execute("SELECT count(*) FROM yaya_agent_calls").fetchone()[0] == 1
+        assert db.execute("SELECT dispatched_at FROM yaya_memory_jobs").fetchone()[0] is None
+        assert db.execute("SELECT count(*) FROM yaya_memory_events WHERE action='MODEL_DISPATCH'").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("scenario", ["unknown-timeout", "cancel-before-gateway", "invalid-billed-output"])
+def test_worker_reservation_after_dispatch_failure(memory_env, monkeypatch, scenario):
+    from app.errors import ServiceError
+
+    client, _, _, agent, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers)
+    url = session(client, profile, headers)
+    event(client, headers, url, 1, "我最喜欢小兔子")
+    finish(client, headers, url, 2)
+    calls = []
+
+    async def unsuccessful_model(**kwargs):
+        calls.append(1)
+        if scenario == "invalid-billed-output":
+            return ModelReply("invalid", "synthetic-receipt", 20, 12)
+        raise ServiceError("MODEL_TIMEOUT", "合成超时")
+
+    monkeypatch.setattr(agent.gateway, "generate_detailed", unsuccessful_model)
+    sent = scenario != "cancel-before-gateway"
+    if not sent:
+        monkeypatch.setattr(worker, "can_dispatch", lambda *_: False)
+    assert asyncio.run(worker.run_once(agent))
+    assert not asyncio.run(worker.run_once(agent))
+    assert len(calls) == int(sent)
+    assert all(row["type"] == "SHARED_EXPERIENCE" for row in memories(client, base))
+    with store.transaction() as db:
+        rows = db.execute("SELECT reserved_micros,settled_micros FROM yaya_memory_events "
+                          "WHERE action='MODEL_DISPATCH'").fetchall()
+        assert len(rows) == 1 and rows[0][0] > 0
+        expected = {"unknown-timeout": None, "cancel-before-gateway": 0,
+                    "invalid-billed-output": agent.settings.cost_micros(20, 12)}
+        assert rows[0][1] == expected[scenario]

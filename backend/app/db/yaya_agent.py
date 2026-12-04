@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlite3 import Error, Row
 from uuid import uuid4
 
+from app.db import yaya_budget
 from app.db.connection import connect
 from app.services.yaya_agent_config import AGENT_VERSION, DEFAULT_MODEL_TIMEOUT_SECONDS, YayaSettings
 
@@ -241,27 +242,19 @@ def reserve_in_transaction(db, settings: YayaSettings, call_id: str, guardian_id
         now = now_ms / 1000
     today = datetime.fromtimestamp(now, timezone.utc).date()
     purge_expired(db, settings, today)
-    usage = db.execute(
-        """SELECT COALESCE(SUM(COALESCE(settled_micros, ceiling_micros)) FILTER (WHERE priced = 1), 0),
-                  COUNT(*) FILTER (WHERE guardian_tag = ?),
-                  COUNT(*) FILTER (WHERE session_tag = ?),
-                  COUNT(*) FILTER (WHERE priced = 0)
-           FROM yaya_agent_calls WHERE day = ?""",
-        (guardian, session, today.isoformat()),
-    ).fetchone()
+    reason, committed_micros, limit = yaya_budget.admission(db, settings.daily_micros, int(now * 1000), ceiling_micros)
+    if reason:
+        return reason, None
+    guardian_count, session_count = db.execute(
+        """SELECT count(*) FILTER (WHERE guardian_tag=?), count(*) FILTER (WHERE session_tag=?)
+           FROM main.yaya_agent_calls WHERE day=?""", (guardian, session, today.isoformat())).fetchone()
     active, session_active = db.execute(
         "SELECT COUNT(*), COUNT(*) FILTER (WHERE session_tag = ?) FROM yaya_agent_calls WHERE lease_until > ?",
         (session, int(now * 1000)),
     ).fetchone()
-    # Old ledger estimates used a different unit. Hold that UTC day without repricing them.
-    if usage[3]:
-        return "DEPENDENCY_UNAVAILABLE", None
-    committed_micros = usage[0] + ceiling_micros
-    if committed_micros > settings.daily_micros:
-        return "BUDGET_LIMIT", None
-    if usage[1] >= settings.guardian_calls:
+    if guardian_count >= settings.guardian_calls:
         return "GUARDIAN_CALL_LIMIT", None
-    if usage[2] >= settings.session_calls:
+    if session_count >= settings.session_calls:
         return "SESSION_CALL_LIMIT", None
     if active >= settings.concurrency or session_active:
         return "AGENT_BUSY", None
@@ -271,10 +264,10 @@ def reserve_in_transaction(db, settings: YayaSettings, call_id: str, guardian_id
     db.execute("""INSERT INTO yaya_agent_calls (call_id, day, guardian_tag, session_tag, ceiling_micros, lease_until, priced)
                   VALUES (?, ?, ?, ?, ?, ?, 1)""",
                (call_id, today.isoformat(), guardian, session, ceiling_micros, int(now * 1000) + lease_ms))
-    warn = committed_micros * 5 >= settings.daily_micros * 4 and db.execute(
+    warn = committed_micros * 5 >= limit * 4 and db.execute(
         "INSERT OR IGNORE INTO yaya_agent_budget_warnings(day) VALUES (?)", (today.isoformat(),),
     ).rowcount == 1
-    return None, (today.isoformat(), committed_micros, settings.daily_micros) if warn else None
+    return None, (today.isoformat(), committed_micros, limit) if warn else None
 
 
 def _reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,

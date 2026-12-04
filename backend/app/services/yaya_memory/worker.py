@@ -9,8 +9,9 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from app.db import yaya_memory as store
+from app.db import yaya_budget, yaya_memory as store
 from app.errors import ServiceError
+from app.model_gateway import InvalidModelOutput
 from app.services.yaya_memory import extractor, manager
 from app.services.yaya_memory.validator import Memory, safe_text
 
@@ -94,6 +95,8 @@ def prepare(work, settings):
         if consent is None:
             set_state(db, work, "CANCELLED", now)
             return None
+        if job["dispatched_at"] is not None:
+            return None
         profile = job["profile_id"]
         generation = job["consent_generation"]
         credential = settings.model.model_api_key
@@ -114,23 +117,27 @@ def prepare(work, settings):
         maximum = settings.cost_micros(len(extractor.PROMPT.encode()) + len(context.encode()) + 512,
                                        extractor.MAX_OUTPUT_TOKENS)
         day = now // store.DAY_MS * store.DAY_MS
-        used, profile_calls = db.execute("""SELECT coalesce(sum(reserved_micros),0),
+        used, profile_calls = db.execute("""SELECT coalesce(sum(coalesce(settled_micros,reserved_micros)),0),
                 coalesce(sum(profile_id=?),0) FROM yaya_memory_events
                 WHERE action='MODEL_DISPATCH' AND created_at>=?""",
                                          (profile, day)).fetchone()
-        if used + maximum > DAILY_MICROS or profile_calls >= PROFILE_DAILY_CALLS:
+        reason, _, _ = yaya_budget.admission(db, settings.daily_micros, now, maximum)
+        if reason or used + maximum > DAILY_MICROS or profile_calls >= PROFILE_DAILY_CALLS:
             set_state(db, work, "FAILED" if job["attempts"] >= MAX_ATTEMPTS else "QUEUED", day + store.DAY_MS)
             return None
         # Persist intent before any provider call. An unknown outcome is never replayed.
         db.execute("UPDATE yaya_memory_jobs SET dispatched_at=? WHERE id=?", (now, work.job_id))
-        db.execute("""INSERT INTO yaya_memory_events(profile_id,action,reserved_micros,created_at)
+        dispatch = db.execute("""INSERT INTO yaya_memory_events(profile_id,action,reserved_micros,created_at)
                       VALUES(?,'MODEL_DISPATCH',?,?)""", (profile, maximum, now))
-    return evidence, context
+    return evidence, context, dispatch.lastrowid
 
 
-def finish(work, settings, memories, *, failed=False):
+def finish(work, settings, memories, *, failed=False, dispatch_id=None, actual=None):
     now = store.now_ms()
     with store.transaction(write=True) as db:
+        if actual is not None:
+            db.execute("""UPDATE yaya_memory_events SET settled_micros=? WHERE id=?
+                          AND action='MODEL_DISPATCH' AND settled_micros IS NULL""", (actual, dispatch_id))
         job, consent = eligibility(db, work, settings, now)
         if consent is None:
             set_state(db, work, "CANCELLED", now)
@@ -154,20 +161,25 @@ async def run_once(agent):
     prepared = await asyncio.to_thread(prepare, work, agent.settings)
     if prepared is None:
         return True
+    evidence, context, dispatch_id = prepared
     if not await asyncio.to_thread(can_dispatch, work, agent.settings):
-        await asyncio.to_thread(finish, work, agent.settings, ())
+        await asyncio.to_thread(finish, work, agent.settings, (), dispatch_id=dispatch_id, actual=0)
         return True
     started = perf_counter()
+    failed = False
     try:
-        reply, memories = await extractor.extract(agent.gateway, *prepared)
+        reply, memories = await extractor.extract(agent.gateway, evidence, context)
     except (ServiceError, ValidationError) as exc:
         logger.info("memory extraction failed error=%s", type(exc).__name__)
-        await asyncio.to_thread(finish, work, agent.settings, (), failed=True)
+        reply = exc.usage if isinstance(exc, InvalidModelOutput) else None
+        failed, memories = True, ()
     else:
         logger.info("memory extraction model=%s provider_id=%s elapsed_ms=%d tokens_in=%s tokens_out=%s accepted=%d",
                     agent.settings.model.model_name, reply.request_id, int((perf_counter() - started) * 1000),
                     reply.prompt_tokens, reply.completion_tokens, len(memories))
-        await asyncio.to_thread(finish, work, agent.settings, memories)
+    actual = (agent.settings.cost_micros(reply.prompt_tokens, reply.completion_tokens)
+              if reply and reply.prompt_tokens is not None and reply.completion_tokens is not None else None)
+    await asyncio.to_thread(finish, work, agent.settings, memories, failed=failed, dispatch_id=dispatch_id, actual=actual)
     return True
 
 
