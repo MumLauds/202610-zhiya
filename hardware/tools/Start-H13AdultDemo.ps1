@@ -15,7 +15,7 @@ foreach($name in $required) {
         throw "Missing $name. Set dedicated test configuration in this terminal via your approved secret mechanism."
     }
 }
-Write-Host "Adult isolated demo only; 24-hour session, at most ten attempts. No production DB or device bearer. The server asks for explicit consent."
+Write-Host "Adult isolated demo only; 24-hour session, at most fifty attempts. No production DB or device bearer. The server asks for explicit consent."
 Push-Location (Join-Path $root "backend")
 try {
     & $Python -m app.services.h13_adult_https --bind $Bind --port $Port --cert $certPath --key $keyPath --adult-consent
