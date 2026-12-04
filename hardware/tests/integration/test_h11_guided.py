@@ -48,6 +48,55 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/'report.json'; lab.save(p); data=p.read_text(); self.assertNotIn('12345678',data); self.assertNotIn('secret-id',data)
             with self.assertRaises(FileExistsError): lab.save(p)
+    def test_early_turn_continues(self):
+        b=Browser()
+        def ask(prompt):
+            if '公开配对串' in prompt: return PUBLIC
+            if '完成绑定' in prompt: b.page=2
+            if '点击一次' in prompt: self.fail('Must not turn again')
+            return 'y'
+        lab=Lab('normal',ask=ask,say=lambda _:None)
+        lab.run(b,F,[])
+        self.assertEqual(lab.results['initial_state']['status'],'BLOCKED')
+        self.assertEqual(lab.results['normal_image']['status'],'BLOCKED')
+        self.assertEqual(lab.results['web_to_device']['status'],'PASS')
+        self.assertEqual(b.deleted,1)
+
+    def test_reauth_retry(self):
+        b=Browser()
+        refreshed=[]
+        def delete(*a,**k):
+            b.deleted+=1
+            if b.deleted==1:
+                return SimpleNamespace(status_code=403,json=lambda:{'error':{'code':'REAUTH_REQUIRED'}})
+            return Response(204)
+        b.delete=delete
+        f=SimpleNamespace(**vars(F),refresh_lab_guardian=lambda:refreshed.append(True))
+        def ask(prompt):
+            if '公开配对串' in prompt: return PUBLIC
+            if '点击一次' in prompt: b.page=2
+            return 'y'
+        lab=Lab('normal',ask=ask,say=lambda _:None)
+        lab.run(b,f,[])
+        self.assertEqual(len(refreshed),2)
+        self.assertTrue(lab.results['revoke']['evidence']['reauth_retry'])
+
+    def test_auto_pair_does_not_display_claim(self):
+        b=Browser()
+        sent=[]
+        output=[]
+        serial=SimpleNamespace(status=lambda:['IP','-56','0','0','ESP_OK','SYNCED'],
+                               public_pair=lambda:PUBLIC,claim=sent.append)
+        def ask(prompt):
+            if '公开配对串' in prompt: self.fail('Automatic mode requested manual string')
+            if '点击一次' in prompt: b.page=2
+            return 'y'
+        lab=Lab('normal',ask=ask,say=output.append,serial=serial)
+        lab.run(b,F,[])
+        self.assertEqual(sent,['12345678'])
+        self.assertNotIn('12345678',str(output))
+        self.assertEqual(lab.results['resume']['status'],'PASS')
+
     def test_invalid_pair(self):
         b=Browser(); lab=Lab('normal',ask=lambda _: 'invalid',say=lambda _:None)
         with self.assertRaises(ValueError): lab.run(b,F,[])

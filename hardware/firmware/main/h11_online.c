@@ -279,6 +279,20 @@ void h11_online_next(uint64_t generation, uint64_t revision)
     taskEXIT_CRITICAL(&ui_lock);
 }
 
+bool h11_online_public_pair(char out[H11_PUBLIC_CAPACITY])
+{
+    taskENTER_CRITICAL(&ui_lock);
+    const bool ready = atomic_load(&selected) && published.state == H11_WAIT_PARENT &&
+                       published.public_pair[0] && !entered_code[0];
+    if (ready) {
+        memcpy(out, published.public_pair, H11_PUBLIC_CAPACITY);
+    } else {
+        out[0] = 0;
+    }
+    taskEXIT_CRITICAL(&ui_lock);
+    return ready;
+}
+
 bool h11_online_claim(const char *code)
 {
     if (!code || strlen(code) != 8 || strspn(code, "0123456789") != 8) {

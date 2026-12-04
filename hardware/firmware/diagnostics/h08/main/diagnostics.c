@@ -383,6 +383,16 @@ static void command(char *line)
     if (!argc) { return; }
     const char *cmd = argv[0];
 #ifdef ZHIYA_H11_ONLINE
+    if (argc == 1 && strcmp(cmd, "pair") == 0) {
+        char public_pair[H11_PUBLIC_CAPACITY];
+        if (h11_online_public_pair(public_pair)) {
+            printf("[H11] public_pair=%s\n", public_pair);
+        } else {
+            puts("[H11] pair unavailable");
+        }
+        mbedtls_platform_zeroize(public_pair, sizeof(public_pair));
+        return;
+    }
     if (argc == 2 && strcmp(cmd, "claim") == 0) {
         puts(h11_online_claim(argv[1]) ? "[H11] claim queued" : "[H11] claim unavailable");
         return;
@@ -466,6 +476,9 @@ static void command(char *line)
 #ifdef ZHIYA_COMBINED_MODE
     if (argc == 2 && strcmp(cmd, "audio") == 0) { demo_audio_command(argv[1]); return; }
     puts("[DEMO] join | status | cancel | leave | audio COMMAND");
+#ifdef ZHIYA_H11_ONLINE
+    puts("pair | claim CODE | h11stack");
+#endif
     puts("shelf HTTPS_ORIGIN [H08_SLOW] | detail HTTPS_ORIGIN VERSION [H08_SLOW]");
 #ifdef ZHIYA_H12_MOCK_MEDIA
     puts("media HTTPS_ORIGIN | media off (Mock reading pictures)");

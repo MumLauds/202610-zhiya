@@ -23,6 +23,8 @@ void h11_online_leave(void);
 void h11_online_retry(void);
 bool h11_online_selected(void);
 bool h11_online_claim(const char *code);
+/* Explicit local diagnostic request; never returns proof or bearer. */
+bool h11_online_public_pair(char out[H11_PUBLIC_CAPACITY]);
 void h11_online_next(uint64_t generation, uint64_t revision);
 /* Snapshot carries no credentials. The LVGL caller clears its previous copy. */
 void h11_online_view(h11_online_view_t *out);

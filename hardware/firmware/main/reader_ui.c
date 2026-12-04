@@ -495,6 +495,7 @@ static void handle(action_t action)
         if (scene == ONLINE) {
             h11_online_leave();
             scene = HOME;
+            break;
         } else
 #endif
         if (scene == SETTINGS) {
@@ -724,10 +725,12 @@ static void accept_online_media(void)
     target->network_done = true;
     if (status.state == MEDIA_PRE_READY && h11_online_image_acquire(visit, &target->lease)) {
         if (attach_network_image(target)) {
+            ESP_LOGI(TAG, "H11 image attached width=%u height=%u", (unsigned)target->lease.width, (unsigned)target->lease.height);
             return;
         }
         h11_online_image_release(&target->lease);
     }
+    ESP_LOGW(TAG, "H11 image attach unavailable state=%d error=%d", (int)status.state, (int)status.error);
     if (target->caption) {
         lv_label_set_text(target->caption, "图片暂不可用");
         lv_obj_center(target->caption);
