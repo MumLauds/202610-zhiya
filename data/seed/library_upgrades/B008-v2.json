@@ -1,0 +1,42 @@
+{
+  "title": "月亮的小被子",
+  "ageBand": "AGE_3_4",
+  "topics": [
+    "情绪安抚",
+    "想象"
+  ],
+  "licenseNote": "团队原创绘本。新版文稿和 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B008-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "朵朵躺下，又坐起来。“妈妈，月亮还没盖被子呢。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B008-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "妈妈在床沿坐下。朵朵把小被子往窗边推了推。呀，差得好远。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B008-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "“那就陪它等一会儿。”妈妈把朵朵搂进怀里。远处那朵小云，正慢慢向月亮飘来。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B008-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "小云碰到月亮的尖尖了。朵朵把被角也拉到自己的下巴。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B008-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "“晚安，小月亮。”被窝里传来轻轻的一声。妈妈把那颗快滑下床的布星星，掖了回去。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B008-v2/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

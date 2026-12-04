@@ -1,0 +1,48 @@
+{
+  "title": "彩虹桥那边",
+  "ageBand": "AGE_5_6",
+  "topics": [
+    "想象",
+    "友谊"
+  ],
+  "licenseNote": "团队原创课程作品；本版正文重写，插画由 AI 辅助制作，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B020-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "雨歇了，小兔从屋檐下探出头。彩虹的一边搭在远远的花坡上似的。“那边，有谁看得见我吗？”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B020-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "小熊把湿漉漉的背心抖了抖。“走，到桥边看看！”它们踩过水洼。水洼里也藏着半截彩虹。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B020-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "到了溪边，小兔停住了。彩虹还在前面。脚下这座木桥，倒是从这一岸，稳稳地搭到了那一岸。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B020-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "小熊先过桥，爬上花坡。小兔留在桥头，拢起两只爪子：“你——好——！”花丛里，一只熊掌高高举了起来。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B020-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "等小兔跑到坡上，天边的颜色已经淡了。小熊让出身旁一块干干的石头：“我听到了。你的声音，比彩虹还早赶到呢。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B020-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "两位朋友挤着坐下去。溪水绕着桥脚跑，小兔碰碰小熊的肩膀，小小声地又说了一次：“你好。”这回，用不着大声喊啦。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B020-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

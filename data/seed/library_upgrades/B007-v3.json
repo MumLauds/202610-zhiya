@@ -1,0 +1,42 @@
+{
+  "title": "猫咪和蝴蝶",
+  "ageBand": "AGE_3_4",
+  "topics": [
+    "自然观察",
+    "友谊"
+  ],
+  "licenseNote": "原作沿用团队课程授权。本版重写正文，插画采用 AI 辅助制作的温暖水彩画面，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B007-v3/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "小猫趴在窗台上。咦，一片黄黄的“花瓣”飞来了。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B007-v3/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "小猫抬起一只爪子。蝴蝶扑扇两下，飞远了一点。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B007-v3/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "小猫把爪子收回来，轻轻趴好。蝴蝶落在白花上。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B007-v3/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "蝴蝶又飞到紫花上。这回，小猫只用眼睛跟着它。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B007-v3/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "晚风来了，蝴蝶往花园深处飞。小猫眨眨眼睛：明天见！",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B007-v3/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

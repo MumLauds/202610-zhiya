@@ -1,0 +1,41 @@
+{
+  "title": "云朵棉花糖",
+  "ageBand": "AGE_3_4",
+  "topics": [
+    "想象"
+  ],
+  "licenseNote": "团队原创绘本。新版文稿和 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B011-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "小羊仰躺在草坡上。天上卷着一团白云。“蜗牛，快来，看我的云朵棉花糖！”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B011-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "蜗牛从叶子背后探出触角。“等等，我得爬到叶尖上，才看得见。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B011-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "等呀等。风把那团云拉长了，一头细，一头胖。小羊歪过脑袋。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B011-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "蜗牛到了叶尖：“咦，好大的一条鱼！”小羊眯起眼：“真的，那儿还有尾巴！”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B011-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "小羊挨着叶子趴下。天上又来一朵小小的云。这回它轻声问：“你先猜？”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B011-v2/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "title": "小鸭子学游泳",
+  "ageBand": "AGE_3_4",
+  "topics": [
+    "勇气",
+    "生命成长"
+  ],
+  "licenseNote": "团队原创绘本。新版文稿和 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B010-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "苇叶在水上打转。小鸭想凑近瞧瞧，脚丫却紧紧贴着泥岸。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B010-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "“我在这儿。”妈妈停在浅水里。小鸭伸出一只脚。凉凉的水，碰了碰它的脚趾。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B010-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "它把另一只脚也松开。肚皮挨到水面，轻轻晃了一下。妈妈就在身边。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B010-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "小鸭往后一蹬，身子往前滑。咦！水面拉出一条小小的尾巴。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B010-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "到了！苇叶贴了一下它的胸口，又顺水滑开。小鸭转过身：“妈妈，看我游回来！”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B010-v2/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

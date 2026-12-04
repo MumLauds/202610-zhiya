@@ -1,0 +1,54 @@
+{
+  "title": "胡萝卜的种子",
+  "ageBand": "AGE_5_6",
+  "topics": [
+    "生命成长",
+    "自然观察"
+  ],
+  "licenseNote": "原作沿用团队课程授权；新编正文与 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B006-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "种子躺在小满的掌心，比米粒还小。她拨开松土，把它轻轻放进浅沟里。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B006-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "薄薄的土盖好了。小满在旁边插上一根小木签。“你长出来时，我就认得你了。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B006-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "过了几天，木签旁还是平平的。“能挖开看看吗？”爷爷轻碰土面：“摸摸看，还湿着呢。今天让它歇歇。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B006-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "又一个清早，小满发现两片细细长长的叶子。绿绿的小芽，就在木签旁！",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B006-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "一星期又一星期，新的叶子展开了，细得像一把小羽毛。小满把水洒在根边，让它慢慢渗进去。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B006-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "到了初夏，叶丛下露出一圈橙色。爷爷先松松旁边的土，小满握住靠近土面的叶柄，轻轻往上提。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B006-v2/P6.png",
+      "defaultNextPageNumber": 7
+    },
+    {
+      "pageNumber": 7,
+      "text": "一根带着泥香的胡萝卜出来了！小满把它托在掌心：“你以前，就这么一点点呀。”爷爷笑着和她比了比。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B006-v2/P7.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

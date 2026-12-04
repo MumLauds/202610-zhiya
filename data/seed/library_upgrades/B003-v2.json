@@ -1,0 +1,48 @@
+{
+  "title": "青蛙的音乐会",
+  "ageBand": "AGE_4_5",
+  "topics": [
+    "友谊",
+    "自然观察"
+  ],
+  "licenseNote": "原作沿用团队课程授权；新编正文与 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B003-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "池塘边，阿呱清清嗓子：“今晚，我要唱一支长长的歌。”它跳上了圆圆的叶子。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B003-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "“呱——”啪嗒！一滴水从叶尖落下来。阿呱停住了。水面上，一个圈追着一个圈。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B003-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "“呱——”草丛里传来轻轻一声：“呱！”阿呱把头偏过去。是谁接了它的歌？",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B003-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "这次，阿呱唱一声，就等一等。小青蛙从草叶下探出来，正好把下一声接住。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B003-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "呱，呱。啪嗒。呱，呱。风吹过芦苇，沙沙沙。阿呱的歌，有了长长的尾巴。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B003-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "最后一声落下。两只青蛙肩挨肩，听那一圈圈水纹，慢慢静下来。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B003-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}
