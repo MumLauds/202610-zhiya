@@ -32,7 +32,10 @@ import java.util.Arrays;
 
 public final class MainActivity extends Activity {
     private static final String HOME = "https://m.zhiyahuiben.xyz/";
+    private static final String ALTERNATE = "https://zhiyahuiben.xyz/mobile.html";
     private static final int MIC = 11, PICK_FILE = 12;
+    private String entry = HOME;
+    private boolean mainLoadFailed;
     private WebView web;
     private LinearLayout errorPanel;
     private TextView errorText;
@@ -97,9 +100,22 @@ public final class MainActivity extends Activity {
         retry.setText("重新打开知芽");
         retry.setOnClickListener(v -> {
             errorPanel.setVisibility(View.GONE);
-            web.loadUrl(HOME); // GET only; do not replay an uncertain write.
+            openEntry(entry); // GET only; do not replay an uncertain write.
         });
         errorPanel.addView(retry);
+        Button alternate = new Button(this);
+        alternate.setText("切换知芽备用入口");
+        alternate.setOnClickListener(v -> openEntry(HOME.equals(entry) ? ALTERNATE : HOME));
+        errorPanel.addView(alternate);
+        Button browser = new Button(this);
+        browser.setText("用手机浏览器打开");
+        browser.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(entry))); }
+            catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "未找到浏览器", Toast.LENGTH_SHORT).show();
+            }
+        });
+        errorPanel.addView(browser);
         root.addView(errorPanel, new FrameLayout.LayoutParams(-1, -1));
         errorPanel.setVisibility(View.GONE);
         setContentView(root);
@@ -124,6 +140,10 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (trusted(uri)) return false;
+                if (request.isForMainFrame() && !request.hasGesture()) {
+                    mainLoadFailed = true;
+                    showError("已阻止非知芽 HTTPS 页面跳转。请切换备用入口。");
+                }
                 if (request.isForMainFrame() && request.hasGesture()
                         && "https".equalsIgnoreCase(uri.getScheme())) {
                     new AlertDialog.Builder(MainActivity.this)
@@ -139,26 +159,35 @@ public final class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                mainLoadFailed = false;
                 denyPendingMic();
                 cancelFile();
                 if (!trusted(Uri.parse(url))) {
+                    mainLoadFailed = true;
                     view.stopLoading();
                     showError("已阻止不受信任的页面。");
                 }
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) showError("暂时无法连接知芽，请检查网络。");
+                if (request.isForMainFrame()) {
+                    mainLoadFailed = true;
+                    showError(networkMessage(error.getErrorCode(), request.getUrl()));
+                }
             }
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-                if (request.isForMainFrame() && response.getStatusCode() >= 500)
-                    showError("知芽服务暂时不可用，请稍后重试。");
+                if (request.isForMainFrame() && response.getStatusCode() >= 400) {
+                    mainLoadFailed = true;
+                    showError("知芽页面请求失败（HTTP " + response.getStatusCode() + "）。");
+                }
             }
             @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
-                showError("无法验证安全连接，请检查网络和系统时间。");
+                mainLoadFailed = true;
+                showError("无法验证安全连接（TLS " + error.getPrimaryError() + "）。请检查系统时间或切换入口。");
             }
             @Override public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
+                if (!mainLoadFailed && trusted(Uri.parse(url))) errorPanel.setVisibility(View.GONE);
             }
         });
 
@@ -199,7 +228,30 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
-        web.loadUrl(HOME);
+        openEntry(HOME);
+    }
+
+    private void openEntry(String url) {
+        entry = url;
+        web.stopLoading();
+        mainLoadFailed = false;
+        errorPanel.setVisibility(View.GONE);
+        web.loadUrl(url);
+    }
+
+    private String networkMessage(int code, Uri uri) {
+        String reason;
+        switch (code) {
+            case WebViewClient.ERROR_HOST_LOOKUP: reason = "域名解析失败"; break;
+            case WebViewClient.ERROR_CONNECT: reason = "连接服务器失败"; break;
+            case WebViewClient.ERROR_TIMEOUT: reason = "连接超时"; break;
+            case WebViewClient.ERROR_FAILED_SSL_HANDSHAKE: reason = "HTTPS 握手失败"; break;
+            case WebViewClient.ERROR_REDIRECT_LOOP: reason = "网页重定向循环"; break;
+            case WebViewClient.ERROR_IO: reason = "网络传输中断"; break;
+            default: reason = "网页加载失败";
+        }
+        String host = trusted(uri) ? uri.getHost() : "知芽";
+        return reason + "（" + code + "）\\n" + host + "\\n请尝试备用入口或手机浏览器。";
     }
 
     private void showError(String message) {
@@ -235,8 +287,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (errorPanel.getVisibility() == View.VISIBLE) {
-            errorPanel.setVisibility(View.GONE);
-            web.loadUrl(HOME);
+            openEntry(entry);
         } else if (web.canGoBack()) {
             web.goBack();
         } else {
