@@ -101,7 +101,7 @@ function chooseFilter(value) {
 
         <YayaLoading v-if="loading && (nextPage === null || !selected)" mode="book" label="正在加载绘本" />
         <article v-else-if="selected" class="library-feature-card">
-          <div class="library-feature-cover"><img :src="selected.cover" :alt="`${selected.title}封面`"></div>
+          <div class="library-feature-cover"><img :src="selected.cover" :alt="`${selected.title}封面`" fetchpriority="high" decoding="async" width="240" height="320"></div>
           <div class="library-feature-copy">
             <span class="pill">{{ bookStatusLabel(selected.status) }} · 亲子共读</span>
             <h2>{{ selected.title }}</h2>

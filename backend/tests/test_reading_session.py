@@ -28,6 +28,12 @@ def test_guardian_history_returns_session_timestamps_only_for_owned_sessions(sta
     assert item["startedAt"] == iso_utc(started)
     assert item["endedAt"] is None
     assert second.get(url).json()["data"]["items"] == []
+    another_profile = first.post("/api/v1/child-profiles", headers=headers,
+                                  json={"ageBand": "AGE_4_5", "preferredMinutes": 10}).json()["data"]["childProfileId"]
+    profile_filter = {"childProfileId": item["childProfileId"], "pageSize": 20}
+    assert first.get(url, params=profile_filter).json()["data"]["items"] == [item]
+    assert first.get(url, params={"childProfileId": another_profile}).json()["data"]["items"] == []
+    assert second.get(url, params=profile_filter).json()["data"]["items"] == []
 
     complete = first.post(f"{url}/{sid}/completions", headers=headers, json={
         "reason": "USER_FINISH", "expectedRevision": item["revision"], "clientEventId": "history-finish",

@@ -43,7 +43,7 @@ const props = defineProps({
   enterChildModeAction: { type: Function, default: async () => false },
 })
 
-const emit = defineEmits(['back', 'library', 'retry-start', 'retry-load', 'continue-story'])
+const emit = defineEmits(['back', 'library', 'retry-start', 'retry-load', 'continue-story', 'load-child-books'])
 const flipBook = ref(null)
 const completionOpen = ref(false)
 const completionDialog = ref(null)
@@ -753,6 +753,7 @@ function openChildMode() {
   childMinutes.value = 10
   childAllowedVersions.value = props.book?.storyVersionId ? [props.book.storyVersionId] : []
   childModeOpen.value = true
+  emit('load-child-books')
 }
 
 function toggleChildBook(versionId) {

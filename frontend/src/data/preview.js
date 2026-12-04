@@ -196,7 +196,7 @@ export function mapApiBook(version) {
     coverRef: version.coverRef,
     summary: version.summary || pages[0]?.text || '内容简介暂缺',
     quote: '',
-    pageCount: pages.length,
+    pageCount: version.pageCount ?? pages.length,
     pages,
     branches: version.branches || [],
     status: version.status,

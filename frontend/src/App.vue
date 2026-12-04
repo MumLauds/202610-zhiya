@@ -103,9 +103,6 @@ const enteringRoute = ref(null)
 const routeLoadingLabel = computed(() => {
   if (enteringRoute.value !== state.route) return ''
   if (state.route.name === 'library' && state.booksLoading) return '正在准备绘本……'
-  if (state.route.name === 'account' && state.sessionsLoading) {
-    return state.route.section === 'shelf' ? '正在打开你的书架……' : '正在读取阅读记录…'
-  }
   return ''
 })
 
@@ -121,6 +118,7 @@ async function onHashChange() {
 }
 
 onMounted(() => {
+  performance.mark('zhiya:app-shell')
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('focus', zhiyaActions.refreshIdentity)
   window.addEventListener('storage', zhiyaActions.syncStoredIdentity)
@@ -137,9 +135,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <YayaLoading v-if="publicSite && state.auth.status === 'checking'" mode="overlay" />
   <ChildModePage
-    v-else-if="state.route.name === 'child' && (!publicSite || ['child', 'handoff', 'verifying-handoff'].includes(state.auth.status))"
+    v-if="state.route.name === 'child' && (!publicSite || ['child', 'handoff', 'verifying-handoff'].includes(state.auth.status))"
     :child-mode="state.childMode"
     :session="state.currentSession"
     :book="state.currentBook"
@@ -153,16 +150,19 @@ onBeforeUnmount(() => {
   <div v-else :key="state.accountViewKey" class="app">
     <YayaLoading v-if="routeLoadingLabel" mode="overlay" :label="routeLoadingLabel" />
     <AppHeader
-      v-if="(!publicSite || state.auth.authenticated) && !(state.route.name === 'admin' && state.auth.role === 'ADMIN')"
+      v-if="(!publicSite || state.auth.authenticated || state.auth.status === 'checking') && !(state.route.name === 'admin' && state.auth.role === 'ADMIN')"
       :route="state.route"
       :auth="state.auth"
       :guardian-avatar="guardianAvatar"
       @navigate="zhiyaActions.navigate"
     />
 
+    <YayaLoading v-if="publicSite && state.auth.status === 'checking'" label="正在确认登录状态…" />
     <AuthPage
-      v-if="state.route.name === 'auth' || (!state.auth.authenticated && (publicSite || ['account', 'admin', 'workshop'].includes(state.route.name)))"
+      v-else-if="state.route.name === 'auth' || (!state.auth.authenticated && (publicSite || ['account', 'admin', 'workshop'].includes(state.route.name)))"
       :health="state.health"
+      :identity-unavailable="state.auth.status === 'unavailable'"
+      @retry-identity="zhiyaActions.refreshIdentity"
       :login="zhiyaActions.signIn"
       :register="zhiyaActions.signUp"
       @back="zhiyaActions.navigate('home')"
@@ -251,6 +251,7 @@ onBeforeUnmount(() => {
       :refresh-reading="zhiyaActions.refreshReading"
       :refresh-device-reading="zhiyaActions.refreshDeviceReading"
       :available-books="state.books.filter((book) => book.source === 'api')"
+      @load-child-books="state.booksSource !== 'api' && !state.booksLoading && zhiyaActions.loadBooks()"
       :enter-child-mode-action="zhiyaActions.enterChildMode"
       @continue-story="state.currentSession?.readingSessionId && zhiyaActions.navigate(`workshop/continue/${state.currentSession.readingSessionId}`)"
       @back="zhiyaActions.openDetail"

@@ -67,6 +67,12 @@
 | API-031 | PATCH /api/v1/admin/knowledge-items/{knowledge_id} | 内容管理员 |
 | API-032 | GET /api/v1/health | 匿名 |
 
+### 目录、书架与图片交付（API-008、API-012、API-024）
+
+- API-008 接受 `view=summary`。响应仍使用 `data.items/page/pageSize`，包含绘本和版本 ID、版本号、书名、状态、作者、年龄、主题、页数、封面引用和最多 120 个字符的首段简介。详情与分支通过 API-009 读取。省略 `view` 或传 `view=full` 返回现有完整结构。两种视图使用相同的访问范围。
+- API-012 支持可选 `childProfileId`，在当前家长的可见会话内增加档案筛选。其他家长的档案返回空页。会话项包含其 `childProfileId`。既有不带筛选的家庭分页继续有效。
+- API-024 的绘本图片响应使用 `Cache-Control: private, no-cache`、`Vary: Cookie` 和按响应字节生成的 ETag。仅在重新确认身份、授权、绘本版本和原图完整性后才比较 `If-None-Match` 并可返回 304。缩略图和阅读图使用各自的实际响应字节。音频响应继续采用 `private, no-store`。
+
 ### 分组阅读历史（API-012a、API-012b）
 
 两个查询均支持 `page`（从 1 开始）、`pageSize`（默认 12，范围 1–50）、`childProfileId` 和 `status`（CREATED、IN_PROGRESS、FINISHED、INTERRUPTED）。默认查询整个家庭。服务端在同一授权快照中先筛选会话；档案不可访问返回 404。书内没有可见会话时返回空页。儿童身份返回 403。响应带 `Cache-Control: private, no-store`。

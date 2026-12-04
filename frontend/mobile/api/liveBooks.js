@@ -7,7 +7,7 @@ function toBook(version, placeholder) {
     ...version,
     age: formatBookAge(version),
     cover: mediaUrl(version.coverRef, 'thumbnail') || placeholder,
-    pages: version.pages.map((page) => ({
+    pages: (version.pages || []).map((page) => ({
       page: page.pageNumber,
       text: page.text,
       image: mediaUrl(page.imageRef, 'reading') || placeholder,
@@ -24,7 +24,7 @@ export class LiveBooksApi {
   }
 
   async list(page, pageSize) {
-    const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+    const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize), view: 'summary' })
     const { data } = await this.request(`/api/v1/storybooks?${query}`)
     return data.items.map((version) => toBook(version, this.placeholder))
   }

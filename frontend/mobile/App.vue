@@ -603,9 +603,11 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <YayaLoading v-if="booksPending" :mode="liveBooks.length ? 'inline' : 'book'" label="正在准备绘本……" />
         <EmptyState v-else-if="!displayedBooks.length && !booksError" title="暂无可展示的绘本。" />
         <div class="library-phone-grid">
-          <article v-for="book in displayedBooks" :key="book.storyVersionId">
+          <article v-for="(book, index) in displayedBooks" :key="book.storyVersionId">
             <button class="library-phone-card" type="button" :disabled="readerPending || !activeProfile" @click="startLive({ versionId: book.storyVersionId })">
-              <img :key="book.cover" :src="book.cover" :alt="book.title" @error="imageFallback"><strong>{{ book.title }}</strong>
+              <img :key="book.cover" :src="book.cover" :alt="book.title"
+                   :loading="index === 0 ? 'eager' : 'lazy'" :fetchpriority="index === 0 ? 'high' : 'auto'"
+                   decoding="async" width="240" height="320" @error="imageFallback"><strong>{{ book.title }}</strong>
               <small>{{ book.age }}<template v-if="book.author"> · {{ book.author }}</template></small>
             </button>
             <a class="text-button" :href="`#book/${book.storyVersionId}`" :aria-label="`查看《${book.title}》详情`" @click.prevent="openBookDetail(book)">详情</a>

@@ -22,8 +22,9 @@ export function readCsrfCookie() {
 }
 
 export async function apiRequest(path, options = {}) {
-  const { timeoutMs = 30000, signal, ...requestOptions } = options
   const method = (options.method || 'GET').toUpperCase()
+  const isRead = ['GET', 'HEAD'].includes(method)
+  const { timeoutMs = isRead ? 12000 : 30000, signal, ...requestOptions } = options
   const headers = new Headers(options.headers || {})
   headers.set('Accept', 'application/json')
 

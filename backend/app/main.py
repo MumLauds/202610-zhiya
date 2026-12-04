@@ -161,6 +161,11 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
         logger.info("http_request request_id=%s route=%s status=%d duration_ms=%d",
                     request.state.request_id, getattr(route, "path", "<unmatched>"),
                     response.status_code, int((perf_counter() - started) * 1000))
+        performance = getattr(request.state, "performance", None)
+        if performance:
+            logger.info("http_performance request_id=%s status=%d bytes=%s %s", request.state.request_id,
+                        response.status_code, response.headers.get("Content-Length", "0"),
+                        " ".join(f"{key}={value}" for key, value in performance.items()))
         return response
 
     @app.exception_handler(ServiceError)

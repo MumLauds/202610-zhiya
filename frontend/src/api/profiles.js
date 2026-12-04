@@ -1,7 +1,7 @@
 import { apiRequest } from './client'
 
-export async function listProfiles() {
-  const result = await apiRequest('/child-profiles')
+export async function listProfiles({ signal } = {}) {
+  const result = await apiRequest('/child-profiles', { signal })
   return result.data.items
 }
 

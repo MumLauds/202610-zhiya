@@ -35,9 +35,11 @@ const weekDays = ['一', '二', '三', '四', '五', '六', '日']
 const placeholder = '/assets/image-placeholder.svg'
 
 watch([() => props.auth.authenticated, () => props.auth.accountId, profileId, () => props.refreshKey, retry],
-  ([authenticated, , childProfileId], _, onCleanup) => {
-    summary.value = history.value = null
-    recentBooks.value = []
+  ([authenticated, accountId, childProfileId], previous, onCleanup) => {
+    if (!authenticated || accountId !== previous?.[1] || childProfileId !== previous?.[2]) {
+      summary.value = history.value = null
+      recentBooks.value = []
+    }
     summaryError.value = historyError.value = false
     if (!authenticated || !childProfileId) return
 

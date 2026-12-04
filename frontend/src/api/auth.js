@@ -1,7 +1,7 @@
 import { apiRequest } from './client'
 
 export function checkHealth() {
-  return apiRequest('/health')
+  return apiRequest('/health', { timeoutMs: 3000 })
 }
 
 export function login(account, password) {
@@ -18,8 +18,8 @@ export function register(account, password) {
   })
 }
 
-export async function currentIdentity() {
-  const result = await apiRequest('/auth/sessions/current', { cache: 'no-store' })
+export async function currentIdentity({ signal } = {}) {
+  const result = await apiRequest('/auth/sessions/current', { cache: 'no-store', signal, timeoutMs: 8000 })
   return result.data
 }
 

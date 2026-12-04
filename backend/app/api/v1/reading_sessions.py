@@ -25,6 +25,7 @@ from app.api.v1.auth import (
     authorized_db,
     error,
     iso_utc,
+    no_store_response,
     set_session_cookies,
     token_digest,
 )
@@ -416,7 +417,8 @@ def create_session(payload: SessionCreate, request: Request):
 
 @router.get("")
 def list_sessions(request: Request, page: int = Query(default=1, ge=1, le=MAX_ID),
-                  pageSize: int = Query(default=20, ge=1, le=50)):
+                  pageSize: int = Query(default=20, ge=1, le=50),
+                  child_profile_id: int | None = Query(default=None, ge=1, le=MAX_ID, alias="childProfileId")):
     try:
         with authorized_db(request, guardian_only=True) as (db, principal, failure):
             if failure:
@@ -429,19 +431,20 @@ def list_sessions(request: Request, page: int = Query(default=1, ge=1, le=MAX_ID
                 JOIN child_profiles p ON p.id = s.profile_id
                 JOIN story_versions v ON v.id = s.version_id
                 JOIN storybooks b ON b.id = v.storybook_id
-                WHERE p.guardian_id = ? AND """ + SESSION_ACCESS +
+                WHERE p.guardian_id = ? AND (? IS NULL OR p.id = ?) AND """ + SESSION_ACCESS +
                 " ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?",
-                (owner, owner, owner, pageSize, offset),
+                (owner, child_profile_id, child_profile_id, owner, owner, pageSize, offset),
             ).fetchall()
             items = [
                 session_object(row) | {
+                    "childProfileId": row["profile_id"],
                     "createdAt": iso_utc(row["created_at"]),
                     "startedAt": iso_utc(row["started_at"]) if row["started_at"] is not None else None,
                     "endedAt": iso_utc(row["ended_at"]) if row["ended_at"] is not None else None,
                 }
                 for row in rows
             ]
-            return {"data": {"items": items, "page": page, "pageSize": pageSize}, "requestId": request.state.request_id}
+            return no_store_response(request, {"items": items, "page": page, "pageSize": pageSize})
     except sqlite3.Error:
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用", retryable=True)
 
