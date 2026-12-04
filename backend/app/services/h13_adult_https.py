@@ -1,9 +1,9 @@
-"""Standalone ONE-TURN adult hardware demo, never registered in app.main.
+"""Standalone bounded multi-turn adult hardware demo, never registered in app.main.
 
-Private TLS listener, operator-issued one-use token, fictional page only.
+Private TLS listener, operator-issued RAM-only session token, fictional page only.
 No child records, device pairing tokens, production DB, formal B grants or
-synthetic billing records. One paid ASR + model + TTS maximum per process;
-restart requires new token and explicit operator consent. No paid retries.
+synthetic billing records. At most ten explicit attempts per process, one ASR + model + TTS each.
+A new turn requires generation-bound reset. No automatic paid retries.
 """
 import argparse
 import asyncio
@@ -31,7 +31,9 @@ from app.services.h13_adult_demo import (
 )
 from app.voice_gateway import VoiceGateway
 
-SESSION_SECONDS = 300
+SESSION_SECONDS = 24 * 60 * 60
+TURN_SECONDS = 180
+MAX_TURNS = 10
 AUDIO_SECONDS = 60
 PREFIX = "/h13-demo"
 NO_STORE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
@@ -56,6 +58,8 @@ class AdultTurn:
         self.speech, self.model, self.clock = speech, model, clock
         self.deadline = clock() + SESSION_SECONDS
         self.audio_until = 0.0
+        self.turn_until = self.deadline
+        self.generation = 1
         self.state = "READY"
         self.question = 0
         self.audio = None
@@ -70,15 +74,47 @@ class AdultTurn:
 
     def check(self):
         now = self.clock()
-        if now >= self.deadline or (self.state == "AUDIO_READY" and now >= self.audio_until):
+        if now >= self.deadline:
             self.discard("EXPIRED")
-        return self.state not in ("EXPIRED", "CANCELLED")
+        elif self.state not in ("READY", "FAILED", "RESETTING", "EXHAUSTED", "EXPIRED", "CANCELLED") and (
+            now >= self.turn_until or (self.state == "AUDIO_READY" and now >= self.audio_until)
+        ):
+            self.discard("FAILED")
+        return self.state not in ("EXPIRED", "CANCELLED", "EXHAUSTED")
 
     def view(self):
         self.check()
-        remaining = min(self.deadline, self.audio_until) if self.state == "AUDIO_READY" else self.deadline
+        remaining = self.deadline if self.state in ("READY", "FAILED", "RESETTING", "EXHAUSTED") else min(self.deadline, self.turn_until)
+        if self.state == "AUDIO_READY":
+            remaining = min(remaining, self.audio_until)
         return {"state": self.state, "questionCode": self.question,
+                "turnId": self.generation,
+                "sessionRemainingMs": max(0, int((self.deadline - self.clock()) * 1000)),
                 "remainingMs": max(0, int((remaining - self.clock()) * 1000))}
+
+    async def reset(self, generation):
+        if generation != self.generation or self.state == "RESETTING":
+            raise DeviceAuthError(409, "SESSION_CONFLICT")
+        self.discard("RESETTING")
+        # Never start a new paid turn while the previous task is still alive.
+        if self.task and not self.task.done():
+            try:
+                await asyncio.wait({self.task}, timeout=1)
+            finally:
+                if self.state == "RESETTING":
+                    self.state = "FAILED"
+            if not self.task.done():
+                raise DeviceAuthError(409, "SESSION_CONFLICT")
+        if not self.check():
+            raise DeviceAuthError(403, "CAPABILITY_UNAVAILABLE")
+        self.task = None
+        self.audio_until = 0.0
+        self.turn_until = self.deadline
+        if self.generation >= MAX_TURNS:
+            self.discard("EXHAUSTED")
+        else:
+            self.generation += 1
+            self.state = "READY"
 
     async def recognize(self, recording):
         try:
@@ -188,21 +224,23 @@ def build_demo_app(*, speech, model, token, clock=time.monotonic):
     @app.post(PREFIX + "/recording")
     async def recording(request: Request):
         require(request)
-        if turn.state != "READY":
-            # Never dispatch again, even after a malformed/unknown POST.
+        generation = turn.generation
+        if turn.state != "READY" or request.headers.getlist("idempotency-key") != [f"adult-turn-{generation}"]:
+            # An old or duplicate POST cannot consume a new generation.
             raise DeviceAuthError(409, "SESSION_CONFLICT")
         turn.state = "READING"
+        turn.turn_until = min(turn.deadline, turn.clock() + TURN_SECONDS)
         try:
             _, fields = await read_asr_request(request)
-            if (fields["readingSessionId"], fields["pageNumber"], fields["revision"]) != (1, 1, 1):
+            if (fields["readingSessionId"], fields["pageNumber"], fields["revision"]) != (1, 1, generation):
                 raise DeviceAuthError(422, "VALIDATION_ERROR")
             require(request)
-            if turn.state != "READING":
+            if turn.generation != generation or turn.state != "READING":
                 raise DeviceAuthError(409, "SESSION_CONFLICT")
             turn.state = "ASR_RUNNING"
             turn.task = asyncio.create_task(turn.recognize(fields["file"]))
         except BaseException:
-            if turn.state == "READING":
+            if turn.generation == generation and turn.state == "READING":
                 turn.discard("FAILED")
             raise
         return response(request, 202)
@@ -221,7 +259,8 @@ def build_demo_app(*, speech, model, token, clock=time.monotonic):
         async with asyncio.timeout(3):
             body = await read_body(request, True)
         require(request)
-        if (turn.state != "CONFIRM" or type(body) is not dict or set(body) != {"questionCode"}
+        if (turn.state != "CONFIRM" or type(body) is not dict or set(body) != {"questionCode", "turnId"}
+                or type(body["turnId"]) is not int or body["turnId"] != turn.generation
                 or type(body["questionCode"]) is not int or body["questionCode"] != turn.question):
             raise DeviceAuthError(409, "SESSION_CONFLICT")
         turn.state = "ANSWER_RUNNING"
@@ -253,9 +292,9 @@ def build_demo_app(*, speech, model, token, clock=time.monotonic):
         async with asyncio.timeout(3):
             body = await read_body(request, True)
         require(request)
-        if body != {}:
+        if type(body) is not dict or set(body) != {"turnId"} or type(body["turnId"]) is not int:
             raise DeviceAuthError(422, "VALIDATION_ERROR")
-        turn.discard("CANCELLED")
+        await turn.reset(body["turnId"])
         return response(request)
 
     return app
@@ -265,7 +304,7 @@ async def serve(args):
     speech_settings, model_settings = load_demo_settings()
     token = secrets.token_urlsafe(32)
     # Deliberate one-time provisioning on the operator's local console only.
-    print("H13 成人测试一次性令牌（仅输入 ESP32 的隐藏提示，不写入仓库）：", token, flush=True)
+    print("H13 成人测试会话令牌（24 小时内最多 10 轮，仅输入 ESP32 隐藏提示）：", token, flush=True)
     async with VoiceGateway(speech_settings) as speech, ModelGateway(model_settings) as model:
         app = build_demo_app(speech=speech, model=model, token=token)
         server = uvicorn.Server(uvicorn.Config(
@@ -288,7 +327,7 @@ def main():
             or not args.cert.is_file() or not args.key.is_file()):
         parser.error("require adult consent, private IPv4 and explicit TLS certificate/key")
     print("仅成人自录非敏感固定问题。录音送语音供应商；确认后发送固定题与虚构书证至模型。"
-          "每进程最多一次 ASR、Agent 和 TTS，可能产生测试费用。不得使用儿童数据或生产密钥。")
+          "每进程最多十轮，每轮最多一次 ASR、Agent 和 TTS，可能产生测试费用。不得使用儿童数据或生产密钥。")
     if input("成人本人同意且专用测试额度已确认？输入 YES：").strip() != "YES":
         return 1
     try:
