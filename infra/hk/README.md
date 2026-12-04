@@ -27,7 +27,9 @@ Chrome 复用当前 CI 运行的前端构建产物，使用合成的模型与语
 ```sh
 install -d -m 0750 /opt/zhiya-release
 install -m 0750 infra/hk/deploy.sh /opt/zhiya-release/
-install -m 0644 infra/hk/{gate.py,backup.py,receipt.py,Web.Dockerfile,receipt.yaml} /opt/zhiya-release/
+install -m 0644 infra/hk/{gate.py,backup.py,receipt.py,release-storage.py,Web.Dockerfile,receipt.yaml} /opt/zhiya-release/
+install -m 0644 infra/hk/preview-retention.json /opt/zhiya-release/
+install -D -m 0644 infra/hk/30-release-storage.conf /etc/systemd/system/zhiya-deploy.service.d/30-release-storage.conf
 install -m 0644 infra/hk/zhiya-deploy.{service,timer} /etc/systemd/system/
 ```
 
@@ -49,6 +51,16 @@ systemctl enable --now zhiya-deploy.timer
 systemctl start zhiya-deploy.service
 journalctl -u zhiya-deploy.service -n 60
 ```
+
+## 香港 ECS 镜像保留与构建空间
+
+预览镜像按 `zhiya-pr<PR>/backend:<提交号>` 和 `zhiya-pr<PR>/web:<提交号>` 命名。在主机的 `preview-retention.json` 登记 PR 和需要复现的提交，例如 `{"163":["3a06175"]}`。开放 PR、未登记 PR、固定版本和被运行或停止容器引用的镜像均保留。在创建、改标签、启动或停用预览时持同一把 `/opt/zhiya-release/release.lock`；需要留作复现的版本先登记再停用。首次安装清单后保留主机已有固定项，后续安装不要覆盖它。
+
+成功发布后的清理，以及构建前空间不足时的清理，都验证本地三份回执、实际运行容器、GitHub 发布检查和公网回执。只有 PR 合并与本机首次见到该标签及镜像 ID **均已满七天**，镜像才进入回收；增加别名、固定提交、生产历史引用或无法核实远端状态都会保留镜像。同提交重复发布时从尝试记录寻找上一不同版本的前后端镜像。保留当前版和可回滚版、所有卷和备份。
+
+冷构建在取得发布锁后、拉取源码前检查可用空间。发布目录、Docker 根目录和独立 containerd 存储所在文件系统均须留下 **4 GiB** 运行余量，另加最近五次成功冷构建和最近失败构建的采样峰值，初始构建预算至少 **4 GiB**。每 0.5 秒按文件系统采样，结果原子写入 `build-peaks.json`；失败构建的记录保留至下次成功。空间不足先尝试上述定向回收，再次不足则在创建备份、切换容器前退出。缓存命中和切换前只需满足运行余量。突发的其他磁盘写入和短于采样间隔的峰值仍可能超出预算。
+
+升级这组主机文件时使用下文维护窗口。停止轮询、确认服务空闲后，备份现有脚本和 drop-in；从同一已合并提交提取 `release-storage.py`、`deploy.sh` 与 drop-in，在释放发布锁前完成语法、哈希及安装检查。已登记的预览固定项和现场峰值记录要保留。从旧策略升级时，若主机还没有预览清单才安装仓库样例；若有则先合并固定项。恢复 timer 前执行 `systemctl daemon-reload`，确认正式容器、回滚镜像和原卷，再按下文观察正常发布。需撤销时在同一维护窗口恢复配套脚本与单元。
 
 ## 已有主机：升级 Git 获取方式
 
@@ -95,15 +107,33 @@ Actions 不会更新 ECS 上独立安装的 `/opt/zhiya-release/deploy.sh`。**�
   trap 'rm -f -- "$tmp"' EXIT
   git show "${APPROVED_SHA}:infra/hk/deploy.sh" > "$tmp"
   bash -n "$tmp"
+  stage=$(mktemp -d)
+  trap 'rm -rf -- "$stage"; rm -f -- "$tmp"' EXIT
+  for file in release-storage.py preview-retention.json 30-release-storage.conf; do
+    git show "${APPROVED_SHA}:infra/hk/$file" > "$stage/$file"
+  done
+  python3 -m py_compile "$stage/release-storage.py"
+  python3 -m json.tool "$stage/preview-retention.json" >/dev/null
   sudo flock -w 60 "$root/release.lock" sh -ec '
+    test ! -e "$2/pending" && test ! -e "$2/history-hold"
+    # Keep site-specific pins. The deploy timer is stopped for the entire installation.
+    if ! test -e "$2/preview-retention.json"; then
+      install -m 0644 "$3/preview-retention.json" "$2/preview-retention.json"
+    fi
+    policy=$(mktemp "$2/.storage.XXXXXXXX")
+    install -m 0644 "$3/release-storage.py" "$policy"
+    cmp "$3/release-storage.py" "$policy"
+    mv -T "$policy" "$2/release-storage.py"
+    install -D -m 0644 "$3/30-release-storage.conf" /etc/systemd/system/zhiya-deploy.service.d/30-release-storage.conf
     dst=$(mktemp "$2/.deploy.sh.XXXXXXXX")
     trap '\''rm -f -- "$dst"'\'' EXIT
     install -m 0750 -- "$1" "$dst"
     cmp "$1" "$dst"
     mv -T -- "$dst" "$2/deploy.sh"
     cmp "$1" "$2/deploy.sh"
-  ' sh "$tmp" "$root"
+  ' sh "$tmp" "$root" "$stage"
   sudo bash -n /opt/zhiya-release/deploy.sh
+  sudo systemctl daemon-reload
   sudo systemctl start zhiya-deploy.timer
   sudo systemctl is-active --quiet zhiya-deploy.timer
 )
@@ -111,7 +141,7 @@ Actions 不会更新 ECS 上独立安装的 `/opt/zhiya-release/deploy.sh`。**�
 
 临时文件与目标在同一目录；只在持锁、语法检查和内容比对通过后原子替换，不直接覆盖正在运行的脚本。锁超时就等待后重试，不抢锁、不删锁。若 SHA、安装或比对检查失败，不要继续下一步，不要删除镜像记录来强制冷构建。**合并后的故障不能用“无条件恢复 timer”掩盖**：不要让旧脚本抢先发布新 main；负责人保持值守或明确交接，修复或重新批准方案，验证通过后立即恢复。不得安装未合并的候选脚本。
 
-**3. 现场确认：上段在比对和语法检查成功后才恢复 timer。** 不需 `daemon-reload`，也不用手工启动 service。main 的校验完成后由原有门禁放行；维护窗口过长会使公网验证超时。如果超时，先确认安装与 timer，再为当前 main 重跑全部作业或触发新的手动运行；不能只重跑 Verify、跳过 Validate 或伪造回执。
+**3. 现场确认：上段在比对、语法检查和单元重载成功后才恢复 timer。** 无需手工启动 service。main 的校验完成后由原有门禁放行；维护窗口过长会使公网验证超时。如果超时，先确认安装与 timer，再为当前 main 重跑全部作业或触发新的手动运行；不能只重跑 Verify、跳过 Validate 或伪造回执。
 
 ```bash
 sudo systemctl is-active zhiya-deploy.timer

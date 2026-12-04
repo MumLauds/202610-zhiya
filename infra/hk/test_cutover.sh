@@ -29,6 +29,13 @@ python3() {
         gate.py)
             if [[ -f "$fixture/cancelled" ]]; then return 0; fi
             echo "$run_id" ;;
+        release-storage.py)
+            case "$2" in
+                before-build) [[ $scenario != disk-full ]] && echo '{}' ;;
+                sample) cat >/dev/null ;;
+                before-cutover) return 0 ;;
+                *) return 1 ;;
+            esac ;;
         *) return 1 ;;
     esac
 }
@@ -226,6 +233,9 @@ prefix_web="sha256:$(printf '2%.0s' {1..24})"
 echo "$prefix_api$wrong_sha" > "$fixture/test-backend-1"
 echo "$prefix_web$wrong_sha" > "$fixture/test-web-1"
 new_api="$prefix_api$sha"; new_web="$prefix_web$sha"; run_id=20-1
+scenario=disk-full
+set +e; invoke; failed=$?; set -e
+[[ $failed != 0 && ! -e "$operations" && ! -e "$release/images" && ! -e "$fixture/backups" ]]
 for scenario in init fetch mismatch archive tar backend frontend; do
     : > "$operations"
     set +e; invoke; failed=$?; set -e

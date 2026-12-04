@@ -100,6 +100,10 @@ if [[ -e "$release/attempt-$run" ]]; then exit 0; fi
 api_tag="zhiya-api:main-$sha"
 web_tag="zhiya-web:main-$sha"
 if [[ ! -s "$release/images" ]]; then
+    # This check shares the release lock with checkout, build and cutover.
+    baseline=$(python3 release-storage.py before-build "$sha")
+    exec {sample_fd}> >(python3 release-storage.py sample "$baseline")
+    sampler=$!
     git_tmp=
     src=
     trap 'rm -rf -- "$git_tmp" "$src"' EXIT
@@ -118,7 +122,11 @@ if [[ ! -s "$release/images" ]]; then
     mv "$release/images.tmp" "$release/images"
     rm -rf -- "$src"
     trap - EXIT
+    printf 'complete\n' >&"$sample_fd"
+    exec {sample_fd}>&-
+    wait "$sampler"
 fi
+python3 release-storage.py before-cutover "$sha" > /dev/null
 mapfile -t images < "$release/images"
 [[ ${#images[@]} == 2 ]]
 for id in "${images[@]}"; do
