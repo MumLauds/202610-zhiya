@@ -136,7 +136,7 @@ def exercise(browser, device, fixtures, firmware):
     assert web_turn.status_code == 201
     third = assignment(3, 3)
     assert third["revision"] == third["currentPage"] == 3 and third["lastDeviceEvent"] == second["lastDeviceEvent"]
-    assert third["page"]["imageRef"] is None
+    assert third["page"]["imageRef"] is None and third["page"]["defaultNextPageNumber"] is None
     assert browser.delete(f"{f.PAIRINGS}/{issue['pairingId']}", headers=f.guardian_headers()).status_code == 204
     f.assert_error(device.get(f.ASSIGNMENT, headers=headers), 401, "AUTH_REQUIRED")
     f.assert_error(device.get(f.MEDIA + second["page"]["imageRef"], headers=headers),

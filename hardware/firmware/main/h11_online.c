@@ -20,7 +20,7 @@
 #include "freertos/task.h"
 
 enum { OWNER_IDLE, OWNER_OFFER, OWNER_READY, OWNER_SKIP, OWNER_RESULT };
-enum { ACTION_BEGIN = 1, ACTION_NEXT = 2 };
+enum { ACTION_REPAIR = 1, ACTION_NEXT = 2 };
 enum { TICK_MS = 20, DISPLAY_REFRESH_BUDGET_MS = 100, MEDIA_MIN_WINDOW_MS = 350 };
 static atomic_uint phase, input, selection_epoch, view_epoch;
 static atomic_bool available, selected, wants_network, cancel_request;
@@ -235,7 +235,7 @@ void h11_online_enter(void)
     atomic_fetch_add(&selection_epoch, 1);
     atomic_store(&cancel_request, true);
     atomic_store(&cancel_picture, true);
-    atomic_store(&input, ACTION_BEGIN);
+    atomic_store(&input, 0);
     atomic_store(&selected, true);
     taskEXIT_CRITICAL(&ui_lock);
 }
@@ -254,6 +254,15 @@ void h11_online_leave(void)
 }
 
 bool h11_online_selected(void) { return atomic_load(&selected); }
+
+void h11_online_retry(void)
+{
+    taskENTER_CRITICAL(&ui_lock);
+    if (atomic_load(&selected)) {
+        atomic_fetch_or(&input, ACTION_REPAIR);
+    }
+    taskEXIT_CRITICAL(&ui_lock);
+}
 
 void h11_online_next(uint64_t generation, uint64_t revision)
 {
@@ -474,6 +483,7 @@ static void coordinator(void *unused)
     (void)unused;
     char pair[H11_PUBLIC_CAPACITY] = "";
     bool begin = false, turn = false;
+    unsigned previous_epoch = 0;
     turn_intent_t intent = {0};
     for (;;) {
         taskENTER_CRITICAL(&ui_lock);
@@ -486,18 +496,26 @@ static void coordinator(void *unused)
         }
         taskEXIT_CRITICAL(&ui_lock);
         const h11_time_t now = time_now();
-        h11_link(&session, now, device_wifi_online(), foreground);
-        if (!foreground || (action & ACTION_BEGIN)) {
-            if (session.state != H11_UNPAIRED) {
+        const bool online = device_wifi_online();
+        if (epoch != previous_epoch) {
+            /* Suspend first even when two taps occur between coordinator ticks.
+             * The old view and tickets retire, but a valid RAM token survives. */
+            h11_link(&session, now, online, false);
+            if (session.state == H11_WAIT_PARENT) {
                 h11_reset(&session);
             }
             h11_wipe(pair, sizeof(pair));
             turn = false;
-            begin = foreground;
-        } else {
-            turn = turn && h11_can_write(&session) && intent.generation == session.generation &&
-                   intent.revision == session.revision;
+            begin = foreground && session.state == H11_UNPAIRED;
+            previous_epoch = epoch;
         }
+        h11_link(&session, now, online, foreground);
+        if (foreground && (action & ACTION_REPAIR) &&
+            (session.state == H11_UNPAIRED || session.state == H11_EXPIRED || session.state == H11_REVOKED)) {
+            begin = true;
+        }
+        turn = turn && h11_can_write(&session) && intent.generation == session.generation &&
+               intent.revision == session.revision;
         sync_actions((action & ACTION_NEXT) != 0, epoch);
         if (begin && now.utc_trusted) {
             begin = !begin_pair(pair);
