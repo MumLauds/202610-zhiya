@@ -3,11 +3,14 @@ import YayaLoading from '../components/YayaLoading.vue'
 import GrowthRecord from '../components/GrowthRecord.vue'
 import AccountOverview from '../components/AccountOverview.vue'
 import { vModalFocus } from '../components/modalFocus'
+import ProfileFields from '../components/onboarding/ProfileFields.vue'
+import { emptyProfile, profilePayload } from '../data/profileForm'
+import { useOnboarding } from '../composables/useOnboarding'
 import AccountIcon from '../components/AccountIcon.vue'
 import AccountReadingCard from '../components/AccountReadingCard.vue'
 import ProfileAvatar from '../components/ProfileAvatar.vue'
 import ProfileAvatarDialog from '../components/ProfileAvatarDialog.vue'
-import YayaConsentPanel from '../components/YayaConsentPanel.vue'
+import YayaProfilePermissions from '../components/YayaProfilePermissions.vue'
 import DeviceConsentPanel from '../components/DeviceConsentPanel.vue'
 import { deviceConsentUiEnabled } from '../api/deviceConsents'
 import GuardianDeletionPanel from '../components/GuardianDeletionPanel.vue'
@@ -65,7 +68,7 @@ const deleteTarget = ref(null)
 const deleteBusy = ref(false)
 const historyRefresh = ref(0)
 const deleteError = ref('')
-const emptyProfile = { childProfileId: null, nickname: '', ageBand: 'AGE_4_5', interests: '', preferredMinutes: 15 }
+const onboarding = useOnboarding()
 const form = reactive({ ...emptyProfile })
 const plan = reactive(readPlan(null))
 const planMessage = ref('')
@@ -273,14 +276,8 @@ async function saveProfile() {
   if (saving.value || profileDeletePending.value) return
   saveError.value = ''
   saving.value = true
-  const payload = {
-    nickname: form.nickname || null,
-    ageBand: form.ageBand,
-    interests: form.interests.split(/[、,，]/).map((item) => item.trim()).filter(Boolean),
-    preferredMinutes: Number(form.preferredMinutes),
-  }
   try {
-    await props.saveProfileAction({ id: form.childProfileId, payload })
+    await props.saveProfileAction({ id: form.childProfileId, payload: profilePayload(form) })
     editing.value = false
   } catch (error) {
     saveError.value = describeApiError(error)
@@ -421,6 +418,9 @@ async function confirmDelete() {
             <AccountIcon class="account-nav-icon" :name="icon" /><span>{{ label }}</span>
           </button>
         </nav>
+        <button v-if="onboarding && auth.role === 'GUARDIAN'" class="text-button account-guide-entry" type="button" @click="onboarding.openGuide">
+          使用指南
+        </button>
         <span class="family-yaya-art family-yaya-art--sidebar" aria-hidden="true"></span>
       </aside>
 
@@ -497,7 +497,9 @@ async function confirmDelete() {
                   <AccountIcon name="chevron" />
                 </button>
               </div>
-              <YayaConsentPanel v-if="auth.authenticated" :key="auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId" compact />
+              <YayaProfilePermissions v-if="auth.authenticated && auth.role === 'GUARDIAN'"
+                :key="auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId"
+                @manage-memory="emit('select-profile', profile.childProfileId); emit('navigate', 'account/memory')" />
               <DeviceConsentPanel v-if="deviceConsentUiEnabled && auth.authenticated && auth.role === 'GUARDIAN'" :key="'device-' + auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId" />
               <div class="card-actions">
                 <button class="secondary" type="button" :disabled="saving" @click="openEdit(profile)"><AccountIcon name="edit" />编辑档案</button>
@@ -676,14 +678,7 @@ async function confirmDelete() {
       <section v-modal-focus="() => { if (!saving) editing = false }" class="modal-card family-profile-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-child-title">
         <form class="profile-form" @submit.prevent="saveProfile">
           <h2 id="edit-child-title" tabindex="-1" :data-modal-initial-focus="!focusProfileGoal || undefined">{{ form.childProfileId ? '编辑档案' : '新增档案' }}</h2>
-          <label class="form-field"><span>昵称</span><input v-model="form.nickname" maxlength="32" :disabled="saving"></label>
-          <label class="form-field"><span>年龄段</span>
-            <select v-model="form.ageBand" :disabled="saving">
-              <option v-for="(label, band) in ageLabels" :key="band" :value="band">{{ label }}</option>
-            </select>
-          </label>
-          <label class="form-field"><span>兴趣</span><input v-model="form.interests" placeholder="用顿号分隔，例如：动物、自然" :disabled="saving"></label>
-          <label class="form-field"><span>每日阅读分钟</span><input v-model.number="form.preferredMinutes" type="number" required min="1" max="30" :disabled="saving" :data-modal-initial-focus="focusProfileGoal || undefined"></label>
+          <ProfileFields :form="form" :disabled="saving" :focus-goal="focusProfileGoal" />
           <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>
           <div class="modal-actions"><button class="secondary" type="button" :disabled="saving" @click="editing = false">取消</button><button class="primary" type="submit" :disabled="saving || profileDeletePending">{{ saving ? '正在保存…' : '保存档案' }}</button></div>
         </form>

@@ -1,0 +1,48 @@
+{
+  "title": "小松鼠的冬天",
+  "ageBand": "AGE_4_5",
+  "topics": [
+    "生命成长",
+    "习惯"
+  ],
+  "licenseNote": "原作沿用团队课程授权。本版重写正文，插画采用 AI 辅助制作的温暖水彩画面，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B016-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "咚！一颗榛子滚进落叶堆。小松鼠扒开叶子，两只爪子正好捧住它。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B016-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "白桦树脚有块扁石头。小松鼠挨着石头刨个坑，把榛子放进去，再把土轻轻拍平。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B016-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "一觉醒来，林子换了颜色。小松鼠踩着新雪，一串小脚印跟在身后。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B016-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "白白的树干还在，树脚的石头呢？小松鼠低下鼻子，贴着雪面闻了又闻。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B016-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "爪子拨开雪和土。摸到石头啦！再往旁边一掏，硬硬的榛子也在。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B016-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "咔嚓，咔嚓。小松鼠坐在白桦下吃起点心。肚皮暖了，它又把松松的土拢回去。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B016-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

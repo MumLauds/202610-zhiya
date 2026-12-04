@@ -1,0 +1,3956 @@
+{
+  "environment": "loopback HTTPS; temporary SQLite copy; synthetic guardians; Chrome viewport emulation",
+  "physicalDevice": false,
+  "realModel": false,
+  "views": {
+    "desktop": {
+      "width": 1440,
+      "height": 900,
+      "books": [
+        {
+          "bookId": 2,
+          "versionId": 22,
+          "versionNumber": 2,
+          "title": "小狐狸的雨伞",
+          "shelfCover": {
+            "asset": "asset-22-cover",
+            "sourceSha256": "54edcee55cec59e1ed6590058e1bb3d27316a9d47618c905440852d458f89998",
+            "deliveredSha256": "a225e5b74c307392ec34e1e7fd937af46355945e138f52b79b056aaf55762a43",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-22-cover",
+            "sourceSha256": "54edcee55cec59e1ed6590058e1bb3d27316a9d47618c905440852d458f89998",
+            "deliveredSha256": "a225e5b74c307392ec34e1e7fd937af46355945e138f52b79b056aaf55762a43",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 61,
+          "pages": [
+            {
+              "asset": "asset-22-page-1",
+              "sourceSha256": "1fe24160314fd92f5ab9fee5ab1561dd0e5c5e758cc0460948168b5c398fcede",
+              "deliveredSha256": "afcbfe1c38a72f49c601806f17f1a5f0c3292d8ab97fc4363eb4b028a5f729c0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "163e292000682747f52ccb8a621b4d5bd36d1bf588f75dfcb5d3cfac9cea8f04"
+            },
+            {
+              "asset": "asset-22-page-2",
+              "sourceSha256": "331a1c04298eb28b9e6d60fcb192185b5c6678a4f8563bebe76ce2439f964955",
+              "deliveredSha256": "ea3081722da245b0f12e623172149dc4c62dc47857f82dcd50bdfd79e7b87e57",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "101fa1d1527f1398bc5318ef51cced66da1be3d049a63970213afd984fdb7110"
+            },
+            {
+              "asset": "asset-22-page-3",
+              "sourceSha256": "61fdbc434640a410f720e5d149beaa9cb481865aa5c25bf71af60c9e91bb1da8",
+              "deliveredSha256": "243e82ca595e4bcde08c2abb4fe665ad709e7f678c1f64cb8d4b91af6366ca10",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "b37273ba2fd0b01cbf61fa2165a9b2b3cac23a716a310038bca07199df2f5c5e"
+            },
+            {
+              "asset": "asset-22-page-4",
+              "sourceSha256": "05bd5bc70670014d4cdc7a3e3b4dc8c68299f71e47a51f3f87f3b045ac524922",
+              "deliveredSha256": "e0579e560ddda2cb40c2c9200aa1e16f47c5922b664cd6ff2601fffd62773318",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "e9312f5b906e2ca236f65f75d0187e0a3101ca1f52b52f8c15b6e39bc602668e"
+            },
+            {
+              "asset": "asset-22-page-5",
+              "sourceSha256": "64f9f55ff4643c337a5d8f3327f8503501696198477409160aa8f7540dae754b",
+              "deliveredSha256": "61ebdf175ae3d2d74b41e4cba30a26522c8842e2cba3e18894c1d87c98e8f7b9",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "5a5823d12d5270cb5f70f76a0765135be722f2538254a500c4bbbe87fb995620"
+            },
+            {
+              "asset": "asset-22-page-6",
+              "sourceSha256": "e005f7781424deb16002b94959e55d8aca0d64bf1ecb07d5e5a4afb2a65519c6",
+              "deliveredSha256": "3995cf2a369e46a98cb471766f7114e5a6a87101725712085b28fb242c6ae120",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "2d49f658490660c1ee2d369f41e2d1eaeb5df3b4300a2c2d16b7453a6e5de5fa"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 1,
+            "versionId": 2,
+            "page": 2,
+            "textSha256": "2a4e0bfd9c085339c67d8b62dc74c05d85edf0f6e2c6e0da9e2f9fc25e5f7d7f",
+            "image": {
+              "asset": "asset-2-page-2",
+              "sourceSha256": "c3c2d4b846ee08961c0fbea0ea04e8b0cc6245a5b4f59755f3f5e8a104ec1c96",
+              "deliveredSha256": "2b76c8baa8dd68038a562ab9aadf55677d5450c020a606493b65d9a77e8b3a85",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B002-v2"
+        },
+        {
+          "bookId": 3,
+          "versionId": 23,
+          "versionNumber": 2,
+          "title": "青蛙的音乐会",
+          "shelfCover": {
+            "asset": "asset-23-cover",
+            "sourceSha256": "f76d4831ad03983bd63cd7335ed5b285b9df3a535b082fb5d6760391eef57a53",
+            "deliveredSha256": "69d4976338ba68a4cd25f7ac56d324ba48ef7ea4a6f19c8a57c7f8b5086acad1",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-23-cover",
+            "sourceSha256": "f76d4831ad03983bd63cd7335ed5b285b9df3a535b082fb5d6760391eef57a53",
+            "deliveredSha256": "69d4976338ba68a4cd25f7ac56d324ba48ef7ea4a6f19c8a57c7f8b5086acad1",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 62,
+          "pages": [
+            {
+              "asset": "asset-23-page-1",
+              "sourceSha256": "8cb197d7b785bc0c27387475345400ed26b6e7a9ba3d9990165948b804763b08",
+              "deliveredSha256": "bada12e343e286c2988b602a6a59ccf212b2328386ac32f48b7f8d2ef8971248",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "0fc10075cae15f5d9ba40f6345449809f6c91794e36f013269c925191b053b12"
+            },
+            {
+              "asset": "asset-23-page-2",
+              "sourceSha256": "d7ea1674868bb203016a0b4e3ff227275a8844b94706aca02833958d19529ddb",
+              "deliveredSha256": "0525165e05fdc889fad1460b3c2c6d0448ed428e830590f2ace35e140d3d6f0b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "f5ff68e7386edc68967122739088ff8acdbea51c0f179704ba30567072f662b3"
+            },
+            {
+              "asset": "asset-23-page-3",
+              "sourceSha256": "5ba1705d9a786fad920d0230e8d0a64f3ac99ad947b6d4138c0e18a18e4956a4",
+              "deliveredSha256": "43dea9f1dc6eb1104375b4e543c5a098f28b386cf1e11438a2dd185d06ce30c8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "487dc1573a25b1ce9db932c517d250c99074678d4aa609150fff6d5065f2af83"
+            },
+            {
+              "asset": "asset-23-page-4",
+              "sourceSha256": "1baaa3dbbbc91db6977021b477636e41c68f47f67ad63d218033d36d269fe696",
+              "deliveredSha256": "995ef262fc75726651b8a0f12b11e6e6230c5e021d2e749c8d11e9125352ba78",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "b6a4609993a080818d14d571d00974244c42e07fcb4f8d49ddbd85e5510bf08f"
+            },
+            {
+              "asset": "asset-23-page-5",
+              "sourceSha256": "020ecc781b68cdc3038e758d2ae99571159ca1dece8acefce3ad876d62d75e1e",
+              "deliveredSha256": "6787de6fedda9db5a5390286f2ff21e7ab4ad03b5baa7c8bae7c9e34d94698f3",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "f3974dd71044c0d99288d776804acceb368d5461cbbfbf167094f741892263f4"
+            },
+            {
+              "asset": "asset-23-page-6",
+              "sourceSha256": "a0f108ce232fe5c15c393ade2d6dcc74655137e61367a14d7e33a00f3426207f",
+              "deliveredSha256": "19dd91bbc8555a71afb3337ad950ca074be03267bd22cc97345db32b9f9363b3",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "489ada2b7d0194623e032a864ad246dd348c21d1dbb4f345aef663a99fa98b66"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 4,
+            "versionId": 3,
+            "page": 2,
+            "textSha256": "a31f9e02849c832c4ee8d2cd398d4a79cc2588aa97a81021aefc5df891da0c7f",
+            "image": {
+              "asset": "asset-3-page-2",
+              "sourceSha256": "8c7b173ebcaafe1a8988b6e585b43e8b1b0fb122ddec90e7190bcf352fbc97d4",
+              "deliveredSha256": "98043f7f38c8436c35aa0e5d1b48ba13e05724191f8fffc88d0d665fef8c104c",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B003-v2"
+        },
+        {
+          "bookId": 4,
+          "versionId": 24,
+          "versionNumber": 2,
+          "title": "晚安小熊",
+          "shelfCover": {
+            "asset": "asset-24-cover",
+            "sourceSha256": "a01c69a23131776aa3a066b47a18e4d151a7078932accb7b4e519d50751adc84",
+            "deliveredSha256": "9953f4dc707a8db3881884acd3c4ef33fcb64153bbde90e2b91a98c0d1866f61",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-24-cover",
+            "sourceSha256": "a01c69a23131776aa3a066b47a18e4d151a7078932accb7b4e519d50751adc84",
+            "deliveredSha256": "9953f4dc707a8db3881884acd3c4ef33fcb64153bbde90e2b91a98c0d1866f61",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 63,
+          "pages": [
+            {
+              "asset": "asset-24-page-1",
+              "sourceSha256": "258a2b03c81d485e389645c8efff01a91abbde73ef213f2831672d69c025eff9",
+              "deliveredSha256": "f6348a7788c9f4529bee1f27948894dc2f4429aac1c0d74c9fffa1d9076d3b27",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "2cc6e6a26ef2407caeb104b934227d8b057fe8a62fc588b6d53d8806d058bdd1"
+            },
+            {
+              "asset": "asset-24-page-2",
+              "sourceSha256": "6cbf30ac5f1e3fbddcb0e3d5f5befecb047b5be3fd11b338edd4d359ecd878f9",
+              "deliveredSha256": "dcf6c554c93e8601d89f9977f67f8a2c8564c4509389340cc6c601efc8a82c8d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "f76b656729202f62709d24dca1eab1a61872c10fd9a46f3238ebedd87d3e923a"
+            },
+            {
+              "asset": "asset-24-page-3",
+              "sourceSha256": "1644189bac2c27629b8bf1256704a1d79b300bf644857b0ef282f8bf9665913b",
+              "deliveredSha256": "e9c75f6223e447cd1c3569ad3aa81662032673ee440c20ee20b8701b4cea6a7f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "71d1a49c61b0e62edfec3abc1f6b8a51c48aeca1ed340580d0ec20bbbcbdf0b2"
+            },
+            {
+              "asset": "asset-24-page-4",
+              "sourceSha256": "61d0b76256842e246861a12a9a64e88b78f381754e91844b0cb4b8e559b9e422",
+              "deliveredSha256": "932eaa03f48a78ee222f964a1cba2213990c01e73a83f8cef8163343c92c1e1d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "4bbba5f4a56d808834700063bfae9d1fdaf2b59e3cdc338360c57daf63dd812d"
+            },
+            {
+              "asset": "asset-24-page-5",
+              "sourceSha256": "6b05c9619c1d0532039a6d07c2376719345ece0412ad88a4ac0c4c74aefaa195",
+              "deliveredSha256": "ec96bcfdade1a7c232ef5e59690db93380fa49b0fd4584c4399b940bf961baee",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "6261902273db3d0af3c32b0ff6ab30a0a5d6c1db33ca0d6cb081281ea76b4b8a"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 7,
+            "versionId": 4,
+            "page": 2,
+            "textSha256": "e40dadd79fab22c520ab1d50a5d9b9aa0edb5efa52d0e4f2c650896129a5f989",
+            "image": {
+              "asset": "asset-4-page-2",
+              "sourceSha256": "56b4497679e1c30b101221cc4ee3f3647b9498eed3a0a1ddce464f167040bb4b",
+              "deliveredSha256": "633c31468384ddd89b4392d69ca3f7dd6995de9121bc6f3c2a720255f0a498ce",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B004-v2"
+        },
+        {
+          "bookId": 5,
+          "versionId": 25,
+          "versionNumber": 2,
+          "title": "蜗牛的旅行",
+          "shelfCover": {
+            "asset": "asset-25-cover",
+            "sourceSha256": "c55afd03bac2d8724ea2e91ef107d8349fb098ed709d2ce478830b5bd77a8f56",
+            "deliveredSha256": "b2be3bd556b1d1011724929cdfd19f6b3c69658da1d409c3bd55e32d7d12c832",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-25-cover",
+            "sourceSha256": "c55afd03bac2d8724ea2e91ef107d8349fb098ed709d2ce478830b5bd77a8f56",
+            "deliveredSha256": "b2be3bd556b1d1011724929cdfd19f6b3c69658da1d409c3bd55e32d7d12c832",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 64,
+          "pages": [
+            {
+              "asset": "asset-25-page-1",
+              "sourceSha256": "fc73831284e0b8a493bbbe58f30fcfd1561cc37396bd6f7c7edf56b1726ef486",
+              "deliveredSha256": "e13c994a4f6ec390ef2d94c84ffd86c93bb355f6b2877fb0e94d46d2ca093bee",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "d5552a0cc45edffa287961cea4fb1a70fca67cd850b213eb91aa0cf83a338e3f"
+            },
+            {
+              "asset": "asset-25-page-2",
+              "sourceSha256": "90ca17e2a0d4bf099e5d64ad3f5eecaf13518c553bf89189a66b6969885adc29",
+              "deliveredSha256": "4b09a1cee1a6cfc615e9edc01356a9212208571041fddb6e2e44a63a7b342a24",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "c69e4b909b9813cdb5ed2a19c50d985f24bbed6ca48bd068dd28b947527f90e6"
+            },
+            {
+              "asset": "asset-25-page-3",
+              "sourceSha256": "261a4e9b469a633938b1601101834f418e8a530b3d4b5ce3c8e952d03418aa91",
+              "deliveredSha256": "9fd929395382f5f8e99705f89ce0089b653d8e59e2fd354b3393c386ed65d3b7",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "29a9b7f16820eb47e26781be18024734482f299efb11083308db735d872f5a8c"
+            },
+            {
+              "asset": "asset-25-page-4",
+              "sourceSha256": "308a370107efbf0abbb987780c9f8659e9355af1bf63d2cd760b530c4c1cb1be",
+              "deliveredSha256": "efee171f77971be4fd25dd8ec8646df6f7f65aba49ca6a7304c6e0f49094be95",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "9751f20c0ed915a944a39c9c803e3b8ac59ab00fd822c9e121ec5b862e0d119f"
+            },
+            {
+              "asset": "asset-25-page-5",
+              "sourceSha256": "2426f2bc3bc802c9478b58e3f44478ae8de0045d7f6a5310d8cfd4be79bd702a",
+              "deliveredSha256": "f2248ad4c67f7b67409a19dec00b546051613ba40fa1fda9c65d1fc49113f313",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "2bc5a149b1a917d7f762d5ee7c5b711985be6b54d85bf062c0262d9bbd5bf8f1"
+            },
+            {
+              "asset": "asset-25-page-6",
+              "sourceSha256": "002d899cb7228268599414b64b98b8fa968528c37ecaf6f83e8a264456e73690",
+              "deliveredSha256": "9faf0cfac57180aaeaea7f3514094ed8e8659718a35de1fb6bb8900208e3f303",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "505560c8e04865e02b2b0d04d404d9a33aa4b71d9262eca5b74cdd7097dec61b"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 10,
+            "versionId": 5,
+            "page": 2,
+            "textSha256": "bc5b1bd0cd931b30ae7183b4a53bba6280e9c8aef6438fbd8a0dada8cb992a22",
+            "image": {
+              "asset": "asset-5-page-2",
+              "sourceSha256": "2757f61fcbcb9b42a6125fc61f21742482f94ede35f8b81291653530eb766800",
+              "deliveredSha256": "1a4512bf1b15470ddba16b38b2134eae9d55f1ffc0225dc8aa099792655c9a00",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B005-v2"
+        },
+        {
+          "bookId": 6,
+          "versionId": 26,
+          "versionNumber": 2,
+          "title": "胡萝卜的种子",
+          "shelfCover": {
+            "asset": "asset-26-cover",
+            "sourceSha256": "c667082e6e29dd5f50a4c4ff6cbead293ce2803d5e5bec5cf547f4bbeddeb810",
+            "deliveredSha256": "71a65ef9db67d157a74d65d43abe1698ac9b6454d90d1dfc658dd5dcf3cc8904",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-26-cover",
+            "sourceSha256": "c667082e6e29dd5f50a4c4ff6cbead293ce2803d5e5bec5cf547f4bbeddeb810",
+            "deliveredSha256": "71a65ef9db67d157a74d65d43abe1698ac9b6454d90d1dfc658dd5dcf3cc8904",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 65,
+          "pages": [
+            {
+              "asset": "asset-26-page-1",
+              "sourceSha256": "700f80337255a5d68336db8554b0161f1aa53dfec17390779982632c8c65b114",
+              "deliveredSha256": "c4e57c8f7f1c923cd43e98494448e96c660976b6cfc09632677ffe05bfd2fac1",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "013b6fc8bbff3fd80a6522fa5feb33bbc718da62f2f82c1922cce778ade4000c"
+            },
+            {
+              "asset": "asset-26-page-2",
+              "sourceSha256": "814c7909cc1c7fce6e018de99275c4f536ae0e5c9a1cddc408b36a51753eb165",
+              "deliveredSha256": "44802780c7f90ac1d81a7ed8e5c87ab18a2adabc2447a3ff30973d4d63aede5d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "b50934b80c1f875316e994479b6beb7b15b439a6f6b36863036f11359f1339c1"
+            },
+            {
+              "asset": "asset-26-page-3",
+              "sourceSha256": "b1a51b8fad2ba8e76bac785d8bf81e45fa52e0c9da93537c190da5030093a739",
+              "deliveredSha256": "84fba477a699c956ee8799bfd34ed26ec0b9e05361319545b1b3b23683ece34e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "120fd0ea8a91fa845a3422e781eb0fd75fb60dddb764714d8b84dd10567f206a"
+            },
+            {
+              "asset": "asset-26-page-4",
+              "sourceSha256": "b5b96bf092668b4d883a057addcd7541a3b81e781b99470fe7df9b3fcbf0a5c6",
+              "deliveredSha256": "8ba8fd1a976467bd4254e7509e346b8530b33295efb0da1109e5889a3de7f000",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "d26231798b6b9bc2c3188aeed54f621a28aab3cec2ca70f7b719acf6edf545d7"
+            },
+            {
+              "asset": "asset-26-page-5",
+              "sourceSha256": "d7a457fe6d1d5d7e55b8d2477d211dca00ac3dcbb5b90ca614a3b417c67e728b",
+              "deliveredSha256": "346fa1acf9984f29d11a57a3c0b814a82b7e21b3f07296be8005918751b2bea6",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "75f683d274af34d2164e8545ea249cc35059faa290d399ad9ad238292ad4f0b8"
+            },
+            {
+              "asset": "asset-26-page-6",
+              "sourceSha256": "aec03db7336d5dd2e81fbdb9702a44789e531fba6fa2a3a9e93fc2832432cd45",
+              "deliveredSha256": "7b4b0515daebd784984cb88fdcc1a2596522cbb7976490e1720f5afc6b90fff0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "dedf6a0305d1319d4e8293c76896ffc4267c6582b6c66a5e4ef760d4f65a7373"
+            },
+            {
+              "asset": "asset-26-page-7",
+              "sourceSha256": "ca6f9c83860712aa2ae126c0e0784e32183cceb3eb5410651a5751a25ec54858",
+              "deliveredSha256": "8788edf5003d0356de6f41712b5663ccfb43fcc13e368adafb6873023ef60e11",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 7,
+              "textSha256": "bb1295b8f7235eccbd9f62c1c57a8bb844259aff732cbe49ca0bcd4e72846117"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 13,
+            "versionId": 6,
+            "page": 2,
+            "textSha256": "387b7902b27b62f496fad52263ef943b630bbc8e093c78796494d4be18122ae0",
+            "image": {
+              "asset": "asset-6-page-2",
+              "sourceSha256": "df8ea6de3ce925e74c3fd1c159c1596fd07130514b04112a8ee605d5ab7e4813",
+              "deliveredSha256": "01f09cbf4fce30cceb03c61232813bab41866b631babc76e5022fc2814b3f0d8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B006-v2"
+        },
+        {
+          "bookId": 7,
+          "versionId": 28,
+          "versionNumber": 3,
+          "title": "猫咪和蝴蝶",
+          "shelfCover": {
+            "asset": "asset-28-cover",
+            "sourceSha256": "3aa7689fb55f8e77aa979ca994f39de9a7c5b53dce7e2c7664d057a3e9d361e9",
+            "deliveredSha256": "0e7645e39fea6b30e344957ede8d48e972a14bb476771ddd62302575b93452d7",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-28-cover",
+            "sourceSha256": "3aa7689fb55f8e77aa979ca994f39de9a7c5b53dce7e2c7664d057a3e9d361e9",
+            "deliveredSha256": "0e7645e39fea6b30e344957ede8d48e972a14bb476771ddd62302575b93452d7",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 66,
+          "pages": [
+            {
+              "asset": "asset-28-page-1",
+              "sourceSha256": "e23cc5be7ddd06b292120f5acf0e80435a6c29805f7977eedf867056494c2e44",
+              "deliveredSha256": "7007605de2e55338b8cd12cff981885ecff683b1bc52cde0c384b65a938b6ba0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "a42231e4d22b9d1825992fddfd1d6d1c1a3f2a6fd6910d48c7d896ac4f3e589a"
+            },
+            {
+              "asset": "asset-28-page-2",
+              "sourceSha256": "f40173e63149b427d95d8430bde348cc2a9841d001639fd3f218c1f5d52c35fa",
+              "deliveredSha256": "a23032fd29fdd736ab3f70a6541c747cbc7425022ab91af08dd44fea0319e91e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "1581ea3dc13f6195cd1df35f88d7e392b862c2150294224f8865891be4b1a77d"
+            },
+            {
+              "asset": "asset-28-page-3",
+              "sourceSha256": "5a3165e5e6a77b08b8d86fc16afe1151a43650c0d7855cb7e8972b046aa93079",
+              "deliveredSha256": "620d94c40f64803763c3034e17f8dc03d3ffa122ff37a7acc008e3f65effcf1f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "ea3619860220b5f3c5381ff18266cb765ac93ea44efdd1106852682f4f4cccc4"
+            },
+            {
+              "asset": "asset-28-page-4",
+              "sourceSha256": "52d7a00f4a203bbe477ba14b21944d31f50889548bcf07d8ec79467d7fcb44fd",
+              "deliveredSha256": "2fef22399d1efe70c2221d6c6ef5bb84a14059ce376665b428137dbb3f59fb54",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "f61b18497ccddbdd36e4826adf93ecb5ce8a31d52fabc403084da97c1e2ab9ae"
+            },
+            {
+              "asset": "asset-28-page-5",
+              "sourceSha256": "25ae508d31ba9540983ebf21c0b947ea60dcf96cb222d090e5659a96727700a9",
+              "deliveredSha256": "2f0e13afb5ea0c585c224e010bda258b9ec365502f299e819a2c7a6fa58f2be1",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "1c490122073ab8dce0e008efd8eabb11f92c68db3b11be2d82647c87da123187"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 16,
+            "versionId": 7,
+            "page": 2,
+            "textSha256": "01991833ce7c8de7325f73627258e7dea9ffadaabae889d1a4ae404b37d0d119",
+            "image": {
+              "asset": "asset-7-page-2",
+              "sourceSha256": "90e371b37a8e390ac3c51b0047be30bab7239da047272e3489d869eebfb80537",
+              "deliveredSha256": "d9c5efbaa038cdaaf4c1c80479c53157bc009f8b30078b44911ff754b0fbc887",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B007-v3"
+        },
+        {
+          "bookId": 8,
+          "versionId": 29,
+          "versionNumber": 2,
+          "title": "月亮的小被子",
+          "shelfCover": {
+            "asset": "asset-29-cover",
+            "sourceSha256": "cc20d09bf467a28df93bf758572125981734bfcccaaf5eae64009165a87a1eb4",
+            "deliveredSha256": "208c0244e7bc9b0a09db523dc9d858b665622e99fab969594c393fea993a8bac",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-29-cover",
+            "sourceSha256": "cc20d09bf467a28df93bf758572125981734bfcccaaf5eae64009165a87a1eb4",
+            "deliveredSha256": "208c0244e7bc9b0a09db523dc9d858b665622e99fab969594c393fea993a8bac",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 67,
+          "pages": [
+            {
+              "asset": "asset-29-page-1",
+              "sourceSha256": "fe37b22aad66a93330fe9726218896bb4b2487bf276f939fbc1d107fb4ca5074",
+              "deliveredSha256": "f7ab7778e7051fe24060fe9e7b4e4eb613e39f2e86c9c2e10ab6faef7e2113d9",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "ca2cb80413c22926983629b6c6503f5cea6f9a68b17dc32e3b9f1d5386b4f591"
+            },
+            {
+              "asset": "asset-29-page-2",
+              "sourceSha256": "845715d09504bafa4560b5b52c1885db1d7caf1b00f000ef1f0583c232e73fa4",
+              "deliveredSha256": "e9ff4bbe3ff14f6e7c6f4afd43693462d55f55a24f597ba684df41a18960aadc",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "de7ccf0fbded28fcada5951b1fbd530f5f19b938a81a04b80fc1c48cfaad463c"
+            },
+            {
+              "asset": "asset-29-page-3",
+              "sourceSha256": "058786bee8678a3fed4bbce729c284ca631dae23bbcd5e1014dc7627ee837aa8",
+              "deliveredSha256": "1d0a9b9758d30e160dc0e5761960fc5d6926adc4d1b773bf75071813acf11758",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "9aa3d99e97074dc348d6fc31d9ea8a24499215f4d323d2bceb303030b6f850f6"
+            },
+            {
+              "asset": "asset-29-page-4",
+              "sourceSha256": "3a835e5437469ce3a58ffba0418001c667f1ca794341b3c4fb507cdb7483738e",
+              "deliveredSha256": "c6797aa9c56efc0212044e749d283ee2fbb3e3128f7cc298474e1e6b68c80af4",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "a0234fef21dc0dfe64a4415847a197b599c5ac0dadc068ea5de0a175bd2b555c"
+            },
+            {
+              "asset": "asset-29-page-5",
+              "sourceSha256": "adc870ed0458444556b814f72fa5faff5fdeafd712fa0445ec7fd429270ef58a",
+              "deliveredSha256": "c7047c55a82937e27b19a86aa111ee70eff4d9dbe5f52c696230aedd635a3811",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "0deb3e4ec865b9774486f5962a8ad0af97fe1c4743c920a337ae17a3147c4a1a"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 19,
+            "versionId": 8,
+            "page": 2,
+            "textSha256": "61318888df26baec557a45b794ef023bd3b650e96c50a36928a1dbf988ef92fb",
+            "image": {
+              "asset": "asset-8-page-2",
+              "sourceSha256": "7d595e04f536c7ed70a5ac93c757e2294cfb99c77df9fe28370a79b0691c2f8b",
+              "deliveredSha256": "4453f19d6756b09ac505df5c693bc8c3d7f593db4c2964e5cc80da1ee85cc4ed",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B008-v2"
+        },
+        {
+          "bookId": 9,
+          "versionId": 30,
+          "versionNumber": 2,
+          "title": "小熊的面包店",
+          "shelfCover": {
+            "asset": "asset-30-cover",
+            "sourceSha256": "e31e6ee52115a60c7a01c90fb82acaf38e799a6f067809996d91ac4faa646919",
+            "deliveredSha256": "bce75910b07342ab5d18980790c7df061b38727064297a13cba5f630dff47f1e",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-30-cover",
+            "sourceSha256": "e31e6ee52115a60c7a01c90fb82acaf38e799a6f067809996d91ac4faa646919",
+            "deliveredSha256": "bce75910b07342ab5d18980790c7df061b38727064297a13cba5f630dff47f1e",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 68,
+          "pages": [
+            {
+              "asset": "asset-30-page-1",
+              "sourceSha256": "5ce49aff0dbdc4793106c6af8ce486ac3864d37bfebb6ce787bb84096e035b6a",
+              "deliveredSha256": "a36207da85e2935e8464f13833f9060d2da9c0baa6e256fb3530435827d30dd5",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "2729d8f2e318f37411b402e019dd062dc890e2eecc9925bacd7f41bd64f0dc28"
+            },
+            {
+              "asset": "asset-30-page-2",
+              "sourceSha256": "867ea337847b52cb27b04d243c3220dec2ac99fca7d5321bd1368054e78e8e36",
+              "deliveredSha256": "21f864c047079548627923ccb3ef4d294940f43de6fa757ed442d57c37443cf0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "93384afe39899d182a2d2f42be2960fb0132a4f8d07987c01fe7518fff68bb9c"
+            },
+            {
+              "asset": "asset-30-page-3",
+              "sourceSha256": "a8f4a56944b62bff74b8f50c790231c0a4ff6176c10196716078b01fc7e9ccd1",
+              "deliveredSha256": "57cd2dad0b733f1a350e80575d20ed34d87946a59fa965e90873f1667285f9b8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "f4d5bf2d71cdfe9483b9301b0022f824f96144d1b8501510489c23a227738c67"
+            },
+            {
+              "asset": "asset-30-page-4",
+              "sourceSha256": "9cc7da2a7a9022109956c212eec5a539d5b8bc855160b13077fb75c616521553",
+              "deliveredSha256": "8b042d1e75e522ccf114e417a6b13216c3288c7fea336fefc062661c156ba5a2",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "c1585bd4c97e22095b225c561df49590fd9a469ed05dc6945cca3e6bd7221d0d"
+            },
+            {
+              "asset": "asset-30-page-5",
+              "sourceSha256": "7ad527192bcfacfefa54fba2f843589d5b1dd3717486294329c7b6b86a9cae21",
+              "deliveredSha256": "734b9a7b83cc1d4af1063c17cd93b451a0d365077936b51dde766e3169e792a1",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "68a788932392052999c265f1b78ef104811cfef9ac232b58e230242d34003b90"
+            },
+            {
+              "asset": "asset-30-page-6",
+              "sourceSha256": "1e1475368d6d72eb3acf30c69e683c6e0edb17ad0a52c3526d0137f719951d4f",
+              "deliveredSha256": "dd72a1a837828c23f4eb97246b30856ff748e30cb42a7d71d7b23d849589c5a5",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "1fd7f5af0fde3cd50bfb470f082c92983bcb57ae2749f81c5bd88292d6633020"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 22,
+            "versionId": 9,
+            "page": 2,
+            "textSha256": "5306a212c2c5869ff0b1268c6b19ad4a35b0e60ffc35f750fee1feebfb74d31b",
+            "image": {
+              "asset": "asset-9-page-2",
+              "sourceSha256": "d2f2abb202e1928e577353419fc44f82c235cd5eb3ba9b5b9dc9c12c33db0cf8",
+              "deliveredSha256": "df36140789caf1dabcea812f0cdb359bd6d6c4899025ca440b6a185bd026ab14",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B009-v2"
+        },
+        {
+          "bookId": 10,
+          "versionId": 31,
+          "versionNumber": 2,
+          "title": "小鸭子学游泳",
+          "shelfCover": {
+            "asset": "asset-31-cover",
+            "sourceSha256": "56cd830d10527cc97b7439534cce8a332d888acbba4386ec8bb84cfb69755b50",
+            "deliveredSha256": "9e6f566d9061e0582f0f0197725eab76be2ab08cf30f6cf72776918971339f9b",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-31-cover",
+            "sourceSha256": "56cd830d10527cc97b7439534cce8a332d888acbba4386ec8bb84cfb69755b50",
+            "deliveredSha256": "9e6f566d9061e0582f0f0197725eab76be2ab08cf30f6cf72776918971339f9b",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 69,
+          "pages": [
+            {
+              "asset": "asset-31-page-1",
+              "sourceSha256": "387e6c0ee40dfed831c18b21ebc89641d33a4d0e1f46a257d241641fbf7c340d",
+              "deliveredSha256": "56e7387b2d0ffdb04b0b2d4708af890e8c2528939cc4b52c8e9fee764168c84d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "d153afe7bcc84e2254bfae67e161f9d21589180ba271b8f6d6682acd01f4b083"
+            },
+            {
+              "asset": "asset-31-page-2",
+              "sourceSha256": "4860b3d03dd2824ecfc29a2cc722d9408fdac5a74778bff6356410fd11b8a43a",
+              "deliveredSha256": "8e7a9b157c74c5e99480d05472e2cf4d3a03b2dea0883851b9ba0b52d549ba88",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "b0a1b80662fd6ebefabb5f8099ecc919c0c58b7fd06060ce2524c9c6d4ddc3ea"
+            },
+            {
+              "asset": "asset-31-page-3",
+              "sourceSha256": "49e04e198be88f2e99c2eb9c163b3c23d0f4fb5f0c071b5f6b383c89ba362ce2",
+              "deliveredSha256": "afa14806f85e42366988aeb9f4535f9b5da4cdcff29e3f1ac9713049462a0af8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "c9c1a98ffb5275d8f01e6ca7005efecedb8ac9c0db3b2debcfd3b9f3ac803ffa"
+            },
+            {
+              "asset": "asset-31-page-4",
+              "sourceSha256": "4180da132dc98f0f837df3fa6996677746aabe9ef04d2875c758ba282658ca85",
+              "deliveredSha256": "99c18af19dad6b2f20d8dc72858bcfeb5177faeb824c78a301a70d0a6d58bc66",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "a123528762c2a06e839880d4a0e5a8e782f5e278fa5cd5a3f3a7c3e7e21200c5"
+            },
+            {
+              "asset": "asset-31-page-5",
+              "sourceSha256": "c1df1da8af41f787124b7b467dc83ec60dfc8cf8b6acef0d1c3722aaa9f5c4d1",
+              "deliveredSha256": "326a845999d5b7b4d7ab67a43628508193b3454e27bab7821ba5bfdfdd757ffb",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "87e6bf445a6c9cb7ba9a6888f9caf03e71049a38ede8f2fd422c3633f35ea0b7"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 25,
+            "versionId": 10,
+            "page": 2,
+            "textSha256": "3af9c70881294342a06f2ae121901ee81209fda5dbf031a5deebde0273beafe7",
+            "image": {
+              "asset": "asset-10-page-2",
+              "sourceSha256": "aae3ef718e78fee88c98359d610e3e1fc2110a3b4c6a6e95a61912347ee191fc",
+              "deliveredSha256": "dbd40421f3e3c9eee4d1b3721197bff6082015d51d68d084a97c02827d3ea44a",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B010-v2"
+        },
+        {
+          "bookId": 11,
+          "versionId": 32,
+          "versionNumber": 2,
+          "title": "云朵棉花糖",
+          "shelfCover": {
+            "asset": "asset-32-cover",
+            "sourceSha256": "4e6cbda47f5355e207a075257855c77bc8236b010aa1e167ff1ed1e400cbfd9b",
+            "deliveredSha256": "9aaa3381774aa4bda11a4a63533d4f20a74f623b0e1c06f4fa87d6edd4449f67",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-32-cover",
+            "sourceSha256": "4e6cbda47f5355e207a075257855c77bc8236b010aa1e167ff1ed1e400cbfd9b",
+            "deliveredSha256": "9aaa3381774aa4bda11a4a63533d4f20a74f623b0e1c06f4fa87d6edd4449f67",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 70,
+          "pages": [
+            {
+              "asset": "asset-32-page-1",
+              "sourceSha256": "b5fd39ccf8020452a3efd006613b6c0dc67d28c6e46868bfb5cdd42fb7dcc3df",
+              "deliveredSha256": "6f8710089ee28fecc479c20f293ab6a52bc4fcbd19fc3ee34a1251af54176656",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "a4d7ddd5780855437c008cd0f4b35276dbbd7d9cb835db9f0a497f416fff7d0c"
+            },
+            {
+              "asset": "asset-32-page-2",
+              "sourceSha256": "8ccb74d82f8999104bd3e3a3327840a991ecb0ce13d7fa9473c39f63a6f7f4f2",
+              "deliveredSha256": "d5ace2e1899243edfb954ed487be9bbd4e364192e839c3655cf50227c2ee118f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "9f28fe6bbfe9388beabb34eb2bf398f1b477639b03e67f95ed8f638f3133e667"
+            },
+            {
+              "asset": "asset-32-page-3",
+              "sourceSha256": "83c5c96c81d118bf315fccdea9359c07c500b5679af4fd135c553ee4fffcd351",
+              "deliveredSha256": "d7928a531f1dddcac7f0c0280479b5e402e53f31c37a6860a86426a99d7287f0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "a0857bbbd4aa0a6b73e97de672593667736faa030c28634ecd853e62d86b7d92"
+            },
+            {
+              "asset": "asset-32-page-4",
+              "sourceSha256": "68b5017b12b098427912912d4423f81be37be60754b6fddbae179a81b0f00034",
+              "deliveredSha256": "410170073c550e8f544664c38f8c9ba7b6575fb7946b2f32b507929a03310f0f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "33b541141916cba0a62fe44e202c1269fba49581c3c5204c20c4d5a58b8ea242"
+            },
+            {
+              "asset": "asset-32-page-5",
+              "sourceSha256": "af79d413856f0e3e3e2907994f5308ea613c1d48307252550c4cc45f05937c1c",
+              "deliveredSha256": "dd3930ffa8f94c5ce9f6280451de3220e77250bd25a69ec01fce7a59183fa40e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "1199ab7c43844d05fa5c2e9bc75ae8fc182bb27db7be994a32d8af0d401df606"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 28,
+            "versionId": 11,
+            "page": 2,
+            "textSha256": "c8c86df0c6c2cabe04700998d5d39d68ee5031f8766931030dc49f3dcfcf1ad0",
+            "image": {
+              "asset": "asset-11-page-2",
+              "sourceSha256": "64d226cd41aa383b0f6d371b902a6b6476c86dbe8a9991de8b3375b04c7eb571",
+              "deliveredSha256": "e5ac82d044fd7f081c701a4300b4a4932f2d74378a7b572a39ead9cb473eb701",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B011-v2"
+        },
+        {
+          "bookId": 12,
+          "versionId": 33,
+          "versionNumber": 2,
+          "title": "蚂蚁搬家",
+          "shelfCover": {
+            "asset": "asset-33-cover",
+            "sourceSha256": "1701a463a84f60d11e4a37678f251d28d16bfe7e60a75d0e959207947cefe548",
+            "deliveredSha256": "b6e948d166ac3f039ac585e44b0ff3378baddd26c8af7a6b4e841f645800f1ec",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-33-cover",
+            "sourceSha256": "1701a463a84f60d11e4a37678f251d28d16bfe7e60a75d0e959207947cefe548",
+            "deliveredSha256": "b6e948d166ac3f039ac585e44b0ff3378baddd26c8af7a6b4e841f645800f1ec",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 71,
+          "pages": [
+            {
+              "asset": "asset-33-page-1",
+              "sourceSha256": "df5bf306a02cb056ef1463d093ff5d078a516dec17bc83e6483d5ea13929a130",
+              "deliveredSha256": "99f78a31a835f8a016f8be2bbce9515241cda3fd650894fd8bd01b11f17012ef",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "e2226084186c8572072e4b1573bc60979736f0d228a34eee3a3f0d325ce1fa61"
+            },
+            {
+              "asset": "asset-33-page-2",
+              "sourceSha256": "ccb5c5a4a2c61322ca391ee48ec10bdc1abacd361e3e0861d84309150cfe510e",
+              "deliveredSha256": "466ffd960989a2d83f2848a3b09ab168248af79a08924882160911d3cc32c66b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "1527f2e838ffe32c83ed86a068e5ccce164b5c576477570361234245034cbfbf"
+            },
+            {
+              "asset": "asset-33-page-3",
+              "sourceSha256": "ee2735cb1fdf8e2222794ac97f95c9a125b7b7874e0bcccc648b4046d590e6a2",
+              "deliveredSha256": "a8db67b882bbee8e0e68482e244eb1b650e41fdf5716d45c897c9897fe1323fe",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "ee6a6d92642e012e484066f5d36886b174e3fef39e821a36ff04c86e231e7447"
+            },
+            {
+              "asset": "asset-33-page-4",
+              "sourceSha256": "8cf1fe194c6735c50d0856c6a06513e41068e2ebde4481deb625c377337bbdce",
+              "deliveredSha256": "9b8311ad5f48ee5f511868dc65531293b26b5b2cea787407848be2727992286f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "7590e144938102da238da7e9a9428816a0114b1256cf8927b481baf04e39402f"
+            },
+            {
+              "asset": "asset-33-page-5",
+              "sourceSha256": "11550b5740b8c4c2194fafa4e536f56138ac086e4a748931bcd05001f60305de",
+              "deliveredSha256": "d42a140e109f1f7ce07b652fdbcb7d1b7dc1165aaecfe2bf2a2122e2a13a31e5",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "ea241c128aa8ed64d9d14f7d05207555ce3f2f6fe64965a32310ad13f209d8cd"
+            },
+            {
+              "asset": "asset-33-page-6",
+              "sourceSha256": "b89931534e59472a16ba35810a28cb576b00cdb86b6b4c876c3519ff8ce84055",
+              "deliveredSha256": "78be2ebce7e802fe2b3db5d95b4969a33024da89b5efdbec6d9df2d7c2c4918b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "567196d3f838ccff71ff0d7a82166686700fd66229b181b37b0d7341e78cab3b"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 31,
+            "versionId": 12,
+            "page": 2,
+            "textSha256": "25a4c723264c7992836d23b568461e0325888b49dc7d5da31203b3aa0abe84d9",
+            "image": {
+              "asset": "asset-12-page-2",
+              "sourceSha256": "dd45c076d76b9cabc2c2adc69e0651fc2c7470de9e33b272fbb3370ab4387d18",
+              "deliveredSha256": "7c5738a3b30f9314f24cf4da5c0ce1cce9fd19b873858c0d562fdb7fa228b1e7",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B012-v2"
+        },
+        {
+          "bookId": 13,
+          "versionId": 35,
+          "versionNumber": 3,
+          "title": "小刺猬的礼物",
+          "shelfCover": {
+            "asset": "asset-35-cover",
+            "sourceSha256": "9767ac82ab29669383f48aa69a0636c0c63b1a645ee1996fcbed40f36f405fb2",
+            "deliveredSha256": "d10b2b01b63447216ca5e0e6570a5eae03976fd1bd075066c115264351965bd2",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-35-cover",
+            "sourceSha256": "9767ac82ab29669383f48aa69a0636c0c63b1a645ee1996fcbed40f36f405fb2",
+            "deliveredSha256": "d10b2b01b63447216ca5e0e6570a5eae03976fd1bd075066c115264351965bd2",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 72,
+          "pages": [
+            {
+              "asset": "asset-35-page-1",
+              "sourceSha256": "f7781ee5417b88a8c4326bd69879e632a4b956c9804f814cd3cbbb2e97491c54",
+              "deliveredSha256": "48f17027de38902a5c67eb7910e7230a9ba97966eeb30aeb4539b2524ab3c006",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "d2138a0016a0caf00c335fa9b60328ac57063791d5c350a75b5b8d9737d61409"
+            },
+            {
+              "asset": "asset-35-page-2",
+              "sourceSha256": "842896c50e288d78e51aafec55a3a78761f54456a47f991d3b8993b832e11b0b",
+              "deliveredSha256": "9f6c6a9de2222a0498c6099a2a6173135841b4a8f1552f991533c2a654c632d6",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "5f46920c5925b1a932e14bd7735b148975ae801f70cc1b34a66e889adb79297a"
+            },
+            {
+              "asset": "asset-35-page-3",
+              "sourceSha256": "6a9f510923b0b3d89845b23a2fd37133c9f3a71064c9d5bea614b83ae8bb17fa",
+              "deliveredSha256": "c075bcfcc3e5c6270427d4dd70329ae6a7cdc43e516c654836c3d347198f9f61",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "dce77c1d60276f75b08b050a302b8b9fdcdf096494410a12b3d3cf27aacf44c0"
+            },
+            {
+              "asset": "asset-35-page-4",
+              "sourceSha256": "955a6e5eaca3813e519a125e547acb1f6cd51001a72f1f67b92c86638c1b638d",
+              "deliveredSha256": "6c2b7b6caebce0fb4b01ca9d000b6e915c7be2e14caac0278882bff22cdec1a4",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "1108a41b72e06db92bc5bd6b64b2e4f8b5103668ae91e5b1a5eb2cf78f7268d7"
+            },
+            {
+              "asset": "asset-35-page-5",
+              "sourceSha256": "dce9910ae44e962184af0db92fba74011223b71fc9e1fa8427257ec5e2fcc300",
+              "deliveredSha256": "e4210f11ab2adf4576e383f4d2da34dcfed173ba2f6b6b4d128d336ce3fbd12a",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "748ba07f3eaba976ad27eff798a0f7c8ca1ba14cc5a7cad0db557a39f05c71c8"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 34,
+            "versionId": 13,
+            "page": 2,
+            "textSha256": "ccbc79db012c3873df5f9925f3e9bf9a7dd2c57c6dd16b21cbac2be8312e57a5",
+            "image": {
+              "asset": "asset-13-page-2",
+              "sourceSha256": "76efc7107eae791a627752593aa57a176b3eb9898eb4cc3b265864f818a3cc53",
+              "deliveredSha256": "7bdc4b98377d85d2a740a4221fd64885441506d1f9d073175a909c549da9ce2d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B013-v3"
+        },
+        {
+          "bookId": 14,
+          "versionId": 36,
+          "versionNumber": 2,
+          "title": "会唱歌的树",
+          "shelfCover": {
+            "asset": "asset-36-cover",
+            "sourceSha256": "b60abe33714ae231d62bbef73f632f7f9e5355cef35999f0a112d0a58b70d53a",
+            "deliveredSha256": "68e8d0540eb9edcd024b2c370d54278f0a4573f6f46803ba4ae5a49b655f4761",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-36-cover",
+            "sourceSha256": "b60abe33714ae231d62bbef73f632f7f9e5355cef35999f0a112d0a58b70d53a",
+            "deliveredSha256": "68e8d0540eb9edcd024b2c370d54278f0a4573f6f46803ba4ae5a49b655f4761",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 73,
+          "pages": [
+            {
+              "asset": "asset-36-page-1",
+              "sourceSha256": "fa8509b096e19e2b232aa3c803eb555c9f0e5f0fb04b61562884822fd2b65779",
+              "deliveredSha256": "b1895a44de2428927a614bfeafe378e30adeeeb2b1aa30fbcf7eef1acec1ac17",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "8a94eed40c7a8ac0f7dd9317c5413044c7cc50f96c0aaed28a012df0187cc86d"
+            },
+            {
+              "asset": "asset-36-page-2",
+              "sourceSha256": "043bd9c10c9a60c89529554eaaf0edf9cd7386dc55beac8d780a132d58215b08",
+              "deliveredSha256": "a31bc09574ed796c1ec61f5a2d9cfae3161860c86ab66c15fa9b40a1674b4eb8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "00c97f7707307d43c20992b9a6c1c985ac362b7d0ac8fb3262699b49982230b8"
+            },
+            {
+              "asset": "asset-36-page-3",
+              "sourceSha256": "bfb8309d47658340591c557a42c376fb2eae58cbd3808968d671d32dafe0e2a0",
+              "deliveredSha256": "afbb3f3f82af493c7e20c0810f293fd4bf75fc9d52e9e99d0ae5334829a2de09",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "978881895e3e3221bede0f41651e64aa1c9aee6f1685e85179da10347374ac10"
+            },
+            {
+              "asset": "asset-36-page-4",
+              "sourceSha256": "0ae431c5dcecb9d12eafac8761984ed31db39dda7407029f55c570e8008c962b",
+              "deliveredSha256": "f7390d1bbcbb336e9b5f8cc6265a5ce83f3567a5529463bc5fddaed55deca163",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "d3462d656d8d9ecc723962fd91707a39c07a34f83ad1a1b4522dd09b717c6f9b"
+            },
+            {
+              "asset": "asset-36-page-5",
+              "sourceSha256": "f7fb97fbf4f9e0d64cec1472b40ad975b1da857424d9876c912dc25e2193ced1",
+              "deliveredSha256": "4251c50de57999fb40c2d98950e353b745debfb59dbfc4f906d32172eb87e7b1",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "82af1f4bb057d0adf87a3d7f74670ede64e8aa75b7338c22c987d717f6432044"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 37,
+            "versionId": 14,
+            "page": 2,
+            "textSha256": "24d22f84bd3ec8622e3e1b968abef3711ea5fe0d7098be4a118a612a8ca7b175",
+            "image": {
+              "asset": "asset-14-page-2",
+              "sourceSha256": "09b93e7cdeb93a20583817205d18642a8fdfb3f3d57fde0bb1b7e16afc0300ca",
+              "deliveredSha256": "d90c7c2e6726a32a99ce828ede9b337cb3f7e9275336fd18f3ea660e463fae7c",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B014-v2"
+        },
+        {
+          "bookId": 15,
+          "versionId": 37,
+          "versionNumber": 2,
+          "title": "萤火虫找朋友",
+          "shelfCover": {
+            "asset": "asset-37-cover",
+            "sourceSha256": "de18a8cb1de8e8cfb59b4a582b164afe16e1a674632a4cd402d834673747e9cf",
+            "deliveredSha256": "889afd83b21290428ace3bc4d2c32aeecbda9f07a605d773dfde8bf9732e27ba",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-37-cover",
+            "sourceSha256": "de18a8cb1de8e8cfb59b4a582b164afe16e1a674632a4cd402d834673747e9cf",
+            "deliveredSha256": "889afd83b21290428ace3bc4d2c32aeecbda9f07a605d773dfde8bf9732e27ba",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 74,
+          "pages": [
+            {
+              "asset": "asset-37-page-1",
+              "sourceSha256": "ab2c6f9cc1ff86dae64aab6e124ccc2a4651e2049eed729f98b8863e0d3097c5",
+              "deliveredSha256": "3a467431691fe15f00903fbe794f160815f5f3bc46324325dfe06448b8bb3988",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "af60d77deb3d1354faf20bc2f5ee4ce8e8cf66875244a113a945a14abf0b94ed"
+            },
+            {
+              "asset": "asset-37-page-2",
+              "sourceSha256": "d2b689f08c54f4bddfa115a2853677af0ebe9b6b24a25cdf9ed92e8d2c9bc80c",
+              "deliveredSha256": "4304bb0ebf8cf827655c8e9cfee3cbe329f6649b4ba1aed17d7bec3def519b39",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "478a8402d1d121c8198b1c509618c13f6c7d0c4b120e37c8435f8c40c149fb1b"
+            },
+            {
+              "asset": "asset-37-page-3",
+              "sourceSha256": "b5206414da7c75b2ef4366e504382d12bd7f76c951aff8772341cdc0e7764a47",
+              "deliveredSha256": "68641c4e5781e3a22489962ba4fc580e8564a810eaae54c7190d8c600cddec16",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "4916974a3b56b2424054d52e2ec546532f0f931feb56e7e3d14d9e3f3744510d"
+            },
+            {
+              "asset": "asset-37-page-4",
+              "sourceSha256": "7dec692dc2c81fdbb6aaf240d79d0c5ed999fc0e64703e3c23d991ef4276a1ec",
+              "deliveredSha256": "00269f2fd5367bfed55d5f8f4edd13a6cc61a1c47a472d02e41293e4af84fe52",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "35db33ee1ca34bc3e67c16d17d943c254de651cb403972ea52ede8a8c88d7ca1"
+            },
+            {
+              "asset": "asset-37-page-5",
+              "sourceSha256": "1c1d1df38271c2bbacbafba74a27d1882eb91082f4905bb355551beb248cc239",
+              "deliveredSha256": "210e1dd5a59dc1dd53b169b268d4f1887bd1ccbf3b8a3ec6db08f94a39a79a27",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "2c1fdad9727470bb567bd21fd132b90fdbbcf088b1e4b2af408cb98a79c7bae3"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 40,
+            "versionId": 15,
+            "page": 2,
+            "textSha256": "a0048244af2eba90d4842f975389adab569718b1ee64bb00ed939cb483c42989",
+            "image": {
+              "asset": "asset-15-page-2",
+              "sourceSha256": "cd5b96ead3c572e7be03308065ccee464ffb65f559666d915d7e45f1bd3005d4",
+              "deliveredSha256": "eae77d752f278bc54cdf50969979f84b64de725452d84a122c06bb6205685937",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B015-v2"
+        },
+        {
+          "bookId": 16,
+          "versionId": 38,
+          "versionNumber": 2,
+          "title": "小松鼠的冬天",
+          "shelfCover": {
+            "asset": "asset-38-cover",
+            "sourceSha256": "bc80471435f23e903bc34d03b41a2502d8ce0c6b9f7c1f5d1687d48cdcb4bc08",
+            "deliveredSha256": "7254d8ab7e378daa0e7054429ffb5dab15b2d907bdce950c8937fb8ff2d46340",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-38-cover",
+            "sourceSha256": "bc80471435f23e903bc34d03b41a2502d8ce0c6b9f7c1f5d1687d48cdcb4bc08",
+            "deliveredSha256": "7254d8ab7e378daa0e7054429ffb5dab15b2d907bdce950c8937fb8ff2d46340",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 75,
+          "pages": [
+            {
+              "asset": "asset-38-page-1",
+              "sourceSha256": "11cddc8004ba21509d3fb3d63f01db56127c38479792358a63332fa367a6d37d",
+              "deliveredSha256": "10b1a84f2cdd2bc7875843db1ee45b61a27ae75c959b59759385428ff81db907",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "aaa35775b3a42afb295399c2b81fadec377ad57072145d95808a6ee9fd589f9f"
+            },
+            {
+              "asset": "asset-38-page-2",
+              "sourceSha256": "b81efed3de4d0c4607f163592a5182a71d206c86bd1fe472b024181c1eb73cac",
+              "deliveredSha256": "7e5b92d79456fca74416aac38c068dee346dcfbc86ff2733e17d092a02803157",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "892d15face3cf6f3a7b672b79f1f42370b158d49973f80f291f118b8d6d1eca1"
+            },
+            {
+              "asset": "asset-38-page-3",
+              "sourceSha256": "2c5dc5b858d043dde5ab0465b77113c61ad05af85a1e64671e9340e9ca49e132",
+              "deliveredSha256": "5f016f0e59e4b44c4bf60c494f6ff4136308a89e6a7a6d86bd1057b1af23408f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "5018436b560012afbe267af586932538471e88177081de478c55c7470feab919"
+            },
+            {
+              "asset": "asset-38-page-4",
+              "sourceSha256": "0466dd78f083437bc5174a5642309e2450421b9e0aafcd5caf9c52776a9f14ba",
+              "deliveredSha256": "0f4412759d70fe8300cd80ed3c300b19194e26111949772cf5ce0bf0506342de",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "9becda3fe1c861878ec21dd7bd863ae20d2dd3a9949cfaf022a5369fb314ee0d"
+            },
+            {
+              "asset": "asset-38-page-5",
+              "sourceSha256": "17b03357ca20ee87338f92901c8d4257da6c5e6dd426915ed22cdd4e23f40230",
+              "deliveredSha256": "628e52623d6c12e95c4dcf2a9ca5cfa3924650b70639dd9a27f5d538a5486edc",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "2f1b8e3a979f67039ee7ba71ac8e22b11770d83b5da3ae233ca1ade52a80edf6"
+            },
+            {
+              "asset": "asset-38-page-6",
+              "sourceSha256": "c4b929cd0da90c6e7a02b99aa808e39be284b3159db6618b5748854a35215b23",
+              "deliveredSha256": "590c4d4ea63043b12fc291e5b872b8bbc9be097173dea17e73f632af476bb5b7",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "9aae7f56b30054e5be353c35eba53c8cb1b22e798a018378c7a878c2a55fba3c"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 43,
+            "versionId": 16,
+            "page": 2,
+            "textSha256": "820dc7bb9067b416f7a1645647be65ad4a5c5fdddd476cdd56ad1fe5ddb7bd3e",
+            "image": {
+              "asset": "asset-16-page-2",
+              "sourceSha256": "b33347a86eb3a5b9aff7e9faa5b59ebcbf2752e6b3c26fac74215e01da42b85c",
+              "deliveredSha256": "1ad5605ce54cc2e8f500b105b88eae0a83bb88f35a083ee7162251a898c97bc8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B016-v2"
+        },
+        {
+          "bookId": 17,
+          "versionId": 39,
+          "versionNumber": 2,
+          "title": "种子去旅行",
+          "shelfCover": {
+            "asset": "asset-39-cover",
+            "sourceSha256": "ef348e0d2fcee3f0a567f2a5fd1b88b3161462073c369a5912dafafaa1bf8f7b",
+            "deliveredSha256": "2cff182dd913a3a517d0c579a9722bde10f6700aee223c7d11b41a9aab5e479f",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-39-cover",
+            "sourceSha256": "ef348e0d2fcee3f0a567f2a5fd1b88b3161462073c369a5912dafafaa1bf8f7b",
+            "deliveredSha256": "2cff182dd913a3a517d0c579a9722bde10f6700aee223c7d11b41a9aab5e479f",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 61,
+          "pages": [
+            {
+              "asset": "asset-39-page-1",
+              "sourceSha256": "eae414f3db696976f93a837508d4039ebad0d5f741d795e52a5cfbef18b66816",
+              "deliveredSha256": "4369d5ea331e7d1140ea320499b70876ce90417ae9d55d646e8db2864b50fdd9",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "9a2c1d54eaff73279b089caaf70bc3d5066e80f923e853ee1bd77659a19f8f2d"
+            },
+            {
+              "asset": "asset-39-page-2",
+              "sourceSha256": "ac3ebb9534e718e16fd49c398c12a492fc5a70486f1c87b7e3aeb1cb733e48a6",
+              "deliveredSha256": "460d7a069cefbe9be9089d08f163ac6aa478ba8a098bfe6f03acb5d6170eaa3a",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "fc4f92adc34269c3707b2e0fb754e1e36bf233ca5bb5e1b169855ab8328cd0f6"
+            },
+            {
+              "asset": "asset-39-page-3",
+              "sourceSha256": "b85851e7dc5bde9ef2f72297d62c8031066bf1f2a20792bf5f32edc5c3b6c12f",
+              "deliveredSha256": "a461f8d4c0a5b45ca9501b9cf1da91ff63e563d887bf945fc1f41c8df2da0030",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "b8f056660c33875a9e4f367a40a1cb846d128b57a456507cbad7f5e4c4a40e7f"
+            },
+            {
+              "asset": "asset-39-page-4",
+              "sourceSha256": "16e04ec8d935252be23c8e129e21f2dd6d68a6d4aea641b5830fc050f704e146",
+              "deliveredSha256": "6e4152afba799df298ef236c666cddf1a7d1b4c54e6bcc8fa7c2d032d8f259fb",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "0708e09e7b7ce99471ed03b815051b6b343cbb6088cc2e8ae00174d56824cdd1"
+            },
+            {
+              "asset": "asset-39-page-5",
+              "sourceSha256": "b800413ea0bade063d4f5eb14705bea455ca258f6e5bdae0172b2fe575a4e62b",
+              "deliveredSha256": "bfcfb7ce38106a4d0bf9383ce93dda5bcdf4d5742a2759e7a5bbf847423d3dcf",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "8170d24520d068c1e0a0cf78b0bd28ffc16bdf27f4f41860cfb39b4da05f837a"
+            },
+            {
+              "asset": "asset-39-page-6",
+              "sourceSha256": "944e8c571b28d9d18ab8d1c20a356b5237a7b8ca8a0186f07827a62538b6b769",
+              "deliveredSha256": "b81b42de1cdd29f18e4355484826efb2730e486fad959fc2931f1ab8cd841d0f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "5d061281bd77a9b5dfa1f98d5de23d126ae3ff3d2301836185b3026b19f14263"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 46,
+            "versionId": 17,
+            "page": 2,
+            "textSha256": "92af11cd55febfaf994495c0a579c0813ffbd0bf129bea24fddda7841b871cf8",
+            "image": {
+              "asset": "asset-17-page-2",
+              "sourceSha256": "6ae27fa359c02997cf7c07fe80bc98d656b88ee7d000f6c273daad5929558c5d",
+              "deliveredSha256": "6ffa4fb8f34587fa64b95718b5b8e88259af5fa7660a76ff846b18379aa6548c",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B017-v2"
+        },
+        {
+          "bookId": 18,
+          "versionId": 40,
+          "versionNumber": 2,
+          "title": "钟表小镇的一天",
+          "shelfCover": {
+            "asset": "asset-40-cover",
+            "sourceSha256": "635e2ee8852e03e83882b2e9a27e43259102d96aecf853fc6fa5d3e4f4bbf8a2",
+            "deliveredSha256": "8b9d4a67e79c78908a6e050941943f85b0a38dec75e80ec98916ac559b85fd54",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-40-cover",
+            "sourceSha256": "635e2ee8852e03e83882b2e9a27e43259102d96aecf853fc6fa5d3e4f4bbf8a2",
+            "deliveredSha256": "8b9d4a67e79c78908a6e050941943f85b0a38dec75e80ec98916ac559b85fd54",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 76,
+          "pages": [
+            {
+              "asset": "asset-40-page-1",
+              "sourceSha256": "6d7ce03734804588adc0d409625ce410b113f1c5fcc1986d3ca0fa006320f05f",
+              "deliveredSha256": "bff1b512fc53f52f816569e926582f66df017565038e52a993026fd80119a6ba",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "e0e39d97252beb1c12b3087fd2c5590d1978880217b100dd41ad2764195ba68c"
+            },
+            {
+              "asset": "asset-40-page-2",
+              "sourceSha256": "1750c043cdfa78a2695cc9136ed84f1ac47652ba2e813fd5b811f03639a2ea24",
+              "deliveredSha256": "140037b434db3cb7705b8e0c9ea51c5395d800110effb012940a2b546101dfe5",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "9c4856f3a212c775199d549ad988fa20ebe21b8053a8cb7ddd1eaab7d0d15ea8"
+            },
+            {
+              "asset": "asset-40-page-3",
+              "sourceSha256": "90a572c975958796dc37c7befe98b8dc5b030800632ba356aaa11ae5b44fd21f",
+              "deliveredSha256": "5454f24720d949242c66865c265236a14634e5cbdeaad4848847ef0af97ac0b8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "83a65f70d7ab60a93e263831601f454d1fdac49791c607f852652d91d60c1e7b"
+            },
+            {
+              "asset": "asset-40-page-4",
+              "sourceSha256": "0b5ab55f286c943cc1c1e0bf3e67ae39ef36ebaac8fcbd3cf83adcd99e29210e",
+              "deliveredSha256": "7b3649f35ddb981ffc2b1932ffe2f046cd7aa1f863d591451e520471c8ce0be7",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "c29b3a6b072ad4b5bc827eb977608c526fb99f88bf26aee16e96cf2699e1fba3"
+            },
+            {
+              "asset": "asset-40-page-5",
+              "sourceSha256": "2ac118c99b72707ef57801d438762b007b8432b87a120420f31a53d6babdc83f",
+              "deliveredSha256": "6dffcbb67f405468a4f94b36433ab3bf198257133dffef6c0252ed8aad26944e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "a0bbb9af62b117477845d151a577c762dfefbf1f926e1095caae82597da8c9f2"
+            },
+            {
+              "asset": "asset-40-page-6",
+              "sourceSha256": "79d08c1ffbad4ec4edc4c0ba382bf40a426c3a828fb7ad19dcbe9ddf4fba975a",
+              "deliveredSha256": "f20b124b88697ce18e4e6f78c8e5a6a549bf79cf0b5cd7fca74bb192eb91fe00",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "5bd3e71cf8dce76d3e11ba3665d31bbd4235a32fa807931f48325b3e9440cdd5"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 49,
+            "versionId": 18,
+            "page": 2,
+            "textSha256": "fe077ab68570af261f7c9d4af3f6e0936505f5cdd361de8e8a57f44202051d2e",
+            "image": {
+              "asset": "asset-18-page-2",
+              "sourceSha256": "f771501ef9c5939efbc520c8d6c2f69c6832875593bae83d03f6c1d004a317c8",
+              "deliveredSha256": "2c1a7e1249200d2a00d24304fcb31064ebfb1c677818b2d8ae4eb6bc9a87dade",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B018-v2"
+        },
+        {
+          "bookId": 19,
+          "versionId": 41,
+          "versionNumber": 2,
+          "title": "小鲸鱼的大海",
+          "shelfCover": {
+            "asset": "asset-41-cover",
+            "sourceSha256": "3f97e358fdf206344f5ff274208258b9cf66b3a533d075f404cff347dde66287",
+            "deliveredSha256": "282fc999ec72f78ea7d094ced14ac1c1024aa818e1b17d01ac837ab7b44f962e",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-41-cover",
+            "sourceSha256": "3f97e358fdf206344f5ff274208258b9cf66b3a533d075f404cff347dde66287",
+            "deliveredSha256": "282fc999ec72f78ea7d094ced14ac1c1024aa818e1b17d01ac837ab7b44f962e",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 77,
+          "pages": [
+            {
+              "asset": "asset-41-page-1",
+              "sourceSha256": "66151cbb72b4f7d5ce317754d851fdd16d71ab4daa1f09c55fed30b37a8f9780",
+              "deliveredSha256": "ee4e5f562464f99c4e8e237556dbe8281b45e39c67471b5d6d8b19e3786e4361",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "404b28fdedb1460c16358a6e9197e17234c9358fa1971080da974e4fc3f027e5"
+            },
+            {
+              "asset": "asset-41-page-2",
+              "sourceSha256": "4d9d09b30f9d9f2f955b259d8377a42c715227218ad57d4184f57a8c95856051",
+              "deliveredSha256": "a29c1e95b1e6d935619aec7f846dd08848dd67ef734312a2c9812c5633ef929d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "d304c2857eb986de70067dd3c6db6cd2940a2baad7bde011b09003e90924cbea"
+            },
+            {
+              "asset": "asset-41-page-3",
+              "sourceSha256": "38b849b01993165463fa832c8ce1c3cb0cfe4a3509c6df7bac379321c718c4b8",
+              "deliveredSha256": "c7d75588281a6db04699871d740d33f91a85b2ae5ee6f65d47f49bccf3aaf90e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "efce2d9833257f953cd16f62c4576c1a89ba9c206352881d99829d62b6a320ce"
+            },
+            {
+              "asset": "asset-41-page-4",
+              "sourceSha256": "c249efbe3f677bc3d14f44aa8ad37e1bce76f739371ff2a9cf15e9b7f55ea55b",
+              "deliveredSha256": "2f2b87769ea140b7b9ba693e06a22b3248a0b3f58dab94256f0975f93ed4c602",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "775f9e15b5a463dfef0b05c8d7510b7f6a60c412d8de107793cf3bd7a1da8067"
+            },
+            {
+              "asset": "asset-41-page-5",
+              "sourceSha256": "043e0d119a5116e2fec70dfb8b09468eb8436ef9978fa9eef01f2e24b99d0e83",
+              "deliveredSha256": "042d5bd3b30c43db06c21ef832c347488bc85e218c54f28f43deff4671f49477",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "251f06b9a4d5e6b224e1667d0a9e92b403ba5b5f1012514ad3b413110a655fb5"
+            },
+            {
+              "asset": "asset-41-page-6",
+              "sourceSha256": "c61ca96127a9e99718bfe52d2c55b463bfb65c2c07351604ef7cbd3d0622e8d9",
+              "deliveredSha256": "b253e3a2cc6d1af6c4c5b114618a79422dfce38f579f687e67cdd8b2fe00b9fc",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "c5943c6643c6bcddb46bd1aa9c32e3fc1e1db74309ee528900d26544462932b1"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 52,
+            "versionId": 19,
+            "page": 2,
+            "textSha256": "d877cd13f9afd705f8c2379af44fb8d5c2fb9ff1cffdfbd70777ef01565df610",
+            "image": {
+              "asset": "asset-19-page-2",
+              "sourceSha256": "beafc6b9686edbc7a537871f83df449977bc0d22876d0066b96ae5c9e7164c3c",
+              "deliveredSha256": "91dc797679a6de187e232edb70e151286e5472db4e2b62e24f259a7a34dca7e3",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B019-v2"
+        },
+        {
+          "bookId": 20,
+          "versionId": 42,
+          "versionNumber": 2,
+          "title": "彩虹桥那边",
+          "shelfCover": {
+            "asset": "asset-42-cover",
+            "sourceSha256": "8eb5714ff624039a8c821a0409a07d7886b26f548bb385120f350c79c1121893",
+            "deliveredSha256": "e5c63928d99fc624740c5e29893adf8daaa48c5ed89f6cba69c28741cce2a02a",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-42-cover",
+            "sourceSha256": "8eb5714ff624039a8c821a0409a07d7886b26f548bb385120f350c79c1121893",
+            "deliveredSha256": "e5c63928d99fc624740c5e29893adf8daaa48c5ed89f6cba69c28741cce2a02a",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 78,
+          "pages": [
+            {
+              "asset": "asset-42-page-1",
+              "sourceSha256": "adf6ec43a1aa7e7f05cb8eb25e3678d1bf7326c4a26fb7dca6cee36d1c1ab93b",
+              "deliveredSha256": "1e0486835ac65bba8a7e172f5dd7238a10688252231bcb55df4a94b211eb771b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "2b4c96b044145e7f2e82df61da26180346751b93b4dfcea4715e3ab10bacd953"
+            },
+            {
+              "asset": "asset-42-page-2",
+              "sourceSha256": "b4a3532828e535e105d779182e01304be04d5829c3642e718cb01be9ba5054a8",
+              "deliveredSha256": "4965d2d18b75a3360a0bec465d5a5e63203ed5545a25eebce1a830907813406b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "20fe2af1e0441cc39286d921eba0f1b8bcee6c7e0ff8ab96cba5477c5d2c3723"
+            },
+            {
+              "asset": "asset-42-page-3",
+              "sourceSha256": "5902ea96bd40990892051001a897a52a62b42be58c2c9a038e3baf22b534eae9",
+              "deliveredSha256": "4000153f1c7b3ec89436055f7fd331adc8c07cfd11fd382c417ae2ce5723a89f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "b599e8041e0596ab2023e2ac89f4e4f7dccd4b1cfdf8e0d9c67006f4a806d346"
+            },
+            {
+              "asset": "asset-42-page-4",
+              "sourceSha256": "d772f33a1e05d0d7ddefe50508937aef8d070ee13d698a6137afa8e9a613fc9a",
+              "deliveredSha256": "d673f5364e6a64d207e37a3d6df9daeee78ebb8087ffaf200716e369d4f043ab",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "e0e096f7b2578d18da952cab4afb5e11de3dc4bb16e3cca3363cf50012746be5"
+            },
+            {
+              "asset": "asset-42-page-5",
+              "sourceSha256": "0be78a3e8e442adf695619e1859710190e1618bd282f8f9b4995bd3bd546750d",
+              "deliveredSha256": "aa3cc1fbc77e2694d341449af3c6268eb5c49fec31dca546ee1796ae236f2a62",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "b1ede69fa4e2449f46134bda23ca4ba1f879e107f2066e712dd6c6dcd9ff400e"
+            },
+            {
+              "asset": "asset-42-page-6",
+              "sourceSha256": "47c566841a5c1e07a7b6cdd3eea26354f0f10d46a4d421862a2a4b0cd11c4c2b",
+              "deliveredSha256": "c0b865e72f5ad2abed9fbc449f3edfd96d9913a580c0934e4b77ca5057cbc77e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "c41ecf65603dbb379c0f6bf8fcebc2872e1e2c35af6e561176d2ee4a1c2910ba"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 55,
+            "versionId": 20,
+            "page": 2,
+            "textSha256": "57322dd73f8285745f60d8ecc6be518db4362d279d08a04562aec256886ef4b6",
+            "image": {
+              "asset": "asset-20-page-2",
+              "sourceSha256": "67aec7921e68a41a5eab50a6fad8be2a312e0456cb67f01a381c2df70e939ea3",
+              "deliveredSha256": "72297ab95cfb7b002b699cc9931997301d8196b102dfb78e5caf6205b67ae019",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B020-v2"
+        },
+        {
+          "bookId": 21,
+          "versionId": 44,
+          "versionNumber": 3,
+          "title": "图书馆的小老鼠",
+          "shelfCover": {
+            "asset": "asset-44-cover",
+            "sourceSha256": "c45e611e14ba27306c97562694935c03c2f5ced852a70cfbbe38bfb9075ea2a4",
+            "deliveredSha256": "96222dd42515779cbd39e92055f7aee97e4f3996725b302ab31de73e03b2a236",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-44-cover",
+            "sourceSha256": "c45e611e14ba27306c97562694935c03c2f5ced852a70cfbbe38bfb9075ea2a4",
+            "deliveredSha256": "96222dd42515779cbd39e92055f7aee97e4f3996725b302ab31de73e03b2a236",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 79,
+          "pages": [
+            {
+              "asset": "asset-44-page-1",
+              "sourceSha256": "44ff956ef7bffd4a5f83236b6c8943d6a06aa075885b59867fdb1bc66e4f733d",
+              "deliveredSha256": "d205cc0b86b50306f99c60bcd4bd366360d8204285cc9ec0292ed3656a00504d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "3ea5eb98f30895bd9384a6e581ad3aed91ab0157b597b11f9c33f6815b6557e3"
+            },
+            {
+              "asset": "asset-44-page-2",
+              "sourceSha256": "b58ceacd9751b8b53bb88407f1ec25992092801991e218a0c7172b79eed56dd0",
+              "deliveredSha256": "4dd8db05f5b63d0a32b251f00f04c24ee6649a382a434e55274a461bc29e0524",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "f09aeaa14c35609dcd42b17789279894768b6158c026720da8bd4fc1c5f3f465"
+            },
+            {
+              "asset": "asset-44-page-3",
+              "sourceSha256": "2c28b7b7dacda0bf80e896bef8456f0822e4d07740f5eb42486485b9644dcb1e",
+              "deliveredSha256": "b1ccc3703aa3affaf8631635a9f9f20cd32cacc2da2140650fb18750790a16cc",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "8f0710b61270ec7edcf8aa5cce1e0fe4e08cc1506b639793fa47432517120ef2"
+            },
+            {
+              "asset": "asset-44-page-4",
+              "sourceSha256": "9dc109c482e15f76761d09b0acb26ac8209b1a71912e6bab8a1fea0338a73196",
+              "deliveredSha256": "b99aa9f39e6d57196e5857226626c070db776851eb198fc85dcb9fd05e55c7d3",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "85d9a9f765813d2a72475a07e39f30fead1105896275914c5192816fedcd3790"
+            },
+            {
+              "asset": "asset-44-page-5",
+              "sourceSha256": "a9b64a582d69254b36d0aa3dec996351bbecf21f937e95539ba51f5595392375",
+              "deliveredSha256": "a3e6b3d9327c3a58e99021e4828612090eff7e86f2bca6afeb07d381b6f055fd",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "a9459983395b6ed475d08d8dc89b9e74a12c29adf06c965eace49a4d5e055f46"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 58,
+            "versionId": 21,
+            "page": 2,
+            "textSha256": "73b2845cb738384ad932ac4c732ae63635ce25478f59dc5297a35f222876de80",
+            "image": {
+              "asset": "asset-21-page-2",
+              "sourceSha256": "a9320b1748054433c50c2e04116d41f4e76781fdde5a96da5d46f48155f809f3",
+              "deliveredSha256": "e8868758b2174bc2a119036a3002c68a5b33ebcdd81b4db23eda3dcef4a11430",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B021-v3"
+        }
+      ]
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "books": [
+        {
+          "bookId": 2,
+          "versionId": 22,
+          "versionNumber": 2,
+          "title": "小狐狸的雨伞",
+          "shelfCover": {
+            "asset": "asset-22-cover",
+            "sourceSha256": "54edcee55cec59e1ed6590058e1bb3d27316a9d47618c905440852d458f89998",
+            "deliveredSha256": "a225e5b74c307392ec34e1e7fd937af46355945e138f52b79b056aaf55762a43",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-22-cover",
+            "sourceSha256": "54edcee55cec59e1ed6590058e1bb3d27316a9d47618c905440852d458f89998",
+            "deliveredSha256": "a225e5b74c307392ec34e1e7fd937af46355945e138f52b79b056aaf55762a43",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 80,
+          "pages": [
+            {
+              "asset": "asset-22-page-1",
+              "sourceSha256": "1fe24160314fd92f5ab9fee5ab1561dd0e5c5e758cc0460948168b5c398fcede",
+              "deliveredSha256": "afcbfe1c38a72f49c601806f17f1a5f0c3292d8ab97fc4363eb4b028a5f729c0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "163e292000682747f52ccb8a621b4d5bd36d1bf588f75dfcb5d3cfac9cea8f04"
+            },
+            {
+              "asset": "asset-22-page-2",
+              "sourceSha256": "331a1c04298eb28b9e6d60fcb192185b5c6678a4f8563bebe76ce2439f964955",
+              "deliveredSha256": "ea3081722da245b0f12e623172149dc4c62dc47857f82dcd50bdfd79e7b87e57",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "101fa1d1527f1398bc5318ef51cced66da1be3d049a63970213afd984fdb7110"
+            },
+            {
+              "asset": "asset-22-page-3",
+              "sourceSha256": "61fdbc434640a410f720e5d149beaa9cb481865aa5c25bf71af60c9e91bb1da8",
+              "deliveredSha256": "243e82ca595e4bcde08c2abb4fe665ad709e7f678c1f64cb8d4b91af6366ca10",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "b37273ba2fd0b01cbf61fa2165a9b2b3cac23a716a310038bca07199df2f5c5e"
+            },
+            {
+              "asset": "asset-22-page-4",
+              "sourceSha256": "05bd5bc70670014d4cdc7a3e3b4dc8c68299f71e47a51f3f87f3b045ac524922",
+              "deliveredSha256": "e0579e560ddda2cb40c2c9200aa1e16f47c5922b664cd6ff2601fffd62773318",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "e9312f5b906e2ca236f65f75d0187e0a3101ca1f52b52f8c15b6e39bc602668e"
+            },
+            {
+              "asset": "asset-22-page-5",
+              "sourceSha256": "64f9f55ff4643c337a5d8f3327f8503501696198477409160aa8f7540dae754b",
+              "deliveredSha256": "61ebdf175ae3d2d74b41e4cba30a26522c8842e2cba3e18894c1d87c98e8f7b9",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "5a5823d12d5270cb5f70f76a0765135be722f2538254a500c4bbbe87fb995620"
+            },
+            {
+              "asset": "asset-22-page-6",
+              "sourceSha256": "e005f7781424deb16002b94959e55d8aca0d64bf1ecb07d5e5a4afb2a65519c6",
+              "deliveredSha256": "3995cf2a369e46a98cb471766f7114e5a6a87101725712085b28fb242c6ae120",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "2d49f658490660c1ee2d369f41e2d1eaeb5df3b4300a2c2d16b7453a6e5de5fa"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 1,
+            "versionId": 2,
+            "page": 2,
+            "textSha256": "2a4e0bfd9c085339c67d8b62dc74c05d85edf0f6e2c6e0da9e2f9fc25e5f7d7f",
+            "image": {
+              "asset": "asset-2-page-2",
+              "sourceSha256": "c3c2d4b846ee08961c0fbea0ea04e8b0cc6245a5b4f59755f3f5e8a104ec1c96",
+              "deliveredSha256": "2b76c8baa8dd68038a562ab9aadf55677d5450c020a606493b65d9a77e8b3a85",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B002-v2"
+        },
+        {
+          "bookId": 3,
+          "versionId": 23,
+          "versionNumber": 2,
+          "title": "青蛙的音乐会",
+          "shelfCover": {
+            "asset": "asset-23-cover",
+            "sourceSha256": "f76d4831ad03983bd63cd7335ed5b285b9df3a535b082fb5d6760391eef57a53",
+            "deliveredSha256": "69d4976338ba68a4cd25f7ac56d324ba48ef7ea4a6f19c8a57c7f8b5086acad1",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-23-cover",
+            "sourceSha256": "f76d4831ad03983bd63cd7335ed5b285b9df3a535b082fb5d6760391eef57a53",
+            "deliveredSha256": "69d4976338ba68a4cd25f7ac56d324ba48ef7ea4a6f19c8a57c7f8b5086acad1",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 81,
+          "pages": [
+            {
+              "asset": "asset-23-page-1",
+              "sourceSha256": "8cb197d7b785bc0c27387475345400ed26b6e7a9ba3d9990165948b804763b08",
+              "deliveredSha256": "bada12e343e286c2988b602a6a59ccf212b2328386ac32f48b7f8d2ef8971248",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "0fc10075cae15f5d9ba40f6345449809f6c91794e36f013269c925191b053b12"
+            },
+            {
+              "asset": "asset-23-page-2",
+              "sourceSha256": "d7ea1674868bb203016a0b4e3ff227275a8844b94706aca02833958d19529ddb",
+              "deliveredSha256": "0525165e05fdc889fad1460b3c2c6d0448ed428e830590f2ace35e140d3d6f0b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "f5ff68e7386edc68967122739088ff8acdbea51c0f179704ba30567072f662b3"
+            },
+            {
+              "asset": "asset-23-page-3",
+              "sourceSha256": "5ba1705d9a786fad920d0230e8d0a64f3ac99ad947b6d4138c0e18a18e4956a4",
+              "deliveredSha256": "43dea9f1dc6eb1104375b4e543c5a098f28b386cf1e11438a2dd185d06ce30c8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "487dc1573a25b1ce9db932c517d250c99074678d4aa609150fff6d5065f2af83"
+            },
+            {
+              "asset": "asset-23-page-4",
+              "sourceSha256": "1baaa3dbbbc91db6977021b477636e41c68f47f67ad63d218033d36d269fe696",
+              "deliveredSha256": "995ef262fc75726651b8a0f12b11e6e6230c5e021d2e749c8d11e9125352ba78",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "b6a4609993a080818d14d571d00974244c42e07fcb4f8d49ddbd85e5510bf08f"
+            },
+            {
+              "asset": "asset-23-page-5",
+              "sourceSha256": "020ecc781b68cdc3038e758d2ae99571159ca1dece8acefce3ad876d62d75e1e",
+              "deliveredSha256": "6787de6fedda9db5a5390286f2ff21e7ab4ad03b5baa7c8bae7c9e34d94698f3",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "f3974dd71044c0d99288d776804acceb368d5461cbbfbf167094f741892263f4"
+            },
+            {
+              "asset": "asset-23-page-6",
+              "sourceSha256": "a0f108ce232fe5c15c393ade2d6dcc74655137e61367a14d7e33a00f3426207f",
+              "deliveredSha256": "19dd91bbc8555a71afb3337ad950ca074be03267bd22cc97345db32b9f9363b3",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "489ada2b7d0194623e032a864ad246dd348c21d1dbb4f345aef663a99fa98b66"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 4,
+            "versionId": 3,
+            "page": 2,
+            "textSha256": "a31f9e02849c832c4ee8d2cd398d4a79cc2588aa97a81021aefc5df891da0c7f",
+            "image": {
+              "asset": "asset-3-page-2",
+              "sourceSha256": "8c7b173ebcaafe1a8988b6e585b43e8b1b0fb122ddec90e7190bcf352fbc97d4",
+              "deliveredSha256": "98043f7f38c8436c35aa0e5d1b48ba13e05724191f8fffc88d0d665fef8c104c",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B003-v2"
+        },
+        {
+          "bookId": 4,
+          "versionId": 24,
+          "versionNumber": 2,
+          "title": "晚安小熊",
+          "shelfCover": {
+            "asset": "asset-24-cover",
+            "sourceSha256": "a01c69a23131776aa3a066b47a18e4d151a7078932accb7b4e519d50751adc84",
+            "deliveredSha256": "9953f4dc707a8db3881884acd3c4ef33fcb64153bbde90e2b91a98c0d1866f61",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-24-cover",
+            "sourceSha256": "a01c69a23131776aa3a066b47a18e4d151a7078932accb7b4e519d50751adc84",
+            "deliveredSha256": "9953f4dc707a8db3881884acd3c4ef33fcb64153bbde90e2b91a98c0d1866f61",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 82,
+          "pages": [
+            {
+              "asset": "asset-24-page-1",
+              "sourceSha256": "258a2b03c81d485e389645c8efff01a91abbde73ef213f2831672d69c025eff9",
+              "deliveredSha256": "f6348a7788c9f4529bee1f27948894dc2f4429aac1c0d74c9fffa1d9076d3b27",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "2cc6e6a26ef2407caeb104b934227d8b057fe8a62fc588b6d53d8806d058bdd1"
+            },
+            {
+              "asset": "asset-24-page-2",
+              "sourceSha256": "6cbf30ac5f1e3fbddcb0e3d5f5befecb047b5be3fd11b338edd4d359ecd878f9",
+              "deliveredSha256": "dcf6c554c93e8601d89f9977f67f8a2c8564c4509389340cc6c601efc8a82c8d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "f76b656729202f62709d24dca1eab1a61872c10fd9a46f3238ebedd87d3e923a"
+            },
+            {
+              "asset": "asset-24-page-3",
+              "sourceSha256": "1644189bac2c27629b8bf1256704a1d79b300bf644857b0ef282f8bf9665913b",
+              "deliveredSha256": "e9c75f6223e447cd1c3569ad3aa81662032673ee440c20ee20b8701b4cea6a7f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "71d1a49c61b0e62edfec3abc1f6b8a51c48aeca1ed340580d0ec20bbbcbdf0b2"
+            },
+            {
+              "asset": "asset-24-page-4",
+              "sourceSha256": "61d0b76256842e246861a12a9a64e88b78f381754e91844b0cb4b8e559b9e422",
+              "deliveredSha256": "932eaa03f48a78ee222f964a1cba2213990c01e73a83f8cef8163343c92c1e1d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "4bbba5f4a56d808834700063bfae9d1fdaf2b59e3cdc338360c57daf63dd812d"
+            },
+            {
+              "asset": "asset-24-page-5",
+              "sourceSha256": "6b05c9619c1d0532039a6d07c2376719345ece0412ad88a4ac0c4c74aefaa195",
+              "deliveredSha256": "ec96bcfdade1a7c232ef5e59690db93380fa49b0fd4584c4399b940bf961baee",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "6261902273db3d0af3c32b0ff6ab30a0a5d6c1db33ca0d6cb081281ea76b4b8a"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 7,
+            "versionId": 4,
+            "page": 2,
+            "textSha256": "e40dadd79fab22c520ab1d50a5d9b9aa0edb5efa52d0e4f2c650896129a5f989",
+            "image": {
+              "asset": "asset-4-page-2",
+              "sourceSha256": "56b4497679e1c30b101221cc4ee3f3647b9498eed3a0a1ddce464f167040bb4b",
+              "deliveredSha256": "633c31468384ddd89b4392d69ca3f7dd6995de9121bc6f3c2a720255f0a498ce",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B004-v2"
+        },
+        {
+          "bookId": 5,
+          "versionId": 25,
+          "versionNumber": 2,
+          "title": "蜗牛的旅行",
+          "shelfCover": {
+            "asset": "asset-25-cover",
+            "sourceSha256": "c55afd03bac2d8724ea2e91ef107d8349fb098ed709d2ce478830b5bd77a8f56",
+            "deliveredSha256": "b2be3bd556b1d1011724929cdfd19f6b3c69658da1d409c3bd55e32d7d12c832",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-25-cover",
+            "sourceSha256": "c55afd03bac2d8724ea2e91ef107d8349fb098ed709d2ce478830b5bd77a8f56",
+            "deliveredSha256": "b2be3bd556b1d1011724929cdfd19f6b3c69658da1d409c3bd55e32d7d12c832",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 83,
+          "pages": [
+            {
+              "asset": "asset-25-page-1",
+              "sourceSha256": "fc73831284e0b8a493bbbe58f30fcfd1561cc37396bd6f7c7edf56b1726ef486",
+              "deliveredSha256": "e13c994a4f6ec390ef2d94c84ffd86c93bb355f6b2877fb0e94d46d2ca093bee",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "d5552a0cc45edffa287961cea4fb1a70fca67cd850b213eb91aa0cf83a338e3f"
+            },
+            {
+              "asset": "asset-25-page-2",
+              "sourceSha256": "90ca17e2a0d4bf099e5d64ad3f5eecaf13518c553bf89189a66b6969885adc29",
+              "deliveredSha256": "4b09a1cee1a6cfc615e9edc01356a9212208571041fddb6e2e44a63a7b342a24",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "c69e4b909b9813cdb5ed2a19c50d985f24bbed6ca48bd068dd28b947527f90e6"
+            },
+            {
+              "asset": "asset-25-page-3",
+              "sourceSha256": "261a4e9b469a633938b1601101834f418e8a530b3d4b5ce3c8e952d03418aa91",
+              "deliveredSha256": "9fd929395382f5f8e99705f89ce0089b653d8e59e2fd354b3393c386ed65d3b7",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "29a9b7f16820eb47e26781be18024734482f299efb11083308db735d872f5a8c"
+            },
+            {
+              "asset": "asset-25-page-4",
+              "sourceSha256": "308a370107efbf0abbb987780c9f8659e9355af1bf63d2cd760b530c4c1cb1be",
+              "deliveredSha256": "efee171f77971be4fd25dd8ec8646df6f7f65aba49ca6a7304c6e0f49094be95",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "9751f20c0ed915a944a39c9c803e3b8ac59ab00fd822c9e121ec5b862e0d119f"
+            },
+            {
+              "asset": "asset-25-page-5",
+              "sourceSha256": "2426f2bc3bc802c9478b58e3f44478ae8de0045d7f6a5310d8cfd4be79bd702a",
+              "deliveredSha256": "f2248ad4c67f7b67409a19dec00b546051613ba40fa1fda9c65d1fc49113f313",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "2bc5a149b1a917d7f762d5ee7c5b711985be6b54d85bf062c0262d9bbd5bf8f1"
+            },
+            {
+              "asset": "asset-25-page-6",
+              "sourceSha256": "002d899cb7228268599414b64b98b8fa968528c37ecaf6f83e8a264456e73690",
+              "deliveredSha256": "9faf0cfac57180aaeaea7f3514094ed8e8659718a35de1fb6bb8900208e3f303",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "505560c8e04865e02b2b0d04d404d9a33aa4b71d9262eca5b74cdd7097dec61b"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 10,
+            "versionId": 5,
+            "page": 2,
+            "textSha256": "bc5b1bd0cd931b30ae7183b4a53bba6280e9c8aef6438fbd8a0dada8cb992a22",
+            "image": {
+              "asset": "asset-5-page-2",
+              "sourceSha256": "2757f61fcbcb9b42a6125fc61f21742482f94ede35f8b81291653530eb766800",
+              "deliveredSha256": "1a4512bf1b15470ddba16b38b2134eae9d55f1ffc0225dc8aa099792655c9a00",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B005-v2"
+        },
+        {
+          "bookId": 6,
+          "versionId": 26,
+          "versionNumber": 2,
+          "title": "胡萝卜的种子",
+          "shelfCover": {
+            "asset": "asset-26-cover",
+            "sourceSha256": "c667082e6e29dd5f50a4c4ff6cbead293ce2803d5e5bec5cf547f4bbeddeb810",
+            "deliveredSha256": "71a65ef9db67d157a74d65d43abe1698ac9b6454d90d1dfc658dd5dcf3cc8904",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-26-cover",
+            "sourceSha256": "c667082e6e29dd5f50a4c4ff6cbead293ce2803d5e5bec5cf547f4bbeddeb810",
+            "deliveredSha256": "71a65ef9db67d157a74d65d43abe1698ac9b6454d90d1dfc658dd5dcf3cc8904",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 84,
+          "pages": [
+            {
+              "asset": "asset-26-page-1",
+              "sourceSha256": "700f80337255a5d68336db8554b0161f1aa53dfec17390779982632c8c65b114",
+              "deliveredSha256": "c4e57c8f7f1c923cd43e98494448e96c660976b6cfc09632677ffe05bfd2fac1",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "013b6fc8bbff3fd80a6522fa5feb33bbc718da62f2f82c1922cce778ade4000c"
+            },
+            {
+              "asset": "asset-26-page-2",
+              "sourceSha256": "814c7909cc1c7fce6e018de99275c4f536ae0e5c9a1cddc408b36a51753eb165",
+              "deliveredSha256": "44802780c7f90ac1d81a7ed8e5c87ab18a2adabc2447a3ff30973d4d63aede5d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "b50934b80c1f875316e994479b6beb7b15b439a6f6b36863036f11359f1339c1"
+            },
+            {
+              "asset": "asset-26-page-3",
+              "sourceSha256": "b1a51b8fad2ba8e76bac785d8bf81e45fa52e0c9da93537c190da5030093a739",
+              "deliveredSha256": "84fba477a699c956ee8799bfd34ed26ec0b9e05361319545b1b3b23683ece34e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "120fd0ea8a91fa845a3422e781eb0fd75fb60dddb764714d8b84dd10567f206a"
+            },
+            {
+              "asset": "asset-26-page-4",
+              "sourceSha256": "b5b96bf092668b4d883a057addcd7541a3b81e781b99470fe7df9b3fcbf0a5c6",
+              "deliveredSha256": "8ba8fd1a976467bd4254e7509e346b8530b33295efb0da1109e5889a3de7f000",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "d26231798b6b9bc2c3188aeed54f621a28aab3cec2ca70f7b719acf6edf545d7"
+            },
+            {
+              "asset": "asset-26-page-5",
+              "sourceSha256": "d7a457fe6d1d5d7e55b8d2477d211dca00ac3dcbb5b90ca614a3b417c67e728b",
+              "deliveredSha256": "346fa1acf9984f29d11a57a3c0b814a82b7e21b3f07296be8005918751b2bea6",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "75f683d274af34d2164e8545ea249cc35059faa290d399ad9ad238292ad4f0b8"
+            },
+            {
+              "asset": "asset-26-page-6",
+              "sourceSha256": "aec03db7336d5dd2e81fbdb9702a44789e531fba6fa2a3a9e93fc2832432cd45",
+              "deliveredSha256": "7b4b0515daebd784984cb88fdcc1a2596522cbb7976490e1720f5afc6b90fff0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "dedf6a0305d1319d4e8293c76896ffc4267c6582b6c66a5e4ef760d4f65a7373"
+            },
+            {
+              "asset": "asset-26-page-7",
+              "sourceSha256": "ca6f9c83860712aa2ae126c0e0784e32183cceb3eb5410651a5751a25ec54858",
+              "deliveredSha256": "8788edf5003d0356de6f41712b5663ccfb43fcc13e368adafb6873023ef60e11",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 7,
+              "textSha256": "bb1295b8f7235eccbd9f62c1c57a8bb844259aff732cbe49ca0bcd4e72846117"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 13,
+            "versionId": 6,
+            "page": 2,
+            "textSha256": "387b7902b27b62f496fad52263ef943b630bbc8e093c78796494d4be18122ae0",
+            "image": {
+              "asset": "asset-6-page-2",
+              "sourceSha256": "df8ea6de3ce925e74c3fd1c159c1596fd07130514b04112a8ee605d5ab7e4813",
+              "deliveredSha256": "01f09cbf4fce30cceb03c61232813bab41866b631babc76e5022fc2814b3f0d8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B006-v2"
+        },
+        {
+          "bookId": 7,
+          "versionId": 28,
+          "versionNumber": 3,
+          "title": "猫咪和蝴蝶",
+          "shelfCover": {
+            "asset": "asset-28-cover",
+            "sourceSha256": "3aa7689fb55f8e77aa979ca994f39de9a7c5b53dce7e2c7664d057a3e9d361e9",
+            "deliveredSha256": "0e7645e39fea6b30e344957ede8d48e972a14bb476771ddd62302575b93452d7",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-28-cover",
+            "sourceSha256": "3aa7689fb55f8e77aa979ca994f39de9a7c5b53dce7e2c7664d057a3e9d361e9",
+            "deliveredSha256": "0e7645e39fea6b30e344957ede8d48e972a14bb476771ddd62302575b93452d7",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 85,
+          "pages": [
+            {
+              "asset": "asset-28-page-1",
+              "sourceSha256": "e23cc5be7ddd06b292120f5acf0e80435a6c29805f7977eedf867056494c2e44",
+              "deliveredSha256": "7007605de2e55338b8cd12cff981885ecff683b1bc52cde0c384b65a938b6ba0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "a42231e4d22b9d1825992fddfd1d6d1c1a3f2a6fd6910d48c7d896ac4f3e589a"
+            },
+            {
+              "asset": "asset-28-page-2",
+              "sourceSha256": "f40173e63149b427d95d8430bde348cc2a9841d001639fd3f218c1f5d52c35fa",
+              "deliveredSha256": "a23032fd29fdd736ab3f70a6541c747cbc7425022ab91af08dd44fea0319e91e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "1581ea3dc13f6195cd1df35f88d7e392b862c2150294224f8865891be4b1a77d"
+            },
+            {
+              "asset": "asset-28-page-3",
+              "sourceSha256": "5a3165e5e6a77b08b8d86fc16afe1151a43650c0d7855cb7e8972b046aa93079",
+              "deliveredSha256": "620d94c40f64803763c3034e17f8dc03d3ffa122ff37a7acc008e3f65effcf1f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "ea3619860220b5f3c5381ff18266cb765ac93ea44efdd1106852682f4f4cccc4"
+            },
+            {
+              "asset": "asset-28-page-4",
+              "sourceSha256": "52d7a00f4a203bbe477ba14b21944d31f50889548bcf07d8ec79467d7fcb44fd",
+              "deliveredSha256": "2fef22399d1efe70c2221d6c6ef5bb84a14059ce376665b428137dbb3f59fb54",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "f61b18497ccddbdd36e4826adf93ecb5ce8a31d52fabc403084da97c1e2ab9ae"
+            },
+            {
+              "asset": "asset-28-page-5",
+              "sourceSha256": "25ae508d31ba9540983ebf21c0b947ea60dcf96cb222d090e5659a96727700a9",
+              "deliveredSha256": "2f0e13afb5ea0c585c224e010bda258b9ec365502f299e819a2c7a6fa58f2be1",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "1c490122073ab8dce0e008efd8eabb11f92c68db3b11be2d82647c87da123187"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 16,
+            "versionId": 7,
+            "page": 2,
+            "textSha256": "01991833ce7c8de7325f73627258e7dea9ffadaabae889d1a4ae404b37d0d119",
+            "image": {
+              "asset": "asset-7-page-2",
+              "sourceSha256": "90e371b37a8e390ac3c51b0047be30bab7239da047272e3489d869eebfb80537",
+              "deliveredSha256": "d9c5efbaa038cdaaf4c1c80479c53157bc009f8b30078b44911ff754b0fbc887",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B007-v3"
+        },
+        {
+          "bookId": 8,
+          "versionId": 29,
+          "versionNumber": 2,
+          "title": "月亮的小被子",
+          "shelfCover": {
+            "asset": "asset-29-cover",
+            "sourceSha256": "cc20d09bf467a28df93bf758572125981734bfcccaaf5eae64009165a87a1eb4",
+            "deliveredSha256": "208c0244e7bc9b0a09db523dc9d858b665622e99fab969594c393fea993a8bac",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-29-cover",
+            "sourceSha256": "cc20d09bf467a28df93bf758572125981734bfcccaaf5eae64009165a87a1eb4",
+            "deliveredSha256": "208c0244e7bc9b0a09db523dc9d858b665622e99fab969594c393fea993a8bac",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 86,
+          "pages": [
+            {
+              "asset": "asset-29-page-1",
+              "sourceSha256": "fe37b22aad66a93330fe9726218896bb4b2487bf276f939fbc1d107fb4ca5074",
+              "deliveredSha256": "f7ab7778e7051fe24060fe9e7b4e4eb613e39f2e86c9c2e10ab6faef7e2113d9",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "ca2cb80413c22926983629b6c6503f5cea6f9a68b17dc32e3b9f1d5386b4f591"
+            },
+            {
+              "asset": "asset-29-page-2",
+              "sourceSha256": "845715d09504bafa4560b5b52c1885db1d7caf1b00f000ef1f0583c232e73fa4",
+              "deliveredSha256": "e9ff4bbe3ff14f6e7c6f4afd43693462d55f55a24f597ba684df41a18960aadc",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "de7ccf0fbded28fcada5951b1fbd530f5f19b938a81a04b80fc1c48cfaad463c"
+            },
+            {
+              "asset": "asset-29-page-3",
+              "sourceSha256": "058786bee8678a3fed4bbce729c284ca631dae23bbcd5e1014dc7627ee837aa8",
+              "deliveredSha256": "1d0a9b9758d30e160dc0e5761960fc5d6926adc4d1b773bf75071813acf11758",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "9aa3d99e97074dc348d6fc31d9ea8a24499215f4d323d2bceb303030b6f850f6"
+            },
+            {
+              "asset": "asset-29-page-4",
+              "sourceSha256": "3a835e5437469ce3a58ffba0418001c667f1ca794341b3c4fb507cdb7483738e",
+              "deliveredSha256": "c6797aa9c56efc0212044e749d283ee2fbb3e3128f7cc298474e1e6b68c80af4",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "a0234fef21dc0dfe64a4415847a197b599c5ac0dadc068ea5de0a175bd2b555c"
+            },
+            {
+              "asset": "asset-29-page-5",
+              "sourceSha256": "adc870ed0458444556b814f72fa5faff5fdeafd712fa0445ec7fd429270ef58a",
+              "deliveredSha256": "c7047c55a82937e27b19a86aa111ee70eff4d9dbe5f52c696230aedd635a3811",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "0deb3e4ec865b9774486f5962a8ad0af97fe1c4743c920a337ae17a3147c4a1a"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 19,
+            "versionId": 8,
+            "page": 2,
+            "textSha256": "61318888df26baec557a45b794ef023bd3b650e96c50a36928a1dbf988ef92fb",
+            "image": {
+              "asset": "asset-8-page-2",
+              "sourceSha256": "7d595e04f536c7ed70a5ac93c757e2294cfb99c77df9fe28370a79b0691c2f8b",
+              "deliveredSha256": "4453f19d6756b09ac505df5c693bc8c3d7f593db4c2964e5cc80da1ee85cc4ed",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B008-v2"
+        },
+        {
+          "bookId": 9,
+          "versionId": 30,
+          "versionNumber": 2,
+          "title": "小熊的面包店",
+          "shelfCover": {
+            "asset": "asset-30-cover",
+            "sourceSha256": "e31e6ee52115a60c7a01c90fb82acaf38e799a6f067809996d91ac4faa646919",
+            "deliveredSha256": "bce75910b07342ab5d18980790c7df061b38727064297a13cba5f630dff47f1e",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-30-cover",
+            "sourceSha256": "e31e6ee52115a60c7a01c90fb82acaf38e799a6f067809996d91ac4faa646919",
+            "deliveredSha256": "bce75910b07342ab5d18980790c7df061b38727064297a13cba5f630dff47f1e",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 87,
+          "pages": [
+            {
+              "asset": "asset-30-page-1",
+              "sourceSha256": "5ce49aff0dbdc4793106c6af8ce486ac3864d37bfebb6ce787bb84096e035b6a",
+              "deliveredSha256": "a36207da85e2935e8464f13833f9060d2da9c0baa6e256fb3530435827d30dd5",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "2729d8f2e318f37411b402e019dd062dc890e2eecc9925bacd7f41bd64f0dc28"
+            },
+            {
+              "asset": "asset-30-page-2",
+              "sourceSha256": "867ea337847b52cb27b04d243c3220dec2ac99fca7d5321bd1368054e78e8e36",
+              "deliveredSha256": "21f864c047079548627923ccb3ef4d294940f43de6fa757ed442d57c37443cf0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "93384afe39899d182a2d2f42be2960fb0132a4f8d07987c01fe7518fff68bb9c"
+            },
+            {
+              "asset": "asset-30-page-3",
+              "sourceSha256": "a8f4a56944b62bff74b8f50c790231c0a4ff6176c10196716078b01fc7e9ccd1",
+              "deliveredSha256": "57cd2dad0b733f1a350e80575d20ed34d87946a59fa965e90873f1667285f9b8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "f4d5bf2d71cdfe9483b9301b0022f824f96144d1b8501510489c23a227738c67"
+            },
+            {
+              "asset": "asset-30-page-4",
+              "sourceSha256": "9cc7da2a7a9022109956c212eec5a539d5b8bc855160b13077fb75c616521553",
+              "deliveredSha256": "8b042d1e75e522ccf114e417a6b13216c3288c7fea336fefc062661c156ba5a2",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "c1585bd4c97e22095b225c561df49590fd9a469ed05dc6945cca3e6bd7221d0d"
+            },
+            {
+              "asset": "asset-30-page-5",
+              "sourceSha256": "7ad527192bcfacfefa54fba2f843589d5b1dd3717486294329c7b6b86a9cae21",
+              "deliveredSha256": "734b9a7b83cc1d4af1063c17cd93b451a0d365077936b51dde766e3169e792a1",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "68a788932392052999c265f1b78ef104811cfef9ac232b58e230242d34003b90"
+            },
+            {
+              "asset": "asset-30-page-6",
+              "sourceSha256": "1e1475368d6d72eb3acf30c69e683c6e0edb17ad0a52c3526d0137f719951d4f",
+              "deliveredSha256": "dd72a1a837828c23f4eb97246b30856ff748e30cb42a7d71d7b23d849589c5a5",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "1fd7f5af0fde3cd50bfb470f082c92983bcb57ae2749f81c5bd88292d6633020"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 22,
+            "versionId": 9,
+            "page": 2,
+            "textSha256": "5306a212c2c5869ff0b1268c6b19ad4a35b0e60ffc35f750fee1feebfb74d31b",
+            "image": {
+              "asset": "asset-9-page-2",
+              "sourceSha256": "d2f2abb202e1928e577353419fc44f82c235cd5eb3ba9b5b9dc9c12c33db0cf8",
+              "deliveredSha256": "df36140789caf1dabcea812f0cdb359bd6d6c4899025ca440b6a185bd026ab14",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B009-v2"
+        },
+        {
+          "bookId": 10,
+          "versionId": 31,
+          "versionNumber": 2,
+          "title": "小鸭子学游泳",
+          "shelfCover": {
+            "asset": "asset-31-cover",
+            "sourceSha256": "56cd830d10527cc97b7439534cce8a332d888acbba4386ec8bb84cfb69755b50",
+            "deliveredSha256": "9e6f566d9061e0582f0f0197725eab76be2ab08cf30f6cf72776918971339f9b",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-31-cover",
+            "sourceSha256": "56cd830d10527cc97b7439534cce8a332d888acbba4386ec8bb84cfb69755b50",
+            "deliveredSha256": "9e6f566d9061e0582f0f0197725eab76be2ab08cf30f6cf72776918971339f9b",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 88,
+          "pages": [
+            {
+              "asset": "asset-31-page-1",
+              "sourceSha256": "387e6c0ee40dfed831c18b21ebc89641d33a4d0e1f46a257d241641fbf7c340d",
+              "deliveredSha256": "56e7387b2d0ffdb04b0b2d4708af890e8c2528939cc4b52c8e9fee764168c84d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "d153afe7bcc84e2254bfae67e161f9d21589180ba271b8f6d6682acd01f4b083"
+            },
+            {
+              "asset": "asset-31-page-2",
+              "sourceSha256": "4860b3d03dd2824ecfc29a2cc722d9408fdac5a74778bff6356410fd11b8a43a",
+              "deliveredSha256": "8e7a9b157c74c5e99480d05472e2cf4d3a03b2dea0883851b9ba0b52d549ba88",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "b0a1b80662fd6ebefabb5f8099ecc919c0c58b7fd06060ce2524c9c6d4ddc3ea"
+            },
+            {
+              "asset": "asset-31-page-3",
+              "sourceSha256": "49e04e198be88f2e99c2eb9c163b3c23d0f4fb5f0c071b5f6b383c89ba362ce2",
+              "deliveredSha256": "afa14806f85e42366988aeb9f4535f9b5da4cdcff29e3f1ac9713049462a0af8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "c9c1a98ffb5275d8f01e6ca7005efecedb8ac9c0db3b2debcfd3b9f3ac803ffa"
+            },
+            {
+              "asset": "asset-31-page-4",
+              "sourceSha256": "4180da132dc98f0f837df3fa6996677746aabe9ef04d2875c758ba282658ca85",
+              "deliveredSha256": "99c18af19dad6b2f20d8dc72858bcfeb5177faeb824c78a301a70d0a6d58bc66",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "a123528762c2a06e839880d4a0e5a8e782f5e278fa5cd5a3f3a7c3e7e21200c5"
+            },
+            {
+              "asset": "asset-31-page-5",
+              "sourceSha256": "c1df1da8af41f787124b7b467dc83ec60dfc8cf8b6acef0d1c3722aaa9f5c4d1",
+              "deliveredSha256": "326a845999d5b7b4d7ab67a43628508193b3454e27bab7821ba5bfdfdd757ffb",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "87e6bf445a6c9cb7ba9a6888f9caf03e71049a38ede8f2fd422c3633f35ea0b7"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 25,
+            "versionId": 10,
+            "page": 2,
+            "textSha256": "3af9c70881294342a06f2ae121901ee81209fda5dbf031a5deebde0273beafe7",
+            "image": {
+              "asset": "asset-10-page-2",
+              "sourceSha256": "aae3ef718e78fee88c98359d610e3e1fc2110a3b4c6a6e95a61912347ee191fc",
+              "deliveredSha256": "dbd40421f3e3c9eee4d1b3721197bff6082015d51d68d084a97c02827d3ea44a",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B010-v2"
+        },
+        {
+          "bookId": 11,
+          "versionId": 32,
+          "versionNumber": 2,
+          "title": "云朵棉花糖",
+          "shelfCover": {
+            "asset": "asset-32-cover",
+            "sourceSha256": "4e6cbda47f5355e207a075257855c77bc8236b010aa1e167ff1ed1e400cbfd9b",
+            "deliveredSha256": "9aaa3381774aa4bda11a4a63533d4f20a74f623b0e1c06f4fa87d6edd4449f67",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-32-cover",
+            "sourceSha256": "4e6cbda47f5355e207a075257855c77bc8236b010aa1e167ff1ed1e400cbfd9b",
+            "deliveredSha256": "9aaa3381774aa4bda11a4a63533d4f20a74f623b0e1c06f4fa87d6edd4449f67",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 89,
+          "pages": [
+            {
+              "asset": "asset-32-page-1",
+              "sourceSha256": "b5fd39ccf8020452a3efd006613b6c0dc67d28c6e46868bfb5cdd42fb7dcc3df",
+              "deliveredSha256": "6f8710089ee28fecc479c20f293ab6a52bc4fcbd19fc3ee34a1251af54176656",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "a4d7ddd5780855437c008cd0f4b35276dbbd7d9cb835db9f0a497f416fff7d0c"
+            },
+            {
+              "asset": "asset-32-page-2",
+              "sourceSha256": "8ccb74d82f8999104bd3e3a3327840a991ecb0ce13d7fa9473c39f63a6f7f4f2",
+              "deliveredSha256": "d5ace2e1899243edfb954ed487be9bbd4e364192e839c3655cf50227c2ee118f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "9f28fe6bbfe9388beabb34eb2bf398f1b477639b03e67f95ed8f638f3133e667"
+            },
+            {
+              "asset": "asset-32-page-3",
+              "sourceSha256": "83c5c96c81d118bf315fccdea9359c07c500b5679af4fd135c553ee4fffcd351",
+              "deliveredSha256": "d7928a531f1dddcac7f0c0280479b5e402e53f31c37a6860a86426a99d7287f0",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "a0857bbbd4aa0a6b73e97de672593667736faa030c28634ecd853e62d86b7d92"
+            },
+            {
+              "asset": "asset-32-page-4",
+              "sourceSha256": "68b5017b12b098427912912d4423f81be37be60754b6fddbae179a81b0f00034",
+              "deliveredSha256": "410170073c550e8f544664c38f8c9ba7b6575fb7946b2f32b507929a03310f0f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "33b541141916cba0a62fe44e202c1269fba49581c3c5204c20c4d5a58b8ea242"
+            },
+            {
+              "asset": "asset-32-page-5",
+              "sourceSha256": "af79d413856f0e3e3e2907994f5308ea613c1d48307252550c4cc45f05937c1c",
+              "deliveredSha256": "dd3930ffa8f94c5ce9f6280451de3220e77250bd25a69ec01fce7a59183fa40e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "1199ab7c43844d05fa5c2e9bc75ae8fc182bb27db7be994a32d8af0d401df606"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 28,
+            "versionId": 11,
+            "page": 2,
+            "textSha256": "c8c86df0c6c2cabe04700998d5d39d68ee5031f8766931030dc49f3dcfcf1ad0",
+            "image": {
+              "asset": "asset-11-page-2",
+              "sourceSha256": "64d226cd41aa383b0f6d371b902a6b6476c86dbe8a9991de8b3375b04c7eb571",
+              "deliveredSha256": "e5ac82d044fd7f081c701a4300b4a4932f2d74378a7b572a39ead9cb473eb701",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B011-v2"
+        },
+        {
+          "bookId": 12,
+          "versionId": 33,
+          "versionNumber": 2,
+          "title": "蚂蚁搬家",
+          "shelfCover": {
+            "asset": "asset-33-cover",
+            "sourceSha256": "1701a463a84f60d11e4a37678f251d28d16bfe7e60a75d0e959207947cefe548",
+            "deliveredSha256": "b6e948d166ac3f039ac585e44b0ff3378baddd26c8af7a6b4e841f645800f1ec",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-33-cover",
+            "sourceSha256": "1701a463a84f60d11e4a37678f251d28d16bfe7e60a75d0e959207947cefe548",
+            "deliveredSha256": "b6e948d166ac3f039ac585e44b0ff3378baddd26c8af7a6b4e841f645800f1ec",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 90,
+          "pages": [
+            {
+              "asset": "asset-33-page-1",
+              "sourceSha256": "df5bf306a02cb056ef1463d093ff5d078a516dec17bc83e6483d5ea13929a130",
+              "deliveredSha256": "99f78a31a835f8a016f8be2bbce9515241cda3fd650894fd8bd01b11f17012ef",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "e2226084186c8572072e4b1573bc60979736f0d228a34eee3a3f0d325ce1fa61"
+            },
+            {
+              "asset": "asset-33-page-2",
+              "sourceSha256": "ccb5c5a4a2c61322ca391ee48ec10bdc1abacd361e3e0861d84309150cfe510e",
+              "deliveredSha256": "466ffd960989a2d83f2848a3b09ab168248af79a08924882160911d3cc32c66b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "1527f2e838ffe32c83ed86a068e5ccce164b5c576477570361234245034cbfbf"
+            },
+            {
+              "asset": "asset-33-page-3",
+              "sourceSha256": "ee2735cb1fdf8e2222794ac97f95c9a125b7b7874e0bcccc648b4046d590e6a2",
+              "deliveredSha256": "a8db67b882bbee8e0e68482e244eb1b650e41fdf5716d45c897c9897fe1323fe",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "ee6a6d92642e012e484066f5d36886b174e3fef39e821a36ff04c86e231e7447"
+            },
+            {
+              "asset": "asset-33-page-4",
+              "sourceSha256": "8cf1fe194c6735c50d0856c6a06513e41068e2ebde4481deb625c377337bbdce",
+              "deliveredSha256": "9b8311ad5f48ee5f511868dc65531293b26b5b2cea787407848be2727992286f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "7590e144938102da238da7e9a9428816a0114b1256cf8927b481baf04e39402f"
+            },
+            {
+              "asset": "asset-33-page-5",
+              "sourceSha256": "11550b5740b8c4c2194fafa4e536f56138ac086e4a748931bcd05001f60305de",
+              "deliveredSha256": "d42a140e109f1f7ce07b652fdbcb7d1b7dc1165aaecfe2bf2a2122e2a13a31e5",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "ea241c128aa8ed64d9d14f7d05207555ce3f2f6fe64965a32310ad13f209d8cd"
+            },
+            {
+              "asset": "asset-33-page-6",
+              "sourceSha256": "b89931534e59472a16ba35810a28cb576b00cdb86b6b4c876c3519ff8ce84055",
+              "deliveredSha256": "78be2ebce7e802fe2b3db5d95b4969a33024da89b5efdbec6d9df2d7c2c4918b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "567196d3f838ccff71ff0d7a82166686700fd66229b181b37b0d7341e78cab3b"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 31,
+            "versionId": 12,
+            "page": 2,
+            "textSha256": "25a4c723264c7992836d23b568461e0325888b49dc7d5da31203b3aa0abe84d9",
+            "image": {
+              "asset": "asset-12-page-2",
+              "sourceSha256": "dd45c076d76b9cabc2c2adc69e0651fc2c7470de9e33b272fbb3370ab4387d18",
+              "deliveredSha256": "7c5738a3b30f9314f24cf4da5c0ce1cce9fd19b873858c0d562fdb7fa228b1e7",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B012-v2"
+        },
+        {
+          "bookId": 13,
+          "versionId": 35,
+          "versionNumber": 3,
+          "title": "小刺猬的礼物",
+          "shelfCover": {
+            "asset": "asset-35-cover",
+            "sourceSha256": "9767ac82ab29669383f48aa69a0636c0c63b1a645ee1996fcbed40f36f405fb2",
+            "deliveredSha256": "d10b2b01b63447216ca5e0e6570a5eae03976fd1bd075066c115264351965bd2",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-35-cover",
+            "sourceSha256": "9767ac82ab29669383f48aa69a0636c0c63b1a645ee1996fcbed40f36f405fb2",
+            "deliveredSha256": "d10b2b01b63447216ca5e0e6570a5eae03976fd1bd075066c115264351965bd2",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 91,
+          "pages": [
+            {
+              "asset": "asset-35-page-1",
+              "sourceSha256": "f7781ee5417b88a8c4326bd69879e632a4b956c9804f814cd3cbbb2e97491c54",
+              "deliveredSha256": "48f17027de38902a5c67eb7910e7230a9ba97966eeb30aeb4539b2524ab3c006",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "d2138a0016a0caf00c335fa9b60328ac57063791d5c350a75b5b8d9737d61409"
+            },
+            {
+              "asset": "asset-35-page-2",
+              "sourceSha256": "842896c50e288d78e51aafec55a3a78761f54456a47f991d3b8993b832e11b0b",
+              "deliveredSha256": "9f6c6a9de2222a0498c6099a2a6173135841b4a8f1552f991533c2a654c632d6",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "5f46920c5925b1a932e14bd7735b148975ae801f70cc1b34a66e889adb79297a"
+            },
+            {
+              "asset": "asset-35-page-3",
+              "sourceSha256": "6a9f510923b0b3d89845b23a2fd37133c9f3a71064c9d5bea614b83ae8bb17fa",
+              "deliveredSha256": "c075bcfcc3e5c6270427d4dd70329ae6a7cdc43e516c654836c3d347198f9f61",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "dce77c1d60276f75b08b050a302b8b9fdcdf096494410a12b3d3cf27aacf44c0"
+            },
+            {
+              "asset": "asset-35-page-4",
+              "sourceSha256": "955a6e5eaca3813e519a125e547acb1f6cd51001a72f1f67b92c86638c1b638d",
+              "deliveredSha256": "6c2b7b6caebce0fb4b01ca9d000b6e915c7be2e14caac0278882bff22cdec1a4",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "1108a41b72e06db92bc5bd6b64b2e4f8b5103668ae91e5b1a5eb2cf78f7268d7"
+            },
+            {
+              "asset": "asset-35-page-5",
+              "sourceSha256": "dce9910ae44e962184af0db92fba74011223b71fc9e1fa8427257ec5e2fcc300",
+              "deliveredSha256": "e4210f11ab2adf4576e383f4d2da34dcfed173ba2f6b6b4d128d336ce3fbd12a",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "748ba07f3eaba976ad27eff798a0f7c8ca1ba14cc5a7cad0db557a39f05c71c8"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 34,
+            "versionId": 13,
+            "page": 2,
+            "textSha256": "ccbc79db012c3873df5f9925f3e9bf9a7dd2c57c6dd16b21cbac2be8312e57a5",
+            "image": {
+              "asset": "asset-13-page-2",
+              "sourceSha256": "76efc7107eae791a627752593aa57a176b3eb9898eb4cc3b265864f818a3cc53",
+              "deliveredSha256": "7bdc4b98377d85d2a740a4221fd64885441506d1f9d073175a909c549da9ce2d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B013-v3"
+        },
+        {
+          "bookId": 14,
+          "versionId": 36,
+          "versionNumber": 2,
+          "title": "会唱歌的树",
+          "shelfCover": {
+            "asset": "asset-36-cover",
+            "sourceSha256": "b60abe33714ae231d62bbef73f632f7f9e5355cef35999f0a112d0a58b70d53a",
+            "deliveredSha256": "68e8d0540eb9edcd024b2c370d54278f0a4573f6f46803ba4ae5a49b655f4761",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-36-cover",
+            "sourceSha256": "b60abe33714ae231d62bbef73f632f7f9e5355cef35999f0a112d0a58b70d53a",
+            "deliveredSha256": "68e8d0540eb9edcd024b2c370d54278f0a4573f6f46803ba4ae5a49b655f4761",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 92,
+          "pages": [
+            {
+              "asset": "asset-36-page-1",
+              "sourceSha256": "fa8509b096e19e2b232aa3c803eb555c9f0e5f0fb04b61562884822fd2b65779",
+              "deliveredSha256": "b1895a44de2428927a614bfeafe378e30adeeeb2b1aa30fbcf7eef1acec1ac17",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "8a94eed40c7a8ac0f7dd9317c5413044c7cc50f96c0aaed28a012df0187cc86d"
+            },
+            {
+              "asset": "asset-36-page-2",
+              "sourceSha256": "043bd9c10c9a60c89529554eaaf0edf9cd7386dc55beac8d780a132d58215b08",
+              "deliveredSha256": "a31bc09574ed796c1ec61f5a2d9cfae3161860c86ab66c15fa9b40a1674b4eb8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "00c97f7707307d43c20992b9a6c1c985ac362b7d0ac8fb3262699b49982230b8"
+            },
+            {
+              "asset": "asset-36-page-3",
+              "sourceSha256": "bfb8309d47658340591c557a42c376fb2eae58cbd3808968d671d32dafe0e2a0",
+              "deliveredSha256": "afbb3f3f82af493c7e20c0810f293fd4bf75fc9d52e9e99d0ae5334829a2de09",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "978881895e3e3221bede0f41651e64aa1c9aee6f1685e85179da10347374ac10"
+            },
+            {
+              "asset": "asset-36-page-4",
+              "sourceSha256": "0ae431c5dcecb9d12eafac8761984ed31db39dda7407029f55c570e8008c962b",
+              "deliveredSha256": "f7390d1bbcbb336e9b5f8cc6265a5ce83f3567a5529463bc5fddaed55deca163",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "d3462d656d8d9ecc723962fd91707a39c07a34f83ad1a1b4522dd09b717c6f9b"
+            },
+            {
+              "asset": "asset-36-page-5",
+              "sourceSha256": "f7fb97fbf4f9e0d64cec1472b40ad975b1da857424d9876c912dc25e2193ced1",
+              "deliveredSha256": "4251c50de57999fb40c2d98950e353b745debfb59dbfc4f906d32172eb87e7b1",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "82af1f4bb057d0adf87a3d7f74670ede64e8aa75b7338c22c987d717f6432044"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 37,
+            "versionId": 14,
+            "page": 2,
+            "textSha256": "24d22f84bd3ec8622e3e1b968abef3711ea5fe0d7098be4a118a612a8ca7b175",
+            "image": {
+              "asset": "asset-14-page-2",
+              "sourceSha256": "09b93e7cdeb93a20583817205d18642a8fdfb3f3d57fde0bb1b7e16afc0300ca",
+              "deliveredSha256": "d90c7c2e6726a32a99ce828ede9b337cb3f7e9275336fd18f3ea660e463fae7c",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B014-v2"
+        },
+        {
+          "bookId": 15,
+          "versionId": 37,
+          "versionNumber": 2,
+          "title": "萤火虫找朋友",
+          "shelfCover": {
+            "asset": "asset-37-cover",
+            "sourceSha256": "de18a8cb1de8e8cfb59b4a582b164afe16e1a674632a4cd402d834673747e9cf",
+            "deliveredSha256": "889afd83b21290428ace3bc4d2c32aeecbda9f07a605d773dfde8bf9732e27ba",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-37-cover",
+            "sourceSha256": "de18a8cb1de8e8cfb59b4a582b164afe16e1a674632a4cd402d834673747e9cf",
+            "deliveredSha256": "889afd83b21290428ace3bc4d2c32aeecbda9f07a605d773dfde8bf9732e27ba",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 93,
+          "pages": [
+            {
+              "asset": "asset-37-page-1",
+              "sourceSha256": "ab2c6f9cc1ff86dae64aab6e124ccc2a4651e2049eed729f98b8863e0d3097c5",
+              "deliveredSha256": "3a467431691fe15f00903fbe794f160815f5f3bc46324325dfe06448b8bb3988",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "af60d77deb3d1354faf20bc2f5ee4ce8e8cf66875244a113a945a14abf0b94ed"
+            },
+            {
+              "asset": "asset-37-page-2",
+              "sourceSha256": "d2b689f08c54f4bddfa115a2853677af0ebe9b6b24a25cdf9ed92e8d2c9bc80c",
+              "deliveredSha256": "4304bb0ebf8cf827655c8e9cfee3cbe329f6649b4ba1aed17d7bec3def519b39",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "478a8402d1d121c8198b1c509618c13f6c7d0c4b120e37c8435f8c40c149fb1b"
+            },
+            {
+              "asset": "asset-37-page-3",
+              "sourceSha256": "b5206414da7c75b2ef4366e504382d12bd7f76c951aff8772341cdc0e7764a47",
+              "deliveredSha256": "68641c4e5781e3a22489962ba4fc580e8564a810eaae54c7190d8c600cddec16",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "4916974a3b56b2424054d52e2ec546532f0f931feb56e7e3d14d9e3f3744510d"
+            },
+            {
+              "asset": "asset-37-page-4",
+              "sourceSha256": "7dec692dc2c81fdbb6aaf240d79d0c5ed999fc0e64703e3c23d991ef4276a1ec",
+              "deliveredSha256": "00269f2fd5367bfed55d5f8f4edd13a6cc61a1c47a472d02e41293e4af84fe52",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "35db33ee1ca34bc3e67c16d17d943c254de651cb403972ea52ede8a8c88d7ca1"
+            },
+            {
+              "asset": "asset-37-page-5",
+              "sourceSha256": "1c1d1df38271c2bbacbafba74a27d1882eb91082f4905bb355551beb248cc239",
+              "deliveredSha256": "210e1dd5a59dc1dd53b169b268d4f1887bd1ccbf3b8a3ec6db08f94a39a79a27",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "2c1fdad9727470bb567bd21fd132b90fdbbcf088b1e4b2af408cb98a79c7bae3"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 40,
+            "versionId": 15,
+            "page": 2,
+            "textSha256": "a0048244af2eba90d4842f975389adab569718b1ee64bb00ed939cb483c42989",
+            "image": {
+              "asset": "asset-15-page-2",
+              "sourceSha256": "cd5b96ead3c572e7be03308065ccee464ffb65f559666d915d7e45f1bd3005d4",
+              "deliveredSha256": "eae77d752f278bc54cdf50969979f84b64de725452d84a122c06bb6205685937",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B015-v2"
+        },
+        {
+          "bookId": 16,
+          "versionId": 38,
+          "versionNumber": 2,
+          "title": "小松鼠的冬天",
+          "shelfCover": {
+            "asset": "asset-38-cover",
+            "sourceSha256": "bc80471435f23e903bc34d03b41a2502d8ce0c6b9f7c1f5d1687d48cdcb4bc08",
+            "deliveredSha256": "7254d8ab7e378daa0e7054429ffb5dab15b2d907bdce950c8937fb8ff2d46340",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-38-cover",
+            "sourceSha256": "bc80471435f23e903bc34d03b41a2502d8ce0c6b9f7c1f5d1687d48cdcb4bc08",
+            "deliveredSha256": "7254d8ab7e378daa0e7054429ffb5dab15b2d907bdce950c8937fb8ff2d46340",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 94,
+          "pages": [
+            {
+              "asset": "asset-38-page-1",
+              "sourceSha256": "11cddc8004ba21509d3fb3d63f01db56127c38479792358a63332fa367a6d37d",
+              "deliveredSha256": "10b1a84f2cdd2bc7875843db1ee45b61a27ae75c959b59759385428ff81db907",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "aaa35775b3a42afb295399c2b81fadec377ad57072145d95808a6ee9fd589f9f"
+            },
+            {
+              "asset": "asset-38-page-2",
+              "sourceSha256": "b81efed3de4d0c4607f163592a5182a71d206c86bd1fe472b024181c1eb73cac",
+              "deliveredSha256": "7e5b92d79456fca74416aac38c068dee346dcfbc86ff2733e17d092a02803157",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "892d15face3cf6f3a7b672b79f1f42370b158d49973f80f291f118b8d6d1eca1"
+            },
+            {
+              "asset": "asset-38-page-3",
+              "sourceSha256": "2c5dc5b858d043dde5ab0465b77113c61ad05af85a1e64671e9340e9ca49e132",
+              "deliveredSha256": "5f016f0e59e4b44c4bf60c494f6ff4136308a89e6a7a6d86bd1057b1af23408f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "5018436b560012afbe267af586932538471e88177081de478c55c7470feab919"
+            },
+            {
+              "asset": "asset-38-page-4",
+              "sourceSha256": "0466dd78f083437bc5174a5642309e2450421b9e0aafcd5caf9c52776a9f14ba",
+              "deliveredSha256": "0f4412759d70fe8300cd80ed3c300b19194e26111949772cf5ce0bf0506342de",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "9becda3fe1c861878ec21dd7bd863ae20d2dd3a9949cfaf022a5369fb314ee0d"
+            },
+            {
+              "asset": "asset-38-page-5",
+              "sourceSha256": "17b03357ca20ee87338f92901c8d4257da6c5e6dd426915ed22cdd4e23f40230",
+              "deliveredSha256": "628e52623d6c12e95c4dcf2a9ca5cfa3924650b70639dd9a27f5d538a5486edc",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "2f1b8e3a979f67039ee7ba71ac8e22b11770d83b5da3ae233ca1ade52a80edf6"
+            },
+            {
+              "asset": "asset-38-page-6",
+              "sourceSha256": "c4b929cd0da90c6e7a02b99aa808e39be284b3159db6618b5748854a35215b23",
+              "deliveredSha256": "590c4d4ea63043b12fc291e5b872b8bbc9be097173dea17e73f632af476bb5b7",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "9aae7f56b30054e5be353c35eba53c8cb1b22e798a018378c7a878c2a55fba3c"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 43,
+            "versionId": 16,
+            "page": 2,
+            "textSha256": "820dc7bb9067b416f7a1645647be65ad4a5c5fdddd476cdd56ad1fe5ddb7bd3e",
+            "image": {
+              "asset": "asset-16-page-2",
+              "sourceSha256": "b33347a86eb3a5b9aff7e9faa5b59ebcbf2752e6b3c26fac74215e01da42b85c",
+              "deliveredSha256": "1ad5605ce54cc2e8f500b105b88eae0a83bb88f35a083ee7162251a898c97bc8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B016-v2"
+        },
+        {
+          "bookId": 17,
+          "versionId": 39,
+          "versionNumber": 2,
+          "title": "种子去旅行",
+          "shelfCover": {
+            "asset": "asset-39-cover",
+            "sourceSha256": "ef348e0d2fcee3f0a567f2a5fd1b88b3161462073c369a5912dafafaa1bf8f7b",
+            "deliveredSha256": "2cff182dd913a3a517d0c579a9722bde10f6700aee223c7d11b41a9aab5e479f",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-39-cover",
+            "sourceSha256": "ef348e0d2fcee3f0a567f2a5fd1b88b3161462073c369a5912dafafaa1bf8f7b",
+            "deliveredSha256": "2cff182dd913a3a517d0c579a9722bde10f6700aee223c7d11b41a9aab5e479f",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 95,
+          "pages": [
+            {
+              "asset": "asset-39-page-1",
+              "sourceSha256": "eae414f3db696976f93a837508d4039ebad0d5f741d795e52a5cfbef18b66816",
+              "deliveredSha256": "4369d5ea331e7d1140ea320499b70876ce90417ae9d55d646e8db2864b50fdd9",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "9a2c1d54eaff73279b089caaf70bc3d5066e80f923e853ee1bd77659a19f8f2d"
+            },
+            {
+              "asset": "asset-39-page-2",
+              "sourceSha256": "ac3ebb9534e718e16fd49c398c12a492fc5a70486f1c87b7e3aeb1cb733e48a6",
+              "deliveredSha256": "460d7a069cefbe9be9089d08f163ac6aa478ba8a098bfe6f03acb5d6170eaa3a",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "fc4f92adc34269c3707b2e0fb754e1e36bf233ca5bb5e1b169855ab8328cd0f6"
+            },
+            {
+              "asset": "asset-39-page-3",
+              "sourceSha256": "b85851e7dc5bde9ef2f72297d62c8031066bf1f2a20792bf5f32edc5c3b6c12f",
+              "deliveredSha256": "a461f8d4c0a5b45ca9501b9cf1da91ff63e563d887bf945fc1f41c8df2da0030",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "b8f056660c33875a9e4f367a40a1cb846d128b57a456507cbad7f5e4c4a40e7f"
+            },
+            {
+              "asset": "asset-39-page-4",
+              "sourceSha256": "16e04ec8d935252be23c8e129e21f2dd6d68a6d4aea641b5830fc050f704e146",
+              "deliveredSha256": "6e4152afba799df298ef236c666cddf1a7d1b4c54e6bcc8fa7c2d032d8f259fb",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "0708e09e7b7ce99471ed03b815051b6b343cbb6088cc2e8ae00174d56824cdd1"
+            },
+            {
+              "asset": "asset-39-page-5",
+              "sourceSha256": "b800413ea0bade063d4f5eb14705bea455ca258f6e5bdae0172b2fe575a4e62b",
+              "deliveredSha256": "bfcfb7ce38106a4d0bf9383ce93dda5bcdf4d5742a2759e7a5bbf847423d3dcf",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "8170d24520d068c1e0a0cf78b0bd28ffc16bdf27f4f41860cfb39b4da05f837a"
+            },
+            {
+              "asset": "asset-39-page-6",
+              "sourceSha256": "944e8c571b28d9d18ab8d1c20a356b5237a7b8ca8a0186f07827a62538b6b769",
+              "deliveredSha256": "b81b42de1cdd29f18e4355484826efb2730e486fad959fc2931f1ab8cd841d0f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "5d061281bd77a9b5dfa1f98d5de23d126ae3ff3d2301836185b3026b19f14263"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 46,
+            "versionId": 17,
+            "page": 2,
+            "textSha256": "92af11cd55febfaf994495c0a579c0813ffbd0bf129bea24fddda7841b871cf8",
+            "image": {
+              "asset": "asset-17-page-2",
+              "sourceSha256": "6ae27fa359c02997cf7c07fe80bc98d656b88ee7d000f6c273daad5929558c5d",
+              "deliveredSha256": "6ffa4fb8f34587fa64b95718b5b8e88259af5fa7660a76ff846b18379aa6548c",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B017-v2"
+        },
+        {
+          "bookId": 18,
+          "versionId": 40,
+          "versionNumber": 2,
+          "title": "钟表小镇的一天",
+          "shelfCover": {
+            "asset": "asset-40-cover",
+            "sourceSha256": "635e2ee8852e03e83882b2e9a27e43259102d96aecf853fc6fa5d3e4f4bbf8a2",
+            "deliveredSha256": "8b9d4a67e79c78908a6e050941943f85b0a38dec75e80ec98916ac559b85fd54",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-40-cover",
+            "sourceSha256": "635e2ee8852e03e83882b2e9a27e43259102d96aecf853fc6fa5d3e4f4bbf8a2",
+            "deliveredSha256": "8b9d4a67e79c78908a6e050941943f85b0a38dec75e80ec98916ac559b85fd54",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 96,
+          "pages": [
+            {
+              "asset": "asset-40-page-1",
+              "sourceSha256": "6d7ce03734804588adc0d409625ce410b113f1c5fcc1986d3ca0fa006320f05f",
+              "deliveredSha256": "bff1b512fc53f52f816569e926582f66df017565038e52a993026fd80119a6ba",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "e0e39d97252beb1c12b3087fd2c5590d1978880217b100dd41ad2764195ba68c"
+            },
+            {
+              "asset": "asset-40-page-2",
+              "sourceSha256": "1750c043cdfa78a2695cc9136ed84f1ac47652ba2e813fd5b811f03639a2ea24",
+              "deliveredSha256": "140037b434db3cb7705b8e0c9ea51c5395d800110effb012940a2b546101dfe5",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "9c4856f3a212c775199d549ad988fa20ebe21b8053a8cb7ddd1eaab7d0d15ea8"
+            },
+            {
+              "asset": "asset-40-page-3",
+              "sourceSha256": "90a572c975958796dc37c7befe98b8dc5b030800632ba356aaa11ae5b44fd21f",
+              "deliveredSha256": "5454f24720d949242c66865c265236a14634e5cbdeaad4848847ef0af97ac0b8",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "83a65f70d7ab60a93e263831601f454d1fdac49791c607f852652d91d60c1e7b"
+            },
+            {
+              "asset": "asset-40-page-4",
+              "sourceSha256": "0b5ab55f286c943cc1c1e0bf3e67ae39ef36ebaac8fcbd3cf83adcd99e29210e",
+              "deliveredSha256": "7b3649f35ddb981ffc2b1932ffe2f046cd7aa1f863d591451e520471c8ce0be7",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "c29b3a6b072ad4b5bc827eb977608c526fb99f88bf26aee16e96cf2699e1fba3"
+            },
+            {
+              "asset": "asset-40-page-5",
+              "sourceSha256": "2ac118c99b72707ef57801d438762b007b8432b87a120420f31a53d6babdc83f",
+              "deliveredSha256": "6dffcbb67f405468a4f94b36433ab3bf198257133dffef6c0252ed8aad26944e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "a0bbb9af62b117477845d151a577c762dfefbf1f926e1095caae82597da8c9f2"
+            },
+            {
+              "asset": "asset-40-page-6",
+              "sourceSha256": "79d08c1ffbad4ec4edc4c0ba382bf40a426c3a828fb7ad19dcbe9ddf4fba975a",
+              "deliveredSha256": "f20b124b88697ce18e4e6f78c8e5a6a549bf79cf0b5cd7fca74bb192eb91fe00",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "5bd3e71cf8dce76d3e11ba3665d31bbd4235a32fa807931f48325b3e9440cdd5"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 49,
+            "versionId": 18,
+            "page": 2,
+            "textSha256": "fe077ab68570af261f7c9d4af3f6e0936505f5cdd361de8e8a57f44202051d2e",
+            "image": {
+              "asset": "asset-18-page-2",
+              "sourceSha256": "f771501ef9c5939efbc520c8d6c2f69c6832875593bae83d03f6c1d004a317c8",
+              "deliveredSha256": "2c1a7e1249200d2a00d24304fcb31064ebfb1c677818b2d8ae4eb6bc9a87dade",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B018-v2"
+        },
+        {
+          "bookId": 19,
+          "versionId": 41,
+          "versionNumber": 2,
+          "title": "小鲸鱼的大海",
+          "shelfCover": {
+            "asset": "asset-41-cover",
+            "sourceSha256": "3f97e358fdf206344f5ff274208258b9cf66b3a533d075f404cff347dde66287",
+            "deliveredSha256": "282fc999ec72f78ea7d094ced14ac1c1024aa818e1b17d01ac837ab7b44f962e",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-41-cover",
+            "sourceSha256": "3f97e358fdf206344f5ff274208258b9cf66b3a533d075f404cff347dde66287",
+            "deliveredSha256": "282fc999ec72f78ea7d094ced14ac1c1024aa818e1b17d01ac837ab7b44f962e",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 97,
+          "pages": [
+            {
+              "asset": "asset-41-page-1",
+              "sourceSha256": "66151cbb72b4f7d5ce317754d851fdd16d71ab4daa1f09c55fed30b37a8f9780",
+              "deliveredSha256": "ee4e5f562464f99c4e8e237556dbe8281b45e39c67471b5d6d8b19e3786e4361",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "404b28fdedb1460c16358a6e9197e17234c9358fa1971080da974e4fc3f027e5"
+            },
+            {
+              "asset": "asset-41-page-2",
+              "sourceSha256": "4d9d09b30f9d9f2f955b259d8377a42c715227218ad57d4184f57a8c95856051",
+              "deliveredSha256": "a29c1e95b1e6d935619aec7f846dd08848dd67ef734312a2c9812c5633ef929d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "d304c2857eb986de70067dd3c6db6cd2940a2baad7bde011b09003e90924cbea"
+            },
+            {
+              "asset": "asset-41-page-3",
+              "sourceSha256": "38b849b01993165463fa832c8ce1c3cb0cfe4a3509c6df7bac379321c718c4b8",
+              "deliveredSha256": "c7d75588281a6db04699871d740d33f91a85b2ae5ee6f65d47f49bccf3aaf90e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "efce2d9833257f953cd16f62c4576c1a89ba9c206352881d99829d62b6a320ce"
+            },
+            {
+              "asset": "asset-41-page-4",
+              "sourceSha256": "c249efbe3f677bc3d14f44aa8ad37e1bce76f739371ff2a9cf15e9b7f55ea55b",
+              "deliveredSha256": "2f2b87769ea140b7b9ba693e06a22b3248a0b3f58dab94256f0975f93ed4c602",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "775f9e15b5a463dfef0b05c8d7510b7f6a60c412d8de107793cf3bd7a1da8067"
+            },
+            {
+              "asset": "asset-41-page-5",
+              "sourceSha256": "043e0d119a5116e2fec70dfb8b09468eb8436ef9978fa9eef01f2e24b99d0e83",
+              "deliveredSha256": "042d5bd3b30c43db06c21ef832c347488bc85e218c54f28f43deff4671f49477",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "251f06b9a4d5e6b224e1667d0a9e92b403ba5b5f1012514ad3b413110a655fb5"
+            },
+            {
+              "asset": "asset-41-page-6",
+              "sourceSha256": "c61ca96127a9e99718bfe52d2c55b463bfb65c2c07351604ef7cbd3d0622e8d9",
+              "deliveredSha256": "b253e3a2cc6d1af6c4c5b114618a79422dfce38f579f687e67cdd8b2fe00b9fc",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "c5943c6643c6bcddb46bd1aa9c32e3fc1e1db74309ee528900d26544462932b1"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 52,
+            "versionId": 19,
+            "page": 2,
+            "textSha256": "d877cd13f9afd705f8c2379af44fb8d5c2fb9ff1cffdfbd70777ef01565df610",
+            "image": {
+              "asset": "asset-19-page-2",
+              "sourceSha256": "beafc6b9686edbc7a537871f83df449977bc0d22876d0066b96ae5c9e7164c3c",
+              "deliveredSha256": "91dc797679a6de187e232edb70e151286e5472db4e2b62e24f259a7a34dca7e3",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B019-v2"
+        },
+        {
+          "bookId": 20,
+          "versionId": 42,
+          "versionNumber": 2,
+          "title": "彩虹桥那边",
+          "shelfCover": {
+            "asset": "asset-42-cover",
+            "sourceSha256": "8eb5714ff624039a8c821a0409a07d7886b26f548bb385120f350c79c1121893",
+            "deliveredSha256": "e5c63928d99fc624740c5e29893adf8daaa48c5ed89f6cba69c28741cce2a02a",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-42-cover",
+            "sourceSha256": "8eb5714ff624039a8c821a0409a07d7886b26f548bb385120f350c79c1121893",
+            "deliveredSha256": "e5c63928d99fc624740c5e29893adf8daaa48c5ed89f6cba69c28741cce2a02a",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 98,
+          "pages": [
+            {
+              "asset": "asset-42-page-1",
+              "sourceSha256": "adf6ec43a1aa7e7f05cb8eb25e3678d1bf7326c4a26fb7dca6cee36d1c1ab93b",
+              "deliveredSha256": "1e0486835ac65bba8a7e172f5dd7238a10688252231bcb55df4a94b211eb771b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "2b4c96b044145e7f2e82df61da26180346751b93b4dfcea4715e3ab10bacd953"
+            },
+            {
+              "asset": "asset-42-page-2",
+              "sourceSha256": "b4a3532828e535e105d779182e01304be04d5829c3642e718cb01be9ba5054a8",
+              "deliveredSha256": "4965d2d18b75a3360a0bec465d5a5e63203ed5545a25eebce1a830907813406b",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "20fe2af1e0441cc39286d921eba0f1b8bcee6c7e0ff8ab96cba5477c5d2c3723"
+            },
+            {
+              "asset": "asset-42-page-3",
+              "sourceSha256": "5902ea96bd40990892051001a897a52a62b42be58c2c9a038e3baf22b534eae9",
+              "deliveredSha256": "4000153f1c7b3ec89436055f7fd331adc8c07cfd11fd382c417ae2ce5723a89f",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "b599e8041e0596ab2023e2ac89f4e4f7dccd4b1cfdf8e0d9c67006f4a806d346"
+            },
+            {
+              "asset": "asset-42-page-4",
+              "sourceSha256": "d772f33a1e05d0d7ddefe50508937aef8d070ee13d698a6137afa8e9a613fc9a",
+              "deliveredSha256": "d673f5364e6a64d207e37a3d6df9daeee78ebb8087ffaf200716e369d4f043ab",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "e0e096f7b2578d18da952cab4afb5e11de3dc4bb16e3cca3363cf50012746be5"
+            },
+            {
+              "asset": "asset-42-page-5",
+              "sourceSha256": "0be78a3e8e442adf695619e1859710190e1618bd282f8f9b4995bd3bd546750d",
+              "deliveredSha256": "aa3cc1fbc77e2694d341449af3c6268eb5c49fec31dca546ee1796ae236f2a62",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "b1ede69fa4e2449f46134bda23ca4ba1f879e107f2066e712dd6c6dcd9ff400e"
+            },
+            {
+              "asset": "asset-42-page-6",
+              "sourceSha256": "47c566841a5c1e07a7b6cdd3eea26354f0f10d46a4d421862a2a4b0cd11c4c2b",
+              "deliveredSha256": "c0b865e72f5ad2abed9fbc449f3edfd96d9913a580c0934e4b77ca5057cbc77e",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 6,
+              "textSha256": "c41ecf65603dbb379c0f6bf8fcebc2872e1e2c35af6e561176d2ee4a1c2910ba"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 55,
+            "versionId": 20,
+            "page": 2,
+            "textSha256": "57322dd73f8285745f60d8ecc6be518db4362d279d08a04562aec256886ef4b6",
+            "image": {
+              "asset": "asset-20-page-2",
+              "sourceSha256": "67aec7921e68a41a5eab50a6fad8be2a312e0456cb67f01a381c2df70e939ea3",
+              "deliveredSha256": "72297ab95cfb7b002b699cc9931997301d8196b102dfb78e5caf6205b67ae019",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B020-v2"
+        },
+        {
+          "bookId": 21,
+          "versionId": 44,
+          "versionNumber": 3,
+          "title": "图书馆的小老鼠",
+          "shelfCover": {
+            "asset": "asset-44-cover",
+            "sourceSha256": "c45e611e14ba27306c97562694935c03c2f5ced852a70cfbbe38bfb9075ea2a4",
+            "deliveredSha256": "96222dd42515779cbd39e92055f7aee97e4f3996725b302ab31de73e03b2a236",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "detailCover": {
+            "asset": "asset-44-cover",
+            "sourceSha256": "c45e611e14ba27306c97562694935c03c2f5ced852a70cfbbe38bfb9075ea2a4",
+            "deliveredSha256": "96222dd42515779cbd39e92055f7aee97e4f3996725b302ab31de73e03b2a236",
+            "variant": "thumbnail",
+            "width": 480,
+            "height": 360
+          },
+          "sessionId": 99,
+          "pages": [
+            {
+              "asset": "asset-44-page-1",
+              "sourceSha256": "44ff956ef7bffd4a5f83236b6c8943d6a06aa075885b59867fdb1bc66e4f733d",
+              "deliveredSha256": "d205cc0b86b50306f99c60bcd4bd366360d8204285cc9ec0292ed3656a00504d",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 1,
+              "textSha256": "3ea5eb98f30895bd9384a6e581ad3aed91ab0157b597b11f9c33f6815b6557e3"
+            },
+            {
+              "asset": "asset-44-page-2",
+              "sourceSha256": "b58ceacd9751b8b53bb88407f1ec25992092801991e218a0c7172b79eed56dd0",
+              "deliveredSha256": "4dd8db05f5b63d0a32b251f00f04c24ee6649a382a434e55274a461bc29e0524",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 2,
+              "textSha256": "f09aeaa14c35609dcd42b17789279894768b6158c026720da8bd4fc1c5f3f465"
+            },
+            {
+              "asset": "asset-44-page-3",
+              "sourceSha256": "2c28b7b7dacda0bf80e896bef8456f0822e4d07740f5eb42486485b9644dcb1e",
+              "deliveredSha256": "b1ccc3703aa3affaf8631635a9f9f20cd32cacc2da2140650fb18750790a16cc",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 3,
+              "textSha256": "8f0710b61270ec7edcf8aa5cce1e0fe4e08cc1506b639793fa47432517120ef2"
+            },
+            {
+              "asset": "asset-44-page-4",
+              "sourceSha256": "9dc109c482e15f76761d09b0acb26ac8209b1a71912e6bab8a1fea0338a73196",
+              "deliveredSha256": "b99aa9f39e6d57196e5857226626c070db776851eb198fc85dcb9fd05e55c7d3",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 4,
+              "textSha256": "85d9a9f765813d2a72475a07e39f30fead1105896275914c5192816fedcd3790"
+            },
+            {
+              "asset": "asset-44-page-5",
+              "sourceSha256": "a9b64a582d69254b36d0aa3dec996351bbecf21f937e95539ba51f5595392375",
+              "deliveredSha256": "a3e6b3d9327c3a58e99021e4828612090eff7e86f2bca6afeb07d381b6f055fd",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900,
+              "page": 5,
+              "textSha256": "a9459983395b6ed475d08d8dc89b9e74a12c29adf06c965eace49a4d5e055f46"
+            }
+          ],
+          "resumedAt": 2,
+          "completed": true,
+          "historicalSession": {
+            "sessionId": 58,
+            "versionId": 21,
+            "page": 2,
+            "textSha256": "73b2845cb738384ad932ac4c732ae63635ce25478f59dc5297a35f222876de80",
+            "image": {
+              "asset": "asset-21-page-2",
+              "sourceSha256": "a9320b1748054433c50c2e04116d41f4e76781fdde5a96da5d46f48155f809f3",
+              "deliveredSha256": "e8868758b2174bc2a119036a3002c68a5b33ebcdd81b4db23eda3dcef4a11430",
+              "variant": "reading",
+              "width": 1200,
+              "height": 900
+            }
+          },
+          "key": "B021-v3"
+        }
+      ]
+    }
+  },
+  "chrome": "158.0.8127.38",
+  "priorAttempts": [
+    {
+      "view": "desktop",
+      "bookId": 17,
+      "title": "种子去旅行",
+      "result": "FAIL",
+      "reason": "Locator expected to have text '种子去旅行'\nActual value: None\nError: element(s) not found \nCall log:\n  - Expect \"to_have_text\" locator(\".library-feature-copy h2\") with timeout 5000ms\n  - waiting for locator(\".library-feature-copy h2\")",
+      "resolution": "同一隔离库、相同媒体与桌面 Chrome 重新执行；允许书架选中项等待 45 秒，完整翻页、退出续读、完读和旧会话均通过。"
+    }
+  ],
+  "summary": {
+    "completed": 40,
+    "historyReads": 40,
+    "pageReads": 224,
+    "exitAndResume": 40
+  }
+}

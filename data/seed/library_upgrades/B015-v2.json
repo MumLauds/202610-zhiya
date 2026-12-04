@@ -1,0 +1,42 @@
+{
+  "title": "萤火虫找朋友",
+  "ageBand": "AGE_4_5",
+  "topics": [
+    "友谊",
+    "勇气"
+  ],
+  "licenseNote": "原作沿用团队课程授权。本版重写正文，插画采用 AI 辅助制作的温暖水彩画面，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B015-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "小萤独自趴在一片草叶上。它把尾巴亮了一亮，想找个伙伴一起飞。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B015-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "草尖上，有一点亮光。小萤飞过去，小声说：“你好！”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B015-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "亮点晃呀晃。小萤凑近一瞧，里面竟有一弯小月亮！哦，是露珠。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B015-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "叶子背后忽然一闪，又一闪。一只萤火虫探出来：“你也出来散步呀？”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B015-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "两点小小的光，绕过草丛，又绕回弯弯的叶尖。“明晚还在这儿见！”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B015-v2/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

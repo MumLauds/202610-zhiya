@@ -1,0 +1,48 @@
+{
+  "title": "钟表小镇的一天",
+  "ageBand": "AGE_5_6",
+  "topics": [
+    "习惯",
+    "时间认知"
+  ],
+  "licenseNote": "团队原创课程作品；本版正文重写，插画由 AI 辅助制作，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B018-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "清早七点，窗台上响了三声：啾，啾，啾！小兔摊开折页，给奶奶画下今天的第一种声音。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B018-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "七点半，面包房的铃铛叮铃一响。小兔回过头，把一枚弯弯的小铃画在鸟儿旁边。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B018-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "中午十二点，学校开饭啦。汤勺轻轻碰着碗沿：叮！小兔在第三格画了一把长柄勺。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B018-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "下午三点半，小兔绕过公园。秋千荡回来，吱呀——它把一条弯弯的线画进折页。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B018-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "傍晚六点，风把遮阳布吹得扑啦啦。小兔快步跑向奶奶家，怀里的折页也轻轻扑啦啦。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B018-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "晚上八点，小兔把折页摊在奶奶膝上，学了一声“吱呀”。奶奶轻轻一摇，椅子也吱呀一声。小兔笑了：“得再添一格！”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B018-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

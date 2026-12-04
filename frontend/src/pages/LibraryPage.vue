@@ -1,5 +1,6 @@
 <script setup>
 import YayaLoading from '../components/YayaLoading.vue'
+import { useOnboarding } from '../composables/useOnboarding'
 import { computed, ref } from 'vue'
 import BookCarousel from '../components/BookCarousel.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -21,6 +22,11 @@ const props = defineProps({
   recommendationsError: { type: String, default: '' },
 })
 
+const onboarding = useOnboarding()
+const guideRecommendations = computed(() => onboarding?.choosing.value
+  ? props.recommendations.filter(item => props.books.some(book => book.source === 'api' && book.storyVersionId === item.storyVersionId))
+    .slice(0, 2).map(item => item.storyVersionId)
+  : [])
 const emit = defineEmits(['select', 'detail', 'start', 'filter', 'login', 'more', 'recommend', 'workshop'])
 const category = ref(props.filters.ageBand ? 'age' : props.filters.topic ? 'topic' : '')
 
@@ -100,7 +106,7 @@ function chooseFilter(value) {
         </aside>
 
         <YayaLoading v-if="loading && (nextPage === null || !selected)" mode="book" label="正在加载绘本" />
-        <article v-else-if="selected" class="library-feature-card">
+        <article v-else-if="selected" class="library-feature-card" :class="{ 'guide-recommended': guideRecommendations.includes(selected.storyVersionId) }">
           <div class="library-feature-cover"><img :src="selected.cover" :alt="`${selected.title}封面`" fetchpriority="high" decoding="async" width="240" height="320"></div>
           <div class="library-feature-copy">
             <span class="pill">{{ bookStatusLabel(selected.status) }} · 亲子共读</span>
@@ -121,7 +127,7 @@ function chooseFilter(value) {
           <button class="primary" type="button" @click="resetFilters">查看全部</button>
         </EmptyState>
       </div>
-      <BookCarousel v-if="books.length" :books="books" :selected-id="selected?.id" :starting="starting" @select="emit('select', $event)" @start="emit('start', $event)" />
+      <BookCarousel v-if="books.length" :guide-recommendations="guideRecommendations" :books="books" :selected-id="selected?.id" :starting="starting" @select="emit('select', $event)" @start="emit('start', $event)" />
       <div v-if="nextPage !== null">
         <p v-if="error" role="alert">{{ error }}</p>
         <button class="secondary" type="button" :disabled="loading" @click="emit('more')">

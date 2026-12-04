@@ -110,6 +110,7 @@ jobs:
       - name: Build and smoke test isolated Yaya staging
         if: needs.plan.outputs.staging == 'true'
         env:
+          LIBRARY_COMPARISON_BASE: ${{ github.event.pull_request.base.sha }}
           STAGING_ROLLBACK_REVISION: 42bd04626979d3c93f36f8619e92072ca6fe654a
           CUTOVER_EVIDENCE_DIR: ${{ runner.temp }}/cutover-evidence
         run: bash infra/staging/smoke_ci.sh

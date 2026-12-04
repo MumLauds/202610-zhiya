@@ -1,0 +1,430 @@
+{
+  "commit": "a0171949343f9b8c9e103043243bd859a2588ad4",
+  "catalog": [
+    {
+      "key": null,
+      "seedBook": 1,
+      "seedVersion": 1,
+      "title": "逃家小兔",
+      "baseline": "DRAFT",
+      "source": "[美] 玛格丽特·怀兹·布朗 经典绘本",
+      "v1Cover": null,
+      "production": "未核验",
+      "category": "D（出版物测试草稿，授权仅限片段联调）",
+      "v1PageDescriptions": [
+        "小兔子站在屋子中间，看着妈妈。",
+        "兔妈妈弯腰看着小兔子，微笑着。",
+        "小兔子想象自己变成了一条红色的鱼在水里游。",
+        "兔妈妈拿着钓鱼竿，鱼钩上挂着一根胡萝卜。",
+        "小兔子想象自己变成了一块高高的石头。",
+        "兔妈妈背着背包，拿着登山杖在爬山。"
+      ],
+      "v1Pages": []
+    },
+    {
+      "key": "B-002",
+      "seedBook": 2,
+      "seedVersion": 2,
+      "title": "小狐狸的雨伞",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B01_小狐狸的雨伞.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B01_小狐狸的雨伞/PIC-B01_小狐狸的雨伞-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B01_小狐狸的雨伞/PIC-B01_小狐狸的雨伞-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B01_小狐狸的雨伞/PIC-B01_小狐狸的雨伞-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B01_小狐狸的雨伞/PIC-B01_小狐狸的雨伞-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B01_小狐狸的雨伞/PIC-B01_小狐狸的雨伞-P5.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B01_小狐狸的雨伞/PIC-B01_小狐狸的雨伞-P6.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-003",
+      "seedBook": 3,
+      "seedVersion": 3,
+      "title": "青蛙的音乐会",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B02_青蛙的音乐会.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B02_青蛙的音乐会/PIC-B02_青蛙的音乐会-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B02_青蛙的音乐会/PIC-B02_青蛙的音乐会-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B02_青蛙的音乐会/PIC-B02_青蛙的音乐会-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B02_青蛙的音乐会/PIC-B02_青蛙的音乐会-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B02_青蛙的音乐会/PIC-B02_青蛙的音乐会-P5.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B02_青蛙的音乐会/PIC-B02_青蛙的音乐会-P6.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-004",
+      "seedBook": 4,
+      "seedVersion": 4,
+      "title": "晚安小熊",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B03_晚安小熊.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B03_晚安小熊/PIC-B03_晚安小熊-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B03_晚安小熊/PIC-B03_晚安小熊-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B03_晚安小熊/PIC-B03_晚安小熊-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B03_晚安小熊/PIC-B03_晚安小熊-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B03_晚安小熊/PIC-B03_晚安小熊-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-005",
+      "seedBook": 5,
+      "seedVersion": 5,
+      "title": "蜗牛的旅行",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B04_蜗牛的旅行.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B04_蜗牛的旅行/PIC-B04_蜗牛的旅行-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B04_蜗牛的旅行/PIC-B04_蜗牛的旅行-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B04_蜗牛的旅行/PIC-B04_蜗牛的旅行-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B04_蜗牛的旅行/PIC-B04_蜗牛的旅行-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B04_蜗牛的旅行/PIC-B04_蜗牛的旅行-P5.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B04_蜗牛的旅行/PIC-B04_蜗牛的旅行-P6.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-006",
+      "seedBook": 6,
+      "seedVersion": 6,
+      "title": "胡萝卜的种子",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B05_胡萝卜的种子.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B05_胡萝卜的种子/PIC-B05_胡萝卜的种子-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B05_胡萝卜的种子/PIC-B05_胡萝卜的种子-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B05_胡萝卜的种子/PIC-B05_胡萝卜的种子-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B05_胡萝卜的种子/PIC-B05_胡萝卜的种子-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B05_胡萝卜的种子/PIC-B05_胡萝卜的种子-P5.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B05_胡萝卜的种子/PIC-B05_胡萝卜的种子-P6.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-007",
+      "seedBook": 7,
+      "seedVersion": 7,
+      "title": "猫咪和蝴蝶",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B06_猫咪和蝴蝶.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B06_猫咪和蝴蝶/PIC-B06_猫咪和蝴蝶-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B06_猫咪和蝴蝶/PIC-B06_猫咪和蝴蝶-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B06_猫咪和蝴蝶/PIC-B06_猫咪和蝴蝶-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B06_猫咪和蝴蝶/PIC-B06_猫咪和蝴蝶-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B06_猫咪和蝴蝶/PIC-B06_猫咪和蝴蝶-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C（既有 v2 文稿和版本接入可复用；旧图取自低分辨率分格，本轮重新逐页制图）",
+      "v2Assets": [
+        "knowledge-base_v2.5/图片/内页/PIC-B007-v2/cover.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B007-v2/P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B007-v2/P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B007-v2/P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B007-v2/P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B007-v2/P5.png"
+      ]
+    },
+    {
+      "key": "B-008",
+      "seedBook": 8,
+      "seedVersion": 8,
+      "title": "月亮的小被子",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B07_月亮的小被子.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B07_月亮的小被子/PIC-B07_月亮的小被子-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B07_月亮的小被子/PIC-B07_月亮的小被子-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B07_月亮的小被子/PIC-B07_月亮的小被子-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B07_月亮的小被子/PIC-B07_月亮的小被子-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B07_月亮的小被子/PIC-B07_月亮的小被子-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-009",
+      "seedBook": 9,
+      "seedVersion": 9,
+      "title": "小熊的面包店",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B08_小熊的面包店.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B08_小熊的面包店/PIC-B08_小熊的面包店-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B08_小熊的面包店/PIC-B08_小熊的面包店-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B08_小熊的面包店/PIC-B08_小熊的面包店-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B08_小熊的面包店/PIC-B08_小熊的面包店-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B08_小熊的面包店/PIC-B08_小熊的面包店-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-010",
+      "seedBook": 10,
+      "seedVersion": 10,
+      "title": "小鸭子学游泳",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B09_小鸭子学游泳.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B09_小鸭子学游泳/PIC-B09_小鸭子学游泳-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B09_小鸭子学游泳/PIC-B09_小鸭子学游泳-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B09_小鸭子学游泳/PIC-B09_小鸭子学游泳-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B09_小鸭子学游泳/PIC-B09_小鸭子学游泳-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B09_小鸭子学游泳/PIC-B09_小鸭子学游泳-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-011",
+      "seedBook": 11,
+      "seedVersion": 11,
+      "title": "云朵棉花糖",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B10_云朵棉花糖.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B10_云朵棉花糖/PIC-B10_云朵棉花糖-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B10_云朵棉花糖/PIC-B10_云朵棉花糖-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B10_云朵棉花糖/PIC-B10_云朵棉花糖-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B10_云朵棉花糖/PIC-B10_云朵棉花糖-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B10_云朵棉花糖/PIC-B10_云朵棉花糖-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-012",
+      "seedBook": 12,
+      "seedVersion": 12,
+      "title": "蚂蚁搬家",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B11_蚂蚁搬家.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B11_蚂蚁搬家/PIC-B11_蚂蚁搬家-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B11_蚂蚁搬家/PIC-B11_蚂蚁搬家-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B11_蚂蚁搬家/PIC-B11_蚂蚁搬家-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B11_蚂蚁搬家/PIC-B11_蚂蚁搬家-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B11_蚂蚁搬家/PIC-B11_蚂蚁搬家-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-013",
+      "seedBook": 13,
+      "seedVersion": 13,
+      "title": "小刺猬的礼物",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B12_小刺猬的礼物.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B12_小刺猬的礼物/PIC-B12_小刺猬的礼物-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B12_小刺猬的礼物/PIC-B12_小刺猬的礼物-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B12_小刺猬的礼物/PIC-B12_小刺猬的礼物-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B12_小刺猬的礼物/PIC-B12_小刺猬的礼物-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B12_小刺猬的礼物/PIC-B12_小刺猬的礼物-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C（既有 v2 文稿和版本接入可复用；旧图取自低分辨率分格，本轮重新逐页制图）",
+      "v2Assets": [
+        "knowledge-base_v2.5/图片/内页/PIC-B013-v2/cover.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B013-v2/P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B013-v2/P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B013-v2/P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B013-v2/P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B013-v2/P5.png"
+      ]
+    },
+    {
+      "key": "B-014",
+      "seedBook": 14,
+      "seedVersion": 14,
+      "title": "会唱歌的树",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B13_会唱歌的树.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B13_会唱歌的树/PIC-B13_会唱歌的树-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B13_会唱歌的树/PIC-B13_会唱歌的树-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B13_会唱歌的树/PIC-B13_会唱歌的树-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B13_会唱歌的树/PIC-B13_会唱歌的树-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B13_会唱歌的树/PIC-B13_会唱歌的树-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-015",
+      "seedBook": 15,
+      "seedVersion": 15,
+      "title": "萤火虫找朋友",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B14_萤火虫找朋友.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B14_萤火虫找朋友/PIC-B14_萤火虫找朋友-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B14_萤火虫找朋友/PIC-B14_萤火虫找朋友-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B14_萤火虫找朋友/PIC-B14_萤火虫找朋友-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B14_萤火虫找朋友/PIC-B14_萤火虫找朋友-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B14_萤火虫找朋友/PIC-B14_萤火虫找朋友-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-016",
+      "seedBook": 16,
+      "seedVersion": 16,
+      "title": "小松鼠的冬天",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B15_小松鼠的冬天.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B15_小松鼠的冬天/PIC-B15_小松鼠的冬天-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B15_小松鼠的冬天/PIC-B15_小松鼠的冬天-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B15_小松鼠的冬天/PIC-B15_小松鼠的冬天-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B15_小松鼠的冬天/PIC-B15_小松鼠的冬天-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B15_小松鼠的冬天/PIC-B15_小松鼠的冬天-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-017",
+      "seedBook": 17,
+      "seedVersion": 17,
+      "title": "种子去旅行",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B16_种子去旅行.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B16_种子去旅行/PIC-B16_种子去旅行-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B16_种子去旅行/PIC-B16_种子去旅行-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B16_种子去旅行/PIC-B16_种子去旅行-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B16_种子去旅行/PIC-B16_种子去旅行-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B16_种子去旅行/PIC-B16_种子去旅行-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-018",
+      "seedBook": 18,
+      "seedVersion": 18,
+      "title": "钟表小镇的一天",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B17_钟表小镇的一天.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B17_钟表小镇的一天/PIC-B17_钟表小镇的一天-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B17_钟表小镇的一天/PIC-B17_钟表小镇的一天-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B17_钟表小镇的一天/PIC-B17_钟表小镇的一天-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B17_钟表小镇的一天/PIC-B17_钟表小镇的一天-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B17_钟表小镇的一天/PIC-B17_钟表小镇的一天-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-019",
+      "seedBook": 19,
+      "seedVersion": 19,
+      "title": "小鲸鱼的大海",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B18_小鲸鱼的大海.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B18_小鲸鱼的大海/PIC-B18_小鲸鱼的大海-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B18_小鲸鱼的大海/PIC-B18_小鲸鱼的大海-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B18_小鲸鱼的大海/PIC-B18_小鲸鱼的大海-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B18_小鲸鱼的大海/PIC-B18_小鲸鱼的大海-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B18_小鲸鱼的大海/PIC-B18_小鲸鱼的大海-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-020",
+      "seedBook": 20,
+      "seedVersion": 20,
+      "title": "彩虹桥那边",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B19_彩虹桥那边.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B19_彩虹桥那边/PIC-B19_彩虹桥那边-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B19_彩虹桥那边/PIC-B19_彩虹桥那边-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B19_彩虹桥那边/PIC-B19_彩虹桥那边-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B19_彩虹桥那边/PIC-B19_彩虹桥那边-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B19_彩虹桥那边/PIC-B19_彩虹桥那边-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C",
+      "v2Assets": []
+    },
+    {
+      "key": "B-021",
+      "seedBook": 21,
+      "seedVersion": 21,
+      "title": "图书馆的小老鼠",
+      "baseline": "PUBLISHED",
+      "source": "妈妈夸我说的队 · 知芽项目自研绘本",
+      "v1Cover": "knowledge-base_v2.5/图片/PIC-B20_图书馆的小老鼠.png",
+      "v1Pages": [
+        "knowledge-base_v2.5/图片/内页/PIC-B20_图书馆的小老鼠/PIC-B20_图书馆的小老鼠-P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B20_图书馆的小老鼠/PIC-B20_图书馆的小老鼠-P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B20_图书馆的小老鼠/PIC-B20_图书馆的小老鼠-P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B20_图书馆的小老鼠/PIC-B20_图书馆的小老鼠-P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B20_图书馆的小老鼠/PIC-B20_图书馆的小老鼠-P5.png"
+      ],
+      "production": "未核验",
+      "category": "C（既有 v2 文稿和版本接入可复用；旧图取自低分辨率分格，本轮重新逐页制图）",
+      "v2Assets": [
+        "knowledge-base_v2.5/图片/内页/PIC-B021-v2/cover.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B021-v2/P1.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B021-v2/P2.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B021-v2/P3.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B021-v2/P4.png",
+        "knowledge-base_v2.5/图片/内页/PIC-B021-v2/P5.png"
+      ]
+    }
+  ]
+}

@@ -20,6 +20,28 @@ export YAYA_AGENT2_API_KEY= YAYA_AGENT2_API_URL= YAYA_AGENT2_LEDGER_SECRET=
 export STAGING_SPEECH_API_KEY= STAGING_ASR_API_URL= STAGING_TTS_API_URL=
 "${compose[@]}" build
 "${compose[@]}" up -d --wait --wait-timeout 120 --no-build
+# Probe the shipped image without the staging mounts or any writable root filesystem.
+candidate=$(docker inspect -f '{{.Image}}' "$("${compose[@]}" ps -q backend)")
+docker run --rm -i --network none --read-only \
+  -v "$PWD/qa/library_remaster/image_media.py:/qa/image_media.py:ro" \
+  "$candidate" python /qa/image_media.py < docs/content/library-remaster/verification.json
+docker image inspect --format 'Library candidate image bytes={{.Size}} id={{.Id}}' "$candidate"
+if [[ -n ${LIBRARY_COMPARISON_BASE:-} ]]; then
+  base=$LIBRARY_COMPARISON_BASE
+  [[ $base =~ ^[0-9a-f]{40}$ ]]
+  git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$base"
+  if ! git diff --quiet "$base" HEAD -- data/seed/library_upgrades; then
+    baseline="$scratch/library-baseline"
+    mkdir "$baseline"
+    git archive "$base" infra/Dockerfile infra/Dockerfile.dockerignore backend database data/seed knowledge-base_v2.5/图片 |
+      tar -x -C "$baseline"
+    docker build -q -t "$project-library-base" -f "$baseline/infra/Dockerfile" "$baseline"
+    base_size=$(docker image inspect -f '{{.Size}}' "$project-library-base")
+    candidate_size=$(docker image inspect -f '{{.Size}}' "$candidate")
+    echo "Library comparison base=$base base_bytes=$base_size candidate_bytes=$candidate_size delta_bytes=$((candidate_size-base_size))"
+    docker system df -v
+  fi
+fi
 ca="$scratch/staging-ca.crt"
 for attempt in $(seq 1 20); do
   if "${compose[@]}" cp web:/data/caddy/pki/authorities/local/root.crt "$ca" 2>/dev/null; then

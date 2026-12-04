@@ -1,0 +1,48 @@
+{
+  "title": "小狐狸的雨伞",
+  "ageBand": "AGE_3_4",
+  "topics": [
+    "勇气",
+    "亲子依恋"
+  ],
+  "licenseNote": "原作沿用团队课程授权；新编正文与 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B002-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "嗒，嗒。谁在门外敲呀？小狐狸探出鼻尖，一滴雨落在了鼻子上。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B002-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "“我想去听听外面的雨。”妈妈递过小红伞：“好呀，我在这里看着你。”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B002-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "扑！红伞开了。小狐狸往前走了一小步。雨打在头顶：噼里，啪啦！",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B002-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "草丛里有一把更小的“伞”。小狐狸蹲下来：原来是蘑菇呀！雨珠正从伞边滑下去。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B002-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "它回头摇摇白尾尖。门边的妈妈也挥挥爪。小狐狸又往前，听了一会儿。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B002-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "滴答声小了。小狐狸收好自己的红伞，跑回屋檐下：“妈妈，雨给我唱过歌啦！”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B002-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

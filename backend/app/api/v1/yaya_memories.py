@@ -53,8 +53,8 @@ def owned_db(request, profile_id, *, write=False):
 def settings_data(request, db, principal, profile_id, now):
     enabled = request.app.state.yaya_memory_enabled
     agent = yaya_agent.input_consent(db, profile_id)
-    agent_ready = (request.app.state.yaya_agent.settings.authorizes_model_input(principal.guardian_id, profile_id)
-                   and yaya_agent.consent_is_current(agent, now))
+    eligible = request.app.state.yaya_agent.settings.authorizes_model_input(principal.guardian_id, profile_id)
+    agent_ready = eligible and yaya_agent.consent_is_current(agent, now)
     consent = None
     if enabled or store.table_exists(db, "yaya_memory_consents"):
         consent = store.consent(db, profile_id)
@@ -66,7 +66,7 @@ def settings_data(request, db, principal, profile_id, now):
             status = "AGENT_CONSENT_REQUIRED"
         else:
             status = "PAUSED" if consent["paused"] else "ACTIVE"
-    return {"enabled": enabled, "agentConsentReady": agent_ready, "status": status,
+    return {"enabled": enabled, "deploymentEligible": eligible, "agentConsentReady": agent_ready, "status": status,
             "hasConsent": consent is not None, "noticeVersion": store.NOTICE_VERSION,
             "durationDays": store.DURATION_DAYS, "expiresAt": consent["expires_at"] if consent else None}
 

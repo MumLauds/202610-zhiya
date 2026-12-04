@@ -31,3 +31,18 @@ PR #167 的 `library_edition_reviews.previous_version_id` 描述后继关系。�
 ## 已知限制与开放项
 
 记忆回合的页面描述使用严格的当前页文字证据，可能保守处理正确的转述。SQLite 整库不可用时共读事件写入受阻。供应商费用以逐笔账单为准。香港 Staging 的 ab4bfd2 两批真实请求均得到 OPEN_TOPIC。第一批兴趣仅待审核，第二批推荐优先使用雨伞且有森林页也被保守回退。后续调整提取分句指引、推荐排序及已读页原文回退，在 47276fc 实测确定了同事件多个兴趣候选共用整句证据的问题。验证器对完整直接表达按候选精确对象收窄到原分句，问句、假设和引述继续保留原来的审核限制。8dab6b2 又取得 16 份真实回执，两批兴趣、跨会话推荐、两种页面事实、家长更正和授权检查均通过。第二批 Qwen 返回有事件来源的 OPEN_TOPIC，但 Worker 仅接受另外两条兴趣。现有回执未记录触发的校验条件，需在下次授权复验中记录脱敏拒绝原因。PR 继续保留 Draft。详见[逐项验收记录](../testing/yaya-memory-acceptance.md)。
+
+## 家长自主授权与全量开放准备
+
+本轮在已合并的 #163 基础上验证两个合成家庭、三个儿童档案。批准的 default 部署可逐档案自助双确认，无名单的新档案保持 NOT_GRANTED。只有获准档案能够产出长期记忆；未获长期记忆授权的同户与异户档案继续共读，模型上下文中无历史记忆。异户读取与删除均返回 404。
+
+| 验收范围 | 操作与证据 |
+| --- | --- |
+| 数据库兼容 | 沿用现有增量迁移；合成已有库重复安装、外键检查和无 FTS5 的查询由 `test_migrations_are_additive_and_idempotent` 覆盖。迁移失败时启动中止。无新增表或历史许可回填。 |
+| 预算与故障 | `test_yaya_budget.py` 覆盖多家庭并发原子预留；`test_yaya_memory.py` 覆盖总预算耗尽时两种派发均被阻止、未知费用保留预留、Worker 在一次异常后处理另一家庭、租约恢复和记忆检索异常时继续共读。 |
+| 双端家长操作 | 本机 Chrome、真实 HTTP 接口处理逻辑、独立临时 SQLite 和合成模型响应。桌面 1440×900、移动 390×844 均完成分别勾选、修改与审核、暂停、刷新、恢复、切换档案、单条删除和撤销。 |
+| 供应商及生产 | 上方 #163 的供应商回执保留历史适用范围。本次未调用供应商。真实家庭试运行、正式账单及发布签核仍待人工完成。 |
+
+截图：[桌面入口](../testing/yaya-memory/ga-desktop-entry.png) · [桌面授权](../testing/yaya-memory/ga-desktop-consent.png) · [移动入口](../testing/yaya-memory/ga-mobile-entry.png) · [移动授权](../testing/yaya-memory/ga-mobile-consent.png)。复验脚本为 [qa/yaya_memory_self_service.py](../../qa/yaya_memory_self_service.py)。在 frontend 以 `vite --mode public --host 127.0.0.1 --port 5285 --strictPort` 提供页面，安装后端测试依赖、Playwright 和 Chrome，将 backend、backend/tests、database 加入 PYTHONPATH 后从仓库根运行脚本。
+
+门禁与人工回执见[正式开放手册](../production-readiness/yaya-memory-general-availability.md)。PR 的 Checks 对应最终提交的自动化结果。

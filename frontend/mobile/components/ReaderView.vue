@@ -1,6 +1,6 @@
 <script setup>
 import YayaLoading from '../../src/components/YayaLoading.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import InteractionCard from './InteractionCard.vue'
 import DevicePairingPanel from '../../src/components/DevicePairingPanel.vue'
 import { devicePairingUiEnabled } from '../../src/api/devicePairing'
@@ -8,6 +8,8 @@ import { latestArrivalIsDevice } from '../../src/data/devicePairing'
 import ReadingStickerPicker from '../../src/components/ReadingStickerPicker.vue'
 import { useChildTurn } from '../../src/composables/useChildTurn'
 import ReaderConversation from '../../src/components/ReaderConversation.vue'
+import OnboardingReadingTip from '../../src/components/onboarding/OnboardingReadingTip.vue'
+import { useOnboarding } from '../../src/composables/useOnboarding'
 import ReaderChatHeading from '../../src/components/ReaderChatHeading.vue'
 import { useConversationReplies, useReplyAutoplay } from '../../src/composables/useConversationReplies'
 import { childAvatarKey, readProfileAvatar } from '../../src/data/profileAvatar'
@@ -39,6 +41,7 @@ const props = defineProps({
   initialSnapshot: { type: Object, default: null },
   exitLabel: { type: String, default: '返回绘本馆' },
 })
+const onboarding = useOnboarding()
 const emit = defineEmits(['exit', 'finished', 'session', 'continue-story'])
 
 const session = useReadingSession({
@@ -106,6 +109,15 @@ const currentPageNumber = computed(() => reviewing.value ? visited.value[visitIn
   : (session.state.session?.currentPage ?? props.book.pages[0]?.page ?? 1))
 const isChildMode = computed(() => props.mode === 'live' && session.state.session?.mode === 'CHILD_SOLO')
 const isParentReading = computed(() => props.mode === 'live' && session.state.session?.mode === 'PARENT_CHILD')
+const guidedSession = computed(() => {
+  const current = session.state.session
+  if (!isParentReading.value || !current || current.childProfileId) return current
+  // Writes may omit the profile ID. Keep the binding from the server snapshot or the create request.
+  const childProfileId = props.initialSnapshot?.session?.childProfileId ??
+    (props.initialSessionId ? null : props.childProfileId)
+  return childProfileId ? { ...current, childProfileId } : current
+})
+
 const canContinue = computed(() => {
   if (!isParentReading.value) return false
   const current = session.state.session
@@ -679,6 +691,9 @@ function exitReading() {
   answerAudio.stop()
   emit('exit')
 }
+watchEffect(() => {
+  if (props.mode === 'live') onboarding?.observeSession(guidedSession.value)
+})
 </script>
 
 <template>
@@ -722,7 +737,7 @@ function exitReading() {
         v-else-if="isFinished"
         v-model:report="session.state.report"
         :book="book"
-        :session="session.state.session"
+        :session="guidedSession"
         :session-api="mode === 'live' ? sessionApi : null"
         @exit="exitReading"
       />
@@ -814,6 +829,7 @@ function exitReading() {
           <ReaderConversation v-if="isParentReading" :events="currentPageEvents" :visit-key="activePageKey"
             :replies="chat" :child-avatar="chatAvatar" :child-nickname="chatNickname" :voice-enabled="chatVoiceEnabled"
             :retry-disabled="!canShare" @retry="retryChat" />
+          <OnboardingReadingTip v-if="isParentReading && mode === 'live'" :session="guidedSession" :index="0" />
           <ReaderConversation v-if="isChildMode" :pending="activePageKey ? soloPending : []"
             :events="currentPageEvents.filter(event => event.eventType === 'ANSWER' && event.segments)" :visit-key="activePageKey"
             :child-avatar="chatAvatar" :child-nickname="chatNickname" />
@@ -833,6 +849,7 @@ function exitReading() {
             </label>
             <p v-if="turnError" role="alert">{{ turnError }}</p>
             <button v-if="turnFailed" type="button" class="text-button" @click="discardQueued(); chat.turn.value = null">取消发送</button>
+            <OnboardingReadingTip v-if="mode === 'live'" :session="guidedSession" :index="1" />
             <form class="mobile-reader-composer" @submit.prevent="sendInline()">
               <button type="button" class="button button-soft" :disabled="!canShare || collecting" aria-label="录音或编辑回答" @click="openAnswerDialog()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -894,6 +911,7 @@ function exitReading() {
             {{ navigationPending ? '同步中…' : (isLastPage ? '完成阅读' : '下一页 →') }}
           </button>
         </nav>
+        <OnboardingReadingTip v-if="mode === 'live' && isLastPage" :session="guidedSession" :index="2" />
       </template>
     </main>
 

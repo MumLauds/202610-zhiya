@@ -1,0 +1,48 @@
+{
+  "title": "小鲸鱼的大海",
+  "ageBand": "AGE_5_6",
+  "topics": [
+    "勇气",
+    "自然观察"
+  ],
+  "licenseNote": "团队原创课程作品；本版正文重写，插画由 AI 辅助制作，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B019-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "小鲸跟着妈妈浮出海面，噗——两团水雾散开了。再低下头，水里漂着一条金褐色的海藻。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B019-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "海藻摇摇摆摆，像在招手。小鲸想游近些，可一望见身下深蓝的水，它又贴紧妈妈的长鳍。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B019-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "妈妈慢下来。小鲸给自己选了一个小目标：只游到那条亮亮的水纹，再回来。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B019-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "尾巴上下摆了几下，小鲸到了。海藻从鼻尖前漂过，叶片下藏着一条细细的小鱼。原来这里还有一位乘客！",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B019-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "小鲸转了个弯，和妈妈一起往上游。头顶那层银蓝色的光，越来越近，越来越亮。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B019-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "噗！风吹散了小鲸的水雾。它挨着妈妈歇了一会儿。下一回，它还想自己游到那条亮水纹，去看看海藻带走了谁。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B019-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

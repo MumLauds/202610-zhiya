@@ -6,6 +6,7 @@ const props = defineProps({
   books: { type: Array, required: true },
   selectedId: { type: String, default: '' },
   starting: Boolean,
+  guideRecommendations: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['select', 'start'])
@@ -126,6 +127,7 @@ function move(step) {
           :class="{
             selected: offsetFor(index) === 0,
             'is-opening': opening?.id === book.id,
+            'guide-recommended': guideRecommendations.includes(book.storyVersionId),
             'is-center': book.id === selectedId,
             'is-side': offsetFor(index) !== 0 && Math.abs(offsetFor(index)) <= 2,
             'is-hidden': Math.abs(offsetFor(index)) > 2,
