@@ -1,6 +1,8 @@
 import importlib.util
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -9,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.error import URLError
 
 
 spec = importlib.util.spec_from_file_location("storage", Path(__file__).with_name("release-storage.py"))
@@ -28,8 +31,6 @@ class StoragePolicyTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux host installer uses flock")
     def test_installer_restores_old_files_and_site_pins_on_reload_failure(self):
         from install_storage import install
-        import subprocess
-
         source = Path(__file__).resolve().parent
         units = self.root / "systemd" / "zhiya-deploy.service.d"
         site = self.root / "preview-retention.json"
@@ -125,15 +126,99 @@ class StoragePolicyTests(unittest.TestCase):
         with patch.dict(sys.modules, {"fcntl": fcntl}), patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "demo", "ZHIYA_DOMAIN": "example.invalid"}), \
                 patch.object(storage, "output", side_effect=observations + [item for tag, idx in zip(expected, (4, 5, 9))
                     for item in (json.dumps({"Id": ids[idx], "RepoTags": [tag]}), "")]) as command, \
-                patch.object(storage, "read_json", side_effect=[attempt, jobs, state]):
+                patch.object(storage, "urlopen", side_effect=[io.BytesIO(json.dumps(value).encode())
+                    for value in (attempt, jobs)]) as github, \
+                patch.object(storage.subprocess, "run", return_value=SimpleNamespace(stdout=json.dumps(state))) as curl:
             storage.retire()
             removals = [call.args for call in command.call_args_list if call.args[:3] == ("docker", "image", "rm")]
             self.assertEqual(removals, [("docker", "image", "rm", "--no-prune", tag) for tag in expected])
+            actions = f"https://api.github.com/repos/{storage.REPO}/actions/runs/123/attempts/1"
+            self.assertEqual([call.args[0].full_url for call in github.call_args_list], [actions, f"{actions}/jobs"])
+            curl.assert_called_once_with(
+                ["/usr/bin/curl", "--disable", "--noproxy", "*", "--fail", "--silent", "--show-error",
+                 "--connect-timeout", "3", "--max-time", "8", "--resolve", "example.invalid:443:127.0.0.1",
+                 "https://example.invalid/_deployment/current.json?run=123-1"],
+                check=True, capture_output=True, text=True, encoding="utf-8", timeout=10,
+            )
         with patch.dict(sys.modules, {"fcntl": fcntl}), patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "demo", "ZHIYA_DOMAIN": "example.invalid"}), \
-                patch.object(storage, "output", side_effect=observations) as command, \
-                patch.object(storage, "read_json", side_effect=[attempt, jobs, {**state, "run": "123-2"}]):
+                patch.object(storage, "read_json", side_effect=lambda url: jobs if url.endswith("/jobs") else attempt):
+            wrong_values = dict(revision=shas[2], backend=ids[2], web=ids[3], previous=shas[2], run="123-2")
+            bodies = [("", "invalid local receipt JSON"), ("{", "invalid local receipt JSON"),
+                      ("[]", "invalid local receipt JSON"),
+                      (json.dumps({key: value for key, value in state.items() if key != "revision"}), "local receipt mismatch")]
+            bodies.extend((json.dumps({**state, key: value}), "local receipt mismatch")
+                          for key, value in wrong_values.items())
+            for body, message in bodies:
+                with self.subTest(body=body), patch.object(storage, "output", side_effect=observations) as command, \
+                        patch.object(storage.subprocess, "run", return_value=SimpleNamespace(stdout=body)), \
+                        patch.object(sys, "stderr", new_callable=io.StringIO) as log:
+                    storage.retire()
+                    self.assertEqual(command.call_count, len(observations))
+                    self.assertIn(message, log.getvalue())
+            # curl --fail uses exit 22 for both HTTP 403 and 404; 7/28 are connection/timeout.
+            errors = [(subprocess.CalledProcessError(code, "curl"), "local Caddy receipt unavailable")
+                      for code in (7, 22, 28)]
+            errors.extend([
+                (subprocess.CalledProcessError(60, "curl"), "local receipt TLS verification failed"),
+                (subprocess.TimeoutExpired("curl", 10), "local Caddy receipt unavailable"),
+                (FileNotFoundError(), "local Caddy receipt unavailable"),
+            ])
+            for error, message in errors:
+                with self.subTest(error=error), patch.object(storage, "output", side_effect=observations) as command, \
+                        patch.object(storage.subprocess, "run", side_effect=error), \
+                        patch.object(sys, "stderr", new_callable=io.StringIO) as log:
+                    storage.retire()
+                    self.assertEqual(command.call_count, len(observations))
+                    self.assertIn(message, log.getvalue())
+        with patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "demo", "ZHIYA_DOMAIN": "example.invalid"}):
+            api_failures = [
+                [URLError("timed out")],
+                [io.BytesIO(json.dumps(attempt).encode()), URLError("timed out")],
+                [io.BytesIO(json.dumps(attempt).encode()), io.BytesIO(b"{")],
+            ]
+            api_failures.extend([io.BytesIO(json.dumps(attempt).encode()),
+                                 io.BytesIO(json.dumps({"jobs": [job]}).encode())]
+                                for job in jobs["jobs"])
+            api_failures.extend([io.BytesIO(json.dumps({**attempt, field: wrong}).encode())]
+                                for field, wrong in (("head_sha", shas[2]), ("head_branch", "other"),
+                                                     ("path", ".github/workflows/other.yml"), ("conclusion", "failure")))
+            for responses in api_failures:
+                with self.subTest(responses=responses), patch.object(storage, "output", side_effect=observations) as command, \
+                        patch.object(storage, "urlopen", side_effect=responses), \
+                        patch.object(storage.subprocess, "run") as curl, \
+                        patch.object(sys, "stderr", new_callable=io.StringIO):
+                    storage.retire_locked()
+                    self.assertEqual(command.call_count, len(observations))
+                    curl.assert_not_called()
+        with patch.object(storage, "output", side_effect=observations) as command, \
+                patch.object(storage, "preview_candidates", side_effect=storage.GitHubVerificationError), \
+                patch.object(storage.subprocess, "run") as curl, \
+                patch.object(sys, "stderr", new_callable=io.StringIO) as log:
+            storage.retire_locked()
+            self.assertEqual(command.call_count, 3)
+            curl.assert_not_called()
+            self.assertIn("GitHub preview verification unavailable", log.getvalue())
+        for marker in ("pending", "history-hold"):
+            (self.root / marker).touch()
+            with patch.object(storage, "output") as command:
+                storage.retire_locked()
+                command.assert_not_called()
+            (self.root / marker).unlink()
+        def lock_is_held(*args):
+            raise BlockingIOError
+
+        held_lock = SimpleNamespace(flock=lock_is_held, LOCK_EX=1, LOCK_NB=2)
+        with patch.dict(sys.modules, {"fcntl": held_lock}), patch.object(storage, "output") as command:
             storage.retire()
-            self.assertEqual(command.call_count, len(observations))
+            command.assert_not_called()
+
+    def test_local_receipt_rejects_invalid_target_before_curl(self):
+        with patch.object(storage.subprocess, "run") as curl, patch.object(sys, "stderr", new_callable=io.StringIO):
+            for domain, run in (("https://example.invalid", "123-1"), ("example.invalid:443", "123-1"),
+                                ("example.invalid/path", "123-1"), ("", "123-1"), ("example.invalid", "123-1?x=2")):
+                with self.subTest(domain=domain, run=run):
+                    self.assertIsNone(storage.read_local_receipt(domain, run))
+            curl.assert_not_called()
 
     def test_preview_ids_in_release_manifests_and_attempts_are_protected(self):
         sha, previous = "a" * 40, "b" * 40

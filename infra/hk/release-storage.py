@@ -19,6 +19,12 @@ REPO = "MumLauds/202610-zhiya"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 PREVIEW = re.compile(r"zhiya-pr([1-9][0-9]*)/(?:backend|web):([0-9a-f]{7,40})\Z")
+RUN_ATTEMPT = re.compile(r"([0-9]+)-([0-9]+)\Z")
+HOST_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
+
+
+class GitHubVerificationError(OSError):
+    pass
 
 
 def output(*args):
@@ -120,8 +126,46 @@ def preflight():
 
 def read_json(url):
     request = Request(url, headers={"User-Agent": "zhiya-release-storage", "Cache-Control": "no-cache"})
-    with urlopen(request, timeout=10) as response:
-        return json.load(response)
+    try:
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+    except (OSError, ValueError) as exc:
+        raise GitHubVerificationError from exc
+
+
+def skip_retirement(reason):
+    print(f"Skip retirement: {reason}", file=sys.stderr, flush=True)
+
+
+def read_local_receipt(domain, run):
+    if (len(domain) > 253 or not all(HOST_LABEL.fullmatch(label) for label in domain.split("."))
+            or not RUN_ATTEMPT.fullmatch(run)):
+        skip_retirement("invalid local receipt target")
+        return None
+    url = f"https://{domain}/_deployment/current.json?run={run}"
+    try:
+        response = subprocess.run(
+            ["/usr/bin/curl", "--disable", "--noproxy", "*", "--fail", "--silent", "--show-error",
+             "--connect-timeout", "3", "--max-time", "8", "--resolve", f"{domain}:443:127.0.0.1", url],
+            check=True, capture_output=True, text=True, encoding="utf-8", timeout=10,
+        )
+        receipt = json.loads(response.stdout)
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode in (51, 60, 77):
+            skip_retirement("local receipt TLS verification failed")
+        else:
+            skip_retirement(f"local Caddy receipt unavailable (curl exit {exc.returncode})")
+        return None
+    except (OSError, subprocess.TimeoutExpired):
+        skip_retirement("local Caddy receipt unavailable")
+        return None
+    except ValueError:
+        skip_retirement("invalid local receipt JSON")
+        return None
+    if not isinstance(receipt, dict):
+        skip_retirement("invalid local receipt JSON")
+        return None
+    return receipt
 
 
 def retirement_candidates(state, committed, tags, protected):
@@ -246,7 +290,7 @@ def retire_locked(target=None):
     sha, previous = state["revision"], state["previous"]
     if not SHA.fullmatch(sha) or not SHA.fullmatch(previous):
         return
-    run = re.fullmatch(r"([0-9]+)-([0-9]+)", state["run"])
+    run = RUN_ATTEMPT.fullmatch(state["run"])
     if run is None:
         return
     current = ROOT / "releases" / sha / "current.json"
@@ -280,7 +324,11 @@ def retire_locked(target=None):
     for pattern in ("*/images", "*/attempt-*"):
         for record in (ROOT / "releases").glob(pattern):
             recorded.update(value for value in record.read_text().split() if IMAGE.fullmatch(value))
-    candidates.extend(preview_candidates(tags, protected | recorded))
+    try:
+        candidates.extend(preview_candidates(tags, protected | recorded))
+    except (GitHubVerificationError, KeyError, TypeError):
+        skip_retirement("GitHub preview verification unavailable")
+        return
     if not candidates:
         return
 
@@ -290,17 +338,26 @@ def retire_locked(target=None):
     if running != [f"true {image}" for image in current_ids]:
         return
     actions = f"https://api.github.com/repos/{REPO}/actions/runs/{run[1]}/attempts/{run[2]}"
-    attempt = read_json(actions)
-    if (attempt["head_sha"], attempt["head_branch"], attempt["path"], attempt["conclusion"]) != (
-        sha, "main", ".github/workflows/deploy-hk.yml", "success"
-    ):
+    try:
+        attempt = read_json(actions)
+        if (attempt["head_sha"], attempt["head_branch"], attempt["path"], attempt["conclusion"]) != (
+            sha, "main", ".github/workflows/deploy-hk.yml", "success"
+        ):
+            return
+        jobs = read_json(f"{actions}/jobs")["jobs"]
+        passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
+    except (GitHubVerificationError, KeyError, TypeError):
+        skip_retirement("GitHub Actions verification unavailable")
         return
-    jobs = read_json(f"{actions}/jobs")["jobs"]
-    if not {"Validate release", "Verify Hong Kong release"} <= {job["name"] for job in jobs if job["conclusion"] == "success"}:
+    if not {"Validate release", "Verify Hong Kong release"} <= passed:
         return
-    domain = os.environ["ZHIYA_DOMAIN"]
-    if read_json(f"https://{domain}/_deployment/current.json?run={state['run']}") != state:
+    receipt = read_local_receipt(os.environ.get("ZHIYA_DOMAIN", ""), state["run"])
+    if receipt is None:
         return
+    if receipt != state:
+        skip_retirement("local receipt mismatch")
+        return
+    print(f"Local release receipt verified: revision={sha} run={state['run']}", file=sys.stderr, flush=True)
     for tag in candidates:
         info = json.loads(output("docker", "image", "inspect", "-f", "{{json .}}", tag))
         image = info["Id"]
