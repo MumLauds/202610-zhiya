@@ -6,6 +6,10 @@ from contextlib import contextmanager
 import ctypes
 import hashlib
 import ipaddress
+import logging
+import os
+import json
+from io import BytesIO
 from pathlib import Path
 import re
 import secrets
@@ -146,6 +150,57 @@ def exercise(browser, device, fixtures, firmware):
         print("PASS firmware C decoder on live TLS claim and Assignment bodies")
 
 
+def install_visible_lab_images(f):
+    """Replace transparent backend unit fixtures only in this disposable lab."""
+    from PIL import Image, ImageDraw
+    from app.services.story_media import _pin_store_root
+    root = _pin_store_root() / "blobs"
+    root.mkdir(parents=True, exist_ok=True)
+    pages = {}
+    for page, fmt, color in ((1, "PNG", (34, 132, 185)), (2, "WEBP", (220, 95, 42))):
+        image = Image.new("RGB", (640, 480), color)
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((40, 40, 600, 440), outline="white", width=12)
+        for index in range(page):
+            x = 160 + index * 220
+            draw.ellipse((x, 125, x + 130, 255), fill="white")
+        draw.rectangle((120, 330, 520, 375), fill=(25, 45, 65))
+        out = BytesIO()
+        image.save(out, fmt)
+        data = out.getvalue()
+        name = hashlib.sha256(data).hexdigest() + "." + fmt.lower()
+        (root / name).write_bytes(data)
+        pages[str(page)] = {"blob": name}
+    with f.closing(f.connect()) as db, db:
+        db.execute("UPDATE story_versions SET approved_page_media_json=? WHERE id=1", (json.dumps(pages),))
+
+
+def refresh_lab_guardian(f):
+    """Simulate recent authentication ONLY for the synthetic scratch fixture."""
+    path = Path(os.environ["ZHIYA_DB_PATH"]).resolve()
+    if path.name != "device.sqlite3" or not path.parent.name.startswith("zhiya-h11-tls-"):
+        raise RuntimeError("Refusing authentication refresh outside isolated lab")
+    with f.closing(f.connect()) as db, db:
+        actual = Path(db.execute("PRAGMA database_list").fetchone()[2]).resolve()
+        if actual != path:
+            raise RuntimeError("Unexpected lab database")
+        now = int(time.time() * 1000)
+        count = db.execute("""UPDATE auth_sessions SET authenticated_at=?
+            WHERE id=1 AND account_id=1 AND token_digest=? AND revoked_at IS NULL
+            AND expires_at>? AND EXISTS (SELECT 1 FROM accounts WHERE id=1
+            AND account='guardian-test' AND role='GUARDIAN')""",
+            (now, f.token_digest(f.GUARDIAN), now)).rowcount
+        if count != 1:
+            raise RuntimeError("Synthetic guardian session unavailable")
+
+
+class QuietAssignment(logging.Filter):
+    def filter(self, record):
+        message = record.getMessage()
+        return not ("route=/api/v1/devices/me/assignment " in message and
+                    "status=200 " in message)
+
+
 def pair_at_console(browser, f, media_fault):
     public = input("Enter the public pairing string shown on the board: ").strip()
     parsed = re.fullmatch(
@@ -200,6 +255,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", required=True, type=Path, help="Independent main repository root")
     parser.add_argument("--serve", action="store_true", help="Keep isolated fixtures running until interrupted")
+    parser.add_argument('--guided', action='store_true', help='Skip duplicate console exit prompt')
     parser.add_argument("--console", action="store_true", help="Confirm board pairing in a private local terminal")
     parser.add_argument("--lan", type=ipaddress.IPv4Address, help="Explicit private-LAN bind address")
     parser.add_argument("--port", type=int, default=0)
@@ -254,7 +310,9 @@ def main():
             db.execute("INSERT INTO story_pages(version_id,page_no,body_text,image_ref) VALUES (1,3,'web-page-text','')")
             db.execute("UPDATE story_pages SET default_next_page_number=3 WHERE version_id=1 AND page_no=2")
         mp.setattr(story_media, "_pin_store_root", lambda: path / "pins")
-        f.install_pinned_images()
+        install_visible_lab_images(f)
+        if args.guided:
+            mp.setattr(f, 'refresh_lab_guardian', lambda: refresh_lab_guardian(f), raising=False)
         outbound = []
 
         async def tripwire(*_args, **_kwargs):
@@ -293,7 +351,8 @@ def main():
                     if args.console:
                         with httpx.Client(base_url=origin, verify=trust, trust_env=False) as browser:
                             pair_at_console(browser, f, media_fault)
-                            input("Check that the board cleared the read view, then press Enter to stop: ")
+                            if not args.guided:
+                                input("Check that the board cleared the read view, then press Enter to stop: ")
                     else:
                         while True:
                             time.sleep(1)

@@ -6,7 +6,8 @@ param(
     [string]$BackendPython = '',
     [string]$LabCaDir = '',
     [string]$Lan = '',
-    [int]$Port = 8443
+    [int]$Port = 8443,
+    [string]$SerialPort = ''
 )
 $ErrorActionPreference = 'Stop'
 if (-not $FirmwareRepo) { $FirmwareRepo = Join-Path $Workspace 'worktrees\zhiya-h11-int' }
@@ -26,7 +27,13 @@ if (-not (Get-NetIPAddress -AddressFamily IPv4 -IPAddress $Lan -ErrorAction Sile
 $reportDir = Join-Path $Workspace 'logs\h11-guided'
 New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 $report = Join-Path $reportDir ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '.json')
-& $BackendPython -B $entry --backend $BackendRepo --lab-ca-dir $LabCaDir --lan $Lan --port $Port --scenario $Scenario --report $report
+$serialArgs = @()
+if ($SerialPort) {
+    & $BackendPython -c 'import serial'
+    if ($LASTEXITCODE -ne 0) { throw 'Install pyserial in BackendPython before auto pairing (python -m pip install pyserial)' }
+    $serialArgs = @('--serial-port', $SerialPort)
+}
+& $BackendPython -B $entry --backend $BackendRepo --lab-ca-dir $LabCaDir --lan $Lan --port $Port --scenario $Scenario --report $report @serialArgs
 $rc = $LASTEXITCODE
 Write-Host "Report: $report"
 exit $rc
