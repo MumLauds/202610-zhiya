@@ -2,7 +2,7 @@
 
 Private TLS listener, operator-issued RAM-only session token, fictional page only.
 No child records, device pairing tokens, production DB, formal B grants or
-synthetic billing records. At most ten explicit attempts per process, one ASR + model + TTS each.
+synthetic billing records. At most fifty explicit attempts per process, one ASR + model + TTS each.
 A new turn requires generation-bound reset. No automatic paid retries.
 """
 import argparse
@@ -32,9 +32,9 @@ from app.services.h13_adult_demo import (
 from app.voice_gateway import VoiceGateway
 
 SESSION_SECONDS = 24 * 60 * 60
-TURN_SECONDS = 180
-MAX_TURNS = 10
-AUDIO_SECONDS = 60
+TURN_SECONDS = 300
+MAX_TURNS = 50
+AUDIO_SECONDS = 120
 PREFIX = "/h13-demo"
 NO_STORE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 PRIVATE_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -326,7 +326,7 @@ async def serve(args):
     speech_settings, model_settings = load_demo_settings()
     token = secrets.token_urlsafe(32)
     # Deliberate one-time provisioning on the operator's local console only.
-    print("H13 成人测试会话令牌（24 小时内最多 10 轮，仅输入 ESP32 隐藏提示）：", token, flush=True)
+    print("H13 成人测试会话令牌（24 小时内最多 50 轮，仅输入 ESP32 隐藏提示）：", token, flush=True)
     async with VoiceGateway(speech_settings) as speech, ModelGateway(model_settings) as model:
         app = build_demo_app(speech=speech, model=model, token=token)
         server = uvicorn.Server(uvicorn.Config(
@@ -349,7 +349,7 @@ def main():
             or not args.cert.is_file() or not args.key.is_file()):
         parser.error("require adult consent, private IPv4 and explicit TLS certificate/key")
     print("仅成人自录非敏感固定问题。录音送语音供应商；确认后发送固定题与虚构书证至模型。"
-          "每进程最多十轮，每轮最多一次 ASR、Agent 和 TTS，可能产生测试费用。不得使用儿童数据或生产密钥。")
+          "每进程最多五十轮，每轮最多一次 ASR、Agent 和 TTS，可能产生测试费用。不得使用儿童数据或生产密钥。")
     if input("成人本人同意且专用测试额度已确认？输入 YES：").strip() != "YES":
         return 1
     try:
