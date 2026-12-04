@@ -47,3 +47,25 @@ jobs:
           git submodule update --init --recursive -- components/http_parser components/json
       - name: H08 H11 H13 network regressions
         run: python3 hardware/tests/network/test_network.py --idf .h13-idf
+
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile opt-in ESP32-S3 adult diagnostic firmware
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          scratch="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=H13-CI-CA -keyout "$scratch/ca.key" -out "$scratch/ca.pem"
+          rm -f "$scratch/ca.key"
+          cd hardware/firmware
+          idf.py -B "$scratch/build" -D SDKCONFIG="$scratch/sdkconfig" \
+            -D IDF_TARGET=esp32s3 -D ZHIYA_MODE=DEMO_COMBINED \
+            -D ZHIYA_H13_ADULT_DEMO=ON -D ZHIYA_H13_DEMO_ORIGIN=https://192.168.2.5:8443 \
+            -D ZHIYA_H08_DEMO_CA="$scratch/ca.pem" build
