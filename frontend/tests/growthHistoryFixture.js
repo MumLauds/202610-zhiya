@@ -13,7 +13,10 @@ export function growthHistoryResponse(path, sessions) {
       [status, items.filter(item => item.status === status).length]))
     return { data: { items: [], page, hasMore: false,
       summary: { sessions: items.length, books, readBooks: books, statusCounts, topBooks: [],
-        finished: statusCounts.FINISHED, pages: items.reduce((count, item) => count + item.pageCount, 0) } } }
+        finished: statusCounts.FINISHED, finishedLast7Days: statusCounts.FINISHED,
+        readingLast30Days: items.filter(item => item.status !== 'CREATED').length,
+        reports: items.filter(item => item.reportStatus === 'READY').length,
+        pages: items.reduce((count, item) => count + item.pageCount, 0) } } }
   }
   return { data: { items: items.slice((page - 1) * size, page * size), page, hasMore: items.length > page * size } }
 }
