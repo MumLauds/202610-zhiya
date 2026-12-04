@@ -107,6 +107,8 @@ typedef struct {
      * Return false for cancellation/error; success must write 1..capacity bytes.
      * Boundary and original key are bounded ASCII tokens, never arbitrary headers. */
     bool voice_contract;
+    /* Standalone fictional adult demo, not an H09 credential or API. */
+    bool adult_demo_contract;
     const char *idempotency_key;
     const char *multipart_boundary;
     bool (*upload_read)(void *context, void *dest, size_t capacity, size_t *written);
