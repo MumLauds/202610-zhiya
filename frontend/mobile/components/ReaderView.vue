@@ -121,7 +121,7 @@ const currentVisitEvents = computed(() => {
 const currentPageEvents = computed(() => reviewing.value && isParentReading.value
   ? pastVisitEvents(session.state.events, session.state.session, currentPageNumber.value, visitIndex.value)
   : currentVisitEvents.value.filter(event => event.pageNumber === currentPageNumber.value))
-const storyAnswer = computed(() => currentPageEvents.value.findLast(event => event.eventType === 'ASK' && event.outputText))
+const storyAnswer = computed(() => currentPageEvents.value.findLast(event => event.eventType === 'ASK' && event.source !== 'DEVICE' && event.outputText))
 const savedAnswer = computed(() => isParentReading.value && !reviewing.value
   ? currentPageEvents.value.findLast(event => event.eventType === 'ANSWER')
   : null)
@@ -502,9 +502,8 @@ async function submitAnswerText(text, question, queued = false) {
     showAnswerDialog.value = false
     if (!parent && !question) lastAnswerText.value = typeof text === 'string' ? text : ''
     if (current) {
-      const id = result?.result?.interactionEventId ?? result?.interactionEventId
-      const event = session.state.events.findLast(item => item.eventType === type
-        && (id ? item.interactionEventId === id : item.interactionEventId > previousId))
+      current.receiptId = result?.result?.interactionEventId ?? result?.interactionEventId
+      const event = session.state.events.findLast(chat.expectedEvent)
       if (event) chat.settle(current, event, () => autoplayReplies.value
         && event.interactionEventId === session.state.events.at(-1)?.interactionEventId
         && event.agentReceipt?.decision !== 'FALLBACK' && !pagePlayer.value?.playingElement)

@@ -570,14 +570,25 @@ def get_session(request: Request, response: Response, session_id: int = Path(ge=
             projected = [session_event_object(event, include_answer=principal.role == "GUARDIAN",
                                               child_grant_id=solo_grant) for event in events]
             # Stable, minimal guardian-only provenance; no generation or device key.
-            if principal.role == "GUARDIAN" and db.execute(
+            if db.execute(
                 "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='device_event_origins'").fetchone():
                 device_ids = {r[0] for r in db.execute("""SELECT o.interaction_event_id FROM device_event_origins o
                     JOIN interaction_events e ON e.id=o.interaction_event_id
-                    WHERE e.session_id=? AND e.event_type='PAGE_CHANGED'""",(session_id,))}
-                for item in projected:
-                    if item["interactionEventId"] in device_ids:
-                        item["source"] = "DEVICE"
+                    WHERE e.session_id=? AND e.event_type IN ('PAGE_CHANGED','ASK')""",(session_id,))}
+                if principal.role == "GUARDIAN":
+                    by_id = {event["id"]: event for event in events}
+                    for item in projected:
+                        if item["interactionEventId"] in device_ids:
+                            item["source"] = "DEVICE"
+                            if item["eventType"] == "ASK":
+                                event = by_id[item["interactionEventId"]]
+                                item.pop("agentReceipt", None)
+                                item.pop("segments", None)
+                                item.pop("sticker_code", None)
+                                if event["input_text"] is not None:
+                                    item["inputText"] = event["input_text"]
+                else:
+                    projected = [item for item in projected if item["eventType"] != "ASK" or item["interactionEventId"] not in device_ids]
             data = {"session": session, "events": projected, "report": report}
             if principal.role == "CHILD" and row["status"] == "IN_PROGRESS":
                 data["answerOptions"] = child_answer_options(db, row)

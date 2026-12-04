@@ -503,14 +503,14 @@ def test_rolled_back_logout_does_not_dispatch_report(child_env, timed_session, m
     model.generate.assert_awaited_once()
 
 
-def test_expiry_read_recovers_after_startup_lock_without_health_probe(child_env, timed_session, monkeypatch):
+def test_expiry_read_recovers_after_startup_lock_without_health_probe(child_env, timed_session, monkeypatch, lock_for_business_startup):
     _, child, _, path, _ = child_env
     guardian, sid, expires_at, model = timed_session
     _start(child, sid)
     monkeypatch.setattr(time, "time", lambda: expires_at / 1000 + 1)
     restarted = create_app(Settings(), SpeechSettings())
-    with closing(sqlite3.connect(path)) as lock:
-        lock.execute("BEGIN IMMEDIATE")
+    with closing(sqlite3.connect(path, check_same_thread=False)) as lock:
+        lock_for_business_startup(lock)
         with TestClient(restarted, base_url="https://testserver") as client:
             client.cookies.update(guardian.cookies)
             monkeypatch.setattr(restarted.state, "model_adapter", model)

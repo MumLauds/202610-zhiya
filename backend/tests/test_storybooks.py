@@ -771,17 +771,17 @@ def test_retired_library_version_allows_active_content_and_finished_history_repl
     assert first.post(completions, headers=headers, json=finish).status_code == 404
 
 
-def test_startup_recovery_stays_unready_while_locked_and_recovers_after_release(bookshelf):
+def test_startup_recovery_stays_unready_while_locked_and_recovers_after_release(bookshelf, lock_for_business_startup):
     first, _, path = bookshelf
     headers = {"X-CSRF-Token": first.cookies["zhiya_csrf"]}
     pending = _started_session(first, headers, path, pages=1)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("INSERT INTO reading_reports (session_id,status,summary,activities_json,updated_at) VALUES (?, 'PENDING', '事实摘要', '[]', 1)", (pending,))
 
-    # Hold a write lock during app startup so lifespan recovery cannot commit.
-    locker = sqlite3.connect(path)
+    # Block report recovery after the mandatory edition check has committed.
+    locker = sqlite3.connect(path, check_same_thread=False)
     try:
-        locker.execute("BEGIN IMMEDIATE")
+        lock_for_business_startup(locker)
         with TestClient(app, base_url="https://testserver") as locked_client:
             unready = locked_client.get("/api/v1/health")
             assert unready.status_code == 503 and unready.json()["error"]["retryable"] is True
@@ -801,7 +801,7 @@ def test_startup_recovery_stays_unready_while_locked_and_recovers_after_release(
         ).fetchone() == ("FAILED", "事实摘要", "[]")
 
 
-def test_delayed_recovery_preserves_a_new_report_during_generation(bookshelf, monkeypatch):
+def test_delayed_recovery_preserves_a_new_report_during_generation(bookshelf, monkeypatch, lock_for_business_startup):
     from app.schemas.agent import ModelGenerateResult
 
     first, _, path = bookshelf
@@ -824,8 +824,8 @@ def test_delayed_recovery_preserves_a_new_report_during_generation(bookshelf, mo
             return ModelGenerateResult(success=True, text='{"suggestionId":"NONE"}')
 
     finish = {"reason": "USER_FINISH", "expectedRevision": 1, "clientEventId": "finish"}
-    with closing(sqlite3.connect(path)) as locker:
-        locker.execute("BEGIN IMMEDIATE")
+    with closing(sqlite3.connect(path, check_same_thread=False)) as locker:
+        lock_for_business_startup(locker)
         with TestClient(app, base_url="https://testserver") as client:
             client.cookies.update(first.cookies)
             monkeypatch.setattr(app.state, "model_adapter", PausedAdapter())

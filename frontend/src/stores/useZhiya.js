@@ -533,13 +533,13 @@ async function adminCreateStory(payload) {
   }
 }
 
-async function adminSetStoryStatus(versionId, status) {
+async function adminSetStoryStatus(versionId, status, verification) {
   if (state.admin.busy || !hasAdminSession()) return false
   const epoch = authEpoch
   state.admin.busy = true
   state.admin.error = ''
   try {
-    const story = await trackAdminWrite(updateAdminStoryStatus(versionId, status))
+    const story = await trackAdminWrite(updateAdminStoryStatus(versionId, status, verification))
     if (epoch !== authEpoch) return false
     const published = story.status === 'PUBLISHED'
     state.admin.storyVersions = state.admin.storyVersions.map((item) => {

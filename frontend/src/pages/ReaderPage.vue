@@ -136,7 +136,7 @@ const pageEvents = computed(() => {
   const visits = props.session.visitedPageNumbers || []
   return pastVisitEvents(events, props.session, page, visitedPages.value.length === visits.length ? pageIndex.value : null)
 })
-const storyAnswer = computed(() => pageEvents.value.findLast(event => event.eventType === 'ASK' && event.outputText))
+const storyAnswer = computed(() => pageEvents.value.findLast(event => event.eventType === 'ASK' && event.source !== 'DEVICE' && event.outputText))
 const latestGuidanceEvent = computed(() => pageEvents.value.findLast(event => ['QUESTION', 'FEEDBACK'].includes(event.eventType)))
 const guidanceQuestion = computed(() => pageEvents.value.findLast((event) => (
   ['QUESTION', 'FEEDBACK'].includes(event.eventType)
@@ -689,8 +689,7 @@ async function submitReadingTurn(text, isStoryQuestion, queued = false) {
     saved = Boolean(result)
     await nextTick()
     if (pendingAnswerView.value !== submission || answerViewKey.value !== submission.view) return
-    const event = props.events.findLast(item => item.eventType === type && (current.receiptId
-      ? item.interactionEventId === current.receiptId : item.interactionEventId > previousEventId))
+    const event = props.events.findLast(chat.expectedEvent)
     if (saved) {
       if (!queued) childAnswerDraft.value = null
       selectedIntent.value = null

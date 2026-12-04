@@ -8,6 +8,7 @@ export function replyText(event) {
 
 export function voiceSource(event) {
   if (!Number.isSafeInteger(event?.interactionEventId)
+      || event.source === 'DEVICE'
       || !replyText(event)?.trim()
       || event.feedback === 'SKIPPED' || event.status === 'BLOCKED'
       || ['SAFETY_BLOCK', 'SKIP'].includes(event.strategyType)
@@ -213,6 +214,10 @@ export function useConversationReplies(scope, { request, stopOther, canPlay }) {
   async function play(event, { retry = false, automatic = false } = {}) {
     if (!canPlay() || !voiceSource(event)) return
     const entry = entryFor(event)
+    if (retry) {
+      await prepare(entry)
+      return
+    }
     if (player && player === entry.node && !player.paused) {
       stop()
       return
@@ -221,7 +226,7 @@ export function useConversationReplies(scope, { request, stopOther, canPlay }) {
     stopOther()
     const requested = playback
     const node = await prepare(entry)
-    if (retry || !node || requested !== playback || !canPlay()) return
+    if (!node || requested !== playback || !canPlay()) return
     // Narration or recording may have started while the reply was being prepared.
     stopOther()
     player = node
@@ -243,7 +248,7 @@ export function useConversationReplies(scope, { request, stopOther, canPlay }) {
 
   function expectedEvent(event) {
     const current = turn.value
-    return current?.submitted && current.state === 'waiting_text' && event.eventType === current.type
+    return current?.submitted && current.state === 'waiting_text' && event.source !== 'DEVICE' && event.eventType === current.type
       && (current.receiptId ? event.interactionEventId === current.receiptId : event.interactionEventId > current.afterId)
   }
 

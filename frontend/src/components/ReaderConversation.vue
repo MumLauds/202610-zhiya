@@ -46,6 +46,11 @@ const messages = computed(() => {
   for (const event of props.events) {
     if (props.replies?.expectedEvent(event)) continue
     const id = event.interactionEventId
+    if (event.eventType === 'ASK' && event.source === 'DEVICE') {
+      const question = event.inputText ? `设备提问：${event.inputText}` : ''
+      rows.push({ key: id, id, device: true, text: [question, event.outputText].filter(Boolean).join('\n') })
+      continue
+    }
     const entry = props.replies?.entries.get(id)
     const key = entry?.key ?? id
     const text = replyText(event)
@@ -120,12 +125,17 @@ function voiceLabel(message) {
         aria-live="polite" tabindex="0" @scroll.passive="handleScroll">
       <li v-for="message in messages" :key="message.key" class="reader-message"
           :class="{ 'reader-conversation-child': message.child, 'reader-conversation-opening': openingId != null && message.id === openingId,
-                    'reader-message-live': message.live }">
-        <ProfileAvatar v-if="message.child" class="reader-message-avatar reader-child-avatar" kind="child"
+                    'reader-message-live': message.live, 'reader-message-device': message.device }">
+        <span v-if="message.device" class="reader-message-avatar reader-device-avatar" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <rect x="5" y="5" width="14" height="11" rx="2" /><path d="M8 20h8m-4-4v4m-3-9h.01m6 0h.01" />
+          </svg>
+        </span>
+        <ProfileAvatar v-else-if="message.child" class="reader-message-avatar reader-child-avatar" kind="child"
                        :avatar="childAvatar" :nickname="childNickname || '我'" />
         <img v-else class="reader-message-avatar reader-yaya-avatar" src="/assets/mascot/yaya-reader.webp" alt="">
         <div class="reader-message-content">
-          <span class="reader-speaker">{{ message.child ? '我' : '芽芽' }}</span>
+          <span class="reader-speaker">{{ message.device ? '设备' : message.child ? '我' : '芽芽' }}</span>
           <div v-if="message.waiting" class="reader-waiting" role="status" aria-label="芽芽正在准备回复">
             <i></i><i></i><i></i>
           </div>
@@ -187,6 +197,7 @@ function voiceLabel(message) {
   background: #f2ecd7;
 }
 .reader-child-avatar { color: #624930; background: #f4e4cd; font-weight: 700; }
+.reader-device-avatar { display: grid; place-items: center; color: #596653; background: #eeeade; }
 .reader-message-content { display: grid; justify-items: start; min-width: 0; max-width: calc(100% - 42px); gap: 3px; }
 .reader-conversation-child .reader-message-content { justify-items: end; }
 .reader-speaker { padding-inline: 2px; color: #614731; font-size: .78rem; font-weight: 700; }
@@ -208,6 +219,7 @@ function voiceLabel(message) {
 }
 .reader-conversation-child p { border-radius: 16px 4px 16px 16px; background: #f7e8d2; color: #604731; }
 .reader-conversation-opening p { background: #e0ead8; }
+.reader-message-device p { color: #465344; background: #eeeade; }
 .reader-waiting { display: flex; align-items: center; gap: 5px; height: 35px; padding-inline: 13px; border-radius: 4px 17px 17px 17px; background: #e5eedc; }
 .reader-waiting i { width: 7px; height: 7px; border-radius: 50%; background: #487253; animation: reader-dot 1080ms ease-in-out infinite; }
 .reader-waiting i:nth-child(2) { animation-delay: 120ms; }

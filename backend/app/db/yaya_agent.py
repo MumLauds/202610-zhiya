@@ -214,58 +214,81 @@ def reserve_or_reason(settings: YayaSettings, call_id: str, guardian_id: int, se
     return _reserve(settings, call_id, guardian_id, session_id, ceiling_micros, profile_id, consent_generation, audit)
 
 
-def _reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
-             ceiling_micros: int, profile_id: int, consent_generation, audit=None) -> str | None:
-    """Return a refusal reason, or None after atomically recording a reservation."""
+def reserve_in_transaction(db, settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
+                           ceiling_micros: int, profile_id: int, consent_generation, *, audit=None,
+                           now_ms: int | None = None):
+    """Shared accounting primitive. Caller owns BEGIN IMMEDIATE and commit/rollback.
+
+    Returns (refusal reason, optional warning metadata). Never sends requests.
+    A caller must not treat success before commit as permission to dispatch.
+    """
+    if not db.in_transaction:
+        raise RuntimeError("ledger reservation requires an active write transaction")
     if ceiling_micros <= 0:
-        return "BUDGET_LIMIT"
+        return "BUDGET_LIMIT", None
     guardian = hmac.digest(settings.ledger_secret.encode(), f"guardian:{guardian_id}".encode(), "sha256").hex()
     session = hmac.digest(settings.ledger_secret.encode(), f"session:{session_id}".encode(), "sha256").hex()
+    if now_ms is None:
+        if not input_consent_active(db, profile_id, consent_generation, audit):
+            return "PROFILE_CONSENT_REQUIRED", None
+        now = time.time()
+    else:
+        check = check_consent(input_consent(db, profile_id), now_ms, consent_generation)
+        if audit:
+            audit(check, database_instance_tag(db))
+        if check.failure is not None:
+            return "PROFILE_CONSENT_REQUIRED", None
+        now = now_ms / 1000
+    today = datetime.fromtimestamp(now, timezone.utc).date()
+    purge_expired(db, settings, today)
+    usage = db.execute(
+        """SELECT COALESCE(SUM(COALESCE(settled_micros, ceiling_micros)) FILTER (WHERE priced = 1), 0),
+                  COUNT(*) FILTER (WHERE guardian_tag = ?),
+                  COUNT(*) FILTER (WHERE session_tag = ?),
+                  COUNT(*) FILTER (WHERE priced = 0)
+           FROM yaya_agent_calls WHERE day = ?""",
+        (guardian, session, today.isoformat()),
+    ).fetchone()
+    active, session_active = db.execute(
+        "SELECT COUNT(*), COUNT(*) FILTER (WHERE session_tag = ?) FROM yaya_agent_calls WHERE lease_until > ?",
+        (session, int(now * 1000)),
+    ).fetchone()
+    # Old ledger estimates used a different unit. Hold that UTC day without repricing them.
+    if usage[3]:
+        return "DEPENDENCY_UNAVAILABLE", None
+    committed_micros = usage[0] + ceiling_micros
+    if committed_micros > settings.daily_micros:
+        return "BUDGET_LIMIT", None
+    if usage[1] >= settings.guardian_calls:
+        return "GUARDIAN_CALL_LIMIT", None
+    if usage[2] >= settings.session_calls:
+        return "SESSION_CALL_LIMIT", None
+    if active >= settings.concurrency or session_active:
+        return "AGENT_BUSY", None
+    # Leave two seconds for cancellation and settlement after the total model deadline.
+    timeout = settings.model.model_timeout_seconds if settings.model else DEFAULT_MODEL_TIMEOUT_SECONDS
+    lease_ms = math.ceil((timeout + 2) * 1000)
+    db.execute("""INSERT INTO yaya_agent_calls (call_id, day, guardian_tag, session_tag, ceiling_micros, lease_until, priced)
+                  VALUES (?, ?, ?, ?, ?, ?, 1)""",
+               (call_id, today.isoformat(), guardian, session, ceiling_micros, int(now * 1000) + lease_ms))
+    warn = committed_micros * 5 >= settings.daily_micros * 4 and db.execute(
+        "INSERT OR IGNORE INTO yaya_agent_budget_warnings(day) VALUES (?)", (today.isoformat(),),
+    ).rowcount == 1
+    return None, (today.isoformat(), committed_micros, settings.daily_micros) if warn else None
+
+
+def _reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,
+             ceiling_micros: int, profile_id: int, consent_generation, audit=None) -> str | None:
+    """Existing Web entry point; unchanged transaction and warning ownership."""
+    if ceiling_micros <= 0:
+        return "BUDGET_LIMIT"
     with closing(connect(timeout=0.2)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        # Serialize admission with revocation; the earlier reading context can be stale.
-        if not input_consent_active(db, profile_id, consent_generation, audit):
-            return "PROFILE_CONSENT_REQUIRED"
-        now = time.time()
-        today = datetime.fromtimestamp(now, timezone.utc).date()
-        purge_expired(db, settings, today)
-        usage = db.execute(
-            """SELECT COALESCE(SUM(COALESCE(settled_micros, ceiling_micros)) FILTER (WHERE priced = 1), 0),
-                      COUNT(*) FILTER (WHERE guardian_tag = ?),
-                      COUNT(*) FILTER (WHERE session_tag = ?),
-                      COUNT(*) FILTER (WHERE priced = 0)
-               FROM yaya_agent_calls WHERE day = ?""",
-            (guardian, session, today.isoformat()),
-        ).fetchone()
-        active, session_active = db.execute(
-            "SELECT COUNT(*), COUNT(*) FILTER (WHERE session_tag = ?) FROM yaya_agent_calls WHERE lease_until > ?",
-            (session, int(now * 1000)),
-        ).fetchone()
-        # Old ledger estimates used a different unit. Hold that UTC day without repricing them.
-        if usage[3]:
-            return "DEPENDENCY_UNAVAILABLE"
-        committed_micros = usage[0] + ceiling_micros
-        if committed_micros > settings.daily_micros:
-            return "BUDGET_LIMIT"
-        if usage[1] >= settings.guardian_calls:
-            return "GUARDIAN_CALL_LIMIT"
-        if usage[2] >= settings.session_calls:
-            return "SESSION_CALL_LIMIT"
-        if active >= settings.concurrency or session_active:
-            return "AGENT_BUSY"
-        # Leave two seconds for cancellation and settlement after the total model deadline.
-        timeout = settings.model.model_timeout_seconds if settings.model else DEFAULT_MODEL_TIMEOUT_SECONDS
-        lease_ms = math.ceil((timeout + 2) * 1000)
-        db.execute("""INSERT INTO yaya_agent_calls (call_id, day, guardian_tag, session_tag, ceiling_micros, lease_until, priced)
-                      VALUES (?, ?, ?, ?, ?, ?, 1)""",
-                   (call_id, today.isoformat(), guardian, session, ceiling_micros, int(now * 1000) + lease_ms))
-        warn = committed_micros * 5 >= settings.daily_micros * 4 and db.execute(
-            "INSERT OR IGNORE INTO yaya_agent_budget_warnings(day) VALUES (?)", (today.isoformat(),),
-        ).rowcount == 1
-    if warn:
-        logger.warning("yaya outcome=BUDGET_NEAR_LIMIT day=%s committed_micros=%d daily_micros=%d",
-                       today.isoformat(), committed_micros, settings.daily_micros)
-    return None
+        reason, warning = reserve_in_transaction(db, settings, call_id, guardian_id, session_id,
+                                                ceiling_micros, profile_id, consent_generation, audit=audit)
+    if warning:
+        logger.warning("yaya outcome=BUDGET_NEAR_LIMIT day=%s committed_micros=%d daily_micros=%d", *warning)
+    return reason
 
 
 def reserve(settings: YayaSettings, call_id: str, guardian_id: int, session_id: int,

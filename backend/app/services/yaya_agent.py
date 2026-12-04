@@ -366,6 +366,8 @@ def reading_context(db, row, input_text: str, arrival: int, questions: tuple[str
                     WHERE c.event_id=interaction_events.id AND c.consent_generation=?)
         AND event_type IN ('ANSWER','ASK') AND result_status='SUCCESS'
         AND json_extract(response_json,'$.data.agentReceipt.version')=?"""
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='device_event_origins'").fetchone():
+        visit_scope += " AND NOT EXISTS (SELECT 1 FROM device_event_origins o WHERE o.interaction_event_id=interaction_events.id)"
     visit_params = (session_id, version, current, arrival, history_since, consent_generation, AGENT_VERSION)
     history = db.execute(
         f"""SELECT json_extract(response_json,'$.data.agentReceipt.state') AS state,

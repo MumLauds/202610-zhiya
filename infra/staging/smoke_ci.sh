@@ -31,6 +31,16 @@ test -s "$ca"
 curl --silent --show-error --fail --cacert "$ca" --retry 15 --retry-connrefused --retry-delay 1 \
   --max-time 10 "https://localhost:$STAGING_HTTPS_PORT/api/v1/health" >/dev/null
 smoke=(python infra/staging/smoke_ci.py "https://localhost:$STAGING_HTTPS_PORT" "$ca" "$scratch/state.json")
+"${compose[@]}" exec -T backend python - <<'PYTHON'
+import os, sqlite3
+from pathlib import Path
+assert Path("/app/database/migrations/library_edition_reviews.sql").is_file()
+with sqlite3.connect("file:" + os.environ["ZHIYA_DB_PATH"] + "?mode=ro", uri=True) as db:
+    assert db.execute("SELECT strict FROM pragma_table_list WHERE name='library_edition_reviews'").fetchone() == (1,)
+    assert db.execute("SELECT count(*) FROM library_edition_reviews").fetchone() == (0,)
+    assert db.execute("PRAGMA foreign_key_check").fetchone() is None
+print("PASS: fresh SQLite verified by container startup; shipped edition SQL, STRICT and foreign keys checked")
+PYTHON
 "${smoke[@]}" setup
 echo "PASS: image builds, container startup, HTTPS certificate and API health"
 

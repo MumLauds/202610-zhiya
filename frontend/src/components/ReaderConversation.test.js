@@ -62,6 +62,31 @@ it('ends audio waiting on a bounded timeout and discards requests when leaving t
   }
 })
 
+it('keeps a device question separate from the pending web turn and its voice actions', async () => {
+  const scope = effectScope()
+  const request = vi.fn()
+  const chat = scope.run(() => useConversationReplies(() => 'visit', { request, stopOther: vi.fn(), canPlay: () => true }))
+  const device = { eventType: 'ASK', interactionEventId: 2, revision: 2, source: 'DEVICE',
+    inputText: '这是哪里？', outputText: '这是一片森林。' }
+  const web = { eventType: 'ASK', interactionEventId: 3, revision: 3, outputText: '雨滴落到叶子上。' }
+  chat.begin([{ type: 'text', text: '雨滴落在哪儿？' }], 'ASK', 1)
+  const wrapper = mount(ReaderConversation, { props: { events: [device], replies: chat, voiceEnabled: true } })
+  try {
+    expect([web, device].findLast(chat.expectedEvent)).toBe(web)
+    const row = wrapper.get('.reader-message-device')
+    expect(row.get('.reader-speaker').text()).toBe('设备')
+    expect(row.get('p').text()).toContain(device.inputText)
+    expect(row.get('p').text()).toContain(device.outputText)
+    expect(row.find('button').exists()).toBe(false)
+    expect(wrapper.findAll('.reader-waiting')).toHaveLength(1)
+    await chat.play(device)
+    expect(request).not.toHaveBeenCalled()
+  } finally {
+    wrapper.unmount()
+    scope.stop()
+  }
+})
+
 it('keeps one avatar and one row from text through playable audio, then replays only on request', async () => {
   let audio
   let releaseUrl
@@ -151,11 +176,17 @@ it('retries only the saved audio, renews an expired URL, and pauses the previous
     chat.settle(chat.begin([], 'ASK', 1), event, () => true)
     await flushPromises()
     expect(chat.entries.get(2)).toMatchObject({ state: 'text_only', waiting: false, event })
+    await chat.play(earlier)
+    stopOther.mockClear()
     await chat.play(event, { retry: true })
     expect(chat.entries.get(2).state).toBe('ready')
-    expect(nodes[0].play).not.toHaveBeenCalled()
+    expect(nodes[0].play).toHaveBeenCalledOnce()
+    expect(nodes[0].pause).not.toHaveBeenCalled()
+    expect(nodes[1].play).not.toHaveBeenCalled()
+    expect(stopOther).not.toHaveBeenCalled()
     await chat.play(event)
-    expect(request.mock.calls.slice(0, 3).map(([source]) => source.interactionEventId)).toEqual([2, 2, 2])
+    expect(request.mock.calls.map(([source]) => source.interactionEventId)).toEqual([2, 1, 2])
+    expect(nodes[0].pause).toHaveBeenCalledOnce()
     expect(nodes[1].play).toHaveBeenCalledOnce()
     await chat.play(earlier)
     expect(nodes[1].pause).toHaveBeenCalledOnce()

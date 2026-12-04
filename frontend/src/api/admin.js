@@ -42,8 +42,12 @@ export async function createAdminStory(payload) {
   return writeAdmin('/admin/storybooks', 'POST', payload)
 }
 
-export async function updateAdminStoryStatus(versionId, status) {
-  return writeAdmin(`/admin/story-versions/${versionId}`, 'PATCH', { status })
+export function saveEditionReview(versionId, review) {
+  return writeAdmin(`/admin/original-editions/${versionId}/review`, 'PUT', review)
+}
+
+export async function updateAdminStoryStatus(versionId, status, { expectedCurrentVersionId, reviewedPageNumbers } = {}) {
+  return writeAdmin(`/admin/story-versions/${versionId}`, 'PATCH', { status, expectedCurrentVersionId, reviewedPageNumbers })
 }
 
 export function listAdminKnowledge({ page = 1, pageSize = 50, ...filters } = {}) {

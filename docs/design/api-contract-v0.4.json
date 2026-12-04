@@ -18,6 +18,86 @@
       "header": "可选 Idempotency-Key，1～64 个可见 ASCII 字符；同一管理员的结果未确认时沿用同键和原请求。",
       "replay": "原子保存成功回执。相同方法、路径和请求体使用原键返回 200 和原数据；同键不同请求返回 409 IDEMPOTENCY_CONFLICT。"
     },
+    "originalLibraryEditions": {
+      "list": {
+        "method": "GET",
+        "path": "/api/v1/admin/original-editions",
+        "query": [
+          "storybookId",
+          "page",
+          "pageSize"
+        ],
+        "fields": [
+          "storybookId",
+          "storyVersionId",
+          "versionNumber",
+          "title",
+          "status",
+          "reviewedAt",
+          "qualityGrade",
+          "workStage",
+          "previousVersionId",
+          "reviewNotes"
+        ]
+      },
+      "grade": {
+        "method": "PUT",
+        "path": "/api/v1/admin/original-editions/{version_id}/review",
+        "qualityGrade": [
+          "A",
+          "B",
+          "C"
+        ],
+        "workStage": [
+          "ASSESSMENT",
+          "SCRIPT",
+          "ART",
+          "REVIEW"
+        ],
+        "reviewNotes": "required, 1..4000"
+      },
+      "createDraft": {
+        "method": "POST",
+        "path": "/api/v1/admin/storybooks",
+        "upgrade": {
+          "previousVersionId": "current team edition, or a previously published WITHDRAWN edition of this book for recovery",
+          "expectedCurrentVersionId": "omitted for normal creation; explicit null requires no published edition and a withdrawn source",
+          "coverRef": "controlled media source"
+        }
+      },
+      "adminDetail": {
+        "isTeamOriginal": "server-owned book identity",
+        "isLegacyPublishedEdition": "true for a historically published generic v2+ edition of a team book without the upgrade source marker",
+        "isRecoveryDraft": "true for a recovery draft identified by its transactional CREATE_RECOVERY_DRAFT audit entry",
+        "upgradeCoverRef": "editable source on published or withdrawn team detail",
+        "pages[].sourceImageRef": "editable page source on published or withdrawn team detail"
+      },
+      "publishUpgrade": {
+        "method": "PATCH",
+        "path": "/api/v1/admin/story-versions/{id}",
+        "requires": [
+          "linked current predecessor, or withdrawn predecessor in an explicitly confirmed empty catalogue slot",
+          "A",
+          "REVIEW",
+          "reviewNotes",
+          "verified cover and pages"
+        ],
+        "body": {
+          "status": "PUBLISHED",
+          "reviewedPageNumbers": "all actual page numbers exactly once, at most 200",
+          "expectedCurrentVersionId": "current version shown in admin UI; explicit null for recovery"
+        }
+      },
+      "rollback": {
+        "method": "PATCH",
+        "path": "/api/v1/admin/story-versions/{id}",
+        "body": {
+          "status": "PUBLISHED",
+          "expectedCurrentVersionId": "required for RETIRED target; explicit null asserts no published version"
+        },
+        "requires": "previously published, verified cover and pages. Upgrade editions require a same-book predecessor. Legacy generic editions use the approved first page as thumbnail. All v2+ targets and all empty-slot restorations require a saved A / REVIEW assessment with notes. WITHDRAWN cannot be republished."
+      }
+    },
     "adminStoryVersionList": {
       "method": "GET",
       "path": "/api/v1/admin/story-versions",
@@ -1959,7 +2039,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "只读取有权访问的已核验答案。页面朗读使用readingSessionId、pageNumber、revision，可选布尔preload；与interactionEventId互斥。preload和已保存的ASK音频限本次到达当前页，允许同页其他交互递增修订号，翻页或失权后拒绝。",
+      "constraints": "只读取有权访问的已核验内容。页面朗读使用readingSessionId、pageNumber、revision，可选布尔preload，与interactionEventId互斥。未启用回放时，preload和已保存的ASK音频限本次到达当前页。事件源可通过readReply朗读已核验的芽芽2.0完整ANSWER回复。本人家长可为进行中的亲子共读会话内有效的事件启用布尔replayEvent，服务端按已保存事件重新核验。该选项可与readReply同时使用。页面源、儿童凭证、设备事件及被拦截、跳过或失败的事件不支持回放。",
       "interfaceId": "API-023",
       "uniqueKey": "POST /api/v1/voice/syntheses"
     },

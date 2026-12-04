@@ -185,3 +185,8 @@ dialog.management-sidebar::backdrop { background: #15291b70; }
   .management-hero img { margin-right: 0; }
   .management-editorial .admin-form { grid-template-columns: 1fr; }
 }
+
+.edition-page-review { display: flex; align-items: center; gap: .5rem; margin: .35rem 0 1rem; }
+.edition-history { list-style: none; padding: 0; }
+.edition-history > li { padding: .65rem 0; border-bottom: 1px solid var(--line); }
+.edition-history p { margin: .35rem 0 0; overflow-wrap: anywhere; }
