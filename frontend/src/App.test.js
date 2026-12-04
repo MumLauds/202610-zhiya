@@ -904,7 +904,7 @@ it('lets the user explicitly start again if a terminal 504 left the session in C
 })
 
 it('routes a child credential to the restricted handoff even from the home route', async () => {
-  currentIdentity.mockRejectedValue(new ApiError('需要儿童授权', { status: 403, code: 'FORBIDDEN' }))
+  currentIdentity.mockResolvedValue({ role: 'CHILD' })
   await open('home')
   expect(currentIdentity).toHaveBeenCalled()
   expect(listProfiles).not.toHaveBeenCalled()
@@ -923,7 +923,7 @@ it('routes a guardian credential away from a stale child handoff link', async ()
 
 it('restores the remembered child handoff when an old child link is reopened', async () => {
   sessionStorage.setItem('zhiya.childHandoffSessionId', '55')
-  currentIdentity.mockRejectedValue(new ApiError('需要儿童授权', { status: 403, code: 'FORBIDDEN' }))
+  currentIdentity.mockResolvedValue({ role: 'CHILD' })
   getReadingSession.mockResolvedValueOnce({
     session: {
       readingSessionId: 55,

@@ -1118,6 +1118,17 @@ function refreshIdentity() {
   return pending.promise
 }
 
+function installHandoffIdentity(isChild, previous, remembered) {
+  const status = isChild ? 'child' : 'handoff'
+  if (previous !== status || (state.childMode && remembered && state.childMode.sessionId !== remembered)) {
+    authEpoch += 1
+    clearAccountViews()
+  }
+  state.profilesError = ''
+  state.auth = { ...state.auth, status, authenticated: false, role: isChild ? 'CHILD' : null, accountId: null }
+  delete state.auth.resumeReaderId
+}
+
 async function requestIdentity(signal) {
   const epoch = authEpoch
   const previous = state.auth.status
@@ -1133,7 +1144,13 @@ async function requestIdentity(signal) {
       await handleRoute()
       return
     }
-    state.auth.accountDeletionAvailable = identity.role === 'GUARDIAN' && identity.accountDeletionAvailable === true
+    if (identity.role === 'CHILD') {
+      installHandoffIdentity(true, previous, savedChildSessionId())
+      await handleRoute()
+      return
+    }
+    if (identity.role !== 'GUARDIAN') throw new ApiError('暂时无法确认登录身份')
+    state.auth.accountDeletionAvailable = identity.accountDeletionAvailable === true
     if (previous === 'authenticated') {
       await loadProfiles().catch(() => null)
       return
@@ -1167,14 +1184,7 @@ async function requestIdentity(signal) {
     // can distinguish that still-unlockable credential from a signed-out device.
     const isChild = error.status === 403 && error.code === 'FORBIDDEN'
     if (isChild || (hasHandoff && error.status === 401)) {
-      const status = isChild ? 'child' : 'handoff'
-      if (previous !== status || (state.childMode && remembered && state.childMode.sessionId !== remembered)) {
-        authEpoch += 1
-        clearAccountViews()
-      }
-      state.profilesError = ''
-      state.auth = { ...state.auth, status, authenticated: false, role: isChild ? 'CHILD' : null, accountId: null }
-      delete state.auth.resumeReaderId
+      installHandoffIdentity(isChild, previous, remembered)
     } else if (hasHandoff && (verifying || previous === 'checking' || previous === 'unavailable')) {
       state.auth.status = 'verifying-handoff'
       state.profilesError = describeApiError(error)
