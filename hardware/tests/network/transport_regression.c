@@ -494,7 +494,36 @@ static void isolated_voice(void)
     assert(perform(&request).status == DEVICE_OK && stream_header_calls == 1 && stream_body_calls == 1);
     request.stream_limit++;
     assert(perform(&request).status == DEVICE_INVALID);
-    puts("PASS isolated voice multipart, original key, cancel ambiguity and scoped WAV gate");
+    request.stream_limit=480044;
+    request.adult_demo_contract=true;
+    request.voice_contract=false;
+    assert(perform(&request).status == DEVICE_INVALID);
+    request.url="https://192.168.2.5/h13-demo/audio";
+    stream_header_calls=stream_body_calls=0;
+    assert(perform(&request).status==DEVICE_OK && stream_body_calls==1);
+    request.voice_contract=true;
+    assert(perform(&request).status==DEVICE_INVALID);
+    request.voice_contract=false;
+    request.adult_demo_contract=false;
+    assert(perform(&request).status==DEVICE_INVALID);
+    request=(device_request_t){
+        .url="https://192.168.2.5/h13-demo/status",
+        .mode=DEVICE_ISOLATED_HTTPS,.adult_demo_contract=true,.bearer=bearer,
+        .demo_ca=pem,.demo_ca_size=sizeof(pem),.timeout_ms=3000,.deadline_ms=2999,
+    };
+    strcpy(wire,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                "Cache-Control: private, no-store\r\nContent-Length: 2\r\n\r\n{}");
+    assert(perform(&request).status==DEVICE_OK);
+    request.url="https://192.168.2.5/h13-demo/status?x=1";
+    assert(perform(&request).status==DEVICE_INVALID);
+    request.url="https://192.168.2.5/h13-demo/confirm";
+    request.method=DEVICE_POST;
+    request.body="{\"questionCode\":1}";
+    request.body_size=strlen(request.body);
+    assert(perform(&request).status==DEVICE_OK);
+    request.url="https://192.168.2.5/api/v1/devices/me/questions";
+    assert(perform(&request).status==DEVICE_INVALID);
+    puts("PASS isolated voice multipart, original key, cancel ambiguity, WAV and adult namespace separation");
 }
 
 int main(void)
