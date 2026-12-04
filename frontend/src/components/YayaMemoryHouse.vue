@@ -151,7 +151,7 @@ onUnmounted(() => lifetime.abort())
                   :disabled="busy || checkRequired" @click="open($event, 'revoke')">撤销并删除全部</button>
         </div>
       </div>
-      <img src="/assets/account-yaya.webp" alt="" width="110" height="110">
+      <img src="/assets/yaya-memory-reading.webp" alt="" width="312" height="448">
     </div>
     <p v-if="error && !dialog" class="account-data-error" role="alert">{{ error }} <button class="secondary" type="button" @click="refresh">重新读取</button></p>
     <template v-if="settings?.enabled && settings.hasConsent">

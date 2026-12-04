@@ -52,7 +52,9 @@ def verify(browser, name, width, height, actual, patch):
     switch.select_option(str(profile))
     entry = page.get_by_role("heading", name="让芽芽记住孩子的阅读小发现")
     expect(entry).to_be_visible()
-    entry.scroll_into_view_if_needed()
+    illustration = page.locator('.memory-intro img')
+    assert illustration.evaluate("image => image.decode().then(() => image.naturalWidth > 0)")
+    page.locator(".memory-intro").evaluate("card => card.scrollIntoView({block: 'center', behavior: 'instant'})")
     page.screenshot(path=str(OUTPUT / f"ga-{name}-entry.png"), animations="disabled")
     dialog = page.get_by_role("dialog")
     for opener in ("了解并授权", "查看授权说明并开启"):
