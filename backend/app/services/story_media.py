@@ -799,31 +799,14 @@ def pin_generated_illustrations(images: list[bytes]) -> list[dict]:
     return result
 
 
-def list_cover_ref(version: sqlite3.Row) -> str | None:
-    # Inspect only the bound cover or the first available original illustration.
+def list_cover_ref(db: sqlite3.Connection, version: sqlite3.Row) -> str | None:
+    # Resolve the same snapshot as the reader, but validate only the displayed image.
     version_id = version["id"]
-    source_type = version["storybook_source_type"]
-    identity = _identity_for_row(version, source_type)
-    store = _pin_store_root()
-    approved = version["approved_page_media_json"]
-    if source_type == "ORIGINAL" and approved is not None:
-        manifest = {"pages": json.loads(approved)}
-    elif source_type == "LIBRARY" and version["source_ref"] == SEED_COVER_SOURCE_REF:
-        names = (f"{version_id}.draft", f"{version_id}.draft-seed", str(version_id)) if approved is not None else (
-            f"{version_id}.released", str(version_id),
-        )
-        for name in names:
-            manifest = _load_version_manifest(*_manifest_paths(store, name), identity)
-            if manifest is not None:
-                return cover_ref_from_manifest(version_id, manifest)
-        return None
-    elif source_type == "ORIGINAL":
-        manifest = _load_version_manifest(*_manifest_paths(store, f"{version_id}.released"), identity)
-        if manifest is None:
-            manifest = _load_version_manifest(*_manifest_paths(store, str(version_id)), identity)
-    else:
-        return None
-    for page_no in sorted((manifest or {}).get("pages", {}), key=int):
+    manifest = pin_version_media(db, version)
+    cover = cover_ref_from_manifest(version_id, manifest)
+    if cover or version["storybook_source_type"] != "ORIGINAL":
+        return cover
+    for page_no in sorted(manifest["pages"], key=int):
         ref = page_image_ref_from_manifest(version_id, int(page_no), manifest)
         if ref:
             return ref

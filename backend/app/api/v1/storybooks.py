@@ -110,7 +110,7 @@ def version_object(db, row, principal: Principal, *, for_review: bool = False):
     return data
 
 
-def book_list_object(row):
+def book_list_object(db, row):
     author = (
         seed_authors().get(row["title"])
         if row["storybook_source_type"] == "LIBRARY" and row["source_ref"] == SEED_COVER_SOURCE_REF
@@ -124,7 +124,7 @@ def book_list_object(row):
         "ageBand": AGE_BANDS_BY_RANGE.get((row["age_min"], row["age_max"])),
         "topics": json.loads(row["topics_json"]),
         "pageCount": row["list_page_count"], "summary": row["list_summary"],
-        "coverRef": list_cover_ref(row),
+        "coverRef": list_cover_ref(db, row),
     }
 
 
@@ -281,7 +281,7 @@ def list_storybooks(request: Request, age_band: AgeBand | None = Query(default=N
             build_started = time.perf_counter()
             ensure_media_dependencies()
             if view == "summary":
-                items = [book_list_object(row) for row in rows]
+                items = [book_list_object(db, row) for row in rows]
             else:
                 items = [version_object(db, row, principal) for row in rows]
             request.state.performance = {"sqlite_ms": round(query_ms, 2),

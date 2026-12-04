@@ -1404,6 +1404,19 @@ describe('child-mode handoff', () => {
 })
 
 describe('performance loading boundaries', () => {
+  it('restores shelf history and recommendations after retrying a failed profile lookup', async () => {
+    window.history.replaceState({}, '', '/#account/shelf')
+    await actions.syncRoute()
+    profiles.listProfiles.mockRejectedValueOnce(new Error('offline'))
+    await actions.bootstrap()
+    expect(state.profilesError).toBeTruthy()
+    expect(reading.listReadingSessions).not.toHaveBeenCalled()
+    expect(await actions.reloadProfiles()).toBe(true)
+    await vi.waitFor(() => expect(state.sessions).toEqual([session()]))
+    expect(reading.listReadingSessions).toHaveBeenCalledOnce()
+    expect(books.recommendStorybooks).toHaveBeenCalledOnce()
+  })
+
   it('shares one identity lookup and shows the overview before the health check completes', async () => {
     const health = deferred()
     const identity = deferred()

@@ -1035,6 +1035,7 @@ async function requestProfiles(signal) {
   const epoch = authEpoch
   const request = ++profilesRequest
   const isCurrent = () => epoch === authEpoch && request === profilesRequest
+  const recoveringProfiles = Boolean(state.profilesError)
   state.profilesLoading = true
   state.profilesError = ''
   try {
@@ -1054,6 +1055,10 @@ async function requestProfiles(signal) {
     }
     if (items.length) localStorage.setItem('zhiya.activeProfileId', String(state.activeProfileId))
     else localStorage.removeItem('zhiya.activeProfileId')
+    if (recoveringProfiles && activeProfile() && usesRecommendations(state.route)) {
+      if (state.route.name === 'account') void loadSessions()
+      void loadRecommendations()
+    }
     return items
   } catch (error) {
     if (!isCurrent()) return null

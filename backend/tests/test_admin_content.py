@@ -384,6 +384,9 @@ def test_team_edition_review_publish_and_rollback(editorial, monkeypatch):
     response = admin.post(ADMIN + "/storybooks", json=draft, headers=auth(admin, "draft-two"))
     assert response.status_code == 201, response.text
     second = response.json()["data"]["storyVersionId"]
+    draft_cover = admin.get(f"/api/v1/media/asset-{second}-cover", headers={"If-None-Match": "*"})
+    assert draft_cover.status_code == 200 and draft_cover.content == (media / "new.png").read_bytes()
+    assert "no-store" in draft_cover.headers["Cache-Control"] and "etag" not in draft_cover.headers
     assert admin.post(ADMIN + "/storybooks", json=draft, headers=auth(admin, "draft-two")).json()["data"]["storyVersionId"] == second
     review = f"{ADMIN}/original-editions/{second}/review"
     body = {"qualityGrade": "A", "workStage": "REVIEW", "reviewNotes": "核对正文、分镜与封面"}
@@ -515,6 +518,8 @@ def test_legacy_published_edition_can_be_reviewed_and_restored(editorial):
     assert publish(archived, expectedCurrentVersionId=current).is_success
     data = parent.get(f"/api/v1/story-versions/{archived}").json()["data"]
     assert data["coverRef"] == detail["coverRef"]
+    catalog = parent.get("/api/v1/storybooks?view=summary").json()["data"]["items"]
+    assert next(item["coverRef"] for item in catalog if item["storyVersionId"] == archived) == data["coverRef"]
     assert parent.get(cover_url).content == parent.get(page_url).content == original
     profile = parent.post("/api/v1/child-profiles", headers=auth(parent), json={
         "ageBand": "AGE_4_5", "preferredMinutes": 10}).json()["data"]["childProfileId"]

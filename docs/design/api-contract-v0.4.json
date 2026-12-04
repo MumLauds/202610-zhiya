@@ -1352,7 +1352,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "默认返回有权访问的当前PUBLISHED/APPROVED_PRIVATE版本。scope=mine仅限已认证家长，另包含本人已审核私有RETIRED历史版本；各项以storyVersionId区分，遵守common.versionAccess，不返回WITHDRAWN内容。没有专用封面的原创版本使用第一张可用内页的受控资源键作为coverRef，无可用图片时为null。仅家长的续写版本对象包含sourceStoryVersionId和continuation。版本对象的ageMin与ageMax为整数且包含两端；标准范围的ageBand为对应枚举，其他范围为null。团队原创馆藏的author为固定的展示笔名，无已知署名时为null。",
+      "constraints": "默认返回有权访问的当前PUBLISHED/APPROVED_PRIVATE版本。scope=mine仅限已认证家长，另包含本人已审核私有RETIRED历史版本；各项以storyVersionId区分，遵守common.versionAccess，不返回WITHDRAWN内容。没有专用封面的原创版本使用第一张可用内页的受控资源键作为coverRef，无可用图片时为null。仅家长的续写版本对象包含sourceStoryVersionId和continuation。版本对象的ageMin与ageMax为整数且包含两端；标准范围的ageBand为对应枚举，其他范围为null。团队原创馆藏的author为固定的展示笔名，无已知署名时为null。可选 view=summary 返回相同授权范围内的绘本和版本 ID、版本号、书名、状态、作者、年龄、主题、pageCount、coverRef 与最多 120 字的首段 summary，省略 pages、branches 和续写快照。省略 view 或指定 full 保留原完整响应。",
       "interfaceId": "API-008",
       "uniqueKey": "GET /api/v1/storybooks",
       "additionalExamples": [
@@ -1586,7 +1586,7 @@
         "requestId": "req-demo"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "",
+      "constraints": "可选正整数 childProfileId 按当前家长的儿童档案筛选。筛选结果中的每项返回 childProfileId；其他家长的档案返回空页。省略参数时保留原家庭分页响应。响应使用 private, no-store。",
       "interfaceId": "API-012",
       "uniqueKey": "GET /api/v1/reading-sessions"
     },
@@ -2059,7 +2059,7 @@
         "contentType": "按资源实际类型"
       },
       "errors": "见 common.errors；只应用与本端点有关的错误类别",
-      "constraints": "资源二进制响应不使用JSON包。逐次校验有效会话、资源所属版本、common.versionAccess及短期授权，不长期公开私有地址。WITHDRAWN正文与媒体立即阻断，不能凭历史会话或旧资源地址访问。图片可选variant=thumbnail（480像素）或reading（1280像素），按最长边缩小，不放大。仅在转码后更小时返回WebP，否则返回原图。省略参数、动图或转码失败时返回原图。响应沿用private, no-store。音频按保存时的会话和页面访问权逐次核验。",
+      "constraints": "资源二进制响应不使用JSON包。逐次校验有效会话、资源所属版本、common.versionAccess及短期授权，不长期公开私有地址。WITHDRAWN正文与媒体立即阻断，不能凭历史会话或旧资源地址访问。图片可选variant=thumbnail（480像素）或reading（1280像素），按最长边缩小，不放大。尺寸超限时返回缩小后的WebP；尺寸已在范围内时，仅在转码后字节数更少时返回WebP。省略参数、动图或转码失败时返回原图。已发布或已审核的可读图片使用private, no-cache、Vary: Cookie和响应字节ETag，重新核验权限和原图后可返回304。草稿封面、预览内页及音频使用private, no-store。音频按保存时的会话和页面访问权逐次核验。",
       "interfaceId": "API-024",
       "uniqueKey": "GET /api/v1/media/{resource_key}"
     },

@@ -109,6 +109,8 @@ def test_seed_cover_resolution_and_private_media_delivery(media_env):
             (SEED_COVER_SOURCE_REF,))
         db.execute("INSERT INTO story_pages (version_id, page_no, body_text, image_ref) VALUES (2, 1, '下雨了', '/assets/placeholder.png')")
 
+    cold_catalog = first.get("/api/v1/storybooks?view=summary").json()["data"]["items"]
+    assert cold_catalog[0]["coverRef"] == "asset-2-cover"
     detail = first.get("/api/v1/story-versions/2")
     assert detail.status_code == 200
     data = detail.json()["data"]
@@ -226,8 +228,6 @@ def test_page_image_refs_access_control_child_scope_withdrawn_and_traversal(medi
 
 
 def test_summary_list_preserves_access_and_does_not_pin_pages(media_env, monkeypatch):
-    from app.api.v1 import storybooks
-
     first, other, db_path, _ = media_env
     _library_book(db_path, 2, 2, 1, ["p1.png", "p2.png"])
     original = first.get("/api/v1/storybooks").json()["data"]["items"][0]
@@ -236,7 +236,8 @@ def test_summary_list_preserves_access_and_does_not_pin_pages(media_env, monkeyp
     def reject_pin(*args, **kwargs):
         raise AssertionError("listing summaries must not pin or validate every page")
 
-    monkeypatch.setattr(storybooks, "pin_version_media", reject_pin)
+    monkeypatch.setattr(story_media, "_pin_page_asset", reject_pin)
+    monkeypatch.setattr(story_media, "page_image_ref_from_manifest", reject_pin)
     summary = first.get("/api/v1/storybooks?view=summary").json()["data"]["items"][0]
     assert summary["storyVersionId"] == original["storyVersionId"]
     assert summary["pageCount"] == 2

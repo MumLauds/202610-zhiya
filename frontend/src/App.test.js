@@ -1179,6 +1179,25 @@ it.each(deletionCases)('only queries after an uncertain $kind deletion until its
   expect(wrapper.findAll(row)).toHaveLength(1)
 })
 
+it('shows retry controls instead of a deleted overview record when refresh fails', async () => {
+  const previous = [historyRow(11, [1])]
+  listProfiles.mockResolvedValue([{ childProfileId: 7 }])
+  historyRead.mockResolvedValueOnce(previous).mockRejectedValueOnce(offline())
+  historySummary.mockResolvedValueOnce(previous).mockRejectedValueOnce(offline())
+  await open('account/overview')
+  await wrapper.get('.hub-sessions button.danger').trigger('click')
+  await wrapper.get('[role="dialog"] button.danger').trigger('click')
+  await flushPromises()
+  expect(deleteReadingSession).toHaveBeenCalledOnce()
+  expect(wrapper.find('.hub-sessions').exists()).toBe(false)
+  expect(wrapper.get('.hub-highlights [role=alert]').text()).toContain('阅读统计暂未更新')
+  const retry = wrapper.findAll('[role=alert]').find(item => item.text().includes('阅读记录暂未更新'))
+  await retry.get('button').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('.hub-highlights [role=alert]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('这个档案还没有阅读记录')
+})
+
 it('retries homepage totals for the surviving child after profile deletion', async () => {
   const section = 'overview'
   const survivors = [historyRow(12, [1, 2])]
