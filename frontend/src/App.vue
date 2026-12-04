@@ -8,6 +8,8 @@ import LibraryPage from './pages/LibraryPage.vue'
 import BookDetailPage from './pages/BookDetailPage.vue'
 import ReaderPage from './pages/ReaderPage.vue'
 import AccountPage from './pages/AccountPage.vue'
+import OnboardingOverlay from './components/onboarding/OnboardingOverlay.vue'
+import { provideOnboarding } from './composables/useOnboarding'
 import ChildModePage from './pages/ChildModePage.vue'
 import { activeProfile, totals, zhiya, zhiyaActions } from './stores/useZhiya'
 import { mapApiBook } from './data/preview'
@@ -22,6 +24,16 @@ const publicSite = import.meta.env.MODE === 'public'
 const mobileAccountEntry = new URLSearchParams(window.location.search).get('entry') === 'mobile'
 const avatarGuardianId = computed(() => state.auth.authenticated && state.auth.role === 'GUARDIAN' ? state.auth.accountId : null)
 const avatarKey = computed(() => guardianAvatarKey(avatarGuardianId.value))
+const onboarding = provideOnboarding({
+  accountId: () => state.auth.status === 'authenticated' ? avatarGuardianId.value : null,
+  profileId: () => state.activeProfileId,
+  profiles: () => state.profiles,
+  profilesReady: () => !state.profilesLoading && !state.profilesError,
+  page: () => state.route.name === 'account' && state.route.section === 'children' ? 'profile' : state.route.name,
+  navigate: page => zhiyaActions.navigate(page === 'growth' ? 'account/growth' : page),
+})
+watch(() => [state.route.name, state.currentSession, state.currentSession?.status, state.activeProfileId],
+  ([page, session]) => { if (page === 'reader' && !state.route.childSetup) onboarding.observeSession(session) })
 const guardianAvatar = ref('')
 const childAvatars = ref({})
 watch(avatarKey, key => { guardianAvatar.value = readProfileAvatar(key) }, { immediate: true })
@@ -334,6 +346,9 @@ onBeforeUnmount(() => {
     />
 
   </div>
+  <OnboardingOverlay v-if="onboarding.overlay.value" :key="avatarGuardianId" :account-id="avatarGuardianId"
+    :profiles="state.profiles" :selected-id="state.activeProfileId" :select-profile="zhiyaActions.selectProfile"
+    :save-profile="payload => handleProfileSave({ payload })" />
   <div class="toast" :class="{ show: state.toast.visible, error: state.toast.tone === 'error' }" role="status">
     {{ state.toast.message }}
     <template v-if="state.toast.visible && state.toast.tone === 'error'">

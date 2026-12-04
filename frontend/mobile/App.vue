@@ -11,6 +11,8 @@ import AccountIcon from '../src/components/AccountIcon.vue'
 import BrandLogo from '../src/components/BrandLogo.vue'
 import ProfileAvatar from '../src/components/ProfileAvatar.vue'
 import MobileProfilePicker from './components/MobileProfilePicker.vue'
+import OnboardingOverlay from '../src/components/onboarding/OnboardingOverlay.vue'
+import { provideOnboarding } from '../src/composables/useOnboarding'
 import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
 import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
 import DeviceConsentPanel from '../src/components/DeviceConsentPanel.vue'
@@ -61,6 +63,14 @@ const profilesPending = ref(false)
 const profilesError = ref('')
 const activeProfile = computed(() => profiles.value.find((profile) => profile.childProfileId === childProfileId.value))
 const avatarAccountId = ref(null)
+const onboarding = provideOnboarding({
+  accountId: () => mode.value === 'live' ? avatarAccountId.value : null,
+  profileId: childProfileId,
+  profiles,
+  profilesReady: () => !profilesPending.value && !profilesError.value,
+  page: () => readerConfig.value ? 'reader' : activeTab.value,
+  navigate: selectTab,
+})
 const activeChildAvatarKey = computed(() => childAvatarKey(avatarAccountId.value, activeProfile.value?.childProfileId))
 const activeChildAvatar = ref('')
 watch(activeChildAvatarKey, key => { activeChildAvatar.value = readProfileAvatar(key) }, { immediate: true })
@@ -113,6 +123,12 @@ const vLoadCover = {
   },
 }
 const displayedBooks = computed(() => activeTab.value === 'home' ? liveBooks.value : liveFilteredBooks.value)
+const guideRecommendations = computed(() => {
+  const band = activeProfile.value?.ageBand
+  if (!band || !onboarding.choosing.value || activeTab.value !== 'library') return []
+  return displayedBooks.value.filter(book => book.ageBand === band || book.age === ageLabels[band])
+    .slice(0, 2).map(book => book.storyVersionId)
+})
 const recordCount = computed(() => mode.value === 'live' ? liveRecords.value.length : demoRecords.value.length)
 const shelfIds = ref(loadShelf())
 const favoriteIds = ref(loadFavorites())
@@ -388,7 +404,7 @@ async function loadProfiles() {
       const savedProfile = data.items.find(profile => profile.childProfileId === savedId)
       childProfileId.value = savedProfile?.childProfileId ?? (data.items.length === 1 ? data.items[0].childProfileId : null)
     }
-    if (data.items.length && !avatarAccountId.value) void loadAvatarAccount(scope)
+    if (!avatarAccountId.value) void loadAvatarAccount(scope)
   } catch (error) {
     if (!scopeIsCurrent(scope)) return
     if (publicSite && error.status === 401) {
@@ -413,6 +429,17 @@ async function loadAvatarAccount(scope) {
 function selectFamilyProfile(id) {
   childProfileId.value = id
   localStorage.setItem('zhiya.activeProfileId', String(id))
+}
+
+async function createGuidedProfile(payload) {
+  const scope = accountScope
+  const { data } = await accountRequest(scope)('/api/v1/child-profiles', { method: 'POST', body: payload })
+  if (!scopeIsCurrent(scope) || !validId(data?.childProfileId)) return null
+  if (!profiles.value.some(profile => profile.childProfileId === data.childProfileId)) {
+    profiles.value = [...profiles.value, data]
+  }
+  selectFamilyProfile(data.childProfileId)
+  return data
 }
 
 function readWithProfile(profileId, versionId) {
@@ -628,7 +655,9 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <EmptyState v-else-if="!displayedBooks.length && !booksError" title="暂无可展示的绘本。" />
         <div class="library-phone-grid">
           <article v-for="(book, index) in displayedBooks" :key="book.storyVersionId">
-            <button class="library-phone-card" type="button" :disabled="readerPending || !activeProfile" @click="startLive({ versionId: book.storyVersionId })">
+            <button class="library-phone-card" type="button"
+              :class="{ 'guide-recommended': guideRecommendations.includes(book.storyVersionId) }"
+              :disabled="readerPending || !activeProfile" @click="startLive({ versionId: book.storyVersionId })">
               <img :key="book.cover" v-load-cover="index === 0" :data-cover="book.cover" :alt="book.title"
                    :loading="index === 0 ? 'eager' : 'lazy'" :fetchpriority="index === 0 ? 'high' : 'auto'"
                    decoding="async" @error="imageFallback"><strong>{{ book.title }}</strong>
@@ -736,6 +765,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <YayaConsentPanel v-if="mode === 'live' && activeProfile" :key="activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
         <DeviceConsentPanel v-if="deviceConsentUiEnabled && mode === 'live' && avatarAccountId && activeProfile" :key="'device-' + avatarAccountId + '-' + activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
         <section class="settings-list">
+          <button v-if="mode === 'live' && avatarAccountId" class="setting-row" type="button" @click="onboarding.openGuide"><span>使用指南</span><b>查看 →</b></button>
           <button v-if="mode === 'demo'" class="setting-row" type="button" @click="selectTab('shelf')"><span>我的书架</span><b>{{ shelfBooks.length }} 本 →</b></button>
           <button class="setting-row" type="button" @click="selectTab('growth')"><span>阅读记录</span><b>{{ mode === 'demo' ? `${recordCount} 条 →` : '查看 →' }}</b></button>
           <nav v-if="mode === 'live'" class="mobile-family-links" aria-label="个人中心功能">
@@ -755,6 +785,8 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       </button>
     </nav>
   </div>
+  <OnboardingOverlay v-if="onboarding.overlay.value" :key="avatarAccountId" :account-id="avatarAccountId"
+    :profiles="profiles" :selected-id="childProfileId" :select-profile="selectFamilyProfile" :save-profile="createGuidedProfile" />
 </template>
 
 <style scoped>

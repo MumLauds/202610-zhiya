@@ -2,6 +2,7 @@ import { readingInput } from '../data/readingStickers'
 import { readDeviceSyncedSession } from '../api/devicePairing'
 import { computed, reactive, readonly } from 'vue'
 import { ApiError, createClientEventId, describeApiError, readCsrfCookie } from '../api/client'
+import { offerOnboarding } from '../composables/useOnboarding'
 import { checkHealth, currentIdentity, login, logout, parentUnlock, register } from '../api/auth'
 import {
   createAdminKnowledge,
@@ -1212,7 +1213,7 @@ async function requestIdentity(signal) {
   await handleRoute()
 }
 
-async function signIn(account, password) {
+async function signIn(account, password, newAccount = false) {
   resetAuthentication()
   const epoch = authEpoch
   const entryHash = location.hash
@@ -1233,6 +1234,7 @@ async function signIn(account, password) {
     throw new Error('登录身份已变化，请刷新后重试。')
   }
   knownCsrf = readCsrfCookie()
+  if (newAccount && identity.role === 'GUARDIAN') offerOnboarding(identity.accountId)
   state.auth.accountId = identity.accountId
   state.auth.account = account
   state.auth.authenticated = true
@@ -1270,7 +1272,7 @@ async function signIn(account, password) {
     if (route.name === 'workshop') {
       await handleRoute()
     } else {
-      navigate(state.books.length ? 'library' : 'account/children')
+      navigate(newAccount ? 'home' : state.books.length ? 'library' : 'account/children')
     }
   }
   if (epoch === authEpoch) await loadRecommendations()
@@ -1279,7 +1281,7 @@ async function signIn(account, password) {
 async function signUp(account, password) {
   await register(account, password)
   try {
-    await signIn(account, password)
+    await signIn(account, password, true)
   } catch {
     const message = '账号已创建，自动登录未完成。请用刚注册的账号登录。'
     setToast(message, 'error')
@@ -1343,7 +1345,11 @@ async function addProfile(payload) {
   const epoch = authEpoch
   const profile = await createProfile(payload)
   if (epoch !== authEpoch) return
-  await loadProfiles({ fresh: true })
+  // The confirmed create remains successful if the follow-up list request fails.
+  if (!state.profiles.some(item => item.childProfileId === profile.childProfileId)) {
+    state.profiles = [...state.profiles, profile]
+  }
+  await loadProfiles({ fresh: true }).catch(() => null)
   if (epoch !== authEpoch) return
   selectProfile(profile.childProfileId)
   setToast('儿童档案已创建')

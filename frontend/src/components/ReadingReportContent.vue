@@ -1,12 +1,14 @@
 <script setup>
 import YayaLoading from './YayaLoading.vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import OnboardingSummary from './onboarding/OnboardingSummary.vue'
 import AccountIcon from './AccountIcon.vue'
 import { countReadPages } from '../data/readingProgress'
 import { formatBookAge } from '../data/bookMetadata'
 import { historyTime } from '../data/readingHistory'
 
 const props = defineProps({ book: { type: Object, required: true }, session: { type: Object, required: true }, report: Object })
+const reportStart = ref(null)
 const details = computed(() => props.report?.details)
 const facts = computed(() => details.value?.facts)
 const title = computed(() => props.book.title)
@@ -22,6 +24,7 @@ const fullReport = computed(() => props.report?.status === 'READY' && details.va
 </script>
 
 <template>
+  <OnboardingSummary :session="session" :report="report" :target="reportStart" />
   <div class="reading-report-layout">
     <aside class="reading-report-sidebar">
       <section class="reading-report-card reading-report-book" aria-label="本次绘本">
@@ -44,7 +47,7 @@ const fullReport = computed(() => props.report?.status === 'READY' && details.va
       </section>
     </aside>
     <section class="reading-report-content summary-report" aria-label="本次共读小结内容">
-      <article class="reading-report-card reading-report-story">
+      <article ref="reportStart" class="reading-report-card reading-report-story" tabindex="-1">
         <h3><AccountIcon name="book" />今天的共读故事</h3>
         <p v-if="!report" role="status">小结暂未加载，可以刷新查看。</p>
         <YayaLoading v-else-if="report.status === 'PENDING'" class="report-state" label="小结正在生成。芽芽正在整理这次共读的小故事……" />

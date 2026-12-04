@@ -11,6 +11,7 @@ import ReaderChatHeading from '../components/ReaderChatHeading.vue'
 import ReadingStickerPicker from '../components/ReadingStickerPicker.vue'
 import { useChildTurn } from '../composables/useChildTurn'
 import ReaderConversation from '../components/ReaderConversation.vue'
+import OnboardingReadingTip from '../components/onboarding/OnboardingReadingTip.vue'
 import ReadingReportContent from '../components/ReadingReportContent.vue'
 import '../styles/readerComposer.css'
 import { synthesize, transcribe } from '../api/voice'
@@ -854,6 +855,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
         <button v-else-if="session.status === 'CREATED' && !childSetup" class="secondary" type="button" :disabled="syncRequired" @click="emit('retry-start')">重试同步阅读</button>
         <button v-if="session.status === 'IN_PROGRESS'" class="secondary" type="button" :disabled="!canFinish" @click="finishReading">结束本次阅读</button>
         <button v-else-if="session.status === 'FINISHED'" class="secondary" type="button" @click="completionOpen = true">查看小结</button>
+        <OnboardingReadingTip :session="session" :index="2" />
         <DevicePairingPanel v-if="devicePairingUiEnabled && authenticated && !session.preview && session.mode === 'PARENT_CHILD' && session.status === 'IN_PROGRESS'"
           :key="session.readingSessionId" :session-id="session.readingSessionId"
           :can-sync="!navigationLocked && !guidanceLoading && !rereading && !recordingBusy"
@@ -926,6 +928,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
           <ReaderConversation :events="conversationEvents" :visit-key="answerViewKey" :opening-id="highlightedOpening"
             :child-avatar="childAvatar" :child-nickname="childNickname" :replies="chat" :voice-enabled="chatVoiceEnabled"
             :retry-disabled="!canCompose || recordingBusy" @retry="retryChat" />
+          <OnboardingReadingTip :session="session" :index="0" />
           <p v-if="questionSkipped" class="question-saved" role="status">这一页的提问已跳过，{{ showParentFollowup ? '你仍可以向芽芽提问或继续翻页。' : '可以继续翻页。' }}</p>
           <p v-else-if="questionBlocked && !latestGuidanceEvent.outputText" class="question-saved" role="status">这个问题先请家长和孩子一起聊一聊。</p>
           <p v-else-if="guidanceLoading && !currentQuestion" class="question-saved" role="status">芽芽正在想……</p>
@@ -936,6 +939,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             type="button" :disabled="!mediaAllowed || recordingBusy" @click="retryReadingTurn">再试一次</button>
           <button v-if="session.preview && previewAnswer" class="text-button" type="button"
             :disabled="!canNarratePage" @click="playNarration(true)">播放芽芽的回应</button>
+          <OnboardingReadingTip :session="session" :index="1" />
           <form v-if="session.mode !== 'CHILD_SOLO'" class="reader-answer" @submit.prevent="submitInlineAnswer()">
             <label v-if="showParentFollowup" class="reader-answer-intent">
               <span>发送方式</span>
