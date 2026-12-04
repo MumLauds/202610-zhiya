@@ -170,7 +170,8 @@ def test_memory_cross_session_and_guardian_controls(memory_env):
     assert "鲸鱼" not in extraction[0]["context_text"] and "未来路" not in extraction[0]["context_text"]
     second = session(client, profile, headers)
     remembered = event(client, headers, second, 1, "今天我们读什么？")
-    assert "孩子长期记忆" in json.loads(calls[-1]["context_text"])
+    entries = json.loads(calls[-1]["context_text"])["孩子长期记忆"]["条目"]
+    assert {item["类型"] for item in entries[:2]} == {"INTEREST", "STORY_PREFERENCE"}
     assert "_memoryUsed" not in remembered
     event(client, headers, second, 2, "天上是什么颜色？", route="questions")
     normal_context = json.loads(calls[-1]["context_text"])
@@ -187,6 +188,7 @@ def test_memory_cross_session_and_guardian_controls(memory_env):
     assert client.patch(detail, headers=headers, json={"value": "我喜欢鲸鱼", "expectedRevision": row["revision"]}).status_code == 200
     with store.transaction() as db:
         generation = yaya_agent.input_consent(db, profile)["consent_generation"]
+        assert retriever.retrieve(db, profile, generation, "今天我们读什么？", store.now_ms())[0][-1] == "我喜欢鲸鱼"
         assert retriever.retrieve(db, profile, generation, "鲸鱼在哪里呀？", store.now_ms())[0][-1] == "我喜欢鲸鱼"
         assert not retriever.retrieve(db, profile, generation, "小兔子在哪里呀？", store.now_ms())
     assert client.patch(detail, headers=headers, json={"status": "ARCHIVED", "expectedRevision": row["revision"]}).status_code == 409
@@ -532,3 +534,11 @@ def test_future_intent_is_recovered_from_the_cited_clause():
     assert (result.kind, result.value, result.status) == ("OPEN_TOPIC", "下次我们继续聊雨伞", "ACTIVE")
     result = validator.validate(candidate, {5: {"input_text": "如果下次聊雨伞就好了。"}})
     assert result is None or result.status == "PENDING_REVIEW"
+
+
+def test_memory_question_uses_matching_page_sentence_when_draft_adds_a_setting():
+    from app.services.yaya_memory.context_builder import grounded_reply
+
+    args = ("森林在山顶。", None, "森林在哪里？", [{"类型": "INTEREST", "内容": "我喜欢森林冒险"}])
+    assert grounded_reply(*args, ["小兔走进森林。"]) == "这一页写着「小兔走进森林。」。"
+    assert "森林" not in grounded_reply(*args, ["小兔拿着信。"])

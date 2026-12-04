@@ -3,7 +3,7 @@
 import json
 import re
 
-from .retriever import BOOK_REQUEST, RECALL_REQUEST
+from .retriever import BOOK_REQUEST, RECALL_REQUEST, stable_terms
 
 RULES = "仅用于回忆和推荐；页面事实只取自本页证据。"
 BYTE_BUDGET = 300  # Conservative upper bound for mixed Chinese and ASCII.
@@ -34,4 +34,10 @@ def grounded_reply(reply, followup, question, entries, quotes):
     sentences = {part.strip() for quote in quotes for part in re.split(r"[。！？.!?]", quote) if part.strip()}
     if not followup and reply.rstrip("。！？.!?").strip() in sentences:
         return None
+    # If the draft embellished the scene, read the matching sentence from the page.
+    # Limit the match to a subject in the question; never quote the memory as evidence.
+    subjects = set(stable_terms(question))
+    for quote in quotes:
+        if subjects.intersection(stable_terms(quote)) and len(quote) <= 80:
+            return f"这一页写着「{quote}」。"
     return "这一页还没有说清楚，我们一起看看吧。"

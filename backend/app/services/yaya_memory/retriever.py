@@ -74,9 +74,10 @@ def retrieve(db, profile_id, agent_generation, text, now):
         if reading_request and row["kind"] in {"STORY_PREFERENCE", "INTEREST", "OPEN_TOPIC"}:
             score += 1
         if score:
-            scores.append((score, row["observed_at"], row["id"], row))
+            preference = reading_request and row["kind"] in {"INTEREST", "STORY_PREFERENCE"}
+            scores.append((score, preference, preference and row["corrected"], row["observed_at"], row["id"], row))
     selected = {}
-    for *_, row in sorted(scores, key=lambda item: item[:3], reverse=True):
+    for *_, row in sorted(scores, key=lambda item: item[:-1], reverse=True):
         selected.setdefault(normalize(row["value"]) if row["corrected"] else row["key"],
                             (row["id"], row["revision"], row["kind"], row["value"]))
         if len(selected) == LIMIT:

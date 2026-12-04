@@ -10,4 +10,4 @@ PR #167 的 `library_edition_reviews.previous_version_id` 描述后继关系。�
 
 ## 已知限制与开放项
 
-记忆回合的页面描述使用严格的当前页文字证据，可能保守处理正确的转述。SQLite 整库不可用时共读事件写入受阻。供应商费用以逐笔账单为准。修复后的香港 Staging 镜像及两批次真实 Qwen 结果待核实，先前回执仅适用于旧版本。PR 继续保留 Draft。详见[逐项验收记录](../testing/yaya-memory-acceptance.md)。
+记忆回合的页面描述使用严格的当前页文字证据，可能保守处理正确的转述。SQLite 整库不可用时共读事件写入受阻。供应商费用以逐笔账单为准。香港 Staging 的 ab4bfd2 两批真实请求均得到 OPEN_TOPIC。第一批兴趣仅待审核，第二批推荐优先使用雨伞且有森林页也被保守回退。后续调整提取分句指引、推荐排序及已读页原文回退，须在修订版再次验证。PR 继续保留 Draft。详见[逐项验收记录](../testing/yaya-memory-acceptance.md)。
