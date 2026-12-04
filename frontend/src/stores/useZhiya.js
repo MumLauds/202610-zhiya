@@ -160,6 +160,9 @@ let authEpoch = 0
 // This cookie rotates with the HttpOnly session. Keep the comparison in this tab's memory.
 let knownCsrf = readCsrfCookie()
 let profilesRequest = 0
+let profilesPending = null
+let identityPending = null
+let sessionListPending = null
 let booksRequest = 0
 let firstShelfPage = null
 let previewFromEmptyCatalog = false
@@ -176,6 +179,12 @@ let pendingAdminWrite = null
 let workshopRequest = 0
 
 function clearAccountViews() {
+  identityPending?.controller.abort()
+  identityPending = null
+  profilesPending?.controller.abort()
+  profilesPending = null
+  sessionListPending?.controller.abort()
+  sessionListPending = null
   clearTimeout(toastTimer)
   state.toast = { message: '', tone: 'info', visible: false }
   state.readingCreationRecovery = null
@@ -409,6 +418,10 @@ function loadMoreBooks() {
   if (!state.booksLoading && state.nextBooksPage && state.auth.status === 'authenticated') {
     return fetchBooksPage(state.nextBooksPage)
   }
+}
+
+function usesRecommendations(route) {
+  return route.name === 'library' || (route.name === 'account' && route.section === 'shelf')
 }
 
 function clearRecommendations() {
@@ -1007,14 +1020,26 @@ function refreshShelfAfterNotFound() {
   return fetchBooksPage(1)
 }
 
-async function loadProfiles() {
+function loadProfiles({ fresh = false } = {}) {
+  if (!fresh && profilesPending?.epoch === authEpoch) return profilesPending.promise
+  profilesPending?.controller.abort()
+  const pending = { epoch: authEpoch, controller: new AbortController() }
+  profilesPending = pending
+  pending.promise = requestProfiles(pending.controller.signal).finally(() => {
+    if (profilesPending === pending) profilesPending = null
+  })
+  return pending.promise
+}
+
+async function requestProfiles(signal) {
   const epoch = authEpoch
   const request = ++profilesRequest
   const isCurrent = () => epoch === authEpoch && request === profilesRequest
+  const recoveringProfiles = Boolean(state.profilesError)
   state.profilesLoading = true
   state.profilesError = ''
   try {
-    const items = await listProfiles()
+    const items = await listProfiles({ signal })
     if (!isCurrent()) return null
     state.profiles = items
     const previousId = state.activeProfileId
@@ -1024,9 +1049,16 @@ async function loadProfiles() {
     } else if (!items.some((profile) => profile.childProfileId === state.activeProfileId)) {
       state.activeProfileId = 0
     }
-    if (previousId !== state.activeProfileId) clearRecommendations()
+    if (previousId !== state.activeProfileId) {
+      clearRecommendations()
+      discardSessionList()
+    }
     if (items.length) localStorage.setItem('zhiya.activeProfileId', String(state.activeProfileId))
     else localStorage.removeItem('zhiya.activeProfileId')
+    if (recoveringProfiles && activeProfile() && usesRecommendations(state.route)) {
+      if (state.route.name === 'account') void loadSessions()
+      void loadRecommendations()
+    }
     return items
   } catch (error) {
     if (!isCurrent()) return null
@@ -1037,15 +1069,12 @@ async function loadProfiles() {
   }
 }
 
-async function bootstrap() {
-  const epoch = authEpoch
-  try {
-    await checkHealth()
-    state.health = 'ready'
-  } catch {
-    state.health = 'offline'
-  }
-  if (epoch === authEpoch) await refreshIdentity()
+function bootstrap() {
+  void Promise.resolve().then(checkHealth).then(
+    () => { state.health = 'ready' },
+    () => { state.health = 'offline' },
+  )
+  return refreshIdentity()
 }
 
 function invalidateChangedIdentity() {
@@ -1081,15 +1110,37 @@ function beginHandoffCheck(sessionId, { resumeReader = false, account = state.au
   replaceRoute(sessionId ? `child/${sessionId}` : 'child')
 }
 
-async function refreshIdentity() {
+function refreshIdentity() {
   if (state.auth.status === 'signing-out') return
   invalidateChangedIdentity()
+  if (identityPending?.epoch === authEpoch) return identityPending.promise
+  identityPending?.controller.abort()
+  const pending = { epoch: authEpoch, controller: new AbortController() }
+  identityPending = pending
+  pending.promise = requestIdentity(pending.controller.signal).finally(() => {
+    if (identityPending === pending) identityPending = null
+  })
+  return pending.promise
+}
+
+function installHandoffIdentity(isChild, previous, remembered) {
+  const status = isChild ? 'child' : 'handoff'
+  if (previous !== status || (state.childMode && remembered && state.childMode.sessionId !== remembered)) {
+    authEpoch += 1
+    clearAccountViews()
+  }
+  state.profilesError = ''
+  state.auth = { ...state.auth, status, authenticated: false, role: isChild ? 'CHILD' : null, accountId: null }
+  delete state.auth.resumeReaderId
+}
+
+async function requestIdentity(signal) {
   const epoch = authEpoch
   const previous = state.auth.status
   const verifying = previous === 'verifying-handoff'
   if (previous === 'child' || previous === 'handoff' || verifying) state.activeProfileId = savedProfileId()
   try {
-    const identity = await currentIdentity()
+    const identity = await currentIdentity({ signal })
     if (epoch !== authEpoch) return
     if (identity.role === 'ADMIN') {
       state.auth = { ...state.auth, status: 'authenticated', authenticated: true, role: 'ADMIN',
@@ -1098,10 +1149,17 @@ async function refreshIdentity() {
       await handleRoute()
       return
     }
-    const profiles = await loadProfiles()
-    if (!profiles || epoch !== authEpoch) return
-    state.auth.accountDeletionAvailable = identity.role === 'GUARDIAN' && identity.accountDeletionAvailable === true
-    if (previous === 'authenticated') return
+    if (identity.role === 'CHILD') {
+      installHandoffIdentity(true, previous, savedChildSessionId())
+      await handleRoute()
+      return
+    }
+    if (identity.role !== 'GUARDIAN') throw new ApiError('暂时无法确认登录身份')
+    state.auth.accountDeletionAvailable = identity.accountDeletionAvailable === true
+    if (previous === 'authenticated') {
+      await loadProfiles().catch(() => null)
+      return
+    }
     rememberChildSession(null)
     state.childMode = null
     state.currentSession = null
@@ -1119,11 +1177,9 @@ async function refreshIdentity() {
     delete state.auth.resumeReaderId
     if (state.route.name === 'child') {
       replaceRoute(readerId ? `reader/${readerId}` : 'account/overview')
-      await Promise.all([loadBooks(), handleRoute()])
-      return
     }
-    await Promise.all([loadBooks({}, localStorage.getItem(bookSelectionKey('api'))), handleRoute()])
-    if (epoch === authEpoch) void loadRecommendations()
+    const profiles = loadProfiles().catch(() => null)
+    await Promise.all([profiles, handleRoute()])
     return
   } catch (error) {
     if (epoch !== authEpoch) return
@@ -1133,16 +1189,10 @@ async function refreshIdentity() {
     // can distinguish that still-unlockable credential from a signed-out device.
     const isChild = error.status === 403 && error.code === 'FORBIDDEN'
     if (isChild || (hasHandoff && error.status === 401)) {
-      const status = isChild ? 'child' : 'handoff'
-      if (previous !== status || (state.childMode && remembered && state.childMode.sessionId !== remembered)) {
-        authEpoch += 1
-        clearAccountViews()
-      }
-      state.profilesError = ''
-      state.auth = { ...state.auth, status, authenticated: false, role: isChild ? 'CHILD' : null, accountId: null }
-      delete state.auth.resumeReaderId
+      installHandoffIdentity(isChild, previous, remembered)
     } else if (hasHandoff && (verifying || previous === 'checking' || previous === 'unavailable')) {
       state.auth.status = 'verifying-handoff'
+      state.profilesError = describeApiError(error)
     } else if (error.status === 401) {
       if (previous === 'anonymous') {
         state.profilesError = ''
@@ -1279,18 +1329,21 @@ async function signOut() {
 }
 
 function selectProfile(profileId) {
+  if (state.activeProfileId === Number(profileId)) return
   clearRecommendations()
   state.activeProfileId = Number(profileId)
+  discardSessionList()
+  if (state.route.name === 'account' && state.route.section === 'shelf') void loadSessions()
   localStorage.setItem('zhiya.activeProfileId', String(state.activeProfileId))
   setToast(`已切换到${activeProfile()?.nickname || '孩子的'}阅读空间`)
-  void loadRecommendations()
+  if (usesRecommendations(state.route)) void loadRecommendations()
 }
 
 async function addProfile(payload) {
   const epoch = authEpoch
   const profile = await createProfile(payload)
   if (epoch !== authEpoch) return
-  await loadProfiles()
+  await loadProfiles({ fresh: true })
   if (epoch !== authEpoch) return
   selectProfile(profile.childProfileId)
   setToast('儿童档案已创建')
@@ -1301,11 +1354,11 @@ async function editProfile(profileId, payload) {
   const epoch = authEpoch
   const profile = await updateProfile(profileId, payload)
   if (epoch !== authEpoch) return
-  await loadProfiles()
+  await loadProfiles({ fresh: true })
   if (epoch !== authEpoch) return
   if (state.activeProfileId === profileId) {
     clearRecommendations()
-    void loadRecommendations()
+    if (usesRecommendations(state.route)) void loadRecommendations()
   }
   setToast('儿童档案已更新')
   return profile
@@ -1313,9 +1366,7 @@ async function editProfile(profileId, payload) {
 
 function applyProfileRemoval(profileId) {
   state.profiles = state.profiles.filter((profile) => profile.childProfileId !== profileId)
-  state.sessions = []
-  state.nextSessionsPage = null
-  state.sessionsLoaded = false
+  discardSessionList()
   if (!activeProfile()) {
     clearRecommendations()
     state.activeProfileId = 0
@@ -1328,7 +1379,7 @@ function applyProfileRemoval(profileId) {
     if (state.profiles.length) localStorage.setItem('zhiya.activeProfileId', '0')
     else localStorage.removeItem('zhiya.activeProfileId')
   }
-  void loadSessions()
+  if (state.route.name === 'account' && state.route.section === 'shelf') void loadSessions({ fresh: true })
 }
 
 function applySessionRemoval(sessionId) {
@@ -1343,7 +1394,7 @@ function applySessionRemoval(sessionId) {
     state.currentEvents = []
     state.currentReport = null
   }
-  if (wasLoading || state.nextSessionsPage) void loadSessions()
+  if (wasLoading || state.nextSessionsPage) void loadSessions({ fresh: true })
 }
 
 function markSessionDelete(id, pending, profileId) {
@@ -1378,16 +1429,24 @@ async function checkDeletion(type, id) {
   const epoch = authEpoch
   let present
   if (type === 'profile') {
-    const items = await loadProfiles()
+    const items = await loadProfiles({ fresh: true })
     if (!items || epoch !== authEpoch) return 'unconfirmed'
     present = items.some(profile => profile.childProfileId === id)
     if (!present) applyProfileRemoval(id)
   } else {
-    if (!await loadSessions() || epoch !== authEpoch) return 'unconfirmed'
-    present = state.sessions.some(session => session.readingSessionId === id)
-    while (!present && state.nextSessionsPage) {
-      if (!await loadSessions({ append: true }) || epoch !== authEpoch) return 'unconfirmed'
-      present = state.sessions.some(session => session.readingSessionId === id)
+    // An unresolved deletion may belong to a different child than the displayed shelf.
+    // Check the owned family list without putting that data into the active child's cache.
+    const pageSize = 50
+    let page = 1
+    try {
+      do {
+        const items = await listReadingSessions(page, pageSize)
+        if (epoch !== authEpoch) return 'unconfirmed'
+        present = items.some(session => session.readingSessionId === id)
+        page = !present && items.length === pageSize ? page + 1 : 0
+      } while (page)
+    } catch {
+      return 'unconfirmed'
     }
     if (!present) {
       // API-012 also omits sessions whose book was withdrawn.
@@ -1574,6 +1633,10 @@ async function startReading(book, { childSetup = false } = {}) {
     navigate(`reader/preview/${book.storyVersionId}`)
     return
   }
+  if (state.profilesLoading) {
+    setToast('正在读取儿童档案，请稍候。')
+    return
+  }
   const profile = activeProfile()
   if (!profile) {
     setToast(state.profiles.length ? '请先选择本次阅读使用的儿童档案' : '请先为孩子创建阅读档案', 'error')
@@ -1650,6 +1713,7 @@ async function loadReaderRoute() {
   const route = { ...state.route }
   const routeHash = location.hash
   const isCurrent = () => epoch === authEpoch && generation === readingEpoch && routeHash === location.hash
+  const previousBook = state.currentBook
   state.sessionLoading = true
   state.readerLoadRetryable = false
   state.sessionBusy = false
@@ -1679,19 +1743,20 @@ async function loadReaderRoute() {
     const detail = await getReadingSession(route.sessionId)
     if (!isCurrent()) return
     const versionId = detail.session.storyVersionId
-    const shelfBook = () => state.books.find((item) => item.source === 'api' && item.storyVersionId === versionId)
-    let book = shelfBook()
+    let book = previousBook?.source === 'api' && previousBook.storyVersionId === versionId && previousBook.pages.length
+      ? previousBook : null
     if (!book) {
       try {
         book = mapApiBook(await readOnlineDetail(versionId))
       } catch (error) {
         if (!isCurrent()) return
         if (!isTemporaryReadFailure(error)) throw error
-        // On cold start the authorized shelf can still be loading the same full version.
-        if (firstShelfPage) await firstShelfPage.catch(() => {})
+        // Keep the older authorized bookshelf fallback for a temporary detail failure.
+        const versions = await listStorybooks({ page: 1, pageSize: 30, view: 'full' }).catch(() => [])
         if (!isCurrent()) return
-        book = shelfBook()
-        if (!book) throw error
+        const fallback = versions?.find(item => item.storyVersionId === versionId && item.pages?.length)
+        if (!fallback) throw error
+        book = mapApiBook(fallback)
       }
     }
     if (!isCurrent()) return
@@ -1852,7 +1917,7 @@ async function unlockChildMode(account, password) {
     localStorage.setItem('zhiya.account', account)
     replaceRoute('account/overview')
     setToast('家长身份已恢复，正在读取家长空间')
-    await reloadAccountData()
+    await reloadProfiles()
     if (epoch === authEpoch && state.profilesError) {
       setToast('家长身份已恢复，但儿童档案暂时未能读取，可在家长空间重试。', 'error')
     }
@@ -1881,21 +1946,11 @@ async function unlockChildMode(account, password) {
 
 async function reloadProfiles() {
   try {
-    return Boolean(await loadProfiles())
+    return Boolean(await loadProfiles({ fresh: true }))
   } catch {
     // loadProfiles leaves the failure visible next to the retry button.
     return false
   }
-}
-
-async function reloadAccountData() {
-  const epoch = authEpoch
-  const [profilesReady, , sessionsReady] = await Promise.all([reloadProfiles(), loadBooks(), loadSessions()])
-  if (epoch !== authEpoch || !profilesReady || !sessionsReady) return false
-  await loadRecommendations()
-  if (epoch !== authEpoch) return false
-  setToast('家长空间资料已重新读取')
-  return true
 }
 
 function applyReadingDetail(detail) {
@@ -2242,12 +2297,39 @@ async function completeReading() {
   })
 }
 
-async function loadSessions({ append = false } = {}) {
+function discardSessionList() {
+  sessionsRequest += 1
+  sessionListPending?.controller.abort()
+  sessionListPending = null
+  state.sessions = []
+  state.nextSessionsPage = null
+  state.sessionsLoaded = false
+  state.sessionsLoading = false
+  state.sessionsError = ''
+}
+
+function loadSessions({ append = false, fresh = false } = {}) {
   const page = append ? state.nextSessionsPage : 1
-  if (!page || (append && state.sessionsLoading)) return false
+  if (!fresh && sessionListPending?.epoch === authEpoch && sessionListPending.page === page) {
+    return sessionListPending.promise
+  }
+  if (append && state.sessionsLoading) return false
+  sessionListPending?.controller.abort()
+  const pending = { epoch: authEpoch, page, controller: new AbortController() }
+  sessionListPending = pending
+  pending.promise = requestSessions(page, append, pending.controller.signal).finally(() => {
+    if (sessionListPending === pending) sessionListPending = null
+  })
+  return pending.promise
+}
+
+async function requestSessions(page, append, signal) {
+  const profileId = activeProfile()?.childProfileId
+  if (!profileId || !page) return false
   const epoch = authEpoch
   const request = ++sessionsRequest
-  const isCurrent = () => epoch === authEpoch && request === sessionsRequest
+  const isCurrent = () => !signal.aborted && epoch === authEpoch && request === sessionsRequest
+    && activeProfile()?.childProfileId === profileId
   state.sessionsError = ''
   if (!state.auth.authenticated) {
     state.sessions = []
@@ -2258,9 +2340,10 @@ async function loadSessions({ append = false } = {}) {
   }
   state.sessionsLoading = true
   try {
-    const pageSize = 50
-    const items = await listReadingSessions(page, pageSize)
+    const pageSize = 20
+    const items = await listReadingSessions(page, pageSize, profileId, { signal })
     if (!isCurrent()) return false
+    if (items.some(item => item.childProfileId !== profileId)) throw new Error('阅读档案不一致')
     const merged = append ? [...state.sessions, ...items] : items
     state.sessions = [...new Map(merged.map(session => [session.readingSessionId, session])).values()]
     state.nextSessionsPage = items.length === pageSize ? page + 1 : null
@@ -2316,18 +2399,37 @@ async function handleRoute() {
     }
     return
   }
-  if (route.name === 'library') {
-    if (state.auth.authenticated && !state.booksLoading && state.booksSource !== 'api' && state.nextBooksPage === null) {
-      await loadBooks()
+  const shelf = route.name === 'account' && route.section === 'shelf'
+  if (['home', 'library'].includes(route.name) || shelf) {
+    if (!state.auth.authenticated) return
+    const books = !state.booksLoading && state.booksSource !== 'api' && state.nextBooksPage === null
+      ? loadBooks({}, localStorage.getItem(bookSelectionKey('api'))) : null
+    const epoch = authEpoch
+    const profiles = profilesPending?.promise?.catch(() => null)
+    if (shelf) {
+      void Promise.resolve(profiles).then(() => {
+        if (epoch === authEpoch && state.route === route) return loadSessions()
+      })
     }
+    if (usesRecommendations(route)) {
+      void Promise.allSettled([books || firstShelfPage, profiles]).then(() => {
+        if (epoch === authEpoch && state.route === route && activeProfile()
+            && !state.recommendationsLoading && !state.recommendations.length && !state.recommendationsError) {
+          return loadRecommendations()
+        }
+      })
+    }
+    await books
   } else if (route.name === 'detail' && route.versionId) {
+    // Restore shelf selection for legacy deep links while the detail fetch runs.
+    if (state.auth.authenticated && !state.booksLoading && state.booksSource !== 'api' && state.nextBooksPage === null) {
+      void loadBooks({}, localStorage.getItem(bookSelectionKey('api')))
+    }
     await loadDetail(route.versionId, route.source)
   } else if (route.name === 'reader') {
     if (route.previewVersionId || state.auth.authenticated) await loadReaderRoute()
   } else if (route.name === 'child') {
     if (state.auth.status === 'child' && !state.childMode) await restoreChildMode(route.sessionId)
-  } else if (route.name === 'account' && ['overview', 'shelf'].includes(route.section)) {
-    await loadSessions()
   }
 }
 
@@ -2356,7 +2458,6 @@ export const zhiyaActions = {
   signUp,
   signOut,
   unlockChildMode,
-  reloadAccountData,
   reloadProfiles,
   selectProfile,
   addProfile,

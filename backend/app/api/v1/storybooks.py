@@ -22,6 +22,7 @@ from app.services.story_media import (
     editorial_preview_ref,
     ensure_media_dependencies,
     freeze_approval_page_media,
+    list_cover_ref,
     page_image_ref_for,
     page_image_ref_from_manifest,
     pin_version_media,
@@ -107,6 +108,24 @@ def version_object(db, row, principal: Principal, *, for_review: bool = False):
             "resumePageNumber": row["resume_page_no"],
         }
     return data
+
+
+def book_list_object(db, row):
+    author = (
+        seed_authors().get(row["title"])
+        if row["storybook_source_type"] == "LIBRARY" and row["source_ref"] == SEED_COVER_SOURCE_REF
+        else None
+    )
+    return {
+        "storybookId": row["storybook_id"], "storyVersionId": row["id"],
+        "versionNumber": row["version_no"], "title": row["title"], "status": row["status"],
+        "author": f"{author}（笔名）" if author else None,
+        "ageMin": row["age_min"], "ageMax": row["age_max"],
+        "ageBand": AGE_BANDS_BY_RANGE.get((row["age_min"], row["age_max"])),
+        "topics": json.loads(row["topics_json"]),
+        "pageCount": row["list_page_count"], "summary": row["list_summary"],
+        "coverRef": list_cover_ref(db, row),
+    }
 
 
 class VersionApproval(BaseModel):
@@ -223,6 +242,7 @@ def list_admin_story_versions(request: Request, page: int = Query(default=1, ge=
 def list_storybooks(request: Request, age_band: AgeBand | None = Query(default=None, alias="ageBand"),
                     topic: str | None = Query(default=None, min_length=1, max_length=100),
                     scope: Literal["mine"] | None = None,
+                    view: Literal["summary", "full"] | None = None,
                     page: int = Query(default=1, ge=1, le=9007199254740991),
                     page_size: int = Query(default=20, ge=1, le=50, alias="pageSize")):
     try:
@@ -245,15 +265,31 @@ def list_storybooks(request: Request, age_band: AgeBand | None = Query(default=N
                 params.append(topic)
             # Avoid exceeding SQLite's signed 64-bit integer range for very large pages.
             offset = min((page - 1) * page_size, 9223372036854775807)
+            summary_columns = (
+                ", (SELECT count(*) FROM story_pages WHERE version_id = v.id) AS list_page_count"
+                ", (SELECT substr(body_text, 1, 120) FROM story_pages WHERE version_id = v.id"
+                " ORDER BY page_no LIMIT 1) AS list_summary"
+            ) if view == "summary" else ""
+            query_started = time.perf_counter()
             rows = db.execute(
-                "SELECT v.*, b.source_type AS storybook_source_type FROM story_versions v "
-                "JOIN storybooks b ON b.id = v.storybook_id WHERE "
+                "SELECT v.*, b.source_type AS storybook_source_type" + summary_columns +
+                " FROM story_versions v JOIN storybooks b ON b.id = v.storybook_id WHERE "
                 + " AND ".join(conditions) + " ORDER BY v.storybook_id, v.version_no DESC LIMIT ? OFFSET ?",
                 (*params, page_size, offset),
             ).fetchall()
+            query_ms = (time.perf_counter() - query_started) * 1000
+            build_started = time.perf_counter()
             ensure_media_dependencies()
-            items = [version_object(db, row, principal) for row in rows]
-            return {"data": {"items": items, "page": page, "pageSize": page_size}, "requestId": request.state.request_id}
+            if view == "summary":
+                items = [book_list_object(db, row) for row in rows]
+            else:
+                items = [version_object(db, row, principal) for row in rows]
+            request.state.performance = {"sqlite_ms": round(query_ms, 2),
+                                         "list_build_ms": round((time.perf_counter() - build_started) * 1000, 2)}
+            payload = {"items": items, "page": page, "pageSize": page_size}
+            if view == "summary":
+                return no_store_response(request, payload)
+            return {"data": payload, "requestId": request.state.request_id}
     except (sqlite3.Error, MediaDependencyError):
         return error(request, 503, "DEPENDENCY_UNAVAILABLE", "服务暂不可用", retryable=True)
 

@@ -1,9 +1,11 @@
 """API-022/023 and audio part of API-024; no client-supplied text or identity."""
 
 import asyncio
+import hashlib
 import json
 import re
 import sqlite3
+from time import perf_counter
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Request
@@ -167,6 +169,7 @@ def _unavailable_read() -> ServiceError:
 
 
 def _read_story_image(request: Request, version_id: int, page_no: int | None, variant: ImageVariant | None) -> Response:
+    timings = request.state.performance = {}
     try:
         for cache_write in (False, True):
             with authorized_db(request, cache_write=cache_write, allow_admin=True) as (db, principal, failure):
@@ -209,20 +212,35 @@ def _read_story_image(request: Request, version_id: int, page_no: int | None, va
                         continue
                     version = dict(version)
                     version["approved_page_media_json"] = freeze_approval_page_media(db, version, preview_page_no=page_no)
-                asset = read_pinned_asset_bytes(db, version, page_no)
+                asset = read_pinned_asset_bytes(db, version, page_no, timings=timings)
                 if asset is None:
                     raise ServiceError("RESOURCE_NOT_FOUND", "请求的资源不存在", 404)
                 break
         data, media_type = asset
+        variant_started = perf_counter()
         try:
-            data, media_type = delivery_image(data, media_type, variant)
+            data, media_type = delivery_image(data, media_type, variant, timings=timings)
         except (OSError, ValueError):
             # Encoding failures do not prevent the already verified original from loading.
-            pass
-        return Response(data, media_type=media_type, headers={
-            "Cache-Control": "private, no-store",
+            timings['variant_cache'] = 'fallback'
+        timings['variant_ms'] = round((perf_counter() - variant_started) * 1000, 2)
+        if preview or version["status"] in ("DRAFT", "PENDING_REVIEW"):
+            return Response(data, media_type=media_type, headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            })
+        etag = '"' + hashlib.sha256(data).hexdigest() + '"'
+        headers = {
+            "Cache-Control": "private, no-cache",
+            "Vary": "Cookie",
+            "ETag": etag,
             "X-Content-Type-Options": "nosniff",
-        })
+        }
+        validators = request.headers.getlist("if-none-match")
+        if any(tag.strip().removeprefix("W/") in (etag, "*")
+               for value in validators for tag in value.split(",")):
+            return Response(status_code=304, headers=headers)
+        return Response(data, media_type=media_type, headers=headers)
     except (sqlite3.Error, MediaDependencyError):
         raise _unavailable_read() from None
 

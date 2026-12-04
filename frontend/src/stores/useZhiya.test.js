@@ -20,10 +20,11 @@ vi.mock('../api/reading', () => ({
   completeReadingSession: vi.fn(),
   listReadingSessions: vi.fn(),
   deleteReadingSession: vi.fn(),
+  getDeletionStatus: vi.fn(),
   updateReadingMode: vi.fn(),
 }))
 
-const session = (overrides = {}) => ({ readingSessionId: 55, storyVersionId: 88, mode: 'PARENT_CHILD', currentPage: 1, visitedPageNumbers: [1], revision: 1, status: 'IN_PROGRESS', ...overrides })
+const session = (overrides = {}) => ({ readingSessionId: 55, storyVersionId: 88, childProfileId: 1, mode: 'PARENT_CHILD', currentPage: 1, visitedPageNumbers: [1], revision: 1, status: 'IN_PROGRESS', ...overrides })
 const detail = (overrides = {}) => ({ session: session(overrides), events: [], report: null })
 const version = { storyVersionId: 88, title: '测试绘本', status: 'APPROVED_PRIVATE', pages: [{ pageNumber: 1, text: '一', defaultNextPageNumber: 3 }, { pageNumber: 3, text: '三', defaultNextPageNumber: 7 }, { pageNumber: 7, text: '七', defaultNextPageNumber: null }] }
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
@@ -62,11 +63,7 @@ beforeEach(async () => {
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
 
 describe('cold reader bookshelf fallback', () => {
-  it.each([
-    ['the bookshelf resolves before a 503', true, 503],
-    ['the bookshelf resolves after a 503', false, 503],
-    ['the bookshelf resolves after a 404', false, 404],
-  ])('handles the existing session when %s', async (_, bookshelfFirst, status) => {
+  it.each([503, 404])('loads full shelf data only to recover from a temporary detail failure (%d)', async (status) => {
     localStorage.setItem('zhiya.account', 'parent-a')
     const firstPage = deferred()
     const bookDetail = deferred()
@@ -79,21 +76,16 @@ describe('cold reader bookshelf fallback', () => {
     const bootstrapping = refreshedActions.bootstrap()
 
     await vi.waitFor(() => expect(books.getStoryVersion).toHaveBeenCalledWith(88))
-    expect(books.listStorybooks.mock.calls.map(([request]) => request.page)).toEqual([1])
-    if (bookshelfFirst) {
-      firstPage.resolve([version])
-      await vi.waitFor(() => expect(refreshed.booksSource).toBe('api'))
-      bookDetail.reject(new ApiError('暂不可用', { status }))
-    } else {
-      bookDetail.reject(new ApiError('暂不可用', { status }))
-      await vi.advanceTimersByTimeAsync(0)
-      if (status === 404) {
-        expect(books.listStorybooks.mock.calls.map(([request]) => request.page)).toEqual([1, 1])
-        expect(refreshed.booksSource).toBe('api')
-      }
+    expect(books.listStorybooks).not.toHaveBeenCalled()
+    bookDetail.reject(new ApiError('暂不可用', { status }))
+    if (status === 503) {
+      await vi.waitFor(() => expect(books.listStorybooks).toHaveBeenCalledExactlyOnceWith({
+        page: 1, pageSize: 30, view: 'full',
+      }))
       firstPage.resolve([version])
     }
     await bootstrapping
+    if (status === 404) expect(books.listStorybooks).not.toHaveBeenCalled()
 
     expect(location.hash).toBe('#reader/55')
     expect(refreshed.sessionLoading).toBe(false)
@@ -1027,7 +1019,7 @@ describe('account isolation and logout', () => {
     expect(refreshed.selectedBookId).toBe('version-63')
   })
 
-  it('loads the reader on cold start while the saved bookshelf selection is still restoring', async () => {
+  it('loads the reader on cold start and restores the saved selection when opening the library', async () => {
     localStorage.setItem('zhiya.account', 'parent-a')
     localStorage.setItem('zhiya.selectedBookId', 'version-63')
     const catalog = Array.from({ length: 63 }, (_, index) => ({ ...version, storyVersionId: index + 1 }))
@@ -1043,15 +1035,18 @@ describe('account isolation and logout', () => {
     const { zhiya: refreshed, zhiyaActions: refreshedActions } = await import('./useZhiya')
     const bootstrapping = refreshedActions.bootstrap()
     await vi.waitFor(() => {
-      expect(books.listStorybooks.mock.calls.map(([request]) => request.page)).toEqual([1, 2])
+      expect(books.listStorybooks).not.toHaveBeenCalled()
       expect(refreshed.currentSession?.readingSessionId).toBe(55)
       expect(refreshed.currentBook?.storyVersionId).toBe(88)
     })
     expect(reading.getReadingSession).toHaveBeenCalledTimes(1)
     expect(books.getStoryVersion).toHaveBeenCalledWith(88)
 
-    secondPage.resolve()
     await bootstrapping
+    window.history.replaceState({}, '', '/#library')
+    const library = refreshedActions.syncRoute()
+    secondPage.resolve()
+    await library
 
     expect(reading.getReadingSession).toHaveBeenCalledTimes(1)
     expect(books.listStorybooks.mock.calls.map(([request]) => request.page)).toEqual([1, 2, 3])
@@ -1083,9 +1078,11 @@ describe('account isolation and logout', () => {
       expect(state.booksSource).toBe('preview')
       const newBook = { ...version, storyVersionId: 99, title: '新书' }
       books.listStorybooks.mockResolvedValueOnce([newBook])
-      reading.listReadingSessions.mockResolvedValueOnce([session({ readingSessionId: 66, storyVersionId: 99 })])
+      reading.listReadingSessions.mockResolvedValueOnce([session({ childProfileId: 2, readingSessionId: 66, storyVersionId: 99 })])
       newProfiles.resolve([{ childProfileId: 2, nickname: '小禾' }])
       await refreshing
+      actions.selectProfile(2)
+      await actions.loadSessions()
       oldBooks.resolve([version])
       oldHistory.resolve([session()])
       oldReader.resolve({ ...detail(), report: { title: '先前的小结' } })
@@ -1170,7 +1167,7 @@ describe('account isolation and logout', () => {
 
     const replacement = { childProfileId: 9, nickname: '小禾' }
     profiles.listProfiles.mockResolvedValueOnce([replacement])
-    await actions.loadProfiles()
+    await actions.loadProfiles({ fresh: true })
     actions.selectProfile(replacement.childProfileId)
     if (outcome === 'success') lookup.resolve([])
     else lookup.reject(new ApiError('暂不可用', { status: 503 }))
@@ -1371,15 +1368,15 @@ describe('child-mode handoff', () => {
     profiles.listProfiles.mockResolvedValueOnce([{ childProfileId: 1, nickname: '小芽' }])
     expect(await actions.reloadProfiles()).toBe(true)
     expect(state.profiles).toEqual([{ childProfileId: 1, nickname: '小芽' }])
-    expect(reading.listReadingSessions).toHaveBeenCalledTimes(1)
-    expect(books.listStorybooks).toHaveBeenCalledTimes(1)
+    expect(reading.listReadingSessions).not.toHaveBeenCalled()
+    expect(books.listStorybooks).not.toHaveBeenCalled()
     expect(auth.parentUnlock).toHaveBeenCalledTimes(1)
   })
 
   it('keeps a rejected password on the handoff and routes a lost credential to login', async () => {
     window.history.replaceState({}, '', '/#child/55')
     await actions.syncRoute()
-    profiles.listProfiles.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
+    auth.currentIdentity.mockRejectedValueOnce(new ApiError('请先登录', { status: 401, code: 'AUTH_REQUIRED' }))
     await actions.bootstrap()
     expect(state.auth.authenticated).toBe(false)
     auth.parentUnlock.mockRejectedValueOnce(new ApiError('账号或密码错误', { status: 401, code: 'INVALID_CREDENTIALS' }))
@@ -1403,6 +1400,59 @@ describe('child-mode handoff', () => {
     expect(state.childMode.allowedStoryVersionCount).toBe(2)
     expect(await actions.restoreChildMode(55)).toBe(true)
     expect(state.childMode.allowedStoryVersionCount).toBeNull()
+  })
+})
+
+describe('performance loading boundaries', () => {
+  it('restores shelf history and recommendations after retrying a failed profile lookup', async () => {
+    window.history.replaceState({}, '', '/#account/shelf')
+    await actions.syncRoute()
+    profiles.listProfiles.mockRejectedValueOnce(new Error('offline'))
+    await actions.bootstrap()
+    expect(state.profilesError).toBeTruthy()
+    expect(reading.listReadingSessions).not.toHaveBeenCalled()
+    expect(await actions.reloadProfiles()).toBe(true)
+    await vi.waitFor(() => expect(state.sessions).toEqual([session()]))
+    expect(reading.listReadingSessions).toHaveBeenCalledOnce()
+    expect(books.recommendStorybooks).toHaveBeenCalledOnce()
+  })
+
+  it('shares one identity lookup and shows the overview before the health check completes', async () => {
+    const health = deferred()
+    const identity = deferred()
+    auth.checkHealth.mockReturnValueOnce(health.promise)
+    auth.currentIdentity.mockReturnValueOnce(identity.promise)
+    window.history.replaceState({}, '', '/#account/overview')
+    await actions.syncRoute()
+    const boot = actions.bootstrap()
+    const concurrent = actions.refreshIdentity()
+    expect(auth.currentIdentity).toHaveBeenCalledTimes(1)
+    identity.resolve({ role: 'GUARDIAN', accountId: 1 })
+    await Promise.all([boot, concurrent])
+    expect(state.auth.status).toBe('authenticated')
+    expect(state.health).toBe('checking')
+    expect(profiles.listProfiles).toHaveBeenCalledOnce()
+    expect(reading.listReadingSessions).not.toHaveBeenCalled()
+    expect(books.listStorybooks).not.toHaveBeenCalled()
+    health.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(state.health).toBe('ready')
+  })
+
+  it('discards an in-flight bookshelf page when changing children', async () => {
+    await actions.signIn('parent-a', 'password123')
+    const old = deferred()
+    reading.listReadingSessions.mockReturnValueOnce(old.promise)
+    const stale = actions.loadSessions()
+    profiles.listProfiles.mockResolvedValueOnce([{ childProfileId: 1 }, { childProfileId: 2 }])
+    await actions.loadProfiles({ fresh: true })
+    actions.selectProfile(2)
+    reading.listReadingSessions.mockResolvedValueOnce([session({ childProfileId: 2, readingSessionId: 99 })])
+    await actions.loadSessions()
+    old.resolve([session()])
+    await stale
+    expect(state.sessions.map(item => item.readingSessionId)).toEqual([99])
+    expect(reading.listReadingSessions.mock.calls[0][3].signal.aborted).toBe(true)
   })
 })
 
@@ -1448,16 +1498,16 @@ describe('growth statistics', () => {
   it('includes later pages and counts a session only once when paginated history overlaps', async () => {
     await actions.signIn('parent-a', 'password123')
     const { totals } = await import('./useZhiya')
-    const first = Array.from({ length: 50 }, (_, index) => session({ readingSessionId: 60 - index }))
+    const first = Array.from({ length: 20 }, (_, index) => session({ readingSessionId: 60 - index }))
     reading.listReadingSessions.mockResolvedValueOnce(first).mockResolvedValueOnce([
       first.at(-1), session({ readingSessionId: 10, storyVersionId: 99 }),
     ])
     await actions.loadSessions()
-    expect(reading.listReadingSessions.mock.calls).toEqual([[1, 50]])
+    expect(reading.listReadingSessions).toHaveBeenCalledExactlyOnceWith(1, 20, 1, { signal: expect.any(AbortSignal) })
     expect(state.nextSessionsPage).toBe(2)
     await actions.loadSessions({ append: true })
-    expect(reading.listReadingSessions.mock.calls).toEqual([[1, 50], [2, 50]])
+    expect(reading.listReadingSessions).toHaveBeenNthCalledWith(2, 2, 20, 1, { signal: expect.any(AbortSignal) })
     expect(state.nextSessionsPage).toBeNull()
-    expect(totals.value).toEqual({ sessions: 51, read: 2, pages: 51 })
+    expect(totals.value).toEqual({ sessions: 21, read: 2, pages: 21 })
   })
 })

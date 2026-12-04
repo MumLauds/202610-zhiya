@@ -35,9 +35,11 @@ const weekDays = ['一', '二', '三', '四', '五', '六', '日']
 const placeholder = '/assets/image-placeholder.svg'
 
 watch([() => props.auth.authenticated, () => props.auth.accountId, profileId, () => props.refreshKey, retry],
-  ([authenticated, , childProfileId], _, onCleanup) => {
-    summary.value = history.value = null
-    recentBooks.value = []
+  ([authenticated, accountId, childProfileId, refreshKey], previous, onCleanup) => {
+    if (!authenticated || accountId !== previous?.[1] || childProfileId !== previous?.[2] || refreshKey !== previous?.[3]) {
+      summary.value = history.value = null
+      recentBooks.value = []
+    }
     summaryError.value = historyError.value = false
     if (!authenticated || !childProfileId) return
 
@@ -54,14 +56,23 @@ watch([() => props.auth.authenticated, () => props.auth.accountId, profileId, ()
           recentBooks.value = data.items
         }
       })
-      .catch(() => { if (!signal.aborted) summaryError.value = true })
+      .catch(() => {
+        if (signal.aborted) return
+        summary.value = null
+        recentBooks.value = []
+        summaryError.value = true
+      })
     apiRequest(`/reading-history/sessions?${scope}`, { signal })
       .then(result => {
         const data = historyPage(result.data, 1)
         if (data.items.some(item => item.childProfileId !== childProfileId)) throw new Error('阅读档案不一致')
         if (!signal.aborted) history.value = data.items
       })
-      .catch(() => { if (!signal.aborted) historyError.value = true })
+      .catch(() => {
+        if (signal.aborted) return
+        history.value = null
+        historyError.value = true
+      })
   }, { immediate: true })
 
 const shelf = computed(() => {

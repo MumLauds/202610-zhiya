@@ -5,11 +5,12 @@ import BrandLogo from '../components/BrandLogo.vue'
 
 const props = defineProps({
   health: { type: String, default: 'checking' },
+  identityUnavailable: Boolean,
   login: { type: Function, required: true },
   register: { type: Function, required: true },
 })
 
-const emit = defineEmits(['back'])
+const emit = defineEmits(['back', 'retry-identity'])
 const publicSite = import.meta.env.MODE === 'public'
 const mode = ref('login')
 const account = ref('')
@@ -66,7 +67,11 @@ async function submit() {
           <input v-model="password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" placeholder="至少 8 位">
         </label>
         <p v-if="error" class="form-error">{{ error }}</p>
-        <p v-if="health === 'offline'" class="form-error">暂时无法连接服务，请稍后重试。</p>
+        <p v-if="identityUnavailable" class="form-error" role="status">
+          暂时无法确认登录状态。
+          <button type="button" class="text-button" @click="emit('retry-identity')">重试身份核验</button>
+        </p>
+        <p v-else-if="health === 'offline'" class="form-error">暂时无法连接服务，请稍后重试。</p>
         <button class="primary auth-submit" type="submit" :disabled="busy">
           {{ busy ? '正在连接…' : mode === 'login' ? (publicSite ? '登录知芽' : '登录家长空间') : '注册并登录' }}
         </button>

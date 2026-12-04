@@ -23,7 +23,7 @@ const percent = computed(() => {
 
 <template>
   <article class="account-reading-card">
-    <img class="account-book-cover" :src="book?.cover || '/assets/image-placeholder.svg'" alt="" loading="lazy">
+    <img class="account-book-cover" :src="book?.cover || '/assets/image-placeholder.svg'" alt="" loading="lazy" decoding="async">
     <div class="account-book-identity">
       <h3>{{ title }}</h3>
       <span v-if="book?.ageLabel && book.ageLabel !== '适龄信息暂缺'" class="family-chip">{{ book.ageLabel }}</span>

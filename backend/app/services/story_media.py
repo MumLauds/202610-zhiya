@@ -6,7 +6,8 @@ import os
 import re
 import sqlite3
 import threading
-from collections import OrderedDict
+from time import perf_counter
+from tempfile import NamedTemporaryFile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from io import BytesIO
@@ -45,14 +46,12 @@ DEFAULT_DB_PATH = REPO_ROOT / "database" / "instance" / "zhiya.sqlite3"
 VerifiedSource = tuple[Path, str, str, bytes]
 ImageVariant = Literal["thumbnail", "reading"]
 IMAGE_VARIANT_EDGE = {"thumbnail": 480, "reading": 1280}
-IMAGE_VARIANT_CACHE_SIZE = 64
-IMAGE_VARIANT_CACHE_MAX_BYTES = 512 * 1024
+IMAGE_VARIANT_ENCODER = "webp-q80-v1"
 
 _PIN_LOCK = threading.RLock()
 _DIGEST_LOCK = threading.Lock()
 _VERIFIED_DIGESTS: dict[str, str] = {}
 _VERIFIED_FILES: dict[tuple[str, str], tuple[int, ...]] = {}
-_IMAGE_VARIANTS: OrderedDict[tuple[str, ImageVariant], bytes] = OrderedDict()
 
 
 class MediaDependencyError(RuntimeError):
@@ -86,36 +85,61 @@ def verify_and_detect_image(data: bytes) -> str | None:
         return None
 
 
-def delivery_image(data: bytes, media_type: str, variant: ImageVariant | None) -> tuple[bytes, str]:
+def delivery_image(data: bytes, media_type: str, variant: ImageVariant | None,
+                   *, timings: dict | None = None) -> tuple[bytes, str]:
     """Derive a smaller response from verified bytes, without changing the pinned asset."""
     if variant is None:
         return data, media_type
-    key = (hashlib.sha256(data).hexdigest(), variant)
-    with _DIGEST_LOCK:
-        cached = _IMAGE_VARIANTS.get(key)
-        if cached is not None:
-            _IMAGE_VARIANTS.move_to_end(key)
-            return cached, "image/webp"
+    if timings is not None:
+        timings['variant_cache'] = 'miss'
+    digest = hashlib.sha256(data).hexdigest()
+    target = _pin_store_root() / "variants" / IMAGE_VARIANT_ENCODER / variant / (digest + ".cache")
+    try:
+        cache_record = target.read_bytes()
+        checksum, cached = cache_record[:32], cache_record[32:]
+        if hashlib.sha256(cached).digest() != checksum:
+            cached = None
+    except OSError:
+        cached = None
+    if cached is not None:
+        cache_digest = hashlib.sha256(cached).hexdigest()
+        if _verified_media_type(cached, cache_digest) == "image/webp":
+            with Image.open(BytesIO(cached), formats=("WEBP",)) as image:
+                if max(image.size) <= IMAGE_VARIANT_EDGE[variant] and not image.is_animated:
+                    if timings is not None:
+                        timings['variant_cache'] = 'hit'
+                    return cached, "image/webp"
 
     with Image.open(BytesIO(data), formats=IMAGE_FORMATS) as source:
         if getattr(source, "is_animated", False):
             return data, media_type
         image = ImageOps.exif_transpose(source)
         edge = IMAGE_VARIANT_EDGE[variant]
-        if media_type == "image/webp" and max(image.size) <= edge:
+        needs_resize = max(image.size) > edge
+        if media_type == "image/webp" and not needs_resize:
             return data, media_type
         image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
         output = BytesIO()
         image.convert("RGBA" if image.has_transparency_data else "RGB").save(output, "WEBP", quality=80)
     webp = output.getvalue()
-    if len(webp) >= len(data):
+    if not needs_resize and len(webp) >= len(data):
         return data, media_type
-    if len(webp) <= IMAGE_VARIANT_CACHE_MAX_BYTES:
-        with _DIGEST_LOCK:
-            _IMAGE_VARIANTS[key] = webp
-            _IMAGE_VARIANTS.move_to_end(key)
-            if len(_IMAGE_VARIANTS) > IMAGE_VARIANT_CACHE_SIZE:
-                _IMAGE_VARIANTS.popitem(last=False)
+    temporary = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=target.parent, prefix=".tmp-", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(hashlib.sha256(webp).digest() + webp)
+        os.replace(temporary, target)
+    except OSError:
+        # The variant still works even if the optional cache is read-only.
+        pass
+    finally:
+        if temporary is not None and temporary.exists():
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
     return webp, "image/webp"
 
 
@@ -303,9 +327,14 @@ def _open_pinned_blob(blob_name: str):
         raise MediaDependencyError("Pinned media storage is unavailable") from exc
 
 
-def _read_pinned_blob(stream, blob_name: str) -> tuple[bytes, str] | None:
+def _read_pinned_blob(stream, blob_name: str, *, timings: dict | None = None) -> tuple[bytes, str] | None:
+    started = perf_counter()
     data = stream.read()
+    read_at = perf_counter()
     digest = hashlib.sha256(data).hexdigest()
+    if timings is not None:
+        timings['media_read_ms'] = round((read_at - started) * 1000, 2)
+        timings['sha256_ms'] = round((perf_counter() - read_at) * 1000, 2)
     if digest != blob_name.partition(".")[0]:
         with _DIGEST_LOCK:
             _VERIFIED_FILES.pop((stream.name, blob_name), None)
@@ -770,6 +799,20 @@ def pin_generated_illustrations(images: list[bytes]) -> list[dict]:
     return result
 
 
+def list_cover_ref(db: sqlite3.Connection, version: sqlite3.Row) -> str | None:
+    # Resolve the same snapshot as the reader, but validate only the displayed image.
+    version_id = version["id"]
+    manifest = pin_version_media(db, version)
+    cover = cover_ref_from_manifest(version_id, manifest)
+    if cover or version["storybook_source_type"] != "ORIGINAL":
+        return cover
+    for page_no in sorted(manifest["pages"], key=int):
+        ref = page_image_ref_from_manifest(version_id, int(page_no), manifest)
+        if ref:
+            return ref
+    return None
+
+
 def cover_ref_from_manifest(version_id: int, manifest: dict) -> str | None:
     return f"asset-{version_id}-cover" if _pinned_blob_is_readable(manifest.get("cover")) else None
 
@@ -798,7 +841,7 @@ def page_image_ref_for(db: sqlite3.Connection, version_id: int, page_no: int) ->
 
 
 def read_pinned_asset_bytes(db: sqlite3.Connection, version_row: sqlite3.Row | dict,
-                            page_no: int | None) -> tuple[bytes, str] | None:
+                            page_no: int | None, *, timings: dict | None = None) -> tuple[bytes, str] | None:
     """Validate media dependencies and serve verified immutable bytes pinned for this storyVersionId."""
     manifest = pin_version_media(db, version_row)
     if page_no is None:
@@ -809,7 +852,7 @@ def read_pinned_asset_bytes(db: sqlite3.Connection, version_row: sqlite3.Row | d
         return None
     blob_name = entry.get("blob")
     with _open_pinned_blob(blob_name) as stream:
-        return _read_pinned_blob(stream, blob_name) if stream is not None else None
+        return _read_pinned_blob(stream, blob_name, timings=timings) if stream is not None else None
 
 
 def resolve_cover_asset(storybook_id: int, version_no: int, source_type: str,
