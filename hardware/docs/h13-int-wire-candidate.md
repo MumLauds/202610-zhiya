@@ -12,3 +12,11 @@
 2. H08 当前仅接受 A 路径、JSON POST 和 JPEG。后续隔离 B transport 需显式 opt-in、单 owner、固定 origin、multipart 分段发送、Idempotency-Key、WAV 头及长度门、取消及发送前重核权限，默认 A 行为不变。
 3. B6a 模拟 TTS 只允许当前页，测试音不是回答；FALLBACK ASK 不允许事件 TTS。实际 AI 回复播放待 GENERATED 来源治理。真实供应商与正式 B 挂载仍未批准。
 4. 消息式自然语言（发一句回一句）为负责人新目标；固定短题和无历史候选暂不放宽。等待后端定稿自然语言、安全、有限上下文和长耗时/异步请求合同；3s 请求/8s 隐私截止不放宽。下一阶段需 H07 导出/停止、单槽 owner、UI 显式确认和音频播放实板验收。禁止自动录音/ASK/重派。
+
+## INT-B 第一批：#179 能力投影、H07 导出与 owner 发送边界
+
+后端候选更新到 #179 06e21ea15944bcb3ca8df06d31860c332775f250，已新增模拟 B Assignment 和持久 capabilityRevision。H11 增加明确的冷初始化 h11_init_simulated_b（无固件调用点），与默认 A 解码分开；阅读 hash 不包含能力版本，允许同 reading revision 的合法能力推进，拒绝同版本不同能力及回退；临时断线保留旧能力版本，终态重配清除版本但保留本地快照序号。B scope bridge 仅接收经过 H11 验证的快照，不能推断访页；调用者必须另行证明本次 visit（尤其 ASK revision 变化与同页离开重返），当前尚无正式访页证明适配，禁止以同页号冒充。8秒隐私 tick 仍由独立 coordinator 执行。B 未接进实际固件。
+
+H07 新增可选 worker export 命令：在 RECORDED、无 pending 且样本匹配时提交有界回调，原 PCM 只在 worker 回调期间借用，回调结束擦除原录音；提交失败不消费。保持原录音、播放及默认15秒限制；H13 适配应传160000样本上限。voice_bridge_export 复用单槽冻结，取消检查在复制前后；slot 访问必须序列化，worker 完成后音频 owner 先释放硬件与门，再 publish。不能在隐私协调任务等待复制/释放。当前未把该回调注册到实际产品音频 owner，也未做 IDF 编译或物理录音验收。
+
+voice_wire_send_body 单次分段发送，512 B 临时块；每块读取前及送出前核 live，失败擦除 staging 和 plan，不自动重试；TLS sink 必须在实际写入时再次检查 live/deadline，音频 lease 仍由 owner 在静默后释放。当前仅提供可复用回调边界，未扩展 H08 正式传输路径，也未实际发 HTTP。新增 H11 版本回归、wire pump 断言；本轮源码验证结果以 PR 实测为准。未注册 B 能力、未批准自然语言、未调用供应商。

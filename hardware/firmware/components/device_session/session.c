@@ -65,6 +65,7 @@ static void terminate(h11_session_t *s, h11_state_t state)
     s->next_poll = 0;
     s->assignment_retry_at = s->page_retry_at = 0;
     s->failures = 0;
+    s->b_capability = (h11_b_capability_t){0};
     s->state = state;
 }
 
@@ -97,6 +98,12 @@ void h11_init(h11_session_t *s, h11_crypto_t crypto)
 {
     h11_wipe(s, sizeof(*s));
     s->crypto = crypto;
+}
+
+void h11_init_simulated_b(h11_session_t *s, h11_crypto_t crypto)
+{
+    h11_init(s, crypto);
+    s->simulated_b = true;
 }
 
 void h11_reset(h11_session_t *s)
@@ -354,13 +361,25 @@ h11_result_t h11_finish_assignment(h11_session_t *s, h11_time_t now,
     }
 
     h11_assignment_t a;
+    h11_b_capability_t capability = {0};
     uint8_t hash[32];
     h11_result_t accepted = H11_BAD_REPLY;
-    if (!h11_decode_assignment(response.body, response.length, &a) || !scope(s, &a)) {
+    const bool decoded = s->simulated_b ?
+        h11_decode_assignment_simulated_b(response.body, response.length, &a, &capability) :
+        h11_decode_assignment(response.body, response.length, &a);
+    if (!decoded || !scope(s, &a)) {
         recover(s, now, true);
     } else if (s->fixed_session && a.revision < s->revision) {
         /* A stale snapshot neither overwrites nor extends existing grace. */
         accepted = H11_STATE_CONFLICT;
+    } else if (s->simulated_b &&
+               (s->b_snapshot_serial == UINT64_MAX ||
+                (s->fixed_session && (capability.revision < s->b_capability.revision ||
+                 (capability.revision == s->b_capability.revision &&
+                  capability.bits != s->b_capability.bits))))) {
+        /* A capability rollback/conflict is not a valid renewal. Keep the
+         * last accepted version through recover so reconnect cannot bypass it. */
+        recover(s, now, true);
     } else if (!hash_snapshot(s, &a, hash) ||
                (s->fixed_session && a.revision == s->revision &&
                 memcmp(hash, s->snapshot_hash, sizeof(hash))) || !reconcile(s, &a)) {
@@ -380,6 +399,14 @@ h11_result_t h11_finish_assignment(h11_session_t *s, h11_time_t now,
         s->fixed_version = a.version_id;
         s->fixed_version_number = a.version_number;
         s->revision = a.revision;
+        if (s->simulated_b) {
+            if (capability.revision != s->b_capability.revision ||
+                capability.bits != s->b_capability.bits) {
+                s->actions |= H11_STOP_AUDIO;
+            }
+            s->b_capability = capability;
+            ++s->b_snapshot_serial;
+        }
         memcpy(s->snapshot_hash, hash, sizeof(hash));
         memcpy(&s->view, &a, sizeof(a));
         s->view.expires_utc_ms = s->token_utc_end;

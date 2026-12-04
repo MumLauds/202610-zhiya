@@ -156,16 +156,34 @@ static void wipe_strings(cJSON *node)
     }
 }
 
-bool h11_decode_assignment(const char *body, size_t size, h11_assignment_t *out)
+static bool read_capabilities(const cJSON *data, h11_b_capability_t *out)
 {
-    if (!out) {
+    const cJSON *cap = FIELD(data, "capabilities");
+    static const struct { const char *name; unsigned bit; } ops[] = {
+        {"asr", H11_B_ASR}, {"ask", H11_B_ASK}, {"tts", H11_B_TTS},
+    };
+    if (!shape(cap, 3) || !revision(data, "capabilityRevision", &out->revision)) {
         return false;
     }
+    for (size_t i = 0; i < sizeof(ops) / sizeof(*ops); ++i) {
+        if (literal(cap, ops[i].name, "AVAILABLE")) {
+            out->bits |= ops[i].bit;
+        } else if (!literal(cap, ops[i].name, "UNAVAILABLE")) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool decode_assignment(const char *body, size_t size, h11_assignment_t *out,
+                              h11_b_capability_t *b)
+{
+    if (b) h11_wipe(b, sizeof(*b));
+    if (!out) return false;
     memset(out, 0, sizeof(*out));
     cJSON *root = device_json_parse(body, size);
     const cJSON *data = envelope(root, "data");
-    const cJSON *cap = FIELD(data, "capabilities");
-    uint64_t cap_revision;
+    h11_b_capability_t cap = {0};
     const char *device = cJSON_GetStringValue(FIELD(data, "deviceId"));
     const bool ok = shape(data, 14) && h11_segment(device, 16, H11_KEY_MAX) &&
                     id(data, "readingSessionId", &out->session_id) && id(data, "storybookId", &out->book_id) &&
@@ -174,17 +192,31 @@ bool h11_decode_assignment(const char *body, size_t size, h11_assignment_t *out)
                     utc_time(text(data, "expiresAt", 20, 36), &out->expires_utc_ms) &&
                     id(data, "currentPage", &out->page) && revision(data, "revision", &out->revision) &&
                     read_page(FIELD(data, "page"), out) && read_last(FIELD(data, "lastDeviceEvent"), out) &&
-                    shape(cap, 3) && literal(cap, "ask", "UNAVAILABLE") && literal(cap, "asr", "UNAVAILABLE") &&
-                    literal(cap, "tts", "UNAVAILABLE") &&
-                    device_json_integer(data, "capabilityRevision", 0, 0, &cap_revision);
+                    read_capabilities(data, &cap) && (b || (!cap.bits && !cap.revision));
     if (ok) {
         strcpy(out->device_id, device);
+        if (b) *b = cap;
     } else {
         h11_wipe(out, sizeof(*out));
     }
     wipe_strings(root);
     cJSON_Delete(root);
     return ok;
+}
+
+bool h11_decode_assignment(const char *body, size_t size, h11_assignment_t *out)
+{
+    return decode_assignment(body, size, out, NULL);
+}
+
+bool h11_decode_assignment_simulated_b(const char *body, size_t size,
+                                        h11_assignment_t *out, h11_b_capability_t *cap)
+{
+    if (!cap) {
+        if (out) h11_wipe(out, sizeof(*out));
+        return false;
+    }
+    return decode_assignment(body, size, out, cap);
 }
 
 bool h11_read_receipt(h11_response_t response, uint64_t *interaction, uint64_t *rev)

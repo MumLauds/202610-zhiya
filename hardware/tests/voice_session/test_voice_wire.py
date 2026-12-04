@@ -30,7 +30,7 @@ def main():
                         "-finput-charset=UTF-8", *flags,
                         *(f"-I{p}" for p in (work, cjson, voice / "include", audio, audio / "include", api / "include")),
                         str(cjson / "cJSON.c"), str(api / "dto.c"), str(audio / "audio_pcm.c"),
-                        *(str(voice / p) for p in ("voice_audio_buffer.c", "voice_multipart.c", "voice_wire_plan.c", "voice_wire_decode.c")),
+                        *(str(voice / p) for p in ("voice_audio_buffer.c", "voice_multipart.c", "voice_wire_plan.c", "voice_wire_decode.c", "voice_wire_send.c")),
                         str(HERE / "voice_wire_test.c"), "-o", str(exe), "-lm"], check=True)
         subprocess.run([str(exe)], check=True)
 

@@ -60,6 +60,18 @@ esp_err_t board_audio_stop(void);
 esp_err_t board_audio_cancel(void);
 esp_err_t board_audio_replay(void);
 esp_err_t board_audio_clear(void);
+/* Optional bounded export for the audio owner. On accepted queue submission,
+ * the callback runs once on the audio worker, with stable read-only PCM16 LE.
+ * It must return promptly, not call board_audio APIs, not retain the pointer,
+ * and may reject (e.g. canceled ticket/allocation failure). The worker erases
+ * the original recording after export attempt, including rejection. Caller
+ * keeps callback/context alive until pending=false or release has joined.
+ * Serialize with every H07 client. Never call from the privacy coordinator.
+ * A failed queue submission does not consume the recording. */
+typedef esp_err_t (*board_audio_export_fn)(void *context, const uint8_t *pcm,
+                                          size_t bytes, size_t samples);
+esp_err_t board_audio_export_recording(size_t expected_samples, size_t max_samples,
+                                       board_audio_export_fn copy, void *context);
 esp_err_t board_audio_set_volume(unsigned percent);
 esp_err_t board_audio_set_mute(bool muted);
 bool board_audio_wav_header(uint8_t header[BOARD_AUDIO_WAV_HEADER_BYTES], size_t samples);

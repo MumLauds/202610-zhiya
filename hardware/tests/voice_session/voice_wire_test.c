@@ -9,6 +9,21 @@ static void *alloc(void *ctx,size_t n) { (void)ctx; return malloc(n); }
 static void release(void *ctx,void *p) { (void)ctx; free(p); }
 static bool decode(voice_wire_reply_t *out, voice_wire_kind_t kind,bool receipt,unsigned status,const char *s)
 { return voice_wire_decode(out,kind,receipt,status,s,strlen(s)); }
+typedef struct { size_t bytes; unsigned checks, stop_after; bool fail; } pump_t;
+static bool live(void *ctx)
+{
+    pump_t *p = ctx;
+    ++p->checks;
+    return !p->stop_after || p->checks < p->stop_after;
+}
+static bool sink(void *ctx, const void *bytes, size_t n)
+{
+    pump_t *p = ctx;
+    assert(bytes && n && n <= 512);
+    if (p->fail) return false;
+    p->bytes += n;
+    return true;
+}
 int main(void)
 {
     voice_wire_plan_t p;
@@ -29,6 +44,18 @@ int main(void)
     assert(!voice_wire_audio(&p,AUDIO "?x=1"));
     assert(!voice_wire_audio(&p,"/api/v1/devices/me/media/image-0123456789abcdefghijklmnopqrstuv"));
     puts("PASS fixed paths, strict fields, original keys, no arbitrary text or URL");
+    assert(voice_wire_ask(&p,1,0,"one",V_WHO));
+    size_t expected=p.bytes;
+    pump_t pump={0};
+    assert(voice_wire_send_body(&p,live,sink,&pump) && pump.bytes==expected && !p.bytes);
+    assert(!voice_wire_send_body(&p,live,sink,&pump)); /* no replay */
+    assert(voice_wire_ask(&p,1,0,"one",V_WHO));
+    pump=(pump_t){.stop_after=2};
+    assert(!voice_wire_send_body(&p,live,sink,&pump) && !pump.bytes && !p.bytes);
+    assert(voice_wire_tts(&p,1,2,3,"speech1"));
+    pump=(pump_t){.fail=true};
+    assert(!voice_wire_send_body(&p,live,sink,&pump) && !p.bytes);
+    puts("PASS one-shot body pump and cancellation before sink");
     voice_buffer_t slot;
     static unsigned char pcm[16000];
     voice_buffer_init(&slot,NULL,alloc,release);
@@ -40,6 +67,15 @@ int main(void)
     assert(p.bytes>16044 && p.bytes<400*1024 && !strcmp(p.key,"rec1"));
     unsigned char chunk[32];size_t written;
     assert(voice_multipart_read(&p.multipart,chunk,sizeof(chunk),&written)==VOICE_MULTIPART_DATA);
+    pump=(pump_t){0};
+    assert(!voice_wire_send_body(&p,live,sink,&pump) && !pump.bytes); /* partial cursor cannot replay */
+    assert(voice_wire_asr(&p,1,2,3,"rec1","WireTest",&slot,1));
+    expected=p.bytes;
+    assert(voice_wire_send_body(&p,live,sink,&pump) && pump.bytes==expected && !p.bytes);
+    assert(voice_wire_asr(&p,1,2,3,"rec1","WireTest",&slot,1));
+    pump=(pump_t){.stop_after=4};
+    assert(!voice_wire_send_body(&p,live,sink,&pump) && pump.bytes && pump.bytes<expected && !p.bytes);
+    assert(voice_wire_asr(&p,1,2,3,"rec1","WireTest",&slot,1));
     assert(voice_buffer_cancel(&slot,1));
     assert(voice_multipart_read(&p.multipart,chunk,sizeof(chunk),&written)==VOICE_MULTIPART_STOPPED);
     assert(voice_buffer_end(&slot,1));

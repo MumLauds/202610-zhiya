@@ -45,3 +45,14 @@ bool voice_wire_audio(voice_wire_plan_t *p, const char *relative_path);
  * The caller owns and erases body; output is erased on any failure. */
 bool voice_wire_decode(voice_wire_reply_t *out, voice_wire_kind_t original, bool receipt,
                        unsigned http_status, const char *body, size_t size);
+
+/* One-shot body pump for the sole network owner. The caller must have already
+ * reserved the live ticket, validated headers/origin, and serialized slot
+ * ownership. live() must be a bounded cancellation/deadline check, including
+ * inside sink's TLS writes. sink either consumes the full slice or fails;
+ * no retry/rewind is provided. The plan is erased on all exits, but the
+ * caller still owns the slot and must end it after owner quiescence. */
+typedef bool (*voice_wire_live_fn)(void *context);
+typedef bool (*voice_wire_sink_fn)(void *context, const void *bytes, size_t size);
+bool voice_wire_send_body(voice_wire_plan_t *plan, voice_wire_live_fn live,
+                          voice_wire_sink_fn sink, void *context);

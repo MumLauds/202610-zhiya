@@ -21,7 +21,7 @@
 typedef enum {
     COMMAND_RETRY, COMMAND_TONE, COMMAND_PCM, COMMAND_RECORD, COMMAND_REPLAY, COMMAND_PSRAM_TONE,
     COMMAND_STOP, COMMAND_CANCEL, COMMAND_CLEAR, COMMAND_SLOT, COMMAND_ADC_GAIN, COMMAND_DAC_GAIN,
-    COMMAND_VOLUME, COMMAND_MUTE, COMMAND_EXIT,
+    COMMAND_VOLUME, COMMAND_MUTE, COMMAND_EXPORT, COMMAND_EXIT,
 } command_kind_t;
 
 typedef struct {
@@ -30,6 +30,9 @@ typedef struct {
     size_t count;
     unsigned value;
     int gain_db;
+    size_t max_samples;
+    board_audio_export_fn export_copy;
+    void *export_context;
 } audio_command_t;
 
 typedef struct {
@@ -419,6 +422,18 @@ static void handle_command(audio_worker_t *worker, const audio_command_t *comman
             finish(worker, ESP_OK, command->kind == COMMAND_CANCEL);
         }
         break;
+    case COMMAND_EXPORT: {
+        esp_err_t result = ESP_ERR_INVALID_STATE;
+        if (worker->status.state == BOARD_AUDIO_RECORDED && worker->recording &&
+            worker->recorded == command->count && worker->recorded <= command->max_samples &&
+            worker->recorded >= BOARD_AUDIO_MIN_SAMPLES && command->export_copy) {
+            result = command->export_copy(command->export_context, worker->recording,
+                                          worker->recorded * 2U, worker->recorded);
+        }
+        clear_recording(worker);
+        set_state(worker, worker->ready ? BOARD_AUDIO_IDLE : BOARD_AUDIO_ERROR, result);
+        break;
+    }
     case COMMAND_CLEAR:
         clear_recording(worker);
         set_state(worker, BOARD_AUDIO_IDLE, ESP_OK);
@@ -453,7 +468,8 @@ static void handle_command(audio_worker_t *worker, const audio_command_t *comman
 
 static bool reserves_state(command_kind_t kind)
 {
-    return kind <= COMMAND_PSRAM_TONE || (kind >= COMMAND_CLEAR && kind <= COMMAND_DAC_GAIN);
+    return kind <= COMMAND_PSRAM_TONE || (kind >= COMMAND_CLEAR && kind <= COMMAND_DAC_GAIN) ||
+           kind == COMMAND_EXPORT;
 }
 
 static board_audio_status_t default_status(board_audio_state_t state, esp_err_t error)
@@ -577,6 +593,10 @@ static esp_err_t submit(audio_command_t command)
     case COMMAND_CLEAR:
         allowed = idle && state == BOARD_AUDIO_RECORDED;
         break;
+    case COMMAND_EXPORT:
+        allowed = idle && state == BOARD_AUDIO_RECORDED &&
+                  snapshot.samples == command.count && command.count <= command.max_samples;
+        break;
     case COMMAND_PSRAM_TONE:
         allowed = idle && state == BOARD_AUDIO_IDLE;
         break;
@@ -623,6 +643,17 @@ esp_err_t board_audio_replay(void) { return submit((audio_command_t){.kind = COM
 esp_err_t board_audio_stop(void) { return submit((audio_command_t){.kind = COMMAND_STOP}); }
 esp_err_t board_audio_cancel(void) { return submit((audio_command_t){.kind = COMMAND_CANCEL}); }
 esp_err_t board_audio_clear(void) { return submit((audio_command_t){.kind = COMMAND_CLEAR}); }
+
+esp_err_t board_audio_export_recording(size_t expected_samples, size_t max_samples,
+                                       board_audio_export_fn copy, void *context)
+{
+    if (!copy || expected_samples < BOARD_AUDIO_MIN_SAMPLES ||
+        expected_samples > max_samples || max_samples > BOARD_AUDIO_MAX_SAMPLES) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return submit((audio_command_t){.kind = COMMAND_EXPORT, .count = expected_samples,
+                  .max_samples = max_samples, .export_copy = copy, .export_context = context});
+}
 
 esp_err_t board_audio_play_pcm(const int16_t *samples, size_t count)
 {
