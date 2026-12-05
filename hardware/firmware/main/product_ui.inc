@@ -9,6 +9,7 @@ static scene_t settings_from;
 static const char product_retry[] = "请重试";
 #ifdef ZHIYA_H13_PRODUCT
 static bool product_readout;
+static lv_obj_t *voice_transcript;
 static h13_ui_state_t shown_h13_state;
 #endif
 #ifdef ZHIYA_H11_ONLINE
@@ -120,7 +121,7 @@ static void product_poll(void)
     }
 #ifdef ZHIYA_H13_PRODUCT
     const h13_ui_state_t state = h13_adult_ui_state();
-    if (voice_layer && voice_status && (status_dirty || state != shown_h13_state)) {
+    if (voice_layer && voice_status && (status_dirty || state != shown_h13_state || state == H13_UI_CONFIRM)) {
         const char *message = "待机";
         const char *button_text = product_readout ? "朗读本页" : "开始录音";
         switch (state) {
@@ -140,11 +141,24 @@ static void product_poll(void)
         case H13_UI_FAILED: message = "操作失败，请重试"; break;
         default: break;
         }
+        char transcript[H13_TRANSCRIPT_BYTES+1]={0};
+        const bool has_transcript=state==H13_UI_CONFIRM &&
+                                  h13_adult_confirm_text(transcript,sizeof(transcript));
+        if (voice_transcript) {
+            const char *display=has_transcript?transcript:"";
+            if (strcmp(lv_label_get_text(voice_transcript),display)) {
+                lv_label_set_text(voice_transcript,display);
+            }
+        }
+        memset(transcript,0,sizeof(transcript));
         lv_label_set_text_static(voice_status, voice_submit_failed ? "操作失败，请重试" : message);
         if (voice_record && voice_record_label) {
             lv_label_set_text_static(voice_record_label, button_text);
             lv_obj_set_state(voice_record, LV_STATE_DISABLED, state != H13_UI_READY &&
                              state != H13_UI_FAILED && state != H13_UI_RECORDING && state != H13_UI_CONFIRM);
+            if (state==H13_UI_CONFIRM && (!has_transcript || !voice_transcript)) {
+                lv_obj_add_state(voice_record,LV_STATE_DISABLED);
+            }
         }
     }
     shown_h13_state = state;
@@ -323,6 +337,9 @@ static void product_draw(void)
     product_network_label = product_volume_label = NULL;
     product_quieter = product_louder = NULL;
     voice_layer = voice_status = voice_record = voice_replay = voice_record_label = NULL;
+#ifdef ZHIYA_H13_PRODUCT
+    voice_transcript=NULL;
+#endif
     product_invalidate_voice();
     status_dirty = true;
 
@@ -489,7 +506,8 @@ static void product_open_voice(void)
 #ifdef ZHIYA_H13_PRODUCT
     product_label(voice_layer, product_readout ? "绘本朗读" : "芽芽问答", 140, 58, 520, 52, FOREST, NULL);
     voice_status = product_label(voice_layer, "", 140, 123, 520, 43, FOREST, NULL);
-    product_label(voice_layer, "成人隔离测试", 140, 183, 520, 35, 0x61685C, NULL);
+    voice_transcript=product_label(voice_layer,"",140,174,520,100,INK,&h06_reader_font);
+    if (voice_transcript) { lv_label_set_long_mode(voice_transcript,LV_LABEL_LONG_WRAP); }
     voice_record = button(product_readout ? "朗读本页" : "开始录音", 140, 282, 166, RECORD_TOGGLE, true, true);
     if (voice_record) { voice_record_label = lv_obj_get_child(voice_record, 0); }
     const reader_page_t *page = scene == READING ? reader_current(&session) : NULL;
@@ -523,6 +541,13 @@ static void product_submit_voice(void)
     }
     bool sent=false;
     if (state==H13_UI_RECORDING||state==H13_UI_CONFIRM) {
+        if (state==H13_UI_CONFIRM) {
+            char transcript[H13_TRANSCRIPT_BYTES+1]={0};
+            const bool visible=voice_transcript&&h13_adult_confirm_text(transcript,sizeof(transcript))&&
+                !strcmp(lv_label_get_text(voice_transcript),transcript);
+            memset(transcript,0,sizeof(transcript));
+            if (!visible) { return; }
+        }
         sent=h13_adult_command(state==H13_UI_RECORDING?"stop":"confirm");
     } else if (state==H13_UI_READY||state==H13_UI_FAILED) {
         if (scene==ONLINE && online_display.visible) {
@@ -545,6 +570,8 @@ static void product_close_voice(void)
 {
 #ifdef ZHIYA_H13_PRODUCT
     h13_adult_leave_page();
+    if (voice_transcript) { lv_label_set_text(voice_transcript,""); }
+    voice_transcript=NULL;
 #endif
     product_invalidate_voice();
     lv_obj_delete(voice_layer);
