@@ -1,7 +1,7 @@
 <script setup>
 import YayaLoading from '../components/YayaLoading.vue'
 import { useOnboarding } from '../composables/useOnboarding'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import BookCarousel from '../components/BookCarousel.vue'
 import YayaGuideBubble from '../components/onboarding/YayaGuideBubble.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -40,21 +40,10 @@ const activeFilters = computed(() => [
   props.filters.topic,
 ].filter(Boolean).join(' · '))
 const selected = computed(() => props.selectedId ? props.books.find((book) => book.id === props.selectedId) : props.books[0])
-const pendingChoice = ref(null)
 const guideStep = computed(() => {
   if (!onboarding?.choosing.value || onboarding.overlay.value === 'guide' || selected.value?.source !== 'api' || props.loading) return null
-  const step = onboarding.bookHint.value
-  return step === 'cover' && props.books.length < 2 ? 'detail' : step
+  return onboarding.bookHint.value
 })
-watch(() => selected.value?.id, id => {
-  if (id && id === pendingChoice.value && guideStep.value === 'cover') onboarding.markBookHint('detail')
-  pendingChoice.value = null
-})
-
-function selectCover(id) {
-  if (guideStep.value === 'cover') pendingChoice.value = id
-  emit('select', id)
-}
 
 function showDetail(book) {
   if (guideStep.value) onboarding.markBookHint('start')
@@ -150,9 +139,11 @@ function chooseFilter(value) {
           <button class="primary" type="button" @click="resetFilters">查看全部</button>
         </EmptyState>
       </div>
-      <YayaGuideBubble v-if="guideStep === 'cover' && !starting" class="library-cover-guide" title="来选一本喜欢的绘本" anchor="[data-guide='library-book-cover'][aria-label^='选择']"
-        dismiss="暂时看看" @dismiss="onboarding.pause">点下方的封面选书，再看看故事详情。</YayaGuideBubble>
-      <BookCarousel v-if="books.length" :books="books" :selected-id="selected?.id" :starting="starting" @select="selectCover" @start="emit('start', $event)" />
+      <YayaGuideBubble v-if="guideStep === 'cover' && !starting" class="library-cover-guide" title="来选一本喜欢的绘本" anchor="[data-guide='library-book-cover']"
+        action="先看详情" dismiss="暂时看看" @action="onboarding.markBookHint('detail')" @dismiss="onboarding.pause">
+        点中间的封面就能开始共读，也可以先了解这本绘本。
+      </YayaGuideBubble>
+      <BookCarousel v-if="books.length" :books="books" :selected-id="selected?.id" :starting="starting" @select="emit('select', $event)" @start="emit('start', $event)" />
       <div v-if="nextPage !== null">
         <p v-if="error" role="alert">{{ error }}</p>
         <button class="secondary" type="button" :disabled="loading" @click="emit('more')">
@@ -165,6 +156,5 @@ function chooseFilter(value) {
 </template>
 
 <style scoped>
-.library-cover-guide { margin-inline-start: auto; margin-inline-end: clamp(0px, 12vw, 180px); }
-@media (max-width: 900px) { .library-cover-guide { margin-inline-end: 0; } }
+.library-cover-guide { margin-inline: auto; }
 </style>

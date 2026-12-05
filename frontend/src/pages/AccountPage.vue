@@ -476,7 +476,7 @@ async function confirmDelete() {
 
         <template v-if="section === 'children'">
           <YayaGuideBubble v-if="onboarding?.overlay.value === 'profiles' && !profilesLoading && !profilesError"
-            title="先为孩子准备一个阅读档案" anchor="[data-guide='profile-add']" dismiss="暂时看看" @dismiss="onboarding.pause">
+            class="profile-add-guide" title="先为孩子准备一个阅读档案" anchor="[data-guide='profile-add']" dismiss="暂时看看" @dismiss="onboarding.pause">
             选择一张已有的档案卡，或者新增一个档案。
           </YayaGuideBubble>
           <p v-if="avatarMessage" class="family-avatar-message" role="status">{{ avatarMessage }}</p>

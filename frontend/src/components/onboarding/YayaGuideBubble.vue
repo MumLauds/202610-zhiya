@@ -10,6 +10,7 @@ const props = defineProps({
   title: { type: String, required: true },
   pose: { type: String, default: 'book' },
   anchor: { type: String, default: '' },
+  highlight: { type: String, default: '' },
   action: { type: String, default: '' },
   dismiss: { type: String, default: '' },
   hideArrow: Boolean,
@@ -21,17 +22,19 @@ const anchored = ref(false)
 const arrow = ref('')
 const direction = ref('down')
 let targets = []
+let anchorTarget
 let observer
 let changes
 let frame
 
 function measure() {
-  const first = targets[0]?.getBoundingClientRect()
-  const last = targets.at(-1)?.getBoundingClientRect()
+  const target = anchorTarget?.getBoundingClientRect()
   const area = bubble.value?.getBoundingClientRect()
-  if (!first?.width || !area?.width) return
-  arrow.value = Math.max(18, Math.min(area.width - 18, (first.left + last.right) / 2 - area.left)) + 'px'
-  direction.value = first.top >= area.top ? 'down' : 'up'
+  if (!target?.width || !area?.width) return
+  const offset = target.left + target.width / 2 - area.left - bubble.value.clientLeft
+  arrow.value = Math.max(18, Math.min(area.width - 18, offset)) + 'px'
+  direction.value = target.top + target.height / 2 >= area.top + area.height / 2 ? 'down' : 'up'
+  if (anchorTarget.getAnimations?.().some(animation => animation.transitionProperty === 'transform' && animation.playState === 'running')) schedule()
 }
 
 function schedule() {
@@ -40,12 +43,18 @@ function schedule() {
 }
 
 function connect() {
-  const current = props.anchor ? Array.from(document.querySelectorAll(props.anchor)).filter(node => node.getClientRects().length) : []
-  if (current.length === targets.length && current.every((item, index) => item === targets[index])) return
+  const selector = props.highlight ? `${props.anchor}, ${props.highlight}` : props.anchor
+  const current = props.anchor ? Array.from(document.querySelectorAll(selector)).filter(node => node.getClientRects().length) : []
+  const target = current.find(node => node.matches(props.anchor))
+  if (target === anchorTarget && current.length === targets.length && current.every((item, index) => item === targets[index])) {
+    if (target) schedule()
+    return
+  }
   for (const target of targets) target.removeAttribute('data-guide-active')
   observer?.disconnect()
   targets = current
-  anchored.value = Boolean(targets.length)
+  anchorTarget = target
+  anchored.value = Boolean(anchorTarget)
   if (!anchored.value) return
   for (const target of targets) {
     target.setAttribute('data-guide-active', '')
@@ -64,7 +73,7 @@ onMounted(() => {
   window.addEventListener('resize', schedule)
   window.addEventListener('scroll', schedule, true)
 })
-watch(() => props.anchor, connect, { flush: 'post' })
+watch(() => [props.anchor, props.highlight], connect, { flush: 'post' })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', schedule)
   window.removeEventListener('scroll', schedule, true)

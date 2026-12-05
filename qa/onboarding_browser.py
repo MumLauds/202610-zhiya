@@ -171,6 +171,17 @@ def shot(page, target, path):
     page.screenshot(path=path, animations="disabled")
 
 
+def arrow_points_at(page, guide, target, direction):
+    expect(target).to_have_attribute("data-guide-active", "")
+    expect(guide).to_have_attribute("data-arrow", direction)
+    page.wait_for_function("""([guide, target]) => {
+        const tip = guide.getBoundingClientRect()
+        const control = target.getBoundingClientRect()
+        const arrow = parseFloat(getComputedStyle(guide, '::after').left)
+        return Math.abs(tip.left + guide.clientLeft + arrow - (control.left + control.width / 2)) < 3
+    }""", arg=[guide.element_handle(), target.element_handle()], timeout=5000)
+
+
 def desktop_reading(page, screenshots):
     page.locator("[data-guide=library-start-reading]").click()
     expect(page).to_have_url(re.compile(r"#reader/\d+$"))
@@ -179,6 +190,7 @@ def desktop_reading(page, screenshots):
     assert question.locator("..").locator("[data-guide=reader-yaya-question]").count() == 1
     button(question, "下一条").click()
     share = bubble(page, "轮到宝贝分享啦")
+    arrow_points_at(page, share, page.locator("[data-guide=reader-answer-input]"), "down")
     shot(page, share, screenshots / "06-desktop-compose.png")
     expect(page.locator("[data-guide=reader-answer-input]")).to_be_enabled()
     assert page.locator("[data-guide-active][data-guide=reader-mic]").count() == 1
@@ -242,6 +254,9 @@ def full_flow(browser, origin, screenshots):
 
         button(welcome(page), "开始探索").click()
         expect(page).to_have_url(re.compile(r"#account/children$"))
+        profile_guide = bubble(page, "先为孩子准备一个阅读档案")
+        arrow_points_at(page, profile_guide, button(page, "新增档案"), "up")
+        shot(page, profile_guide, screenshots / "03a-desktop-add-profile.png")
         first_id = add_profile(page, "小纸船")
         permission = page.locator(".child-card").filter(has_text="小纸船").get_by_role("region", name="芽芽智能共读授权")
         guide = bubble(permission, "和芽芽聊聊故事")
@@ -270,9 +285,15 @@ def full_flow(browser, origin, screenshots):
         button(guide, "暂时跳过").click()
 
         cover = bubble(page, "来选一本喜欢的绘本")
-        shot(page, cover, screenshots / "04-desktop-book-cover.png")
         carousel = page.get_by_role("region", name="绘本轮播")
-        carousel.locator("[data-guide-active][data-guide=library-book-cover]").click()
+        center = carousel.locator('.wheel-book[aria-current="true"]')
+        arrow_points_at(page, cover, center, "down")
+        first_book = center.get_attribute("aria-label")
+        button(carousel, "切换到下一本").click()
+        expect(center).not_to_have_attribute("aria-label", first_book)
+        arrow_points_at(page, cover, center, "down")
+        shot(page, cover, screenshots / "04-desktop-book-cover.png")
+        button(cover, "先看详情").click()
         shot(page, bubble(page, "看看这本绘本"), screenshots / "04b-desktop-book-detail-tip.png")
         expect(page.locator("[data-guide-active][data-guide=library-book-detail]")).to_be_enabled()
         button(page, "查看详情").click()
@@ -333,6 +354,7 @@ def mobile_flow(browser, origin, screenshots):
         shot(page, question, screenshots / "09d-mobile-question.png")
         button(question, "下一条").click()
         share = bubble(page, "轮到宝贝分享啦")
+        arrow_points_at(page, share, page.locator("[data-guide=reader-answer-input]"), "down")
         shot(page, share, screenshots / "09e-mobile-compose.png")
         button(share, "下一条").click()
         button(page, "下一页 →").click()

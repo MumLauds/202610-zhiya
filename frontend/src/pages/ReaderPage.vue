@@ -939,7 +939,6 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             type="button" :disabled="!mediaAllowed || recordingBusy" @click="retryReadingTurn">再试一次</button>
           <button v-if="session.preview && previewAnswer" class="text-button" type="button"
             :disabled="!canNarratePage" @click="playNarration(true)">播放芽芽的回应</button>
-          <OnboardingReadingTip v-if="canCompose && !recordingBusy && !completionOpen" :session="session" :index="1" :stickers="showParentFollowup && !session.preview" />
           <form v-if="session.mode !== 'CHILD_SOLO'" class="reader-answer" @submit.prevent="submitInlineAnswer()">
             <label v-if="showParentFollowup" class="reader-answer-intent">
               <span>发送方式</span>
@@ -950,6 +949,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             </label>
             <p v-if="turnError" role="alert">{{ turnError }}</p>
             <button v-if="turnFailed" type="button" class="text-button" @click="discardQueued(); chat.turn.value = null">取消发送</button>
+            <OnboardingReadingTip v-if="canCompose && !recordingBusy && !completionOpen" :session="session" :index="1" :stickers="showParentFollowup && !session.preview" />
             <div class="reader-answer-input">
               <button class="mic-button" type="button" data-guide="reader-mic" :class="{ recording: voiceState === 'recording' }" :disabled="!canCompose || collecting || guidanceLoading || voiceState === 'starting' || voiceState === 'processing'" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" @click="recordInlineAnswer">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">

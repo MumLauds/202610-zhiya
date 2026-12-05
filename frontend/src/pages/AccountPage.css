@@ -145,6 +145,7 @@ body[data-view="account"] .avatar-button,
 
 .family-space .account-content { display: grid; align-content: start; gap: 16px; min-width: 0; }
 .family-space .account-content > * { min-width: 0; }
+.family-space .profile-add-guide { justify-self: end; }
 .family-space .account-hero {
   display: flex;
   align-items: center;
