@@ -269,7 +269,7 @@ describe('original story workshop', () => {
     expect(page.text()).toContain('第 1 页')
     expect(page.text()).toContain('AI 插画服务暂时限流')
     expect(page.text()).toContain('重新生成这一页')
-    expect(wrapper.get('.approval-panel button').element.disabled).toBe(true)
+    expect(wrapper.get('.approval-panel .primary').element.disabled).toBe(true)
   })
 
   it.each([false, true])('returns to creation settings when missing roles need a new draft (embedded=%s)', async embedded => {
@@ -313,7 +313,7 @@ describe('original story workshop', () => {
     expect(wrapper.get('.studio-page-controls').text()).toContain('第 2 页')
     expect(target.get('img').attributes('src')).toContain('asset-31-page-2')
     expect(wrapper.findAll('.review-page')[0].get('img').attributes('src')).toContain('asset-31-page-1')
-    expect(wrapper.get('.approval-panel button').element.disabled).toBe(true)
+    expect(wrapper.get('.approval-panel .primary').element.disabled).toBe(true)
     wrapper.unmount()
   })
 
@@ -342,27 +342,117 @@ describe('original story workshop', () => {
     expect(wrapper.get('.branch-review').text()).toContain('找来一根长树枝')
     expect(wrapper.get('.approval-panel .primary').attributes('disabled')).toBeDefined()
 
-    for (const button of wrapper.findAll('.studio-thumbnails button')) {
+    expect(wrapper.get('.approval-progress').text()).toContain('已审核 0/4 页')
+    for (const [index, button] of wrapper.findAll('.studio-thumbnails button').entries()) {
       expect(wrapper.get('.approval-panel .primary').element.disabled).toBe(true)
       await button.trigger('click')
+      await wrapper.findAll('.review-page')[index].get('img').trigger('load')
+      expect(wrapper.get('.approval-check input').element.checked).toBe(false)
       await wrapper.get('.approval-check input').setValue(true)
+      expect(wrapper.get('.approval-progress progress').element.value).toBe(index + 1)
     }
+    await wrapper.get('.approval-page-controls button').trigger('click')
+    expect(wrapper.get('.approval-check input').element.checked).toBe(true)
+    expect(wrapper.get('.approval-progress').text()).toContain('已审核 4/4 页')
     expect(wrapper.get('.approval-panel .primary').attributes('disabled')).toBeUndefined()
     await wrapper.get('.approval-panel .primary').trigger('click')
-    expect(approveAction).toHaveBeenCalledTimes(1)
+    expect(approveAction).toHaveBeenCalledExactlyOnceWith([1, 2, 3, 4])
   })
 
-  it('requires a fresh confirmation when the same draft is reopened after redrawing', async () => {
+  it('exits preview and explicitly scrolls and focuses the newly mounted approval panel', async () => {
+    const wrapper = render({ draft, generationStatus: 'review' })
+    const scroll = vi.fn()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    const existingScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+    try {
+      await wrapper.get('.draft-heading-actions .secondary').trigger('click')
+      expect(wrapper.find('.approval-panel').exists()).toBe(false)
+      await wrapper.get('.draft-heading-actions .primary').trigger('click')
+      expect(wrapper.get('.approval-panel').classes()).toContain('approval-highlight')
+      expect(scroll).toHaveBeenCalledExactlyOnceWith({ behavior: 'smooth', block: 'center' })
+      expect(scroll.mock.contexts[0]).toBe(wrapper.get('.approval-panel').element)
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+      expect(wrapper.text()).toContain('我们一起检查每一页吧！')
+    } finally {
+      if (existingScroll) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', existingScroll)
+      else delete HTMLElement.prototype.scrollIntoView
+      wrapper.unmount()
+    }
+  })
+
+  it('reports unavailable approval for a draft outside the pending state', async () => {
+    const wrapper = render({ draft: { ...draft, status: 'DRAFT' }, generationStatus: 'review' })
+    await wrapper.get('.draft-heading-actions .primary').trigger('click')
+    expect(wrapper.get('[role="alert"]').text()).toContain('无法打开审核区')
+    expect(wrapper.find('.approval-panel').exists()).toBe(false)
+  })
+
+  it.each([{ illustrationReviewToken: 'a'.repeat(32) }, { versionNumber: 2 }])('resets confirmation after a draft revision %j', async change => {
     const wrapper = render({ draft, generationStatus: 'review' })
     await wrapper.findAll('.studio-thumbnails button')[1].trigger('click')
+    await wrapper.findAll('.review-page')[1].get('img').trigger('load')
     await wrapper.get('.approval-check input').setValue(true)
+    expect(wrapper.get('.approval-progress progress').element.value).toBe(1)
     await wrapper.get('.draft-review .studio-back').trigger('click')
-    await wrapper.setProps({ workshop: workshop({ draft: { ...draft, illustrationReviewToken: 'a'.repeat(32) },
+    await wrapper.setProps({ workshop: workshop({ draft: { ...draft, ...change },
       generationStatus: 'review' }) })
     await wrapper.get('.quick-entry').trigger('click')
     expect(wrapper.get('.approval-check input').element.checked).toBe(false)
     expect(wrapper.get('.approval-panel .primary').element.disabled).toBe(true)
     expect(wrapper.get('.studio-page-controls').text()).toContain('第 1 页')
+  })
+
+  it.each([
+    [{ illustration: { mode: 'AI', status: 'INCOMPLETE' } }, '还有插画未完成'],
+    [{ illustration: { mode: 'AI', reason: 'MISSING_STORY_ROLE' } }, '故事缺少所选角色'],
+    [{ checkResults: { ...draft.checkResults, safetyPassed: false } }, '未通过检查：内容安全'],
+  ])('blocks approval with an explicit reason for %j', async (change, reason) => {
+    const wrapper = render({ draft: { ...draft, ...change }, generationStatus: 'review' })
+    for (const [index, thumbnail] of wrapper.findAll('.studio-thumbnails button').entries()) {
+      await thumbnail.trigger('click')
+      await wrapper.findAll('.review-page')[index].get('img').trigger('load')
+      const confirmation = wrapper.get('.approval-check input')
+      if (change.illustration?.reason) expect(confirmation.element.disabled).toBe(true)
+      else await confirmation.setValue(true)
+    }
+    expect(wrapper.get('.approval-panel .primary').element.disabled).toBe(true)
+    expect(wrapper.get('.approval-panel').text()).toContain(reason)
+    await wrapper.get('.approval-panel .primary').trigger('click')
+    expect(wrapper.props('approveAction')).not.toHaveBeenCalled()
+  })
+
+  it('requires a loaded illustration before a parent can confirm an illustrated page', async () => {
+    const wrapper = render({ draft, generationStatus: 'review' })
+    const confirmation = wrapper.get('.approval-check input')
+    expect(confirmation.element.disabled).toBe(true)
+    expect(wrapper.get('.draft-status').text()).toBe('正在检查')
+    await wrapper.findAll('.review-page')[0].get('img').trigger('error')
+    expect(confirmation.element.disabled).toBe(true)
+    expect(wrapper.get('.draft-status').text()).toBe('插画未完成')
+    expect(wrapper.get('.approval-panel').text()).toContain('当前页插画加载失败')
+  })
+
+  it('keeps text-only drafts reviewable and guards a pending submission while retaining confirmations after failure', async () => {
+    const textOnly = { ...draft, illustration: { mode: 'NONE' }, pages: draft.pages.map(page => ({ ...page, imageRef: null })) }
+    let finish
+    const approveAction = vi.fn(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = render({ draft: textOnly, generationStatus: 'review' }, { approveAction })
+    for (const thumbnail of wrapper.findAll('.studio-thumbnails button')) {
+      await thumbnail.trigger('click')
+      await wrapper.get('.approval-check input').setValue(true)
+    }
+    const submit = wrapper.get('.approval-panel .primary')
+    await submit.trigger('click')
+    await submit.trigger('click')
+    expect(approveAction).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.draft-status').text()).toBe('正在提交审核')
+    finish(false)
+    await flushPromises()
+    expect(wrapper.get('.draft-status').text()).toBe('审核失败')
+    expect(wrapper.get('.approval-panel [role="alert"]').text()).toContain('草稿和本次确认已保留')
+    expect(wrapper.get('.approval-progress progress').element.value).toBe(4)
+    expect(submit.element.disabled).toBe(false)
   })
 
   it('shows a recoverable generation result instead of creating a second request', async () => {

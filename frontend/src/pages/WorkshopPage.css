@@ -222,6 +222,7 @@
 .studio-thumbnails button[aria-current='page'] { border-color: var(--studio-green); box-shadow: 0 0 0 1px var(--studio-green); }
 .studio-thumbnails img { width: 100%; display: block; aspect-ratio: 3 / 2; border-radius: 4px; object-fit: cover; }
 .studio-thumbnails button span { position: absolute; inset: auto auto 5px 5px; padding-inline: 4px; border-radius: 3px; color: var(--studio-ink); background: var(--studio-white); font-size: 11px; }
+.studio-thumbnails button .thumb-reviewed { inset: 5px 5px auto auto; color: var(--studio-green-deep); background: var(--studio-green-soft); }
 .review-pages, .studio-review-side { display: grid; min-width: 0; gap: 11px; }
 .review-page { overflow: hidden; border: 1px solid var(--studio-border); border-radius: 11px; background: var(--studio-white); }
 .review-page figure { position: relative; height: clamp(190px, 27vw, 400px); margin: 0; background: #f4f4e9; }
@@ -240,10 +241,22 @@
 .check-strip span.passed { background: var(--studio-green-soft); color: var(--studio-green-deep); }
 .check-strip b { margin-inline-end: 4px; }
 .approval-panel, .approved-panel { display: grid; gap: 10px; padding: 13px; font-size: 13px; }
+.approval-panel { scroll-margin-block: 4rem 1rem; }
+.approval-panel:focus { outline: 2px solid var(--studio-green); outline-offset: 3px; }
+.approval-highlight { animation: approval-highlight 1.3s ease-out; }
+@keyframes approval-highlight { from { box-shadow: 0 0 0 6px #6f924b36; } }
+.approval-yaya { display: flex; align-items: center; gap: 8px; color: var(--studio-green-deep); }
+.approval-yaya img { flex: none; object-fit: contain; }
 .approval-panel h3, .approved-panel h2 { margin-block: 4px; font-size: 16px; }
 .approval-panel p, .approved-panel p { line-height: 1.55; }
+.approval-progress { display: grid; gap: 5px; color: var(--studio-green-deep); font-weight: 750; }
+.approval-progress progress { width: 100%; height: 10px; accent-color: var(--studio-green); }
 .approval-check { display: flex; align-items: start; gap: 7px; }
+.approval-page-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.approval-branches { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.approval-reason { color: var(--studio-muted); font-size: 13px; }
 .approval-panel .primary, .draft-reset { justify-self: start; }
+@media (prefers-reduced-motion: reduce) { .approval-highlight { animation: none; } }
 .branch-review { display: grid; gap: 8px; }
 .branch-review h2 { font-size: 15px; }
 .branch-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
