@@ -8,10 +8,11 @@ const props = defineProps({
   mode: { type: String, default: 'demo' },
   disabled: { type: Boolean, default: false },
   checkExpiry: { type: Function, default: () => false },
+  configureAudio: Function,
 })
 const emit = defineEmits(['highlight', 'media-error', 'before-play'])
 
-const audio = useAudioController((url) => emit('media-error', url))
+const audio = useAudioController((url) => emit('media-error', url), node => props.configureAudio?.(node))
 defineExpose({ stop: audio.stop, toggle, playingElement: audio.playingElement })
 const highlightIndex = computed(() => {
   if (!audio.progress.value || !props.tokens.length) return -1

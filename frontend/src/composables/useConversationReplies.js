@@ -21,7 +21,7 @@ export function voiceSource(event) {
   return { interactionEventId: event.interactionEventId, ...(event.eventType === 'ANSWER' ? { readReply: true } : {}), replayEvent: true }
 }
 
-export function useConversationReplies(scope, { request, stopOther, canPlay }) {
+export function useConversationReplies(scope, { request, stopOther, canPlay, configureAudio }) {
   const turn = shallowRef(null)
   const entries = shallowReactive(new Map())
   const media = shallowRef(null)
@@ -232,6 +232,7 @@ export function useConversationReplies(scope, { request, stopOther, canPlay }) {
     player = node
     automaticPlayer = automatic
     try {
+      configureAudio?.(node)
       await node.play()
       if (requested !== playback || player !== node) return
       media.value = node

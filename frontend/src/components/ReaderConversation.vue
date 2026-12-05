@@ -4,6 +4,7 @@ import ProfileAvatar from './ProfileAvatar.vue'
 import ReadingSticker from './ReadingSticker.vue'
 import OnboardingReadingTip from './onboarding/OnboardingReadingTip.vue'
 import { assistantStickers, childStickers } from '../data/readingStickers'
+import { useNeutralYaya, yayaExpression } from '../data/yayaExpressions'
 import { replyText, voiceSource } from '../composables/useConversationReplies'
 
 const props = defineProps({
@@ -65,6 +66,7 @@ const messages = computed(() => {
     if (text?.trim() || entry?.state === 'failed' || entry?.waiting) rows.push({
       key, id, text, event, entry, live, waiting: entry?.waiting, failed: entry?.state === 'failed',
       voice: props.voiceEnabled && voiceSource(event), sticker: assistantStickers[event.sticker_code],
+      expression: yayaExpression(event.emotion),
     })
   }
   if (turn) {
@@ -138,7 +140,9 @@ function voiceLabel(message) {
         </span>
         <ProfileAvatar v-else-if="message.child" class="reader-message-avatar reader-child-avatar" kind="child"
                        :avatar="childAvatar" :nickname="childNickname || '我'" />
-        <img v-else class="reader-message-avatar reader-yaya-avatar" src="/assets/mascot/yaya-reader.webp" alt="">
+        <img v-else class="reader-message-avatar reader-yaya-avatar"
+          :key="message.expression?.emotion || 'neutral'" :data-emotion="message.expression?.emotion || 'neutral'"
+          :src="(message.expression || yayaExpression('neutral')).url" alt="" @error="useNeutralYaya">
         <div class="reader-message-content">
           <span class="reader-speaker">{{ message.device ? '设备' : message.child ? '我' : '芽芽' }}</span>
           <div v-if="message.waiting" class="reader-waiting" role="status" aria-label="芽芽正在准备回复">
@@ -202,6 +206,9 @@ function voiceLabel(message) {
   border-radius: 50%;
   background: #f2ecd7;
 }
+.reader-yaya-avatar { background: #e9eedc; animation: yaya-expression-in 170ms ease-out; }
+@keyframes yaya-expression-in { from { opacity: .6; transform: scale(.95); } }
+@media (prefers-reduced-motion: reduce) { .reader-yaya-avatar { animation: none; } }
 .reader-child-avatar { color: #624930; background: #f4e4cd; font-weight: 700; }
 .reader-device-avatar { display: grid; place-items: center; color: #596653; background: #eeeade; }
 .reader-message-content { display: grid; justify-items: start; min-width: 0; max-width: calc(100% - 42px); gap: 3px; }

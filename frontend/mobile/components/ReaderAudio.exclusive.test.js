@@ -141,6 +141,19 @@ function playingSources(media) {
 }
 
 describe('Reader audio playback and recording exclusion', () => {
+  it('keeps the page narration active while buffering and releases it on pause', async () => {
+    const { media } = stubAudio()
+    await openReaderWithPageAudio()
+    await playPage()
+    const page = media.find(node => node.src === '/page.mp3')
+    const player = wrapper.findComponent(PageAudioPlayer).vm
+    page.dispatchEvent(new Event('playing'))
+    page.dispatchEvent(new Event('waiting'))
+    expect(player.playingElement).toBe(page)
+    page.pause()
+    expect(player.playingElement).toBeNull()
+  })
+
   it('plays only the selected source when switching in either direction', async () => {
     const { media, play } = stubAudio()
     await openReaderWithPageAudio()

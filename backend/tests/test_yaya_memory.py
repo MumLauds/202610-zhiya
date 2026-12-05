@@ -44,7 +44,7 @@ def memory_env(env, monkeypatch):
                         rows.append(dict(type=kind, value=value, key=key,
                                          evidence_event_ids=[row["eventId"]], confidence=.95, explicit=True))
             return ModelReply(json.dumps({"memories": rows[:5]}), "mock-memory", 21, 14)
-        return ModelReply('{"reply":"一起看看小兔打开的雨伞吧。","next_action":"RESPOND"}')
+        return ModelReply('{"reply":"一起看看小兔打开的雨伞吧。","next_action":"RESPOND","emotion":"curious"}')
 
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-test", model_name=MODEL)
@@ -234,6 +234,8 @@ def test_segmented_question_uses_verified_memory_once(memory_env):
     response = client.post(second + "/questions", headers=headers, json=payload)
     assert response.status_code == 201, response.text
     assert response.json()["data"]["segments"] == parts
+    assert response.json()["data"]["emotion"] == "curious"
+    assert response.json()["data"]["stickerId"] == "yaya_curious_01"
     assert "孩子长期记忆" in json.loads(calls[-1]["context_text"])
     with store.transaction() as db:
         stored = db.execute("SELECT response_json FROM interaction_events WHERE id=?",

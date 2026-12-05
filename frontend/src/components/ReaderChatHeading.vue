@@ -1,13 +1,13 @@
 <script setup>
 import YayaAvatar from './YayaAvatar.vue'
 
-defineProps({ titleId: String, media: Object, speaking: Boolean, thinking: Boolean, listening: Boolean, autoplay: Boolean, showAutoplay: Boolean })
+defineProps({ titleId: String, media: Object, speaking: Boolean, autoplay: Boolean, showAutoplay: Boolean })
 defineEmits(['toggle-autoplay'])
 </script>
 
 <template>
   <header class="reader-chat-heading">
-    <YayaAvatar compact :media="media" :speaking="speaking" :thinking="thinking" :listening="listening" />
+    <YayaAvatar compact :media="media" :speaking="speaking" />
     <div class="reader-chat-title">
       <h2 :id="titleId">和芽芽聊聊</h2>
       <p class="reader-chat-intro">看到什么、想到什么，都可以和芽芽说。</p>

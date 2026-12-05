@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import io
+import math
 import json
 import logging
 import os
@@ -10,6 +11,7 @@ import re
 import runpy
 import socket
 import sqlite3
+import struct
 import subprocess
 import tempfile
 import threading
@@ -42,7 +44,9 @@ class VoiceFixture:
         buffer = io.BytesIO()
         with wave.open(buffer, "wb") as wav:
             wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-            wav.writeframes(b"\0\0" * 48000)
+            samples = (int(5500 * math.sin(math.tau * 240 * i / 16000))
+                       if i < 16000 or i >= 24000 else 0 for i in range(48000))
+            wav.writeframes(struct.pack("<48000h", *samples))
         self.audio = buffer.getvalue()
         self.speech = []
         self.asr_mode = "ok"
@@ -147,10 +151,27 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
             type_answer("我想给叶子装两扇小翅膀。", "RESPOND", "小翅膀")
         source = reply_audio.value.request.post_data_json
         assert reply_audio.value.status == 201 and source["readReply"] and source["replayEvent"]
-        expect(page.locator(".reader-conversation li").last.locator(".reader-voice-bar")).to_have_text(re.compile(r"0:\d{2}"))
+        first_reply = page.locator(".reader-conversation li").filter(has_text="叶子添上小翅膀")
+        bar = first_reply.locator(".reader-voice-bar")
+        expect(bar).to_have_text(re.compile(r"0:\d{2}"))
+        expect(bar).to_have_attribute("aria-pressed", "true")
+        mouth = page.locator(".reader-chat-heading .yaya-speaking-mouth")
+        expect(mouth).to_have_count(1)
+        expect(first_reply.locator("img[data-emotion]")).to_have_attribute("data-emotion", "happy")
+        if screenshots:
+            page.screenshot(path=screenshots / "desktop-reply-emotion.png")
         page.get_by_role("switch", name="芽芽回复自动播音").click()
-        result["voice"].append("fresh_reply_autoplay_and_opt_out")
+        expect(bar).to_have_attribute("aria-pressed", "false")
+        expect(mouth).to_have_count(0)
+        bar.click()
+        expect(bar).to_have_attribute("aria-pressed", "true")
+        expect(mouth).to_have_count(1)
+        bar.click()
+        expect(mouth).to_have_count(0)
+        result["voice"].append("reply_autoplay_opt_out_manual_replay_and_2d_mouth")
         type_answer("这样就可以飞到月亮背面啦。", "RESPOND", "月亮")
+        expect(page.locator('.reader-conversation img[data-emotion="thinking"]')).to_have_count(1)
+        expect(page.locator('.reader-voice-bar[aria-pressed="true"]')).to_have_count(0)
         assert "小翅膀" in wires[-1] and "我想给叶子装两扇小翅膀。" not in wires[-1]
         type_answer("你先别问，让我看看它怎么转。", "LISTEN", "好，我陪你看")
         type_answer("我们先休息一下。", "PAUSE", "先歇一会儿")
@@ -158,6 +179,24 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
         result["desktop"].append("multi_turn_listen_pause_resume")
         if screenshots:
             page.screenshot(path=screenshots / "desktop-reading.png")
+
+        page.get_by_text("共读声音", exact=True).click()
+        page.evaluate("""() => {
+            window.yayaAmbientStarts = [];
+            window.addEventListener('zhiya:ambient-playback', event => {
+                if (event.detail.result === 'playing') window.yayaAmbientStarts.push(event.detail.scene);
+            });
+        }""")
+        page.get_by_role("checkbox", name="开启环境音").check()
+        page.wait_for_function("window.yayaAmbientStarts.includes('breeze')")
+        page.get_by_role("combobox", name="环境音场景").select_option("rain")
+        page.wait_for_function("window.yayaAmbientStarts.includes('rain')")
+        assert page.locator(".reader-sound input[type=range]").count() == 5
+        page.get_by_role("checkbox", name="总静音").check()
+        page.get_by_role("checkbox", name="总静音").uncheck()
+        page.wait_for_function("window.yayaAmbientStarts.filter(scene => scene === 'rain').length >= 2")
+        page.get_by_role("checkbox", name="开启环境音").uncheck()
+        result["voice"].append("real_web_audio_breeze_rain_mute_restore")
 
         detail = client.get(origin + "/api/v1" + route).json()["data"]
         rev = detail["session"]["revision"]
@@ -197,9 +236,18 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
 
         page.reload()
         expect(page.get_by_role("button", name="下一页", exact=True)).to_be_enabled()
+        expect(first_reply.locator("img[data-emotion]")).to_have_attribute("data-emotion", "happy")
+        expect(page.get_by_role("switch", name="芽芽回复自动播音")).to_have_attribute("aria-checked", "false")
+        with page.expect_response(is_write("/voice/syntheses")) as restored_audio:
+            bar.click()
+        body = restored_audio.value.request.post_data_json
+        assert restored_audio.value.status == 201 and body["interactionEventId"] == source["interactionEventId"]
+        assert body["readReply"] and body["replayEvent"]
+        expect(bar).to_have_attribute("aria-pressed", "true")
         with page.expect_response(is_write(route + "/events", "PAGE_CHANGED")) as advanced:
             page.get_by_role("button", name="下一页", exact=True).click()
         assert advanced.value.status == 201
+        expect(mouth).to_have_count(0)
         assert client.get(audio["audioUrl"]).status_code in (404, 409)
         next_story = "小熊把纸风车插进土里。"
         expect(page.get_by_text(next_story, exact=False).first).to_be_visible()
@@ -217,6 +265,29 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
         expect(summary_title).to_be_visible()
         expect(summary_title).not_to_have_css("user-select", "none")
         result["desktop"].append("finish_and_summary")
+
+        mobile_live = post(client, "/reading-sessions", {
+            "childProfileId": profile, "storyVersionId": VERSION, "mode": "PARENT_CHILD",
+        })["readingSessionId"]
+        mobile_voice = browser.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844},
+                                           is_mobile=True, locale="zh-CN", storage_state=desktop.storage_state())
+        mobile_page = mobile_voice.new_page()
+        mobile_page.goto(f"{origin}/mobile.html#reader/{mobile_live}")
+        mobile_page.get_by_label("输入孩子的回答").fill("我想给叶子装两扇小翅膀。")
+        with mobile_page.expect_response(is_write("/voice/syntheses")) as phone_audio:
+            mobile_page.get_by_role("button", name="告诉芽芽", exact=True).click()
+        assert phone_audio.value.status == 201 and phone_audio.value.request.post_data_json["readReply"]
+        phone_reply = mobile_page.locator(".reader-conversation li").filter(has_text="叶子添上小翅膀")
+        expect(phone_reply.locator("img[data-emotion]")).to_have_attribute("data-emotion", "happy")
+        expect(phone_reply.locator(".reader-voice-bar")).to_have_attribute("aria-pressed", "false")
+        phone_reply.locator(".reader-voice-bar").click()
+        expect(mobile_page.locator(".reader-chat-heading .yaya-speaking-mouth")).to_have_count(1)
+        if screenshots:
+            mobile_page.screenshot(path=screenshots / "mobile-reply-emotion.png")
+        mobile_page.reload()
+        expect(phone_reply.locator("img[data-emotion]")).to_have_attribute("data-emotion", "happy")
+        mobile_voice.close()
+        result["mobile"].append("mobile_reply_mouth_and_restored_emotion")
 
         mobile_sid = post(client, "/reading-sessions",
                           {"childProfileId": profile, "storyVersionId": ORIGINAL_VERSION,
@@ -359,6 +430,10 @@ def launch(certificate_tool, screenshots=None, *, checks=None):
             result = ("叶子添上小翅膀就像一架小小飞船。" if "两扇小翅膀" in message else
                       "它可以带着你飞到月亮背面。" if "月亮背面" in message else REPLY)
             answer = fixture_reply(content) or {"reply": result, "next_action": "RESPOND"}
+            if "两扇小翅膀" in message:
+                answer["emotion"] = "happy"
+            elif "月亮背面" in message:
+                answer["emotion"] = "thinking"
             return httpx.Response(200, json={"model": MODEL, "choices": [{"finish_reason": "stop",
                 "message": {"role": "assistant", "content": json.dumps(answer)}}],
                 "usage": {"prompt_tokens": 40, "completion_tokens": 10}})
