@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 import ReadingSticker from './ReadingSticker.vue'
+import OnboardingReadingTip from './onboarding/OnboardingReadingTip.vue'
 import { assistantStickers, childStickers } from '../data/readingStickers'
 import { replyText, voiceSource } from '../composables/useConversationReplies'
 
@@ -15,6 +16,7 @@ const props = defineProps({
   replies: Object,
   voiceEnabled: Boolean,
   retryDisabled: Boolean,
+  guideSession: Object,
 })
 const emit = defineEmits(['retry'])
 const log = ref(null)
@@ -73,6 +75,9 @@ const messages = computed(() => {
   }
   return rows
 })
+const guidedQuestion = computed(() => props.guideSession && messages.value.findLast(message =>
+  message.text?.trim() && !message.waiting && !message.failed &&
+  ['QUESTION', 'FEEDBACK'].includes(message.event?.eventType) && message.event.strategyType !== 'SAFETY_BLOCK'))
 
 function follow() {
   if (log.value) log.value.scrollTop = log.value.scrollHeight
@@ -158,9 +163,10 @@ function voiceLabel(message) {
                 <span v-else-if="message.entry?.duration">{{ duration(message.entry.duration) }}</span>
                 <span v-else>点击播放</span>
               </button>
-              <p v-if="message.text || message.sticker">{{ message.text }}<ReadingSticker v-if="message.sticker" :sticker="message.sticker" /></p>
+              <p v-if="message.text || message.sticker" :data-guide="message === guidedQuestion ? 'reader-yaya-question' : undefined">{{ message.text }}<ReadingSticker v-if="message.sticker" :sticker="message.sticker" /></p>
             </div>
           </div>
+          <OnboardingReadingTip v-if="message === guidedQuestion" :session="guideSession" :index="0" />
         </div>
       </li>
     </ol>

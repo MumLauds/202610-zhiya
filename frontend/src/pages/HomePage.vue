@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { readPlan, readingProfileKey, useReadingPlanProgress } from '../data/readingPlan'
 import { bookStatusLabel } from '../data/preview'
+import OnboardingWelcome from '../components/onboarding/OnboardingWelcome.vue'
 
 const props = defineProps({
   books: { type: Array, default: () => [] },
@@ -96,6 +97,7 @@ function chooseShelf(book) {
           </button>
         </div>
         <p v-if="booksError" class="data-source-note">{{ booksError }}</p>
+        <OnboardingWelcome />
       </div>
       <div class="hero-book-stage" :aria-label="selected ? `本周精选：${selected.title}` : '本周精选绘本'"
         @mouseenter="hoveringBooks = true" @mouseleave="hoveringBooks = false">

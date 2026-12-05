@@ -22,7 +22,7 @@
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
-  min-width: 320px;
+  min-width: min(320px, 100vw);
   min-height: 100vh;
   color: var(--ink);
   background:
@@ -457,7 +457,7 @@ body {
   .app-brand .brand-logo__copy { display: none; }
 }
 .mobile-context-actions { display: flex; align-items: center; gap: .5rem; }
-.mobile-context-actions > .fullscreen-toggle { margin-inline-start: auto; }
+.mobile-context-actions > :is(.fullscreen-toggle, .app-header-actions) { margin-inline-start: auto; }
 html[data-zhiya-fullscreen] body { display: block; min-height: 100dvh; }
 html[data-zhiya-fullscreen] :is(.library-shell, .reader-view) {
   width: 100%;
