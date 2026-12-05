@@ -189,10 +189,27 @@ def test_child_repetition_is_not_confirmation_from_the_book(child, quotes, draft
 ])
 def test_repeated_action_requires_same_actor_action_and_object_on_current_page(current, older, draft, expected):
     outcome = project(
-        ModelReply(json.dumps({"reply": draft, "next_action": "RESPOND"})), (),
+        ModelReply(json.dumps({"reply": draft, "next_action": "RESPOND", "emotion": "curious"})), (),
         child_text="又一下！", story_quotes=(*current, *older), current_page_quotes=current,
     )
     assert outcome.reply == expected
+    assert outcome.emotion == "curious"
+
+
+@pytest.mark.parametrize(("extra", "expected"), [
+    ({"emotion": "neutral"}, "neutral"), ({"emotion": "happy"}, "happy"),
+    ({"emotion": "curious"}, "curious"), ({"emotion": "thinking"}, "thinking"),
+    ({"emotion": "surprised"}, "surprised"), ({"emotion": "encouraging"}, "encouraging"),
+    ({"emotion": "empathetic"}, "empathetic"), ({"emotion": "excited"}, "excited"),
+    ({}, "neutral"), ({"emotion": "other"}, "neutral"), ({"emotion": ["happy"]}, "neutral"),
+])
+def test_model_reply_emotion_is_optional_and_does_not_change_the_turn(extra, expected):
+    fields = {"reply": "雨滴落到叶子上啦。", "next_action": "ASK_FOLLOWUP",
+              "followup_question": "它还落到了哪里？", "sticker_code": "encourage_smile", **extra}
+    outcome = project(ModelReply(json.dumps(fields, ensure_ascii=False)), ())
+    assert (outcome.reply, outcome.action, outcome.followup, outcome.sticker_code, outcome.emotion) == (
+        fields["reply"], fields["next_action"], fields["followup_question"], fields["sticker_code"], expected,
+    )
 
 
 @pytest.mark.parametrize(("child", "quotes", "draft", "expected"), [

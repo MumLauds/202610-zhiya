@@ -36,7 +36,7 @@ def test_current_question_context_belongs_to_this_visit_and_consent(started_sess
     ledger.grant_input_consent(1, profile, expiry, now_ms=int(time.time() * 1000) - 2000, **grant)
     model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                      model_api_key="synthetic-context", model_name=MODEL)
-    adapter = AsyncMock(return_value=ModelReply('{"reply":"小熊拿着蓝布。","next_action":"RESPOND"}'))
+    adapter = AsyncMock(return_value=ModelReply('{"reply":"小熊拿着蓝布。","next_action":"RESPOND","emotion":"happy"}'))
     agent = YayaAgent(YayaSettings(mode="default", model=model, ledger_secret="x" * 32),
                       SimpleNamespace(generate_detailed=adapter))
     monkeypatch.setitem(client.app.state._state, "yaya_agent", agent)
@@ -45,20 +45,35 @@ def test_current_question_context_belongs_to_this_visit_and_consent(started_sess
 
     def post(endpoint, event_id, **fields):
         nonlocal revision
-        response = client.post(f"{base}/{endpoint}", headers=headers, json={
+        payload = {
             "pageNumber": 1, "expectedRevision": revision, "clientEventId": event_id, **fields,
-        })
+        }
+        response = client.post(f"{base}/{endpoint}", headers=headers, json=payload)
         assert response.status_code == 201, response.text
-        revision = response.json()["data"]["revision"]
-        return response.json()["data"]
+        data = response.json()["data"]
+        if endpoint in {"events", "questions"}:
+            replay = client.post(f"{base}/{endpoint}", headers=headers, json=payload)
+            assert replay.status_code == 200
+            assert replay.json()["data"] == data
+        revision = data["revision"]
+        return data
 
-    displayed = post("guidance", "initial", feedback="INITIAL")["outputText"]
-    post("events", "brief", eventType="ANSWER", inputText="蓝色的。")
+    opening = post("guidance", "initial", feedback="INITIAL")
+    displayed = opening["outputText"]
+    assert "emotion" not in opening
+    answer = post("events", "brief", eventType="ANSWER", inputText="蓝色的。")
+    assert answer["emotion"] == "happy"
     context = json.loads(adapter.await_args.kwargs["context_text"])
     assert context["activeQuestion"]["pageQuote"][:-1] in displayed
     assert displayed not in adapter.await_args.kwargs["context_text"]
     assert "ageBand" not in context and "AGE_" not in adapter.await_args.kwargs["context_text"]
-    post("questions", "ask", inputText="小兔捧的是什么？")
+    adapter.return_value = ModelReply('{"reply":"小兔捧着黄花。","next_action":"RESPOND","emotion":"unknown"}')
+    ask = post("questions", "ask", inputText="小兔捧的是什么？")
+    assert ask["emotion"] == "neutral"
+    history = {event["interactionEventId"]: event for event in client.get(base).json()["data"]["events"]}
+    assert "emotion" not in history[opening["interactionEventId"]]
+    assert history[answer["interactionEventId"]]["emotion"] == "happy"
+    assert history[ask["interactionEventId"]]["emotion"] == "neutral"
     assert "activeQuestion" not in json.loads(adapter.await_args.kwargs["context_text"])
     ledger.revoke_input_consent(1, profile)
     ledger.grant_input_consent(1, profile, expiry, **grant)
