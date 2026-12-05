@@ -11,6 +11,38 @@ static const char product_retry[] = "请重试";
 static bool product_readout;
 static lv_obj_t *voice_transcript;
 static h13_ui_state_t shown_h13_state;
+#ifdef ZHIYA_H13_TRANSCRIPT_FONT
+LV_FONT_DECLARE(h13_transcript_font);
+#define TRANSCRIPT_FONT (&h13_transcript_font)
+#else
+#define TRANSCRIPT_FONT (&h06_reader_font)
+#endif
+
+/* The packaged picture-book font is a small subset. Never confirm a string
+ * which contains unreadable glyphs, even if the UTF-8 bytes match. */
+static bool transcript_renderable(const char *text)
+{
+    const unsigned char *p=(const unsigned char *)text;
+    while (*p) {
+        uint32_t ch=*p++;
+        unsigned n=0;
+        if (ch>=0xf0 && ch<=0xf4) { ch&=7U; n=3; }
+        else if (ch>=0xe0 && ch<=0xef) { ch&=15U; n=2; }
+        else if (ch>=0xc2 && ch<=0xdf) { ch&=31U; n=1; }
+        else if (ch>=0x80) { return false; }
+        for (unsigned i=0;i<n;++i) {
+            if ((*p&0xc0U)!=0x80U) { return false; }
+            ch=(ch<<6)|(*p++&0x3fU);
+        }
+        if ((n==1 && ch<0x80) || (n==2 && ch<0x800) || (n==3 && ch<0x10000) ||
+            ch>0x10ffff || (ch>=0xd800 && ch<=0xdfff)) { return false; }
+        lv_font_glyph_dsc_t glyph={0};
+        if (!lv_font_get_glyph_dsc(TRANSCRIPT_FONT,&glyph,ch,0) || glyph.is_placeholder) {
+            return false;
+        }
+    }
+    return true;
+}
 #endif
 #ifdef ZHIYA_H11_ONLINE
 static h11_online_view_t online_display;
@@ -144,8 +176,10 @@ static void product_poll(void)
         char transcript[H13_TRANSCRIPT_BYTES+1]={0};
         const bool has_transcript=state==H13_UI_CONFIRM &&
                                   h13_adult_confirm_text(transcript,sizeof(transcript));
+        const bool readable=has_transcript&&transcript_renderable(transcript);
+        if (has_transcript&&!readable) { message="请通过串口确认提问"; }
         if (voice_transcript) {
-            const char *display=has_transcript?transcript:"";
+            const char *display=readable?transcript:"";
             if (strcmp(lv_label_get_text(voice_transcript),display)) {
                 lv_label_set_text(voice_transcript,display);
             }
@@ -156,7 +190,7 @@ static void product_poll(void)
             lv_label_set_text_static(voice_record_label, button_text);
             lv_obj_set_state(voice_record, LV_STATE_DISABLED, state != H13_UI_READY &&
                              state != H13_UI_FAILED && state != H13_UI_RECORDING && state != H13_UI_CONFIRM);
-            if (state==H13_UI_CONFIRM && (!has_transcript || !voice_transcript)) {
+            if (state==H13_UI_CONFIRM && (!readable || !voice_transcript)) {
                 lv_obj_add_state(voice_record,LV_STATE_DISABLED);
             }
         }
@@ -506,8 +540,13 @@ static void product_open_voice(void)
 #ifdef ZHIYA_H13_PRODUCT
     product_label(voice_layer, product_readout ? "绘本朗读" : "芽芽问答", 140, 58, 520, 52, FOREST, NULL);
     voice_status = product_label(voice_layer, "", 140, 123, 520, 43, FOREST, NULL);
-    voice_transcript=product_label(voice_layer,"",140,174,520,100,INK,&h06_reader_font);
-    if (voice_transcript) { lv_label_set_long_mode(voice_transcript,LV_LABEL_LONG_WRAP); }
+    lv_obj_t *transcript_box=card(140,174,520,100,CREAM);
+    if (transcript_box) {
+        lv_obj_add_flag(transcript_box,LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_scroll_dir(transcript_box,LV_DIR_VER);
+        voice_transcript=product_label(transcript_box,"",8,4,504,LV_SIZE_CONTENT,INK,TRANSCRIPT_FONT);
+        if (voice_transcript) { lv_label_set_long_mode(voice_transcript,LV_LABEL_LONG_WRAP); }
+    }
     voice_record = button(product_readout ? "朗读本页" : "开始录音", 140, 282, 166, RECORD_TOGGLE, true, true);
     if (voice_record) { voice_record_label = lv_obj_get_child(voice_record, 0); }
     const reader_page_t *page = scene == READING ? reader_current(&session) : NULL;
@@ -544,7 +583,7 @@ static void product_submit_voice(void)
         if (state==H13_UI_CONFIRM) {
             char transcript[H13_TRANSCRIPT_BYTES+1]={0};
             const bool visible=voice_transcript&&h13_adult_confirm_text(transcript,sizeof(transcript))&&
-                !strcmp(lv_label_get_text(voice_transcript),transcript);
+                transcript_renderable(transcript)&&!strcmp(lv_label_get_text(voice_transcript),transcript);
             memset(transcript,0,sizeof(transcript));
             if (!visible) { return; }
         }
