@@ -7,13 +7,26 @@ const mobileHtmlPath = path.join(outputDir, 'mobile.html')
 const htmlPath = path.join(outputDir, 'index.html')
 let html = fs.readFileSync(mobileHtmlPath, 'utf8')
 
+const assetsDir = path.join(outputDir, 'assets')
+const builtAssets = fs.existsSync(assetsDir)
+  ? fs.readdirSync(assetsDir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name)
+  : []
+
+function localizeBuiltAssetUrls(content) {
+  let localized = content
+  for (const file of builtAssets) {
+    localized = localized.split(`./${file}`).join(`./assets/${file}`)
+  }
+  return localized
+}
+
 html = html.replace(/<link rel="stylesheet"[^>]*href="\.\/([^"]+\.css)"[^>]*>/g, (_match, file) => {
-  const css = fs.readFileSync(path.join(outputDir, file), 'utf8')
+  const css = localizeBuiltAssetUrls(fs.readFileSync(path.join(outputDir, file), 'utf8'))
   return `<style>\n${css}\n</style>`
 })
 
 html = html.replace(/<script type="module"[^>]*src="\.\/([^"]+\.js)"[^>]*><\/script>/g, (_match, file) => {
-  const js = fs.readFileSync(path.join(outputDir, file), 'utf8').replace(/<\/script/gi, '<\\/script')
+  const js = localizeBuiltAssetUrls(fs.readFileSync(path.join(outputDir, file), 'utf8')).replace(/<\/script/gi, '<\\/script')
   return `<script type="module">\n${js}\n</script>`
 })
 

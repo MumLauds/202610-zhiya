@@ -674,6 +674,9 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
 
 
       <template v-else-if="mode === 'live' && (activeTab === 'library' || activeTab === 'home')">
+        <section v-if="activeTab === 'library'" class="inner-page-head mobile-library-heading">
+          <div><p class="eyebrow">绘本馆</p><h1>找一本一起读</h1></div><span>{{ displayedBooks.length }} 本</span>
+        </section>
         <label v-if="activeTab === 'library'" class="search-box"><span>⌕</span><input ref="searchInput" v-model="searchQuery" type="search" placeholder="搜索已加载的书名"></label>
         <p v-if="booksError" class="inline-error" role="alert">{{ booksError }}</p>
         <YayaLoading v-if="booksPending" :mode="liveBooks.length ? 'inline' : 'book'" label="正在准备绘本……" />
