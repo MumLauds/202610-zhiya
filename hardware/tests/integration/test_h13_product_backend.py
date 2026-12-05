@@ -62,7 +62,9 @@ def test_natural_question_uses_actual_page_and_requires_confirmation():
             assert page(client, turn).status_code == 200
             fields = FIELDS | {"pageNumber": "2", "revision": str(turn)}
             assert upload(client, generation=turn, fields=fields).status_code == 202
-            wait_state(client, "CONFIRM")
+            confirmation = wait_state(client, "CONFIRM")
+            assert confirmation["transcript"] == NATURAL
+            assert confirmation["turnId"] == turn
             assert len(model.calls) == turn - 1
             assert upload(client, generation=turn, fields=fields).status_code == 409
             if turn == 2:
@@ -70,11 +72,12 @@ def test_natural_question_uses_actual_page_and_requires_confirmation():
                 assert result.status_code == 409
             result = client.post(PREFIX + "/confirm", headers=AUTH, json={"turnId": turn, "questionCode": 1})
             assert result.status_code == 202
-            wait_state(client, "AUDIO_READY")
+            assert "transcript" not in wait_state(client, "AUDIO_READY")
             call = model.calls[-1]
             assert call["input_text"] == NATURAL
             assert json.loads(call["context_text"]) == {"currentPage": 2, "currentQuotes": [quote]}
             assert reset(client, turn).status_code == 200
+            assert "transcript" not in wait_state(client, "READY")
         assert speech.calls == ["asr", ("tts", quote)] * 2
 
 
