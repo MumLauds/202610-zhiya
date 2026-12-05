@@ -642,6 +642,9 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       <YayaLoading v-if="readerPending" mode="overlay" :label="activeTab === 'detail' && !detailBook ? '正在准备绘本……' : '正在加载阅读内容……'" />
       <p v-if="readerError" class="inline-error" role="alert">{{ readerError }}</p>
       <OnboardingWelcome v-if="activeTab === 'home'" />
+      <section v-if="mode === 'live' && activeTab === 'home'" class="inner-page-head mobile-home-heading">
+        <div><p class="eyebrow">亲子共读</p><h1>今天读点什么？</h1></div>
+      </section>
       <template v-if="activeTab === 'home' && mode === 'demo'">
         <section class="ranking-section">
           <div class="ranking-head">
