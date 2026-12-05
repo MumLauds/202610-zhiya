@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 
-export function useAudioController(onMediaError, configureAudio) {
+export function useAudioController(onMediaError) {
   const playing = ref(false)
   const currentTime = ref(0)
   const duration = ref(0)
@@ -54,7 +54,6 @@ export function useAudioController(onMediaError, configureAudio) {
     sourceUrl = url
     if (element.currentTime) element.currentTime = 0
     try {
-      configureAudio?.(element)
       await element.play()
       if (token !== generation) {
         if (!activeSource.value) element.pause()
@@ -82,10 +81,8 @@ export function useAudioController(onMediaError, configureAudio) {
 
   function togglePause() {
     if (!audio) return
-    if (audio.paused) {
-      configureAudio?.(audio)
-      audio.play().catch(() => { error.value = '音频播放失败' })
-    } else audio.pause()
+    if (audio.paused) audio.play().catch(() => { error.value = '音频播放失败' })
+    else audio.pause()
   }
 
   function stopInternal(resetSource = true) {

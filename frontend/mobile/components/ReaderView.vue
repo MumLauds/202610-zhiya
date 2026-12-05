@@ -16,8 +16,6 @@ import ReaderChatHeading from '../../src/components/ReaderChatHeading.vue'
 import { useConversationReplies, useReplyAutoplay } from '../../src/composables/useConversationReplies'
 import { childAvatarKey, readProfileAvatar } from '../../src/data/profileAvatar'
 import '../../src/styles/readerComposer.css'
-import { useReaderAudio } from '../../src/audio/AudioManager'
-import ReaderSoundControls from '../../src/components/ReaderSoundControls.vue'
 import YayaAvatar from '../../src/components/YayaAvatar.vue'
 import PageAudioPlayer from './PageAudioPlayer.vue'
 import ReadingText from './ReadingText.vue'
@@ -91,7 +89,7 @@ const answerAudio = useAudioController((url) => {
     answerAudioUrl.value = ''
     answerAudioNotice.value = '回答音频已不可用，可再次点击播放以重新准备。'
   }
-}, node => sound.configure(node, 'yayaVoice'))
+})
 let pageAudioExpiryTimer
 let pageAudioRequest = null
 let playWhenPrepared = false
@@ -194,13 +192,6 @@ const chat = useConversationReplies(() => [sessionId.value, chatProfileId.value,
   request: async (source, signal) => (await props.voiceApi.synthesizeInteraction({ ...source, signal })).data,
   stopOther: stopOtherReadingAudio,
   canPlay: () => chatVoiceEnabled.value,
-  configureAudio: node => sound.configure(node, 'yayaVoice'),
-})
-const yayaMedia = computed(() => chat.media.value || answerAudio.playingElement.value)
-const sound = useReaderAudio({
-  active: () => session.state.session?.status === 'IN_PROGRESS' && !childAuthorizationExpired.value,
-  page: () => [sessionId.value, visitIndex.value, currentPageNumber.value].join(':'),
-  recording, voice: yayaMedia, narration: () => pagePlayer.value?.playingElement,
 })
 const { enabled: autoplayReplies, toggle: toggleReplyAutoplay } = useReplyAutoplay(chat.stopAutomatic)
 const childDeadline = computed(() => {
@@ -719,7 +710,6 @@ watchEffect(() => {
     </div>
 
     <main v-if="session.state.session" class="reader-content">
-      <ReaderSoundControls v-if="session.state.session.status === 'IN_PROGRESS' && !childAuthorizationExpired" :sound="sound" />
       <DevicePairingPanel v-if="devicePairingUiEnabled && isParentReading && session.state.session.status === 'IN_PROGRESS' && sessionId"
         :key="sessionId" :session-id="sessionId"
         :can-sync="!pending && !foregroundBusy && !reviewing && !session.state.syncRequired && !showAnswerDialog"
@@ -754,7 +744,7 @@ watchEffect(() => {
             <span class="page-scene">{{ currentPage.scene || `第 ${currentPageIndex + 1} 幕` }}</span>
           </div>
           <div class="page-reading">
-            <YayaAvatar v-if="!isParentReading" class="mobile-yaya" :media="yayaMedia" :speaking="sound.speaking.value" />
+            <YayaAvatar v-if="!isParentReading" class="mobile-yaya" :media="answerAudio.playingElement.value || pagePlayer?.playingElement" :thinking="pending" :listening="recording" />
             <div v-if="currentPage.tokens.some((token) => token.pinyin)" class="page-heading">
               <p class="eyebrow">逐字拼音 · {{ showPinyin ? '已显示' : '已隐藏' }}</p>
               <button class="text-button" type="button" @click="showPinyin = !showPinyin">
@@ -784,7 +774,6 @@ watchEffect(() => {
               :check-expiry="checkChildAuthorization"
               :tokens="currentPage.tokens"
               :mode="mode"
-              :configure-audio="node => sound.configure(node, 'narration')"
               @media-error="discardPageAudio"
               @before-play="chat.stop(); stopAnswerAudio()"
               @highlight="highlightIndex = $event"
@@ -795,7 +784,7 @@ watchEffect(() => {
         <template v-if="reviewing">
           <p class="inline-notice">正在回看已读页，回到当前进度后可继续互动。</p>
           <section v-if="isParentReading" class="reader-history-chat">
-            <ReaderChatHeading :media="yayaMedia" :speaking="sound.speaking.value" />
+            <ReaderChatHeading :media="chat.media.value || pagePlayer?.playingElement" />
             <ReaderConversation :events="currentPageEvents" :visit-key="visitIndex" :replies="chat"
               :child-avatar="chatAvatar" :child-nickname="chatNickname" :voice-enabled="chatVoiceEnabled" />
           </section>
@@ -824,8 +813,9 @@ watchEffect(() => {
           @play-answer="playAnswerAudio()"
         >
           <template v-if="isParentReading" #heading>
-            <ReaderChatHeading title-id="interaction-title" :media="yayaMedia" :speaking="sound.speaking.value"
-              :autoplay="autoplayReplies" :show-autoplay="mode === 'live'" @toggle-autoplay="toggleReplyAutoplay" />
+            <ReaderChatHeading title-id="interaction-title" :media="chat.media.value || pagePlayer?.playingElement"
+              :thinking="Boolean(chat.turn.value?.state === 'waiting_text' || chat.preparing.value || pendingFeedback)"
+              :listening="recording" :autoplay="autoplayReplies" :show-autoplay="mode === 'live'" @toggle-autoplay="toggleReplyAutoplay" />
           </template>
           <ReaderConversation v-if="isParentReading" :events="currentPageEvents" :visit-key="activePageKey"
             :replies="chat" :child-avatar="chatAvatar" :child-nickname="chatNickname" :voice-enabled="chatVoiceEnabled"
