@@ -13,7 +13,6 @@ static lv_obj_t *voice_transcript;
 static lv_obj_t *voice_answer;
 static lv_obj_t *voice_question_caption;
 static lv_obj_t *voice_answer_caption;
-static h13_ui_state_t shown_h13_state;
 #ifdef ZHIYA_H13_TRANSCRIPT_FONT
 LV_FONT_DECLARE(h13_transcript_font);
 #define TRANSCRIPT_FONT (&h13_transcript_font)
@@ -226,7 +225,6 @@ static void product_poll(void)
             }
         }
     }
-    shown_h13_state = state;
 #else
     if (voice_layer && (status_dirty || status.voice != shown_status.voice ||
                         status.voice_context != shown_status.voice_context)) {
@@ -589,7 +587,10 @@ static void product_open_voice(void)
         if (voice_answer_caption) { lv_obj_add_flag(voice_answer_caption,LV_OBJ_FLAG_HIDDEN); }
     }
     voice_record = button(product_readout ? "朗读本页" : "开始录音", 140, 282, 166, RECORD_TOGGLE, true, true);
-    if (voice_record) { voice_record_label = lv_obj_get_child(voice_record, 0); }
+    if (voice_record) {
+        voice_record_label = lv_obj_get_child(voice_record, 0);
+        if (voice_record_label) { lv_obj_set_style_text_font(voice_record_label,TRANSCRIPT_FONT,0); }
+    }
     const reader_page_t *page = scene == READING ? reader_current(&session) : NULL;
     button("下一页", 322, 282, 166, scene == ONLINE ? NEXT_ONLINE : NEXT,
            scene == ONLINE ? online_display.writable : page && page->next, false);
