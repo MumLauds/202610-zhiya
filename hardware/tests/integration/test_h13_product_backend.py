@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "hardware/tools"))
-from h13_product_backend import build_product_app
+from h13_product_backend import build_product_app, speech_workspace_settings
 from h13_product_books import approved_pages, online_pages
 from test_h13_adult_demo import Model, Speech
 from test_h13_adult_https import AUTH, FIELDS, TOKEN, upload, wait_state
@@ -117,3 +117,17 @@ def test_h11_book_uses_the_same_approved_pages_and_images(tmp_path, monkeypatch)
     assert len(image_map) == len(online_pages()) == 3
     for value in image_map.values():
         assert (tmp_path / "pins/blobs" / value["blob"]).read_bytes().startswith(b"\xff\xd8")
+
+
+def test_speech_workspace_endpoints():
+    import pytest
+    from app.speech_config import SpeechSettings
+    original = SpeechSettings()
+    actual = speech_workspace_settings(original, "ws-test123")
+    assert actual.tts_api_url == "https://ws-test123.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer"
+    assert actual.asr_api_url == "https://ws-test123.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions"
+    assert actual.tts_model == original.tts_model
+    assert actual.tts_voice == original.tts_voice
+    for invalid in ("", "ws-test.example.com", "ws-test/path", "https://ws-test"):
+        with pytest.raises(ValueError):
+            speech_workspace_settings(original, invalid)
