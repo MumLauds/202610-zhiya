@@ -426,9 +426,6 @@ async function confirmDelete() {
             <AccountIcon class="account-nav-icon" :name="icon" /><span>{{ label }}</span>
           </button>
         </nav>
-        <button v-if="onboarding && auth.role === 'GUARDIAN'" class="text-button account-guide-entry" type="button" @click="onboarding.openGuide">
-          使用指南
-        </button>
         <span class="family-yaya-art family-yaya-art--sidebar" aria-hidden="true"></span>
       </aside>
 

@@ -188,5 +188,3 @@
 @media (prefers-reduced-motion: reduce) {
   .guide-paper, .guide-reading-tip { animation: none; }
 }
-
-.account-guide-entry { min-height: 44px; margin-block-start: 12px; padding-inline: 12px; }

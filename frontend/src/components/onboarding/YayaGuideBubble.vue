@@ -31,10 +31,18 @@ function measure() {
   const target = anchorTarget?.getBoundingClientRect()
   const area = bubble.value?.getBoundingClientRect()
   if (!target?.width || !area?.width) return
-  const offset = target.left + target.width / 2 - area.left - bubble.value.clientLeft
-  arrow.value = Math.max(18, Math.min(area.width - 18, offset)) + 'px'
-  direction.value = target.top + target.height / 2 >= area.top + area.height / 2 ? 'down' : 'up'
-  if (anchorTarget.getAnimations?.().some(animation => animation.transitionProperty === 'transform' && animation.playState === 'running')) schedule()
+  const centerX = target.left + target.width / 2
+  const centerY = target.top + target.height / 2
+  const sideBySide = (target.right <= area.left || target.left >= area.right)
+    && target.top < area.bottom && target.bottom > area.top
+  const offset = sideBySide ? centerY - area.top - bubble.value.clientTop : centerX - area.left - bubble.value.clientLeft
+  const edgeLength = sideBySide ? area.height : area.width
+  arrow.value = Math.max(18, Math.min(edgeLength - 18, offset)) + 'px'
+  if (sideBySide) direction.value = centerX < area.left ? 'left' : 'right'
+  else direction.value = centerY >= area.top + area.height / 2 ? 'down' : 'up'
+  const targetIsMoving = anchorTarget.getAnimations?.().some(animation => animation.transitionProperty === 'transform' && animation.playState === 'running')
+  const bubbleIsMoving = bubble.value.getAnimations?.().some(animation => animation.playState === 'running')
+  if (targetIsMoving || bubbleIsMoving) schedule()
 }
 
 function schedule() {
@@ -116,6 +124,9 @@ onBeforeUnmount(() => {
   bottom: -6px;
 }
 .yaya-guide-bubble[data-arrow="up"]::after { top: -6px; bottom: auto; transform: translateX(-50%) rotate(225deg); }
+.yaya-guide-bubble:is([data-arrow="left"], [data-arrow="right"])::after { top: var(--guide-arrow, 24px); bottom: auto; }
+.yaya-guide-bubble[data-arrow="left"]::after { left: -6px; transform: translateY(-50%) rotate(135deg); }
+.yaya-guide-bubble[data-arrow="right"]::after { left: auto; right: -6px; transform: translateY(-50%) rotate(-45deg); }
 .yaya-guide-art { position: relative; display: block; width: clamp(44px, 8vw, 66px); }
 .yaya-guide-art img { display: block; width: 100%; height: auto; object-fit: contain; }
 .yaya-guide-art .guide-wink { position: absolute; inset: 0; opacity: 0; animation: guide-blink 7s step-end infinite; }

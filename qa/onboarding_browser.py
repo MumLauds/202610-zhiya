@@ -177,8 +177,13 @@ def arrow_points_at(page, guide, target, direction):
     page.wait_for_function("""([guide, target]) => {
         const tip = guide.getBoundingClientRect()
         const control = target.getBoundingClientRect()
-        const arrow = parseFloat(getComputedStyle(guide, '::after').left)
-        return Math.abs(tip.left + guide.clientLeft + arrow - (control.left + control.width / 2)) < 3
+        const arrow = getComputedStyle(guide, '::after')
+        if (guide.dataset.arrow === 'left') {
+            return guide.getAnimations().every(animation => animation.playState !== 'running')
+                && parseFloat(arrow.left) < 0
+                && Math.abs(tip.top + guide.clientTop + parseFloat(arrow.top) - (control.top + control.height / 2)) < 3
+        }
+        return Math.abs(tip.left + guide.clientLeft + parseFloat(arrow.left) - (control.left + control.width / 2)) < 3
     }""", arg=[guide.element_handle(), target.element_handle()], timeout=5000)
 
 
@@ -197,6 +202,7 @@ def desktop_reading(page, screenshots):
     assert page.locator("[data-guide-active][data-guide=reader-sticker]").count() == 1
     button(share, "下一条").click()
     finish = bubble(page, "完成本次共读")
+    arrow_points_at(page, finish, button(page, "结束本次阅读"), "left")
     shot(page, finish, screenshots / "07-desktop-finish.png")
     expect(page.locator("[data-guide-active][data-guide=reader-complete]")).to_be_enabled()
     button(finish, "知道了").click()
@@ -304,6 +310,11 @@ def full_flow(browser, origin, screenshots):
         button(summary, "去成长记录看看").click()
         expect(page).to_have_url(re.compile(r"#account/growth$"))
         assert record(page, account_id, first_id) == COMPLETED
+        sidebar = page.locator(".account-sidebar")
+        expect(button(sidebar, "使用指南")).to_have_count(0)
+        show_guide(page)
+        button(page, "关闭使用指南").click()
+        page.screenshot(path=screenshots / "08b-desktop-growth-sidebar.png", animations="disabled")
 
         second_id = add_profile(page, "小树叶")
         page.locator(".child-switch select").select_option(str(second_id))
