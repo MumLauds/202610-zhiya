@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 /* Standalone adult-only serial demo. The H08 task is its sole audio/network
  * coordinator; no H11, product audio owner, or production device credential. */
@@ -22,5 +23,8 @@ typedef enum {
 bool h13_adult_begin_page(uint64_t book, uint64_t version, uint64_t page,
                           uint64_t generation, uint64_t revision, const char *text, bool read);
 h13_ui_state_t h13_adult_ui_state(void);
+/* Snapshot of the recognized adult question; valid only while awaiting confirmation. */
+enum { H13_TRANSCRIPT_BYTES = 480 };
+bool h13_adult_confirm_text(char *out, size_t capacity);
 void h13_adult_leave_page(void);
 #endif
