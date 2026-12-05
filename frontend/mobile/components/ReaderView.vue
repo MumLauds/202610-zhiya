@@ -930,7 +930,7 @@ watchEffect(() => {
           <textarea v-model="answerDraft" class="reader-composer-text" data-guide="reader-answer-input" rows="1" maxlength="200" aria-label="输入孩子的回答" placeholder="和芽芽聊聊这一页…" :disabled="!canShare"></textarea>
           <ReadingStickerPicker v-if="mode === 'live'" :disabled="!canShare || sending || turnFailed" @select="sendInline" />
         </div>
-        <button type="submit" class="primary reader-submit-answer" :disabled="!canShare || sending || turnFailed || !answerDraft.trim()">
+        <button type="submit" class="primary reader-submit-answer" aria-label="告诉芽芽" :disabled="!canShare || sending || turnFailed || !answerDraft.trim()">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 2 2.5 9.2a.8.8 0 0 0 .05 1.52L9 13l2.25 6.5a.8.8 0 0 0 1.52.05L22 2ZM10 12.2l7.4-5.6-5.6 7.4-.69 2.1L10 12.2Z"/></svg>
           {{ sending ? '保存中' : '发送' }}
         </button>
