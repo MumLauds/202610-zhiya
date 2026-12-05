@@ -533,6 +533,29 @@ static void isolated_voice(void)
 #endif
     request.url="https://192.168.2.5/api/v1/devices/me/questions";
     assert(perform(&request).status==DEVICE_INVALID);
+    request=(device_request_t){
+        .url="https://192.168.2.5/h13-demo/recording",
+        .mode=DEVICE_ISOLATED_HTTPS,.method=DEVICE_POST,.adult_demo_contract=true,
+        .bearer=bearer,.demo_ca=pem,.demo_ca_size=sizeof(pem),
+        .timeout_ms=7000,.deadline_ms=6999,.body_size=3500,
+        .idempotency_key="original-01",.multipart_boundary="ZhiyaBoundary",
+        .upload_read=upload_fixture,.upload_context=&remaining,
+    };
+    device_url_t parsed;
+    assert(device_url(request.url,request.mode,&parsed));
+#ifdef ZHIYA_H13_PRODUCT
+    assert(contract_allowed(&request,&parsed));
+    request.timeout_ms=7001;
+    assert(!contract_allowed(&request,&parsed));
+    request.timeout_ms=7000;
+    assert(device_url("https://192.168.2.6/h13-demo/recording",request.mode,&parsed));
+    assert(!contract_allowed(&request,&parsed));
+#else
+    assert(!contract_allowed(&request,&parsed));
+#endif
+    request.timeout_ms=7000;
+    assert(device_url("https://192.168.2.5/h13-demo/status",request.mode,&parsed));
+    assert(!contract_allowed(&request,&parsed));
     puts("PASS isolated voice multipart, original key, cancel ambiguity, WAV and adult namespace separation");
 }
 
