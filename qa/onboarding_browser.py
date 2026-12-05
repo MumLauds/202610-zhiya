@@ -210,7 +210,7 @@ def full_flow(browser, origin, screenshots):
         switch = page.locator(".child-switch select")
         switch.select_option(str(second_id))
         assert record(page, account_id, second_id) is None
-        button(page, "使用指南").click()
+        button(page.get_by_role("complementary"), "使用指南").click()
         button(page, "重新体验新手引导").click()
         expect(welcome(page)).to_be_visible()
         button(page, "开始探索 →").click()

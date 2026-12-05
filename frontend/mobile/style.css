@@ -441,7 +441,16 @@ body {
 .app-header { flex: 0 0 auto; }
 .mobile-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 18px; }
 .app-brand { display: flex; padding: 0; background: none; border: 0; cursor: pointer; }
-.app-header-actions { display: flex; align-items: center; gap: .35rem; }
+.app-header-actions { display: flex; flex: none; align-items: center; gap: .35rem; }
+@media (max-width: 390px) {
+  .app-header { gap: .4rem; padding-inline: 10px; }
+  .app-header-actions { gap: .25rem; }
+  .app-brand .brand-logo { --brand-logo-height: 32px; gap: 4px; }
+  .app-brand .brand-logo__copy strong { font-size: 18px; }
+}
+@media (max-width: 340px) {
+  .app-header:has(.mode-mini) .app-brand .brand-logo__copy { display: none; }
+}
 .mobile-context-actions { display: flex; align-items: center; gap: .5rem; }
 .mobile-context-actions > .fullscreen-toggle { margin-inline-start: auto; }
 html[data-zhiya-fullscreen] body { display: block; min-height: 100dvh; }

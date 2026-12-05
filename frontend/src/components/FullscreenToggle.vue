@@ -8,7 +8,7 @@ const label = computed(() => fullscreen?.mode.value === 'native' ? '退出全屏
 </script>
 
 <template>
-  <button v-if="fullscreen" class="fullscreen-toggle" type="button" :title="label" :aria-label="label"
+  <button v-if="fullscreen" class="fullscreen-toggle" type="button" data-guide="header-fullscreen" :title="label" :aria-label="label"
     :aria-pressed="Boolean(fullscreen.mode.value)" :disabled="fullscreen.pending.value" @click="fullscreen.toggle">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
       stroke-linejoin="round" aria-hidden="true">
