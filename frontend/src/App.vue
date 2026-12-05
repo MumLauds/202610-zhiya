@@ -233,6 +233,7 @@ onBeforeUnmount(() => {
       :retry-generation-action="zhiyaActions.retryWorkshopGeneration"
       :reset-action="zhiyaActions.resetWorkshopDraft"
       :approve-action="zhiyaActions.approveWorkshopDraft"
+      :refresh-approval-action="zhiyaActions.refreshWorkshopApproval"
       :restore-draft-action="zhiyaActions.restoreWorkshopDraft"
       :open-shelf-action="zhiyaActions.openApprovedPrivateShelf"
       :continue-reading-action="zhiyaActions.switchWorkshopContinuation"

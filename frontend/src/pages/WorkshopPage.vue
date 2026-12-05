@@ -1,7 +1,7 @@
 <script setup>
 import YayaLoading from '../components/YayaLoading.vue'
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
-import { describeApiError, mediaUrl } from '../api/client'
+import { createClientEventId, describeApiError, mediaUrl } from '../api/client'
 import {
   generationProgress, getGenerationJob, getIllustrationCapability, illustrationFailureLabel, illustrationPageLabel,
   retryGenerationPage,
@@ -10,6 +10,8 @@ import AccountIcon from '../components/AccountIcon.vue'
 import FreeCreationForm from '../components/FreeCreationForm.vue'
 import WorkshopCreations from '../components/WorkshopCreations.vue'
 import WorkshopGenerationJobs from '../components/WorkshopGenerationJobs.vue'
+import reviewYaya from '../assets/yaya-onboarding/book.webp'
+import celebrateYaya from '../assets/yaya-onboarding/complete.webp'
 
 const props = defineProps({
   workshop: { type: Object, required: true },
@@ -21,6 +23,7 @@ const props = defineProps({
   retryGenerationAction: { type: Function, required: true },
   resetAction: { type: Function, required: true },
   approveAction: { type: Function, required: true },
+  refreshApprovalAction: { type: Function, required: true },
   restoreDraftAction: { type: Function, required: true },
   openShelfAction: { type: Function, required: true },
   continueReadingAction: { type: Function, required: true },
@@ -73,11 +76,18 @@ const customCharacter = ref('')
 const customCharacterOpen = ref(false)
 const localError = ref('')
 const confirmedPages = ref([])
-const reviewedAll = computed(() => draft.value?.pages?.length > 0 && draft.value.pages.every(page => page.text?.trim() && confirmedPages.value.includes(page.pageNumber)))
 const pageIndex = ref(0)
 const freeSettingsFocused = ref(false)
 const previewOnly = ref(false)
 const approvalPanel = ref(null)
+const approvedPanel = ref(null)
+const reviewPages = ref(null)
+const approvalHighlighted = ref(false)
+const approvalNavigationError = ref('')
+const approvalError = ref('')
+const submittingApproval = ref(false)
+const viewedImages = reactive(new Map())
+const reviewMediaRevision = ref('')
 const illustrationCapability = ref('CHECKING')
 const redrawBusy = ref(null)
 const errorPage = ref(null)
@@ -170,6 +180,43 @@ const checks = computed(() => {
   ].map((item) => ({ ...item, passed: checks[item.key] === true }))
 })
 const allChecksPassed = computed(() => checks.value.every((item) => item.passed))
+const pendingApproval = computed(() => draft.value?.status === 'PENDING_REVIEW' && props.workshop.generationStatus === 'review')
+const alreadyApproved = computed(() => Boolean(approvedVersion.value) || draft.value?.status === 'APPROVED_PRIVATE')
+const approvalBusy = computed(() => submittingApproval.value || props.workshop.approvalBusy)
+const approvalNeedsRefresh = computed(() => props.workshop.approvalNeedsRefresh)
+const approvalFailure = computed(() => approvalError.value || props.workshop.generationError)
+const currentBranches = computed(() => branchesByPage.value.find(group => group.pageNumber === currentPage.value?.pageNumber)?.branches || [])
+const hasDraftImages = computed(() => draft.value?.pages?.some(page => pageImage(page)))
+const reviewedPageNumbers = computed(() => (draft.value?.pages || []).filter(page =>
+  confirmedPages.value.includes(page.pageNumber) && !pageReviewIssue(page)).map(page => page.pageNumber))
+const confirmedCount = computed(() => reviewedPageNumbers.value.length)
+const reviewedAll = computed(() => confirmedCount.value > 0 && confirmedCount.value === draft.value?.pages?.length)
+const currentPageIssue = computed(() => pageReviewIssue(currentPage.value))
+const failedChecks = computed(() => checks.value.filter(item => !item.passed).map(item => item.label).join('、'))
+const hasUnavailableArt = computed(() => draft.value?.pages?.some(page => ['missing', 'failed'].includes(pageImageState(page))))
+const canConfirmPage = computed(() => pendingApproval.value && !approvalBusy.value && !redrawBusy.value
+  && !needsNewDraft.value && !currentPageIssue.value)
+const approvalBlock = computed(() => {
+  if (!pendingApproval.value) return '当前草稿未进入待审核状态。'
+  if (approvalNeedsRefresh.value) return '请先核对服务端的审核状态。'
+  if (needsNewDraft.value) return '故事缺少所选角色的行动，请返回创作条件生成新草稿。'
+  if (redrawBusy.value) return `第 ${redrawBusy.value} 页正在重新生成插画，请等待完成。`
+  if (incompleteArt.value) return '还有插画未完成，请在对应页面补齐配图后再审核。'
+  if (hasUnavailableArt.value) return '有页面的插画无法查看，请重新打开草稿检查配图。'
+  if (!allChecksPassed.value) return `未通过检查：${failedChecks.value}。请返回创作条件调整。`
+  if (!reviewedAll.value) return '请逐页检查并确认所有页面后再提交。'
+  return ''
+})
+const approvalStatus = computed(() => {
+  if (approvalNeedsRefresh.value) return approvalBusy.value ? '正在核对审核结果' : '审核结果待确认'
+  if (approvalBusy.value) return '正在提交审核'
+  if (approvalFailure.value) return '审核失败'
+  if (needsNewDraft.value || !allChecksPassed.value) return '内容检查未通过'
+  if (redrawBusy.value || pageImageState(currentPage.value) === 'loading') return '正在检查'
+  if (incompleteArt.value || hasUnavailableArt.value) return '插画未完成'
+  if (reviewedAll.value) return '全部页面已确认'
+  return confirmedCount.value ? '部分页面已确认' : '待审核'
+})
 const selectedAge = computed(() => {
   const ageBand = draft.value?.ageBand || (isContinuation.value ? continuation.value.profile?.ageBand : fields.value.ageBand)
   return ageOptions.find(item => item.value === ageBand)?.label || '适龄范围'
@@ -194,11 +241,15 @@ watch(() => props.activeProfile?.ageBand, (ageBand) => {
   }
 })
 
-watch([() => props.workshop.draft?.storyVersionId, () => props.workshop.draft?.illustrationReviewToken], () => {
+watch([() => draft.value?.storyVersionId, () => draft.value?.versionNumber, () => draft.value?.illustrationReviewToken], () => {
   confirmedPages.value = []
+  viewedImages.clear()
+  reviewMediaRevision.value = createClientEventId('review-media')
+  approvalError.value = ''
+  approvalNavigationError.value = ''
   if (!redrawBusy.value) pageIndex.value = 0
   previewOnly.value = false
-})
+}, { immediate: true })
 
 watch(() => continuationPageCount.value, (count) => {
   if (isContinuation.value && count > 3) form.branching = false
@@ -273,9 +324,58 @@ async function selectMode(mode) {
 }
 
 async function showApproval() {
+  approvalNavigationError.value = ''
+  if (alreadyApproved.value) {
+    approvalNavigationError.value = '这本绘本已经审核通过。'
+    return
+  }
   previewOnly.value = false
+  approvalHighlighted.value = false
   await nextTick()
-  approvalPanel.value?.focus()
+  const panel = approvalPanel.value
+  if (!pendingApproval.value || !panel) {
+    approvalNavigationError.value = '无法打开审核区。请从「我的创作」重新打开待审核草稿。'
+    return
+  }
+  panel.scrollIntoView?.({ behavior: scrollBehavior(), block: 'center' })
+  panel.focus({ preventScroll: true })
+  approvalHighlighted.value = true
+}
+
+function scrollBehavior() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+}
+
+async function reviewAnotherPage(index) {
+  pageIndex.value = index
+  await nextTick()
+  reviewPages.value?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'nearest' })
+}
+
+async function submitApproval() {
+  if (approvalBusy.value || approvalBlock.value) return
+  submittingApproval.value = true
+  approvalError.value = ''
+  try {
+    const saved = await props.approveAction([...reviewedPageNumbers.value])
+    if (saved) await focusApprovedPanel()
+    else if (!props.workshop.generationError) approvalError.value = '审核未完成，草稿和本次确认已保留，请重试。'
+  } catch (error) {
+    approvalError.value = describeApiError(error)
+  } finally {
+    submittingApproval.value = false
+  }
+}
+
+async function refreshApproval() {
+  approvalError.value = ''
+  if (await props.refreshApprovalAction()) await focusApprovedPanel()
+}
+
+async function focusApprovedPanel() {
+  await nextTick()
+  approvedPanel.value?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'center' })
+  approvedPanel.value?.focus({ preventScroll: true })
 }
 
 function resetDraft() {
@@ -306,12 +406,42 @@ function startApprovedStory() {
 
 function pageImage(page) {
   if (page?.imageUrl) return page.imageUrl
-  return mediaUrl(page?.imageRef, 'reading')
+  return reviewMediaUrl(page?.imageRef, 'reading')
+}
+
+function reviewMediaUrl(ref, variant) {
+  const url = mediaUrl(ref, variant)
+  // A redraw can replace the bytes behind the same authorized page reference.
+  return url && pendingApproval.value ? `${url}&review=${reviewMediaRevision.value}` : url
+}
+
+function recordIllustration(event, state) {
+  const image = event.currentTarget
+  if (image.dataset.reviewMedia === reviewMediaRevision.value) viewedImages.set(image.getAttribute('src'), state)
+}
+
+function pageImageState(page) {
+  if (!page) return null
+  const url = pageImage(page)
+  if (url) return viewedImages.get(url) || 'loading'
+  const illustration = draft.value?.illustration
+  if (illustration?.mode === 'NONE' || (draft.value?.continuation && page.pageNumber < resumePageNumber.value)
+    || (!illustration && !hasDraftImages.value)) return 'text-only'
+  return 'missing'
+}
+
+function pageReviewIssue(page) {
+  if (!page?.text?.trim()) return '当前页缺少正文，请返回创作条件调整。'
+  const artState = pageImageState(page)
+  if (artState === 'loading') return '正在检查本页插画，请等配图加载完成。'
+  if (artState === 'missing') return '当前页插画未完成，暂时无法确认。'
+  if (artState === 'failed') return '当前页插画加载失败，请重新打开草稿后再核对。'
+  return ''
 }
 
 async function redrawPage(pageNumber) {
   const current = draft.value
-  if (redrawBusy.value || !current?.jobId) return
+  if (redrawBusy.value || approvalBusy.value || !current?.jobId) return
   const controller = new AbortController()
   redrawRequest = controller
   redrawBusy.value = pageNumber
@@ -643,19 +773,20 @@ function branchTarget(branch) {
               <AccountIcon name="chevron" />
             </button>
             <div class="draft-heading-book">
-              <img v-if="draftCover" class="draft-cover" :src="mediaUrl(draftCover, 'thumbnail')" :alt="`${draft.title}封面`">
+              <img v-if="draftCover" class="draft-cover" :src="reviewMediaUrl(draftCover, 'thumbnail')" :alt="`${draft.title}封面`">
               <h1 ref="studioTitle" tabindex="-1">绘本预览<span>《{{ draft.title }}》</span></h1>
-              <span class="draft-status" :class="{ approved: approvedVersion }">{{ approvedVersion ? '已审核' : '待家长审核' }}</span>
+              <span class="draft-status" :class="{ approved: alreadyApproved }" role="status">{{ alreadyApproved ? '审核成功' : pendingApproval ? approvalStatus : '审核不可用' }}</span>
             </div>
             <div class="draft-heading-actions">
               <button class="secondary" type="button" :aria-pressed="previewOnly" @click="previewOnly = !previewOnly">
                 <AccountIcon name="book" />{{ previewOnly ? '显示审核区' : '预览绘本' }}
               </button>
-              <button v-if="!approvedVersion" class="primary" type="button" @click="showApproval">
-                <AccountIcon name="check" />家长审核
+              <button v-if="!alreadyApproved" class="primary" type="button" @click="showApproval">
+                <AccountIcon name="check" />前往家长审核
               </button>
             </div>
           </header>
+          <p v-if="approvalNavigationError" class="workshop-error" role="alert">{{ approvalNavigationError }}</p>
           <p v-if="illustrationResult" class="workshop-form-note">{{ illustrationResult }}</p>
 
           <div v-if="draft.continuation || isContinuation" class="carried-prefix-note">
@@ -667,16 +798,23 @@ function branchTarget(branch) {
             <nav class="studio-thumbnails" aria-label="绘本页码">
               <button v-for="(page, index) in draft.pages" :key="page.pageNumber" type="button"
                 :aria-label="`预览第 ${page.pageNumber} 页`" :aria-current="index === pageIndex ? 'page' : undefined"
+                :aria-description="reviewedPageNumbers.includes(page.pageNumber) ? '本页已确认' : undefined"
                 @click="pageIndex = index">
-                <img v-if="pageImage(page)" :src="mediaUrl(page.imageRef, 'thumbnail') || pageImage(page)" alt="" loading="lazy">
+                <img v-if="pageImage(page)" :src="reviewMediaUrl(page.imageRef, 'thumbnail') || pageImage(page)" alt="" loading="lazy">
                 <span>{{ page.pageNumber }}</span>
+                <span v-if="reviewedPageNumbers.includes(page.pageNumber)" class="thumb-reviewed" aria-hidden="true">✓</span>
               </button>
             </nav>
-            <div class="review-pages">
+            <div ref="reviewPages" class="review-pages">
               <article v-for="(page, index) in draft.pages" v-show="index === pageIndex" :key="page.pageNumber" class="review-page">
                 <figure>
-                  <img v-if="pageImage(page)" loading="lazy" :src="pageImage(page)" :alt="`第 ${page.pageNumber} 页${page.imageSource === 'AI_GENERATED' ? ' AI 插画' : '配图'}`">
-                  <div v-else class="missing-illustration">
+                  <img v-if="pageImage(page)" v-show="pageImageState(page) !== 'failed'" :key="reviewMediaRevision + ':' + pageImage(page)"
+                    :data-review-media="reviewMediaRevision"
+                    :loading="index === pageIndex ? 'eager' : 'lazy'" :src="pageImage(page)"
+                    :alt="`第 ${page.pageNumber} 页${page.imageSource === 'AI_GENERATED' ? ' AI 插画' : '配图'}`"
+                    @load="recordIllustration($event, 'ready')" @error="recordIllustration($event, 'failed')">
+                  <div v-if="pageImageState(page) === 'failed'" class="missing-illustration">本页配图暂时无法显示。</div>
+                  <div v-else-if="!pageImage(page)" class="missing-illustration">
                     <p v-if="redrawBusy === page.pageNumber" role="status">正在重新生成本页插画</p>
                     <p v-else-if="['PENDING', 'GENERATING'].includes(illustrationPages.get(page.pageNumber)?.status)" role="status">{{ illustrationPageLabel[illustrationPages.get(page.pageNumber).status] }}</p>
                     <p v-else-if="illustrationPages.get(page.pageNumber)?.reason === 'MISSING_STORY_ROLE'">本页故事缺少所选角色的行动</p>
@@ -686,7 +824,7 @@ function branchTarget(branch) {
                       {{ illustrationFailureLabel[illustrationPages.get(page.pageNumber).reason] || illustrationPages.get(page.pageNumber).reason }}
                     </small>
                     <button v-if="draft.jobId && illustrationPages.get(page.pageNumber)?.retryable"
-                      class="secondary" type="button" :disabled="redrawBusy" @click="redrawPage(page.pageNumber)">
+                      class="secondary" type="button" :disabled="Boolean(redrawBusy) || approvalBusy" @click="redrawPage(page.pageNumber)">
                       {{ redrawBusy === page.pageNumber ? '正在重新生成…' : '重新生成这一页' }}
                     </button>
                     <small v-if="redrawError && errorPage === page.pageNumber" role="alert">{{ redrawError }}</small>
@@ -704,6 +842,7 @@ function branchTarget(branch) {
                 <button class="secondary" type="button" :disabled="pageIndex === 0" @click="pageIndex--">上一页</button>
                 <span aria-live="polite">第 {{ draft.pages[pageIndex]?.pageNumber }} 页 / 共 {{ draft.pages.length }} 页</span>
                 <button class="secondary" type="button" :disabled="pageIndex === draft.pages.length - 1" @click="pageIndex++">下一页</button>
+                <button v-if="pendingApproval && !previewOnly" class="secondary" type="button" @click="showApproval">核对本页</button>
               </div>
             </div>
             <aside v-if="!previewOnly" class="studio-review-side" aria-label="草稿内容与审核">
@@ -717,39 +856,65 @@ function branchTarget(branch) {
                 </span>
               </div>
 
-              <section v-if="props.workshop.generationStatus === 'review'" ref="approvalPanel" tabindex="-1" class="approval-panel">
-                <div>
-                  <p class="eyebrow">家长审核</p>
-                  <h3>确认后才会进入私人书架</h3>
-                  <p>请核对全部 {{ draft.pages.length }} 页正文、配图和剧情分支。审核通过前，儿童模式无法读取这本故事。</p>
+              <section v-if="pendingApproval" ref="approvalPanel" tabindex="-1" class="approval-panel" aria-label="家长审核"
+                :class="{ 'approval-highlight': approvalHighlighted }" @animationend.self="approvalHighlighted = false">
+                <div class="approval-yaya">
+                  <img :src="reviewYaya" width="56" height="56" alt="">
+                  <div>
+                    <h3>我们一起检查每一页吧！</h3>
+                    <p>审核通过后，绘本会加入私人书架。</p>
+                  </div>
                 </div>
-                <label class="approval-check">
-                  <input v-model="confirmedPages" :value="currentPage?.pageNumber" type="checkbox" :disabled="props.workshop.approvalBusy || incompleteArt">
-                  <span>我已核对第 {{ currentPage?.pageNumber }} 页的正文、配图和剧情分支（{{ confirmedPages.length }}/{{ draft.pages.length }}）</span>
+                <label class="approval-progress">已审核 {{ confirmedCount }}/{{ draft.pages.length }} 页
+                  <progress :value="confirmedCount" :max="draft.pages.length || 1"></progress>
                 </label>
-                <p v-if="needsNewDraft">请重新生成草稿后再审核。</p>
-                <p v-else-if="incompleteArt">AI 插画全部生成后，才可以完成审核。</p>
-                <p v-if="props.workshop.generationError" class="workshop-error" role="alert">{{ props.workshop.generationError }}</p>
+                <section class="branch-review" aria-label="本页剧情分支">
+                  <h4>第 {{ currentPage?.pageNumber }} 页</h4>
+                  <p>阅读正文，核对配图中的出场角色和动作。</p>
+                  <p v-if="pageImageState(currentPage) === 'text-only'">本页为无配图的正文页，请核对正文和角色。</p>
+                  <p v-if="!currentBranches.length">本页没有剧情分支。</p>
+                  <ul v-else class="approval-branches">
+                    <li v-for="branch in currentBranches" :key="branch.branchId" class="branch-option">
+                      <strong>{{ branch.choiceLabel }} · 转到第 {{ branch.nextPageNumber }} 页</strong>
+                      <span>{{ branchTarget(branch) }}</span>
+                    </li>
+                  </ul>
+                </section>
+                <label class="approval-check">
+                  <input v-model="confirmedPages" :value="currentPage?.pageNumber" type="checkbox" :disabled="!canConfirmPage">
+                  <span>我已核对第 {{ currentPage?.pageNumber }} 页的正文、配图、出场角色和剧情分支</span>
+                </label>
+                <p v-if="currentPageIssue" role="status">{{ currentPageIssue }}</p>
+                <div class="approval-page-controls" role="group" aria-label="审核翻页">
+                  <button class="secondary" type="button" :disabled="pageIndex === 0" @click="reviewAnotherPage(pageIndex - 1)">审核上一页</button>
+                  <button class="secondary" type="button" :disabled="pageIndex >= draft.pages.length - 1" @click="reviewAnotherPage(pageIndex + 1)">审核下一页</button>
+                </div>
+                <p v-if="approvalBlock" class="approval-reason">{{ approvalBlock }}</p>
+                <p v-if="approvalFailure && !approvalBusy" class="workshop-error" role="alert">{{ approvalFailure }}</p>
+                <button v-if="approvalNeedsRefresh" class="secondary approval-refresh" type="button" :disabled="approvalBusy" @click="refreshApproval">
+                  {{ approvalBusy ? '正在核对审核结果…' : '核对审核结果' }}
+                </button>
                 <button
                   class="primary"
                   type="button"
-                  :disabled="!reviewedAll || !allChecksPassed || props.workshop.approvalBusy || incompleteArt || redrawBusy"
-                  @click="props.approveAction([...confirmedPages])"
+                  :disabled="approvalBusy || Boolean(approvalBlock)"
+                  @click="submitApproval"
                 >
-                  {{ props.workshop.approvalBusy ? '正在审核并保存…' : '审核通过并加入私人书架' }}
+                  {{ approvalBusy && !approvalNeedsRefresh ? '正在审核并保存…' : '审核通过并加入私人书架' }}
                 </button>
               </section>
 
-              <section v-else class="approved-panel">
-                <span class="approved-symbol" aria-hidden="true">✓</span>
+              <section v-else-if="approvedVersion" ref="approvedPanel" tabindex="-1" class="approved-panel" :data-status="approvedVersion.status">
                 <div>
-                  <p class="eyebrow">家庭专属绘本</p>
-                  <h2>故事已经可以阅读了</h2>
+                  <div class="approval-yaya">
+                    <img :src="celebrateYaya" width="56" height="56" alt="">
+                    <h2 role="status">审核成功，故事已经可以阅读了</h2>
+                  </div>
                   <p v-if="draft.continuation">
                     已审核版本保留前 {{ continuationPageCount }} 个阅读页面，并从第 {{ draft.continuation.resumePageNumber }} 页继续。
                   </p>
                   <p v-else>
-                    《{{ draft.title }}》已经作为 <strong>APPROVED_PRIVATE</strong> 私人绘本进入你的书架，可以开始亲子阅读或创建儿童阅读会话。
+                    《{{ draft.title }}》已加入你的私人书架。
                   </p>
                 </div>
                 <div class="approved-actions">
@@ -772,12 +937,13 @@ function branchTarget(branch) {
                 <p v-if="props.workshop.switchError" class="workshop-error" role="alert">{{ props.workshop.switchError }}</p>
               </section>
               <button v-if="!approvedVersion || !isContinuation" class="secondary draft-reset" type="button"
-                :disabled="props.workshop.approvalBusy" @click="resetDraft">
-                {{ approvedVersion ? '再创作一本' : needsNewDraft ? '返回创作条件' : '重新设置条件' }}
+                :disabled="approvalBusy || Boolean(redrawBusy)" @click="resetDraft">
+                {{ approvedVersion ? '再创作一本' : '返回创作条件' }}
               </button>
+              <p v-if="pendingApproval" class="approval-reason">草稿会保留，可从「我的创作」重新打开。</p>
             </aside>
           </div>
-          <section v-if="branchesByPage.length" class="branch-review" aria-labelledby="branch-review-title">
+          <section v-if="(previewOnly || alreadyApproved) && branchesByPage.length" class="branch-review" aria-labelledby="branch-review-title">
             <h2 id="branch-review-title">剧情分支</h2>
             <div v-for="group in branchesByPage" :key="group.pageNumber" class="branch-group">
               <div v-for="branch in group.branches" :key="branch.branchId" class="branch-option">
@@ -789,6 +955,7 @@ function branchTarget(branch) {
             </div>
           </section>
         </article>
+        <p v-if="approvalNavigationError && !reviewVisible" class="workshop-error" role="alert">{{ approvalNavigationError }}</p>
       </section>
     </div>
   </component>

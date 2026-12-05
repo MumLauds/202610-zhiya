@@ -28,7 +28,7 @@ import {
   requestReadingGuidance,
   updateReadingMode,
 } from '../api/reading'
-import { approveStoryVersion, generateStory } from '../api/storyWorkshop'
+import { approveStoryVersion, generateStory, getReviewDraft } from '../api/storyWorkshop'
 import { previewBooks, mapApiBook } from '../data/preview'
 import { canContinueStory, countReadPages } from '../data/readingProgress'
 import { mergeReadingReceipt } from '../data/readingQuestions'
@@ -77,6 +77,7 @@ function emptyWorkshopState() {
     generationError: '',
     pendingGeneration: null,
     approvalBusy: false,
+    approvalNeedsRefresh: false,
     approvedVersion: null,
     shelfBusy: false,
     shelfError: '',
@@ -782,6 +783,7 @@ function restoreWorkshopDraft(draft) {
   if (workshop.generationStatus === 'review' && workshop.draft?.storyVersionId === draft.storyVersionId) {
     workshop.draft = draft
     workshop.generationError = ''
+    workshop.approvalNeedsRefresh = false
     return true
   }
   state.workshop = { ...emptyWorkshopState(), draft, generationStatus: 'review', reviewFromList: true }
@@ -801,6 +803,7 @@ function resetWorkshopDraft() {
   state.workshop.approvedVersion = null
   state.workshop.generationStatus = 'idle'
   state.workshop.generationError = ''
+  state.workshop.approvalNeedsRefresh = false
   state.workshop.pendingGeneration = null
   state.workshop.switchPending = null
   state.workshop.switchedSessionId = null
@@ -866,21 +869,23 @@ function installApprovedWorkshopVersion(version) {
   state.workshop.shelfError = ''
   state.workshop.generationStatus = 'approved'
   state.workshop.generationError = ''
+  state.workshop.approvalNeedsRefresh = false
   state.workshop.pendingGeneration = null
 }
 
 async function recoverApprovedWorkshopVersion(versionId) {
   try {
-    const version = await getStoryVersion(versionId)
+    const version = await getStoryVersion(versionId, { cache: 'no-store' })
     return version?.status === 'APPROVED_PRIVATE' ? version : null
-  } catch {
-    return null
+  } catch (error) {
+    if (error.status === 404) return null
+    throw error
   }
 }
 
 async function approveWorkshopDraft(reviewedPageNumbers) {
   const draft = state.workshop.draft
-  if (!draft || draft.status !== 'PENDING_REVIEW' || state.workshop.approvalBusy) return false
+  if (!draft || draft.status !== 'PENDING_REVIEW' || state.workshop.approvalBusy || state.workshop.approvalNeedsRefresh) return false
   const epoch = authEpoch
   const workshop = state.workshop
   const isCurrent = () => epoch === authEpoch && state.workshop === workshop
@@ -895,16 +900,47 @@ async function approveWorkshopDraft(reviewedPageNumbers) {
   } catch (error) {
     if (!isCurrent()) return false
     if (error.code === 'REQUEST_OUTCOME_UNKNOWN' || error.status === 409 || error.status === 504) {
-      const recovered = await recoverApprovedWorkshopVersion(draft.storyVersionId)
+      const recovered = await recoverApprovedWorkshopVersion(draft.storyVersionId).catch(() => null)
       if (!isCurrent()) return false
       if (recovered) {
         installApprovedWorkshopVersion(recovered)
         setToast('审核结果已确认，绘本已进入你的私人书架')
         return true
       }
+      workshop.approvalNeedsRefresh = true
     }
     state.workshop.generationError = describeApiError(error)
     setToast(state.workshop.generationError, 'error')
+    return false
+  } finally {
+    if (isCurrent()) workshop.approvalBusy = false
+  }
+}
+
+async function refreshWorkshopApproval() {
+  const workshop = state.workshop
+  const draft = workshop.draft
+  if (!draft || workshop.approvalBusy || !workshop.approvalNeedsRefresh) return false
+  const epoch = authEpoch
+  const isCurrent = () => epoch === authEpoch && state.workshop === workshop
+  workshop.approvalBusy = true
+  try {
+    const approved = await recoverApprovedWorkshopVersion(draft.storyVersionId)
+    if (!isCurrent()) return false
+    if (approved) {
+      installApprovedWorkshopVersion(approved)
+      setToast('审核结果已确认，绘本已进入你的私人书架')
+      return true
+    }
+    const pending = await getReviewDraft(draft.storyVersionId)
+    if (!isCurrent()) return false
+    if (pending?.status !== 'PENDING_REVIEW') throw new Error('当前绘本已无法继续审核。')
+    workshop.draft = pending
+    workshop.approvalNeedsRefresh = false
+    workshop.generationError = ''
+    return true
+  } catch (error) {
+    if (isCurrent()) workshop.generationError = `暂时无法核对审核结果。${describeApiError(error)}`
     return false
   } finally {
     if (isCurrent()) workshop.approvalBusy = false
@@ -2519,6 +2555,7 @@ export const zhiyaActions = {
   restoreWorkshopDraft,
   loadWorkshopContinuation,
   approveWorkshopDraft,
+  refreshWorkshopApproval,
   openApprovedPrivateShelf,
   switchWorkshopContinuation,
   selectBook,

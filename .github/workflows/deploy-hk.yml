@@ -179,6 +179,16 @@ jobs:
           name: chrome-caret-screenshots
           path: ${{ runner.temp }}/caret-screenshots/
           retention-days: 7
+      - name: Verify parent workshop approval on desktop and mobile Chrome
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
+        run: python qa/workshop_approval_browser.py --screenshots "${RUNNER_TEMP}/workshop-approval"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workshop-approval-screenshots
+          path: ${{ runner.temp }}/workshop-approval/
+          retention-days: 7
 
   validate:
     # The ECS gate and any required status checks consume this exact job name.
