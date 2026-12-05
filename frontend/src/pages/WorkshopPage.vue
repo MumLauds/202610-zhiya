@@ -1,7 +1,7 @@
 <script setup>
 import YayaLoading from '../components/YayaLoading.vue'
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
-import { describeApiError, mediaUrl } from '../api/client'
+import { createClientEventId, describeApiError, mediaUrl } from '../api/client'
 import {
   generationProgress, getGenerationJob, getIllustrationCapability, illustrationFailureLabel, illustrationPageLabel,
   retryGenerationPage,
@@ -87,6 +87,7 @@ const approvalNavigationError = ref('')
 const approvalError = ref('')
 const submittingApproval = ref(false)
 const viewedImages = reactive(new Map())
+const reviewMediaRevision = ref('')
 const illustrationCapability = ref('CHECKING')
 const redrawBusy = ref(null)
 const errorPage = ref(null)
@@ -242,11 +243,13 @@ watch(() => props.activeProfile?.ageBand, (ageBand) => {
 
 watch([() => draft.value?.storyVersionId, () => draft.value?.versionNumber, () => draft.value?.illustrationReviewToken], () => {
   confirmedPages.value = []
+  viewedImages.clear()
+  reviewMediaRevision.value = createClientEventId('review-media')
   approvalError.value = ''
   approvalNavigationError.value = ''
   if (!redrawBusy.value) pageIndex.value = 0
   previewOnly.value = false
-})
+}, { immediate: true })
 
 watch(() => continuationPageCount.value, (count) => {
   if (isContinuation.value && count > 3) form.branching = false
@@ -403,7 +406,18 @@ function startApprovedStory() {
 
 function pageImage(page) {
   if (page?.imageUrl) return page.imageUrl
-  return mediaUrl(page?.imageRef, 'reading')
+  return reviewMediaUrl(page?.imageRef, 'reading')
+}
+
+function reviewMediaUrl(ref, variant) {
+  const url = mediaUrl(ref, variant)
+  // A redraw can replace the bytes behind the same authorized page reference.
+  return url && pendingApproval.value ? `${url}&review=${reviewMediaRevision.value}` : url
+}
+
+function recordIllustration(event, state) {
+  const image = event.currentTarget
+  if (image.dataset.reviewMedia === reviewMediaRevision.value) viewedImages.set(image.getAttribute('src'), state)
 }
 
 function pageImageState(page) {
@@ -759,7 +773,7 @@ function branchTarget(branch) {
               <AccountIcon name="chevron" />
             </button>
             <div class="draft-heading-book">
-              <img v-if="draftCover" class="draft-cover" :src="mediaUrl(draftCover, 'thumbnail')" :alt="`${draft.title}封面`">
+              <img v-if="draftCover" class="draft-cover" :src="reviewMediaUrl(draftCover, 'thumbnail')" :alt="`${draft.title}封面`">
               <h1 ref="studioTitle" tabindex="-1">绘本预览<span>《{{ draft.title }}》</span></h1>
               <span class="draft-status" :class="{ approved: alreadyApproved }" role="status">{{ alreadyApproved ? '审核成功' : pendingApproval ? approvalStatus : '审核不可用' }}</span>
             </div>
@@ -786,7 +800,7 @@ function branchTarget(branch) {
                 :aria-label="`预览第 ${page.pageNumber} 页`" :aria-current="index === pageIndex ? 'page' : undefined"
                 :aria-description="reviewedPageNumbers.includes(page.pageNumber) ? '本页已确认' : undefined"
                 @click="pageIndex = index">
-                <img v-if="pageImage(page)" :src="mediaUrl(page.imageRef, 'thumbnail') || pageImage(page)" alt="" loading="lazy">
+                <img v-if="pageImage(page)" :src="reviewMediaUrl(page.imageRef, 'thumbnail') || pageImage(page)" alt="" loading="lazy">
                 <span>{{ page.pageNumber }}</span>
                 <span v-if="reviewedPageNumbers.includes(page.pageNumber)" class="thumb-reviewed" aria-hidden="true">✓</span>
               </button>
@@ -794,10 +808,11 @@ function branchTarget(branch) {
             <div ref="reviewPages" class="review-pages">
               <article v-for="(page, index) in draft.pages" v-show="index === pageIndex" :key="page.pageNumber" class="review-page">
                 <figure>
-                  <img v-if="pageImage(page)" v-show="pageImageState(page) !== 'failed'" :key="pageImage(page)"
+                  <img v-if="pageImage(page)" v-show="pageImageState(page) !== 'failed'" :key="reviewMediaRevision + ':' + pageImage(page)"
+                    :data-review-media="reviewMediaRevision"
                     :loading="index === pageIndex ? 'eager' : 'lazy'" :src="pageImage(page)"
                     :alt="`第 ${page.pageNumber} 页${page.imageSource === 'AI_GENERATED' ? ' AI 插画' : '配图'}`"
-                    @load="viewedImages.set(pageImage(page), 'ready')" @error="viewedImages.set(pageImage(page), 'failed')">
+                    @load="recordIllustration($event, 'ready')" @error="recordIllustration($event, 'failed')">
                   <div v-if="pageImageState(page) === 'failed'" class="missing-illustration">本页配图暂时无法显示。</div>
                   <div v-else-if="!pageImage(page)" class="missing-illustration">
                     <p v-if="redrawBusy === page.pageNumber" role="status">正在重新生成本页插画</p>

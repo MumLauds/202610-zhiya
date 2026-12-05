@@ -3,6 +3,7 @@ import argparse
 from contextlib import closing
 import json
 from pathlib import Path
+import re
 from secrets import token_hex, token_urlsafe
 import sys
 from tempfile import TemporaryDirectory
@@ -74,6 +75,22 @@ def open_draft(page, url=None):
 
 def screenshot(page, directory, name):
     page.screenshot(path=directory / f'{name}.png', animations='disabled')
+
+
+def replace_review_image(database, version):
+    """Reproduce a redraw replacing bytes under the same protected page key."""
+    token = token_hex(16)
+    with closing(connect(database)) as db, db:
+        previous, = db.execute('SELECT approved_page_media_json FROM story_versions WHERE id=?', (version,)).fetchone()
+        images = json.loads(previous)
+        assert images['1'] != images['2']
+        images['1'] = images['2']
+        db.execute('UPDATE story_versions SET approved_page_media_json=? WHERE id=?', (json.dumps(images), version))
+        db.execute('''UPDATE story_pages SET image_ref=(SELECT image_ref FROM story_pages WHERE version_id=? AND page_no=2)
+                      WHERE version_id=? AND page_no=1''', (version, version))
+        db.execute('''UPDATE request_executions SET response_body=json_set(response_body,'$.data.illustrationReviewToken',?)
+                      WHERE json_extract(response_body,'$.data.storyVersionId')=?''', (token, version))
+    return token
 
 
 def review(browser, origin, database, screenshots, *, mobile=False, baseline=False):
@@ -185,6 +202,31 @@ def review(browser, origin, database, screenshots, *, mobile=False, baseline=Fal
         screenshot(page, screenshots, f'{name}-approval-failed')
 
         if mobile:
+            first_page_image = page.locator('.review-page').first.locator('img')
+            old_url = first_page_image.get_attribute('src')
+            old_image = ctx.request.get(origin + old_url)
+            assert old_image.status == 200
+            payload['illustrationReviewToken'] = replace_review_image(database, version)
+            with page.expect_response(lambda response: response.url.endswith(path)) as stale:
+                submit.click()
+            assert stale.value.status == 409
+            reading_image = re.compile(rf'{API}media/asset-{version}-page-1\?variant=reading&')
+            image_request = []
+            page.route(reading_image, lambda route: image_request.append(route), times=1)
+            with page.expect_request(lambda request: bool(reading_image.search(request.url))):
+                button(panel, '核对审核结果').click()
+            expect(first_page_image).not_to_have_attribute('src', old_url)
+            expect(panel.get_by_role('checkbox')).to_be_disabled()
+            expect(panel.get_by_text('已审核 0/6 页')).to_be_visible()
+            with page.expect_response(lambda response: bool(reading_image.search(response.url))) as updated:
+                image_request[0].continue_()
+            assert updated.value.status == 200 and updated.value.body() != old_image.body()
+            for number in range(1, 7):
+                button(page, f'预览第 {number} 页').click()
+                panel.get_by_role('checkbox').check()
+            expect(submit).to_be_enabled()
+            screenshot(page, screenshots, 'mobile-revised-illustration-reviewed')
+
             committed = []
 
             def commit_and_disconnect(route):
@@ -211,7 +253,7 @@ def review(browser, origin, database, screenshots, *, mobile=False, baseline=Fal
         assert approved['status'] == 'APPROVED_PRIVATE' and all(b['reviewStatus'] == 'APPROVED' for b in approved['branches'])
         success = page.locator('.approved-panel[data-status=APPROVED_PRIVATE]')
         expect(success).to_be_visible()
-        assert len(sent) == 2, 'recovering the saved result must not send another approval POST'
+        assert len(sent) == (3 if mobile else 2), 'recovering the saved result must not send another approval POST'
         expect(button(success, '开始阅读这本绘本')).to_be_enabled()
         expect(button(success, '查看私人书架')).to_be_enabled()
         expect(button(page, '前往家长审核')).to_have_count(0)

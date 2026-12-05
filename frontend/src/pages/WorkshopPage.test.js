@@ -251,9 +251,9 @@ describe('original story workshop', () => {
     const wrapper = render({ draft: illustratedDraft, generationStatus: 'review' })
     const [aiPage, templatePage] = wrapper.findAll('.review-page')
 
-    expect(aiPage.get('img[alt="第 1 页 AI 插画"]').attributes('src')).toBe('/api/v1/media/asset-31-page-1?variant=reading')
+    expect(aiPage.get('img[alt="第 1 页 AI 插画"]').attributes('src')).toContain('/api/v1/media/asset-31-page-1?variant=reading&review=')
     expect(aiPage.text()).toContain('AI 插画')
-    expect(templatePage.get('img').attributes('src')).toBe('/api/v1/media/asset-31-page-2?variant=reading')
+    expect(templatePage.get('img').attributes('src')).toContain('/api/v1/media/asset-31-page-2?variant=reading&review=')
     expect(templatePage.text()).not.toContain('AI 插画')
   })
 
@@ -321,10 +321,10 @@ describe('original story workshop', () => {
   it('shows the draft cover thumbnail and falls back to the first page image for legacy drafts', async () => {
     const wrapper = render({ draft: { ...draft, coverRef: 'asset-31-cover' }, generationStatus: 'review' })
 
-    expect(wrapper.get('.draft-cover').attributes('src')).toBe('/api/v1/media/asset-31-cover?variant=thumbnail')
+    expect(wrapper.get('.draft-cover').attributes('src')).toContain('/api/v1/media/asset-31-cover?variant=thumbnail&review=')
 
     await wrapper.setProps({ workshop: workshop({ draft, generationStatus: 'review' }) })
-    expect(wrapper.get('.draft-cover').attributes('src')).toBe('/api/v1/media/asset-31-page-1?variant=thumbnail')
+    expect(wrapper.get('.draft-cover').attributes('src')).toContain('/api/v1/media/asset-31-page-1?variant=thumbnail&review=')
   })
 
   it('previews every page and branch, then enables approval after the parent confirmation', async () => {
@@ -402,6 +402,24 @@ describe('original story workshop', () => {
     expect(wrapper.get('.approval-check input').element.checked).toBe(false)
     expect(wrapper.get('.approval-panel .primary').element.disabled).toBe(true)
     expect(wrapper.get('.studio-page-controls').text()).toContain('第 1 页')
+  })
+
+  it('reloads a revised illustration before confirming a page even when the media reference stays the same', async () => {
+    const initial = { ...draft, illustrationReviewToken: 'a'.repeat(32) }
+    const wrapper = render({ draft: initial, generationStatus: 'review' })
+    const currentImage = () => wrapper.findAll('.review-page')[0].get('img')
+    const confirmation = () => wrapper.get('.approval-check input')
+    const original = currentImage().attributes('src')
+    await currentImage().trigger('load')
+    await confirmation().setValue(true)
+
+    await wrapper.setProps({ workshop: workshop({ draft: { ...initial, illustrationReviewToken: 'b'.repeat(32) }, generationStatus: 'review' }) })
+
+    expect(currentImage().attributes('src')).not.toBe(original)
+    expect(confirmation().element.checked).toBe(false)
+    expect(confirmation().element.disabled).toBe(true)
+    await currentImage().trigger('load')
+    expect(confirmation().element.disabled).toBe(false)
   })
 
   it.each([
