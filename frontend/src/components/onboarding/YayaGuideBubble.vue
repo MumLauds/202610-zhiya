@@ -116,8 +116,9 @@ onBeforeUnmount(() => {
   position: relative; z-index: 70; display: grid; grid-template-columns: auto minmax(0, 1fr);
   align-items: center; gap: .65rem; width: min(100%, 28rem); min-width: 0; margin-block: .65rem;
   padding: .65rem .8rem; color: #374d30; background: #fff9e9; border: 1px solid #d6c895;
-  border-radius: 1rem; box-shadow: 0 3px 12px #53420c18; text-align: start; animation: guide-peek .24s ease-out both;
+  border-radius: 1rem; box-shadow: 0 3px 12px #53420c18; text-align: start; animation: guide-peek .24s ease-out both; pointer-events: none;
 }
+.yaya-guide-bubble :is(button, a) { pointer-events: auto; }
 .yaya-guide-bubble.anchored::after {
   content: ''; position: absolute; z-index: -1; left: var(--guide-arrow, 24px); width: 10px; height: 10px;
   background: inherit; border: solid #d6c895; border-width: 0 1px 1px 0; transform: translateX(-50%) rotate(45deg);
@@ -131,11 +132,12 @@ onBeforeUnmount(() => {
 .yaya-guide-art img { display: block; width: 100%; height: auto; object-fit: contain; }
 .yaya-guide-art .guide-wink { position: absolute; inset: 0; opacity: 0; animation: guide-blink 7s step-end infinite; }
 .guide-celebrate .yaya-guide-art { animation: guide-cheer .52s ease-out both; }
-.yaya-guide-copy { min-width: 0; overflow-wrap: anywhere; }
+.yaya-guide-copy { min-width: 0; overflow-wrap: anywhere; pointer-events: none; }
+.yaya-guide-copy :is(button, a) { pointer-events: auto; }
 .yaya-guide-copy > strong { font-size: .98rem; line-height: 1.3; }
 .yaya-guide-note { margin-top: .22rem; font-size: .86rem; line-height: 1.5; color: #5c523c; }
-.yaya-guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .5rem; margin-top: .3rem; }
-.yaya-guide-actions button { min-height: 36px; max-width: 100%; padding: .22rem .65rem; border-radius: 999px; font-size: .83rem; font-weight: 700; }
+.yaya-guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .5rem; margin-top: .3rem; pointer-events: none; }
+.yaya-guide-actions button { min-height: 36px; max-width: 100%; padding: .22rem .65rem; border-radius: 999px; font-size: .83rem; font-weight: 700; pointer-events: auto; }
 .yaya-guide-action { color: #fff; background: #416e39; border: 1px solid #416e39; }
 .yaya-guide-dismiss { color: #3f5934; background: transparent; border: 1px solid transparent; }
 .yaya-guide-actions button:focus-visible { outline: 2px solid #487742; outline-offset: 2px; }

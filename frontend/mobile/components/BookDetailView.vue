@@ -32,7 +32,7 @@ const comments = computed(() => [
 <template>
   <section class="book-detail-page">
     <header class="detail-topbar">
-      <button class="topbar-back" type="button" aria-label="返回绘本馆" @click="emit('back')">←</button>
+      <button class="secondary topbar-back" type="button" aria-label="返回绘本馆" @click="emit('back')">← 返回</button>
       <span>绘本详情</span>
       <div class="app-header-actions">
         <span class="demo-data-tag">示例数据</span>
@@ -47,7 +47,7 @@ const comments = computed(() => [
       <div class="detail-title-block">
         <p class="eyebrow">{{ book.bookNo }} · {{ book.age }}</p>
         <h1>{{ book.title }}</h1>
-        <div class="detail-author"><span class="author-avatar">芽</span><span>知芽编辑部</span><button type="button" @click="emit('toggle-favorite', book)">{{ isFavorite ? '♥ 已收藏' : '♡ 收藏' }}</button></div>
+        <div class="detail-author"><span class="author-avatar">芽</span><span>知芽编辑部</span><button class="text-button" type="button" @click="emit('toggle-favorite', book)">{{ isFavorite ? '♥ 已收藏' : '♡ 收藏' }}</button></div>
       </div>
 
       <dl class="detail-metrics">

@@ -17,6 +17,7 @@ const props = defineProps({
   activeProfile: { type: Object, default: null },
   sourceSessionId: { type: Number, default: null },
   embedded: Boolean,
+  requiresProfileChoice: Boolean,
   generateAction: { type: Function, required: true },
   retryGenerationAction: { type: Function, required: true },
   resetAction: { type: Function, required: true },
@@ -762,7 +763,7 @@ function branchTarget(branch) {
                   >
                     {{ props.workshop.switchBusy ? '正在切换到续写阅读…' : `从第 ${draft.continuation.resumePageNumber} 页继续阅读` }}
                   </button>
-                  <slot v-else-if="embedded && !activeProfile" name="reading-profile" :version-id="approvedVersion.storyVersionId" />
+                  <slot v-else-if="embedded && (requiresProfileChoice || !activeProfile)" name="reading-profile" :version-id="approvedVersion.storyVersionId" />
                   <button v-else class="primary" type="button" @click="startApprovedStory">开始阅读这本绘本</button>
                   <button class="secondary" type="button" :disabled="props.workshop.shelfBusy" @click="openShelf">
                     {{ props.workshop.shelfBusy ? '正在读取书架…' : props.workshop.shelfError ? '重试读取私人书架' : '查看私人书架' }}

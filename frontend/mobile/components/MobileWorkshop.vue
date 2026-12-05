@@ -68,7 +68,7 @@ function resetDraft() {
 <template>
   <div ref="section">
     <WorkshopPage v-if="status === 'ready'" embedded :workshop="workshop" :auth="zhiya.auth"
-      :active-profile="activeProfile" :source-session-id="sourceSessionId" :generate-action="zhiyaActions.generateWorkshopDraft"
+      :active-profile="activeProfile" :requires-profile-choice="profiles.length > 1" :source-session-id="sourceSessionId" :generate-action="zhiyaActions.generateWorkshopDraft"
       :retry-generation-action="zhiyaActions.retryWorkshopGeneration" :reset-action="resetDraft"
       :approve-action="zhiyaActions.approveWorkshopDraft" :restore-draft-action="zhiyaActions.restoreWorkshopDraft"
       :open-shelf-action="openShelf"
