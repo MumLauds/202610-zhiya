@@ -442,6 +442,21 @@ body {
 .mobile-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 18px; }
 .app-brand { display: flex; padding: 0; background: none; border: 0; cursor: pointer; }
 .app-header-actions { display: flex; align-items: center; gap: .35rem; }
+.mobile-context-actions { display: flex; align-items: center; gap: .5rem; }
+.mobile-context-actions > .fullscreen-toggle { margin-inline-start: auto; }
+html[data-zhiya-fullscreen] body { display: block; min-height: 100dvh; }
+html[data-zhiya-fullscreen] :is(.library-shell, .reader-view) {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-zhiya-fullscreen] .library-shell { overflow: hidden; }
+html[data-zhiya-fullscreen] .reader-view { overflow-y: auto; }
 .icon-action, .avatar-button, .mode-mini { border: 1px solid var(--line); cursor: pointer; }
 .icon-action { display: grid; width: 34px; height: 34px; place-items: center; color: var(--leaf-deep); background: #eef3ea; border-radius: 50%; font-size: 1.15rem; }
 .mode-mini { padding: .38rem .52rem; color: var(--leaf-deep); background: #eef3ea; border-radius: 999px; font-size: .66rem; font-weight: 800; }

@@ -1,7 +1,9 @@
 <script setup>
 import { computed } from 'vue'
 import BrandLogo from './BrandLogo.vue'
+import FullscreenToggle from './FullscreenToggle.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
+import GuideEntry from './onboarding/GuideEntry.vue'
 
 const props = defineProps({
   route: { type: Object, required: true },
@@ -54,14 +56,19 @@ function current(path) {
         </button>
       </nav>
       <div class="header-spacer" />
-      <button class="avatar-button" type="button" aria-label="打开账号" @click="emit('navigate', auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/overview' : 'account/overview') : 'auth')">
-        <ProfileAvatar :avatar="guardianAvatar" :nickname="auth.nickname" />
-      </button>
+      <div class="header-family">
+        <GuideEntry v-if="auth.authenticated && auth.role === 'GUARDIAN'" />
+        <FullscreenToggle />
+        <button class="avatar-button" type="button" aria-label="打开账号" @click="emit('navigate', auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/overview' : 'account/overview') : 'auth')">
+          <ProfileAvatar :avatar="guardianAvatar" :nickname="auth.nickname" />
+        </button>
+      </div>
     </div>
   </header>
 </template>
 
 <style scoped>
 .avatar-button { padding: 0; }
+.header-family { display: flex; align-items: center; gap: 8px; flex: none; }
 .avatar-button > .profile-avatar-art { width: 100%; height: 100%; }
 </style>

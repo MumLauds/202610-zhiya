@@ -154,7 +154,7 @@ export function provideOnboarding({ accountId, profileId, profiles, profilesRead
 
   watch(accountKey, () => { guideOpen.value = false }, { flush: 'sync' })
 
-  const flow = { overlay, choosing, profileProgress, account, child, pause, explore, useProfile, chooseBooks,
+  const flow = { available: enrolled, overlay, choosing, profileProgress, account, child, pause, explore, useProfile, chooseBooks,
     observeSession, activeTip, nextTip, observeReport, showSummary, complete, resume, restart,
     openGuide: () => { guideOpen.value = true }, goGrowth: () => navigate('growth') }
   provide(context, flow)
