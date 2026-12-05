@@ -317,6 +317,14 @@ def mobile_flow(browser, origin, screenshots):
         finish = bubble(page, "完成本次共读")
         shot(page, finish, screenshots / "09f-mobile-finish.png")
         button(page, "完成阅读").click()
+        expect(page.get_by_role("heading", name="阅读小结", exact=True)).to_be_visible()
+        if button(page, "刷新小结").is_visible():
+            session_path = API + "reading-sessions/" + page.url.rsplit("/", 1)[-1]
+            page.wait_for_function("""async path => {
+                const response = await fetch(path, {cache: 'no-store'})
+                return response.ok && (await response.json()).data.report?.status === 'READY'
+            }""", arg=session_path, timeout=20000)
+            button(page, "刷新小结").click()
         summary = bubble(page, "太棒啦！你和宝贝完成了一次温暖的共读。")
         shot(page, summary, screenshots / "09g-mobile-ready.png")
         button(summary, "完成引导").click()
@@ -433,7 +441,7 @@ def main():
         application = guide_application(directory, env)
         with local_app(directory, application=application, static_directory=args.dist) as (origin, pin), sync_playwright() as driver:
             with driver.chromium.launch(channel="chrome", args=["--ignore-certificate-errors-spki-list=" + pin]) as browser:
-                print(f"Chrome {browser.version}; desktop public build over loopback HTTPS", flush=True)
+                print(f"Chrome {browser.version}; desktop and mobile public build over loopback HTTPS", flush=True)
                 ordinary_login_and_cache_conflict(browser, origin, args.screenshots)
                 full_flow(browser, origin, args.screenshots)
                 mobile_flow(browser, origin, args.screenshots)
