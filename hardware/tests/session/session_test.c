@@ -190,11 +190,28 @@ static void dto_boundary(void)
     snapshot("1", "3", "2", "null");
 
     /* Escaped aliases are duplicates after JSON decoding. */
-    char duplicate[2048];
-    snprintf(duplicate, sizeof(duplicate), "{\"\\u0072equestId\":\"extra\",%s", wire + 1);
+    static const char alias[] = "{\"\\u0072equestId\":\"extra\",";
+    char duplicate[sizeof(wire) + sizeof(alias)];
+    const int length = snprintf(duplicate, sizeof(duplicate), "%s%s", alias, wire + 1);
+    assert(length > 0 && (size_t)length < sizeof(duplicate));
     assert(!h11_decode_assignment(duplicate, strlen(duplicate), &a));
     snapshot_fmt("10,\"generation\":8", "30", "1", "3", "2", "ok", "null", "null", "UNAVAILABLE", EXPIRES);
     assert(!h11_decode_assignment(wire, strlen(wire), &a));
+}
+
+static void claim_wire(void)
+{
+    h11_claim_reply_t claim;
+    char valid[] = "{\"data\":{\"deviceId\":\"" DEVICE "\",\"accessToken\":\"" TOKEN
+                   "\",\"expiresAt\":\"" EXPIRES "\"},\"requestId\":\"demo\"}";
+    assert(h11_decode_claim(valid, sizeof(valid) - 1, &claim));
+    assert(!strcmp(claim.device_id, DEVICE) && !strcmp(claim.access_token, TOKEN) &&
+           claim.expires_utc_ms == UTC + 900000);
+    assert(zeroed(valid, sizeof(valid)));
+    char invalid[] = "{\"data\":{\"deviceId\":\"" DEVICE "\",\"accessToken\":\"" TOKEN
+                     "\",\"expiresAt\":\"" EXPIRES "\",\"extra\":1},\"requestId\":\"demo\"}";
+    assert(!h11_decode_claim(invalid, sizeof(invalid) - 1, &claim));
+    assert(zeroed(invalid, sizeof(invalid)) && zeroed(&claim, sizeof(claim)));
 }
 
 static h11_response_t error(unsigned status, const char *code, bool retry, const char *header)
@@ -290,6 +307,14 @@ static void deadlines(void)
     assert(h11_poll(&session, t(8001), &ticket));
     assert(receive(8002) == H11_OK && h11_view(&session));
     assert(session.visible_until == 16001);
+
+    open(900000);
+    assert(h11_prepare_page(&session, t(7900), "last-window", &ticket));
+    assert(ticket.deadline_ms == 8000);
+    h11_tick(&session, t(8000)); /* No response, even if the HTTPS owner is still working. */
+    assert(!h11_view(&session) && session.pending.state == H11_EVENT_UNKNOWN);
+    assert(h11_finish_page(&session, t(8001), ticket, reply(201, "{}")) == H11_BAD_REPLY);
+    assert(!h11_prepare_page(&session, t(8001), "new-key", &ticket));
 
     open(1200);
     h11_tick(&session, t(1199));
@@ -602,6 +627,7 @@ int main(void)
     const struct { const char *name; void (*run)(void); } tests[] = {
         {"pairing, commitment, zeroization and stale claim", pairing},
         {"strict assignment wire and limits", dto_boundary},
+        {"exact claim wire and transient zeroization", claim_wire},
         {"HTTP status and error wire", status_codes},
         {"Web revision, stale/conflicting replies, pinned session/version", sync_and_scope},
         {"independent cutoff, expiry and no late renewal", deadlines},

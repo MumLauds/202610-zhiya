@@ -6,7 +6,7 @@
 
 typedef struct {
     const media_pre_asset_t *asset;
-    uint64_t queued_ms;
+    uint64_t queued_ms, deadline_ms;
     uint16_t width, height;
 } media_job_t;
 
@@ -16,6 +16,7 @@ typedef enum { PREFETCH_IDLE, PREFETCH_QUEUED, PREFETCH_RUNNING, PREFETCH_FAILED
 typedef struct {
     media_job_t job;
     uint16_t *pixels;
+    uint16_t pixel_width, pixel_height;
     uint64_t lease;
     slot_state_t state;
 } media_slot_t;
@@ -47,9 +48,18 @@ static void wake(media_pre_t *media)
     }
 }
 
-static void free_buffer(media_pre_t *media, void *buffer)
+static size_t pixel_bytes(unsigned width, unsigned height)
+{
+    return (size_t)width * height * sizeof(uint16_t);
+}
+
+static void free_buffer(media_pre_t *media, void *buffer, size_t size)
 {
     if (buffer) {
+        if (media->config.private_images) {
+            volatile uint8_t *bytes = buffer;
+            while (size--) { *bytes++ = 0; }
+        }
         media->config.release(media->config.context, buffer);
     }
 }
@@ -59,7 +69,7 @@ media_pre_t *media_pre_create(const media_pre_config_t *config)
     if (!config || !config->allowlist || !config->asset_count || config->asset_count > MEDIA_PRE_MAX_ASSETS ||
         !config->slots || config->slots > MEDIA_PRE_MAX_SLOTS || !config->now_ms || !config->lock ||
         !config->unlock || !config->allocate || !config->release || !config->fetch ||
-        config->timeout_ms > MEDIA_PRE_MAX_TIMEOUT_MS) {
+        config->timeout_ms > MEDIA_PRE_MAX_TIMEOUT_MS || (config->private_images && config->slots != 1)) {
         return NULL;
     }
     media_pre_t *media = calloc(1, sizeof(*media));
@@ -84,10 +94,24 @@ bool media_pre_destroy(media_pre_t *media)
         return false;
     }
     for (unsigned i = 0; i < media->config.slots; ++i) {
-        free_buffer(media, media->slots[i].pixels);
+        const media_slot_t *slot = &media->slots[i];
+        free_buffer(media, slot->pixels, pixel_bytes(slot->pixel_width, slot->pixel_height));
     }
     free(media);
     return true;
+}
+
+static void fit(uint16_t *width, uint16_t *height, unsigned source_width, unsigned source_height)
+{
+    unsigned w = *width < source_width ? *width : source_width;
+    unsigned h = *height < source_height ? *height : source_height;
+    if (w * source_height <= h * source_width) {
+        h = w * source_height / source_width;
+    } else {
+        w = h * source_width / source_height;
+    }
+    *width = (uint16_t)w;
+    *height = (uint16_t)h;
 }
 
 static media_job_t make_job(media_pre_t *media, const media_pre_key_t *key, uint16_t width, uint16_t height)
@@ -104,21 +128,18 @@ static media_job_t make_job(media_pre_t *media, const media_pre_key_t *key, uint
             entry->mock_asset_id != key->mock_asset_id || entry->role != key->role) {
             continue;
         }
-        if (!asset->width || asset->width > MEDIA_PRE_SOURCE_WIDTH ||
-            !asset->height || asset->height > MEDIA_PRE_SOURCE_HEIGHT) {
+        if (!media->config.private_images || asset->width || asset->height) {
+            if (!asset->width || asset->width > MEDIA_PRE_SOURCE_WIDTH ||
+                !asset->height || asset->height > MEDIA_PRE_SOURCE_HEIGHT) {
+                break;
+            }
+            fit(&width, &height, asset->width, asset->height);
+        }
+        if (!width || !height) {
             break;
         }
-        unsigned w = width < asset->width ? width : asset->width;
-        unsigned h = height < asset->height ? height : asset->height;
-        if (w * asset->height <= h * asset->width) {
-            h = w * asset->height / asset->width;
-        } else {
-            w = h * asset->width / asset->height;
-        }
-        if (!w || !h) {
-            break;
-        }
-        return (media_job_t){asset, media->config.now_ms(media->config.context), w, h};
+        return (media_job_t){.asset = asset, .queued_ms = media->config.now_ms(media->config.context),
+                             .width = width, .height = height};
     }
     return (media_job_t){0};
 }
@@ -150,9 +171,11 @@ static void retire_other_images(media_pre_t *media)
     }
 }
 
-media_pre_status_t media_pre_show(media_pre_t *media, const media_pre_key_t *key, uint16_t box_width, uint16_t box_height)
+media_pre_status_t media_pre_show_until(media_pre_t *media, const media_pre_key_t *key, uint16_t box_width,
+                                        uint16_t box_height, uint64_t deadline_ms)
 {
-    const media_job_t job = make_job(media, key, box_width, box_height);
+    media_job_t job = make_job(media, key, box_width, box_height);
+    job.deadline_ms = deadline_ms;
     lock(media);
     ++media->generation;
     media->current = job;
@@ -171,6 +194,11 @@ media_pre_status_t media_pre_show(media_pre_t *media, const media_pre_key_t *key
     unlock(media);
     wake(media);
     return status;
+}
+
+media_pre_status_t media_pre_show(media_pre_t *media, const media_pre_key_t *key, uint16_t box_width, uint16_t box_height)
+{
+    return media_pre_show_until(media, key, box_width, box_height, 0);
 }
 
 bool media_pre_prefetch_next(media_pre_t *media, const media_pre_key_t *key, uint16_t box_width, uint16_t box_height)
@@ -199,15 +227,22 @@ bool media_pre_prefetch_next(media_pre_t *media, const media_pre_key_t *key, uin
     return queued;
 }
 
-static uint64_t elapsed_ms(media_pre_t *media, media_job_t job)
+static uint32_t remaining_budget(media_pre_t *media, media_job_t job)
 {
-    return media->config.now_ms(media->config.context) - job.queued_ms;
+    const uint64_t now = media->config.now_ms(media->config.context);
+    const uint64_t elapsed = now - job.queued_ms;
+    if (elapsed >= media->config.timeout_ms || (job.deadline_ms && now >= job.deadline_ms)) {
+        return 0;
+    }
+    const uint32_t remaining = media->config.timeout_ms - (uint32_t)elapsed;
+    return job.deadline_ms && job.deadline_ms - now < remaining ?
+        (uint32_t)(job.deadline_ms - now) : remaining;
 }
 
 media_pre_status_t media_pre_status(media_pre_t *media)
 {
     lock(media);
-    if (media->status.state == MEDIA_PRE_LOADING && elapsed_ms(media, media->current) >= media->config.timeout_ms) {
+    if (media->status.state == MEDIA_PRE_LOADING && !remaining_budget(media, media->current)) {
         media->status = (media_pre_status_t){MEDIA_PRE_FAILED, MEDIA_PRE_TIMEOUT};
         media->current_pending = false;
         media->prefetch = PREFETCH_IDLE;
@@ -232,7 +267,7 @@ bool media_pre_acquire(media_pre_t *media, media_pre_image_t *image)
         ++media->last_lease;
     }
     slot->lease = media->last_lease;
-    *image = (media_pre_image_t){slot->pixels, slot->job.width, slot->job.height, slot->lease};
+    *image = (media_pre_image_t){slot->pixels, slot->pixel_width, slot->pixel_height, slot->lease};
     unlock(media);
     return true;
 }
@@ -290,12 +325,12 @@ static media_pre_error_t check_work(void *context, uint32_t *remaining_ms)
     if (!wanted) {
         return MEDIA_PRE_CANCELED;
     }
-    const uint64_t elapsed = elapsed_ms(media, work->job);
-    if (elapsed >= media->config.timeout_ms) {
+    const uint32_t remaining = remaining_budget(media, work->job);
+    if (!remaining) {
         return MEDIA_PRE_TIMEOUT;
     }
     if (remaining_ms) {
-        *remaining_ms = media->config.timeout_ms - (uint32_t)elapsed;
+        *remaining_ms = remaining;
     }
     return MEDIA_PRE_OK;
 }
@@ -346,7 +381,7 @@ static bool write_chunk(void *context, const void *data, size_t size)
     return true;
 }
 
-static media_pre_error_t load_image(media_work_t *work, uint16_t **pixels)
+static media_pre_error_t load_image(media_work_t *work, media_pre_image_t *image)
 {
     media_pre_t *media = work->media;
     const media_job_t job = work->job;
@@ -365,7 +400,17 @@ static media_pre_error_t load_image(media_work_t *work, uint16_t **pixels)
     if (!work->received || work->received != work->length) {
         return MEDIA_PRE_LENGTH;
     }
-    error = media_jpeg_check(work->compressed, work->length, job.asset->width, job.asset->height);
+    uint16_t source_width = job.asset->width, source_height = job.asset->height;
+    image->width = job.width;
+    image->height = job.height;
+    if (media->config.private_images && !source_width && !source_height) {
+        error = media_jpeg_dimensions(work->compressed, work->length, &source_width, &source_height);
+        if (error == MEDIA_PRE_OK) {
+            fit(&image->width, &image->height, source_width, source_height);
+        }
+    } else {
+        error = media_jpeg_check(work->compressed, work->length, source_width, source_height);
+    }
     if (error != MEDIA_PRE_OK) {
         return error;
     }
@@ -373,29 +418,28 @@ static media_pre_error_t load_image(media_work_t *work, uint16_t **pixels)
     if (error != MEDIA_PRE_OK) {
         return error;
     }
-    if (job.width > SIZE_MAX / sizeof(**pixels) / job.height) {
+    if (!image->width || !image->height) {
         return MEDIA_PRE_LIMIT;
     }
-    const size_t bytes = (size_t)job.width * job.height * sizeof(**pixels);
-    *pixels = media->config.allocate(media->config.context, bytes, MEDIA_PRE_PSRAM);
-    if (!*pixels) {
+    const size_t bytes = pixel_bytes(image->width, image->height);
+    image->pixels = media->config.allocate(media->config.context, bytes, MEDIA_PRE_PSRAM);
+    if (!image->pixels) {
         return MEDIA_PRE_NO_MEMORY;
     }
     void *workspace = media->config.allocate(media->config.context, MEDIA_PRE_JPEG_WORK_BYTES, MEDIA_PRE_WORKSPACE);
     if (!workspace) {
         return MEDIA_PRE_NO_MEMORY;
     }
-    media_pre_image_t image = {*pixels, job.width, job.height, 0};
     const bool decoded = media_jpeg_decode(work->compressed, work->length, workspace,
-                                          job.asset->width, job.asset->height, &image, &sink);
-    free_buffer(media, workspace);
+                                          source_width, source_height, image, &sink);
+    free_buffer(media, workspace, MEDIA_PRE_JPEG_WORK_BYTES);
     error = check_work(work, NULL);
     return error != MEDIA_PRE_OK ? error : decoded ? MEDIA_PRE_OK : MEDIA_PRE_JPEG;
 }
 
 bool media_pre_worker_step(media_pre_t *media)
 {
-    uint16_t *retired[MEDIA_PRE_MAX_SLOTS] = {0};
+    media_pre_image_t retired[MEDIA_PRE_MAX_SLOTS] = {{0}};
     lock(media);
     if (media->worker_active) {
         unlock(media);
@@ -406,7 +450,7 @@ bool media_pre_worker_step(media_pre_t *media)
     for (unsigned i = 0; i < media->config.slots; ++i) {
         media_slot_t *slot = &media->slots[i];
         if (slot->state == SLOT_RETIRED && !slot->lease) {
-            retired[i] = slot->pixels;
+            retired[i] = (media_pre_image_t){slot->pixels, slot->pixel_width, slot->pixel_height, 0};
             *slot = (media_slot_t){.state = SLOT_EMPTY};
         }
         if (slot->state == SLOT_EMPTY && !empty) {
@@ -436,22 +480,23 @@ bool media_pre_worker_step(media_pre_t *media)
 
     /* There is only one worker. Release old allocations before reusing slots. */
     for (unsigned i = 0; i < media->config.slots; ++i) {
-        free_buffer(media, retired[i]);
+        free_buffer(media, (void *)retired[i].pixels, pixel_bytes(retired[i].width, retired[i].height));
     }
 
-    uint16_t *pixels = NULL;
+    media_pre_image_t image = {0};
     if (empty && pending) {
-        media_pre_error_t error = load_image(&work, &pixels);
-        free_buffer(media, work.compressed);
+        media_pre_error_t error = load_image(&work, &image);
+        free_buffer(media, work.compressed, work.length);
         lock(media);
         const bool wanted = still_wanted(&work);
         /* Sample the clock at the commit point, after acquiring the state lock. */
-        if (wanted && elapsed_ms(media, work.job) >= media->config.timeout_ms) {
+        if (wanted && !remaining_budget(media, work.job)) {
             error = MEDIA_PRE_TIMEOUT;
         }
         if (wanted && error == MEDIA_PRE_OK) {
-            *empty = (media_slot_t){.job = work.job, .pixels = pixels, .state = SLOT_CACHED};
-            pixels = NULL;
+            *empty = (media_slot_t){.job = work.job, .pixels = (uint16_t *)image.pixels,
+                                    .pixel_width = image.width, .pixel_height = image.height, .state = SLOT_CACHED};
+            image.pixels = NULL;
         } else {
             *empty = (media_slot_t){.state = SLOT_EMPTY};
         }
@@ -465,7 +510,7 @@ bool media_pre_worker_step(media_pre_t *media)
         }
         unlock(media);
     }
-    free_buffer(media, pixels);
+    free_buffer(media, (void *)image.pixels, pixel_bytes(image.width, image.height));
 
     lock(media);
     media->worker_active = false;

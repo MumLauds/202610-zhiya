@@ -169,6 +169,14 @@ def main():
                         str(FW / "main/demo_media_https.c"), str(FW / "main/demo_mock.c"),
                         str(HERE / "media_https_adapter_test.c"), "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
+        online = Path(temp) / "h11_media.exe"
+        subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(FW / "main"), "-I", str(FW / "media_player/include"),
+                        "-I", str(FW / "components/device_api/include"),
+                        "-I", str(FW / "components/device_session/include"),
+                        str(FW / "main/h11_media.c"), str(FW / "main/demo_mock.c"),
+                        str(HERE / "h11_media_test.c"), "-o", str(online)], check=True)
+        subprocess.run([str(online)], check=True)
         check_owner_bridge(args.cc, temp)
         gate_exe = Path(temp) / "resource_gate.exe"
         subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror",

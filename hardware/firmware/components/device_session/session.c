@@ -30,8 +30,9 @@ static bool start(h11_session_t *s, h11_time_t now, h11_kind_t kind, h11_ticket_
         now.mono_ms > UINT64_MAX - H11_REQUEST_MS) {
         return false;
     }
-    s->active = (h11_ticket_t){kind, ++s->sequence, s->generation, now.mono_ms,
-                              now.mono_ms + H11_REQUEST_MS};
+    const uint64_t budget_end = now.mono_ms + H11_REQUEST_MS;
+    const uint64_t deadline = kind == H11_PAGE_WRITE ? earlier(budget_end, s->visible_until) : budget_end;
+    s->active = (h11_ticket_t){kind, ++s->sequence, s->generation, now.mono_ms, deadline};
     *ticket = s->active;
     return true;
 }

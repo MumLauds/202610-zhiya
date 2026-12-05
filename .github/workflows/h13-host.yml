@@ -1,0 +1,122 @@
+name: H13 isolated host validation
+
+on:
+  push:
+    branches:
+      - feat/hw-h13-voice-integration
+  pull_request:
+    branches:
+      - feat/hw-reading-sync-integration
+      - test/h14-reading-specialized
+    paths:
+      - 'hardware/**'
+      - '.github/workflows/h13-host.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: h13-host-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: H07 audio and safe recording export
+        run: python3 hardware/tests/audio/test_audio.py
+      - name: H13 state machine
+        run: python3 hardware/tests/voice_session/test_voice_session.py
+      - name: H13 multipart and WAV
+        run: python3 hardware/tests/voice_session/test_voice_audio.py
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: espressif/esp-idf
+          ref: v5.5.5
+          path: .h13-idf
+          persist-credentials: false
+      - name: Prepare pinned HTTP parser and cJSON
+        run: |
+          cd .h13-idf
+          git submodule update --init --recursive -- components/http_parser components/json
+      - name: H08 H11 H13 network regressions
+        run: |
+          python3 hardware/tests/network/test_network.py --idf .h13-idf
+          python3 hardware/tests/network/test_network.py --idf .h13-idf --h13-product
+          python3 hardware/tests/integration/test_modes.py
+
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standalone, product]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile opt-in ESP32-S3 adult firmware (${{ matrix.mode }})
+        shell: bash
+        run: |
+          . /opt/esp/idf/export.sh
+          python -m pip install -r hardware/tools/requirements.txt
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          scratch="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=H13-CI-CA -keyout "$scratch/ca.key" -out "$scratch/ca.pem"
+          rm -f "$scratch/ca.key"
+          cd hardware/firmware
+          extra=()
+          if [ "${{ matrix.mode }}" = product ]; then
+            extra=(-D ZHIYA_PRODUCT_UI=ON -D ZHIYA_H11_ONLINE=ON -D ZHIYA_H13_PRODUCT=ON -D ZHIYA_H11_LAB_ORIGIN=https://192.168.2.5:8444)
+          fi
+          idf.py -B "$scratch/build" -D SDKCONFIG="$scratch/sdkconfig" \
+            -D IDF_TARGET=esp32s3 -D ZHIYA_MODE=DEMO_COMBINED \
+            -D ZHIYA_H13_ADULT_DEMO=ON -D ZHIYA_H13_DEMO_ORIGIN=https://192.168.2.5:8443 \
+            -D ZHIYA_H08_DEMO_CA="$scratch/ca.pem" "${extra[@]}" build
+
+  adult-product-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      ZHIYA_DEVICE_API_ENABLED: 'false'
+      MODEL_API_KEY: ''
+      DASHSCOPE_API_KEY: ''
+      YAYA_AGENT2_API_KEY: ''
+      YAYA_AGENT2_MODE: 'off'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b0c658da83028ee7646634951c899379f63dd672
+          path: .h13-backend
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: .h13-backend/backend/requirements*.txt
+      - name: Install pinned fake-provider test dependencies
+        run: python -m pip install -r .h13-backend/backend/requirements-dev.txt
+      - name: Verify isolated product and adult contracts without paid calls
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.h13-backend/backend:${{ github.workspace }}/.h13-backend/backend/tests
+        run: |
+          python -B -m pytest -q -c .h13-backend/backend/pytest.ini hardware/tests/integration/test_h13_product_backend.py .h13-backend/backend/tests/test_h13_adult_https.py .h13-backend/backend/tests/test_h13_adult_demo.py

@@ -271,3 +271,64 @@ h11_result_t h11_classify(h11_response_t response, bool write, uint32_t *retry_s
     cJSON_Delete(root);
     return result;
 }
+
+/* Claim JSON is mutable scratch. Redact the credential before cJSON allocates any
+ * strings, and erase the entire original response on all exits. The device API
+ * serializes the token field and value as literal ASCII with no escapes. */
+static bool redact_claim(char *body, size_t size, char token[44])
+{
+    size_t i = 0;
+    bool found = false;
+    while (i < size) {
+        if (body[i++] != '"') {
+            continue;
+        }
+        const size_t start = i;
+        while (i < size && body[i] != '"') {
+            if (body[i++] == '\\' && i < size) {
+                ++i;
+            }
+        }
+        if (i == size) { return false; }
+        const bool token_field = i - start == 11 && !memcmp(body + start, "accessToken", 11);
+        ++i;
+        if (!token_field) { continue; }
+        while (i < size && strchr(" \t\r\n", body[i]) && body[i]) { ++i; }
+        if (i == size || body[i] != ':') { continue; }
+        ++i;
+        while (i < size && strchr(" \t\r\n", body[i]) && body[i]) { ++i; }
+        if (found || size - i < 45 || body[i] != '"' || body[i + 44] != '"') {
+            return false;
+        }
+        memcpy(token, body + i + 1, 43);
+        token[43] = 0;
+        if (!h11_canonical32(token)) { return false; }
+        memset(body + i + 1, 'A', 43);
+        i += 45;
+        found = true;
+    }
+    return found;
+}
+
+bool h11_decode_claim(char *body, size_t size, h11_claim_reply_t *out)
+{
+    if (out) { h11_wipe(out, sizeof(*out)); }
+    if (!body) { return false; }
+    char token[44] = "";
+    cJSON *root = out && size && size <= DEVICE_BODY_MAX && redact_claim(body, size, token) ?
+                  device_json_parse(body, size) : NULL;
+    const cJSON *data = envelope(root, "data");
+    const char *id_value = cJSON_GetStringValue(FIELD(data, "deviceId"));
+    const bool ok = shape(data, 3) && h11_segment(id_value, 16, H11_KEY_MAX) &&
+                    literal(data, "accessToken", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") &&
+                    utc_time(text(data, "expiresAt", 20, 36), &out->expires_utc_ms);
+    if (ok) {
+        strcpy(out->device_id, id_value);
+        memcpy(out->access_token, token, sizeof(token));
+    }
+    h11_wipe(token, sizeof(token));
+    h11_wipe(body, size);
+    wipe_strings(root);
+    cJSON_Delete(root);
+    return ok;
+}

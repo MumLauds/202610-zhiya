@@ -2,7 +2,7 @@
 
 #include "board_audio.h"
 #include "demo_audio.h"
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
 #include "demo_resource_gate.h"
 #endif
 #include "esp_log.h"
@@ -12,11 +12,19 @@ extern const uint8_t welcome_art[] asm("_binary_yaya_welcome_rgb565_start");
 const uint8_t *const product_mascot_pixels = welcome_art;
 
 static portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
-static product_device_status_t published = {.volume = BOARD_AUDIO_DEFAULT_VOLUME};
+/* Adult product demo only: a clearer initial level, within the H07 limit.
+ * Do not change DAC gain, mute behavior, or the hardware safety ceiling. */
+#ifdef ZHIYA_H13_PRODUCT
+enum { PRODUCT_INITIAL_VOLUME = 30 };
+#else
+enum { PRODUCT_INITIAL_VOLUME = BOARD_AUDIO_DEFAULT_VOLUME };
+#endif
+static product_device_status_t published = {.volume = PRODUCT_INITIAL_VOLUME};
 _Static_assert(PRODUCT_VOLUME_MAX == BOARD_AUDIO_MAX_VOLUME, "Use the verified H07 volume range");
+_Static_assert((unsigned)PRODUCT_INITIAL_VOLUME <= (unsigned)PRODUCT_VOLUME_MAX, "Initial volume must stay within limit");
 
 /* Only the combined audio owner accesses these fields. */
-static unsigned wanted_volume = BOARD_AUDIO_DEFAULT_VOLUME;
+static unsigned wanted_volume = PRODUCT_INITIAL_VOLUME;
 static bool record_when_ready, command_failed;
 static product_voice_t intent;
 
@@ -76,7 +84,7 @@ void product_audio_owner_command(product_command_t command, unsigned value, bool
             return;
         }
         if (!*started) {
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
             if (!demo_resource_try(DEMO_RESOURCE_AUDIO)) {
                 audio_result(ESP_ERR_INVALID_STATE);
                 /* Error is published by the owner's immediately following poll.
@@ -86,7 +94,7 @@ void product_audio_owner_command(product_command_t command, unsigned value, bool
 #endif
             audio_result(board_audio_init());
             *started = !command_failed;
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
             if (!*started) {
                 demo_resource_release(DEMO_RESOURCE_AUDIO);
             }

@@ -58,6 +58,9 @@ static SemaphoreHandle_t snapshot_lock;
 static SemaphoreHandle_t worker_done;
 static board_audio_status_t snapshot;
 static bool command_pending;
+/* Readable only under snapshot_lock, with no reserved state command. */
+static const uint8_t *export_recording;
+static audio_signal_t export_signal;
 static esp_err_t release_result;
 
 static const char *playback_name(command_kind_t kind)
@@ -106,6 +109,14 @@ static void publish(const audio_worker_t *worker, bool clear_pending)
 {
     xSemaphoreTake(snapshot_lock, portMAX_DELAY);
     snapshot = worker->status;
+    if (snapshot.state == BOARD_AUDIO_RECORDED && snapshot.error == ESP_OK &&
+        audio_recording_valid(worker->recorded)) {
+        export_recording = worker->recording;
+        export_signal = worker->capture[worker->recorded_slot];
+    } else {
+        export_recording = NULL;
+        export_signal = (audio_signal_t){0};
+    }
     if (clear_pending) {
         command_pending = false;
     }
@@ -508,6 +519,8 @@ esp_err_t board_audio_init(void)
     worker_done = xSemaphoreCreateBinary();
     snapshot = default_status(BOARD_AUDIO_INITIALIZING, ESP_OK);
     command_pending = false;
+    export_recording = NULL;
+    export_signal = (audio_signal_t){0};
     if (commands && snapshot_lock && worker_done &&
         xTaskCreate(audio_task, "zhiya_audio", WORKER_STACK_BYTES, NULL, 4, NULL) == pdPASS) {
         return ESP_OK;
@@ -542,6 +555,8 @@ esp_err_t board_audio_release(void)
     commands = NULL;
     worker_done = NULL;
     snapshot_lock = NULL;
+    export_recording = NULL;
+    export_signal = (audio_signal_t){0};
     snapshot = (board_audio_status_t){.state = BOARD_AUDIO_OFFLINE};
     return release_result;
 }
@@ -623,6 +638,50 @@ esp_err_t board_audio_replay(void) { return submit((audio_command_t){.kind = COM
 esp_err_t board_audio_stop(void) { return submit((audio_command_t){.kind = COMMAND_STOP}); }
 esp_err_t board_audio_cancel(void) { return submit((audio_command_t){.kind = COMMAND_CANCEL}); }
 esp_err_t board_audio_clear(void) { return submit((audio_command_t){.kind = COMMAND_CLEAR}); }
+
+esp_err_t board_audio_copy_recorded_wav(void *buffer, size_t capacity, size_t *written)
+{
+    if (!written) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *written = 0;
+    if (!buffer) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!snapshot_lock) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(snapshot_lock, portMAX_DELAY);
+    esp_err_t result = ESP_ERR_INVALID_STATE;
+    /* Any command that can mutate the recording reserves state before it
+     * reaches the worker. Recording/playback and pending mutations exclude
+     * this copy; init/release must be serialized by the owning caller. */
+    if (snapshot.state == BOARD_AUDIO_RECORDED && snapshot.error == ESP_OK &&
+        !command_pending && export_recording && audio_recording_valid(snapshot.samples)) {
+        const size_t bytes = BOARD_AUDIO_WAV_HEADER_BYTES + snapshot.samples * 2U;
+        if (capacity < bytes) {
+            result = ESP_ERR_INVALID_SIZE;
+        } else {
+            uint8_t *wav = buffer;
+            if (board_audio_wav_header(wav, snapshot.samples)) {
+                memcpy(wav + BOARD_AUDIO_WAV_HEADER_BYTES, export_recording, snapshot.samples * 2U);
+                const audio_signal_t copied = scan_source(wav + BOARD_AUDIO_WAV_HEADER_BYTES,
+                                                           snapshot.samples);
+                if (same_pcm(&export_signal, &copied)) {
+                    *written = bytes;
+                    result = ESP_OK;
+                } else {
+                    memset(wav, 0, bytes);
+                    result = ESP_ERR_INVALID_RESPONSE;
+                }
+            } else {
+                result = ESP_ERR_INVALID_SIZE;
+            }
+        }
+    }
+    xSemaphoreGive(snapshot_lock);
+    return result;
+}
 
 esp_err_t board_audio_play_pcm(const int16_t *samples, size_t count)
 {

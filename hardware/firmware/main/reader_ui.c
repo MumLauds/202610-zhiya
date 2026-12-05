@@ -4,6 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifdef ZHIYA_H11_ONLINE
+#include <string.h>
+#include "h11_online.h"
+#endif
+#ifdef ZHIYA_H13_PRODUCT
+#include "h13_adult.h"
+#endif
 #include "esp_log.h"
 #include "reader_core.h"
 #include "reader_media.h"
@@ -29,12 +36,21 @@ typedef enum {
 #ifdef ZHIYA_PRODUCT_UI
     SETTINGS, BINDING,
 #endif
+#ifdef ZHIYA_H11_ONLINE
+    ONLINE,
+#endif
 } scene_t;
 typedef enum { NO_ACTION, ENTER, OPEN_SHELF, BACK, FIRST_BOOK, SECOND_BOOK, SHELF_PREV, SHELF_NEXT,
                START, READ_AGAIN, PREVIOUS, NEXT, TEXT_PREV, TEXT_NEXT, ASK_FINISH, KEEP_READING, FINISH,
 #ifdef ZHIYA_PRODUCT_UI
                OPEN_SETTINGS, OPEN_BINDING, RESUME, COMPLETE, OPEN_VOICE, CLOSE_VOICE,
                RECORD_TOGGLE, REPLAY, QUIETER, LOUDER,
+#ifdef ZHIYA_H13_PRODUCT
+               OPEN_READOUT,
+#endif
+#endif
+#ifdef ZHIYA_H11_ONLINE
+               OPEN_ONLINE, NEXT_ONLINE, REPAIR_ONLINE,
 #endif
 } action_t;
 enum {
@@ -47,7 +63,7 @@ typedef struct {
     lv_obj_t *caption;
     lv_image_dsc_t image;
     uint16_t *pixels;
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
     media_pre_image_t lease;
     bool network_picture, network_done;
 #endif
@@ -77,6 +93,10 @@ static struct {
 static uint32_t last_turn;
 static bool turn_cooling;
 static const char *const TAG = "reader_ui";
+#ifdef ZHIYA_H11_ONLINE
+static uint32_t online_back_release_tick;
+static bool online_back_from_touch;
+#endif
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, int x, int y, int width, int height)
 {
@@ -157,7 +177,14 @@ static void touch_event(lv_event_t *event)
                 queue_action(dx < 0 ? SHELF_NEXT : SHELF_PREV);
             }
         } else if (!touch.moved && elapsed < TAP_MAX_MS) {
-            queue_action((action_t)(binding & ~TOUCH_SWIPE));
+            const action_t action = (action_t)(binding & ~TOUCH_SWIPE);
+#ifdef ZHIYA_H11_ONLINE
+            if (scene == ONLINE && action == BACK && !pending) {
+                online_back_release_tick = lv_tick_get();
+                online_back_from_touch = true;
+            }
+#endif
+            queue_action(action);
         }
     }
 }
@@ -322,12 +349,24 @@ static void reading_body(const char *text)
 
 static void render(void)
 {
+#ifdef ZHIYA_H13_PRODUCT
+    if (voice_layer) {
+        h13_adult_leave_page();
+    }
+#endif
     render_tick = lv_tick_get();
     touch.target = NULL;
 #ifdef ZHIYA_H12_MOCK_MEDIA
     product_media_clear(); /* Invalidate in-flight results before detaching the previous scene. */
 #endif
     lv_obj_clean(screen);
+#ifdef ZHIYA_H11_ONLINE
+    h11_online_image_request(0);
+    h11_wipe(&online_display, sizeof(online_display));
+    if (scene == ONLINE) {
+        h11_online_view(&online_display);
+    }
+#endif
     body.label = body.prev = body.next = NULL;
     body.count = 0;
     for (unsigned slot = 0; slot < READER_MEDIA_SLOTS; ++slot) {
@@ -335,10 +374,14 @@ static void render(void)
             lv_image_cache_drop(&pictures[slot].image);
             free(pictures[slot].pixels);
         }
-#ifdef ZHIYA_H12_MOCK_MEDIA
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
         if (pictures[slot].lease.lease) {
             lv_image_cache_drop(&pictures[slot].image);
+#ifdef ZHIYA_H11_ONLINE
+            h11_online_image_release(&pictures[slot].lease);
+#else
             product_media_release(&pictures[slot].lease);
+#endif
         }
 #endif
         pictures[slot] = (picture_t){0};
@@ -470,6 +513,13 @@ static void handle(action_t action)
     case OPEN_SHELF: if (scene == HOME) { scene = SHELF; break; } return;
     case BACK:
 #ifdef ZHIYA_PRODUCT_UI
+#ifdef ZHIYA_H11_ONLINE
+        if (scene == ONLINE) {
+            h11_online_leave();
+            scene = HOME;
+            break;
+        } else
+#endif
         if (scene == SETTINGS) {
             scene = settings_from;
         } else if (scene == BINDING) {
@@ -488,6 +538,25 @@ static void handle(action_t action)
             return;
         }
         break;
+#ifdef ZHIYA_H11_ONLINE
+    case OPEN_ONLINE:
+        if (scene != HOME || !h11_online_available()) { return; }
+        h11_online_enter();
+        scene = ONLINE;
+        break;
+    case NEXT_ONLINE:
+        if (scene == ONLINE) {
+#ifdef ZHIYA_H13_PRODUCT
+            if (voice_layer) { product_close_voice(); }
+#endif
+            h11_online_next(online_display.generation, online_display.revision);
+        }
+        return;
+    case REPAIR_ONLINE:
+        if (scene != ONLINE || online_display.visible) { return; }
+        h11_online_retry();
+        return;
+#endif
     case FIRST_BOOK:
     case SECOND_BOOK: {
         const size_t index = shelf_page * 2 + (action == SECOND_BOOK);
@@ -519,13 +588,25 @@ static void handle(action_t action)
         return;
     }
     case OPEN_VOICE:
+#ifdef ZHIYA_H13_PRODUCT
+    case OPEN_READOUT:
+        if ((scene == READING || (scene == ONLINE && online_display.visible)) && !voice_layer) {
+            product_readout = action == OPEN_READOUT;
+            product_open_voice();
+            if (voice_layer && product_readout) { product_submit_voice(); }
+        }
+#else
         if (scene == READING && !voice_layer) { product_open_voice(); }
+#endif
         return;
     case CLOSE_VOICE:
         if (voice_layer) { product_close_voice(); }
         return;
     case RECORD_TOGGLE:
     case REPLAY: {
+#ifdef ZHIYA_H13_PRODUCT
+        if (voice_layer) { product_submit_voice(); }
+#else
         if (scene != READING || !voice_layer) { return; }
         const product_device_status_t status = product_device_status();
         const product_voice_t voice = status.voice_context == product_context ? status.voice : PRODUCT_VOICE_IDLE;
@@ -542,6 +623,7 @@ static void handle(action_t action)
         }
         voice_submit_failed = !product_device_send(command, product_context, 0);
         status_dirty = true;
+#endif
         return;
     }
     case COMPLETE: {
@@ -645,6 +727,57 @@ static void accept_media(reader_media_result_t *result)
     }
 }
 
+#if defined(ZHIYA_H12_MOCK_MEDIA) || defined(ZHIYA_H11_ONLINE)
+static bool attach_network_image(picture_t *target)
+{
+    lv_obj_t *image = lv_image_create(target->frame);
+    if (!image) {
+        return false;
+    }
+    const media_pre_image_t *view = &target->lease;
+    target->image = (lv_image_dsc_t){
+        .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
+                   .w = view->width, .h = view->height, .stride = view->width * 2},
+        .data_size = (uint32_t)view->width * view->height * 2,
+        .data = (const uint8_t *)view->pixels,
+    };
+    lv_image_set_src(image, &target->image);
+    lv_obj_center(image);
+    if (target->caption) {
+        lv_obj_add_flag(target->caption, LV_OBJ_FLAG_HIDDEN);
+    }
+    return true;
+}
+#endif
+
+#ifdef ZHIYA_H11_ONLINE
+static void accept_online_media(void)
+{
+    picture_t *target = &pictures[0];
+    const unsigned visit = online_display.image_visit;
+    if (!visit || !target->frame || target->network_done) {
+        return;
+    }
+    const media_pre_status_t status = h11_online_image_status(visit);
+    if (status.state != MEDIA_PRE_READY && status.state != MEDIA_PRE_FAILED) {
+        return;
+    }
+    target->network_done = true;
+    if (status.state == MEDIA_PRE_READY && h11_online_image_acquire(visit, &target->lease)) {
+        if (attach_network_image(target)) {
+            ESP_LOGI(TAG, "H11 image attached width=%u height=%u", (unsigned)target->lease.width, (unsigned)target->lease.height);
+            return;
+        }
+        h11_online_image_release(&target->lease);
+    }
+    ESP_LOGW(TAG, "H11 image attach unavailable state=%d error=%d", (int)status.state, (int)status.error);
+    if (target->caption) {
+        lv_label_set_text(target->caption, "图片暂不可用");
+        lv_obj_center(target->caption);
+    }
+}
+#endif
+
 #ifdef ZHIYA_H12_MOCK_MEDIA
 static void accept_network_media(void)
 {
@@ -658,20 +791,7 @@ static void accept_network_media(void)
     }
     target->network_done = true;
     if (status.state == MEDIA_PRE_READY && product_media_acquire(&target->lease)) {
-        lv_obj_t *image = lv_image_create(target->frame);
-        if (image) {
-            const media_pre_image_t *view = &target->lease;
-            target->image = (lv_image_dsc_t){
-                .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565,
-                           .w = view->width, .h = view->height, .stride = view->width * 2},
-                .data_size = (uint32_t)view->width * view->height * 2,
-                .data = (const uint8_t *)view->pixels,
-            };
-            lv_image_set_src(image, &target->image);
-            lv_obj_center(image);
-            if (target->caption) {
-                lv_obj_add_flag(target->caption, LV_OBJ_FLAG_HIDDEN);
-            }
+        if (attach_network_image(target)) {
             ESP_LOGI(TAG, "H12 Mock page=%" PRIu32 " ready in %" PRIu32 " ms",
                      reader_current(&session)->number, lv_tick_elaps(render_tick));
             return;
@@ -696,8 +816,34 @@ static void tick(lv_timer_t *timer)
     const action_t action = pending;
     pending = NO_ACTION;
     if (action) {
+#ifdef ZHIYA_H11_ONLINE
+        const bool back_probe = scene == ONLINE && action == BACK && online_back_from_touch;
+        const media_pre_status_t before = back_probe ? h11_online_image_status(online_display.image_visit) :
+            (media_pre_status_t){MEDIA_PRE_PLACEHOLDER, MEDIA_PRE_OK};
+        const uint32_t released = online_back_release_tick;
+        online_back_from_touch = false;
+#endif
         handle(action);
+#ifdef ZHIYA_H11_ONLINE
+        if (back_probe && scene == HOME) {
+            ESP_LOGI(TAG, "H14 back media_state=%d release_to_render_ms=%" PRIu32,
+                     (int)before.state, lv_tick_elaps(released));
+        }
+#endif
     }
+#ifdef ZHIYA_H11_ONLINE
+    if (scene == ONLINE) {
+        if (online_display_changed()) {
+            const bool was_visible = online_display.visible;
+            const uint64_t detached_assignment = online_display.assignment_ticket;
+            render();
+            if (was_visible && !online_display.visible) {
+                h11_online_note_detached(detached_assignment);
+            }
+        }
+        accept_online_media();
+    }
+#endif
     reader_media_result_t result;
     if (reader_media_receive(&result)) {
         accept_media(&result);

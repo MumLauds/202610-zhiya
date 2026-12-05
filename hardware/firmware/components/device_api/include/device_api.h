@@ -20,7 +20,7 @@ typedef enum {
     DEVICE_UNAVAILABLE, DEVICE_OUTCOME_UNKNOWN, DEVICE_REQUEST_IN_PROGRESS,
 } device_status_t;
 
-typedef enum { DEVICE_DEMO_HTTP, DEVICE_DEMO_HTTPS, DEVICE_FORMAL_HTTPS } device_mode_t;
+typedef enum { DEVICE_DEMO_HTTP, DEVICE_DEMO_HTTPS, DEVICE_FORMAL_HTTPS, DEVICE_ISOLATED_HTTPS } device_mode_t;
 typedef enum { DEVICE_GET, DEVICE_POST } device_method_t;
 typedef enum { DEVICE_JSON_RESPONSE, DEVICE_STREAM_RESPONSE } device_response_kind_t;
 
@@ -59,7 +59,7 @@ typedef struct {
     unsigned http_status, attempts;
     uint32_t elapsed_ms, retry_after_seconds;
     int sdk_error, tls_error, tls_flags;
-    bool retryable, sent, has_retry_after;
+    bool retryable, sent, has_retry_after, contract_complete;
     size_t body_size;
     char content_type[96];
     char request_id[DEVICE_REQUEST_ID_MAX + 1];
@@ -97,6 +97,23 @@ typedef struct {
     void *stream_context;
     size_t stream_limit;
     device_stream_headers_cb stream_headers; /* Optional, DEVICE_STREAM_RESPONSE only. */
+    /* Only the explicit private-LAN contract mode accepts these fields. */
+    const char *bearer;
+    int64_t deadline_ms; /* Absolute ESP monotonic deadline, including dispatch. */
+    /* H13 candidate: only explicit isolated HTTPS requests to the fixed B
+     * endpoints. No change to production authorization or the A-only path.
+     * For ASR, upload_read produces the exact declared body_size once; caller
+     * owns the multipart cursor and must cancel/erase its lease after return.
+     * Return false for cancellation/error; success must write 1..capacity bytes.
+     * Boundary and original key are bounded ASCII tokens, never arbitrary headers. */
+    bool voice_contract;
+    /* Standalone fictional adult demo, not an H09 credential or API. */
+    bool adult_demo_contract;
+    const char *idempotency_key;
+    const char *multipart_boundary;
+    bool (*upload_read)(void *context, void *dest, size_t capacity, size_t *written);
+    void *upload_context;
+
 } device_request_t;
 
 /* There is one network owner. None of these functions may block the LVGL task.
