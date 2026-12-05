@@ -524,7 +524,8 @@ static bool refresh(remote_t *out)
     }
     const bool accepted=accept_remote(out,started,state==CONFIGURING);
 #ifdef ZHIYA_H13_PRODUCT
-    if (accepted&&page_active&&out->has_answer&&current_page()) {
+    if (accepted&&page_active&&out->has_answer&&current_page()&&
+        (state==WAIT_ANSWER||state==AUDIO_READY||state==PLAY_STARTING||state==PLAYING)) {
         taskENTER_CRITICAL(&input_lock);
         if (!atomic_load(&page_abort)&&!atomic_load(&cancel_requested)) {
             memcpy(answer_text,out->transcript,sizeof(answer_text));
@@ -574,6 +575,7 @@ static void finish(state_t final,bool notify)
     if (!ready||explicit_cancel) { status_until=next_poll=0; }
 #ifdef ZHIYA_H13_PRODUCT
     const bool keep_result=page_active&&current_page()&&!explicit_cancel;
+    /* Only the active page may keep its answer, never a previous generation. */
     if (page_active) {
         atomic_store(&page_error,final==FAILED&&keep_result);
         atomic_store(&page_completed,final==DONE&&keep_result);
