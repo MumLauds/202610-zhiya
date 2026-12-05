@@ -112,6 +112,12 @@ static void network(void *ignored)
     (void)ignored;
     for (;;) {
         job_t job;
+#ifdef ZHIYA_H11_ONLINE
+        if (h11_online_owner_step()) {
+            vTaskDelay(1);
+            continue;
+        }
+#endif
 #ifdef ZHIYA_H13_ADULT_DEMO
         if (h13_adult_owner_step()) {
             vTaskDelay(pdMS_TO_TICKS(20)+1);
@@ -119,10 +125,6 @@ static void network(void *ignored)
         }
 #endif
 #ifdef ZHIYA_H11_ONLINE
-        if (h11_online_owner_step()) {
-            vTaskDelay(1);
-            continue;
-        }
         if (xQueueReceive(jobs, &job, pdMS_TO_TICKS(20) + 1) != pdPASS) {
             continue;
         }
@@ -411,7 +413,11 @@ static void command(char *line)
                 return;
             }
             char token[44]={0};
+#ifdef ZHIYA_H13_PRODUCT
+            fputs("[H13 adult] session token (hidden): ",stdout);
+#else
             fputs("[H13 adult] one-turn token (hidden): ",stdout);
+#endif
             const bool ok=read_line(token,sizeof(token)) && h13_adult_setup(token);
             mbedtls_platform_zeroize(token,sizeof(token));
             puts(ok?"[H13 adult] setup queued":"[H13 adult] setup rejected");
@@ -431,10 +437,12 @@ static void command(char *line)
     if (argc==1&&(!strcmp(cmd,"cancel")||!strcmp(cmd,"leave"))) {
         if (jobs) { h13_adult_cancel(); }
     }
+#ifndef ZHIYA_H13_PRODUCT
     if (argc!=1 || (strcmp(cmd,"join")&&strcmp(cmd,"status")&&strcmp(cmd,"cancel")&&strcmp(cmd,"leave"))) {
         puts("[H13 adult] join | status | leave | h13 setup | h13 record | h13 stop | h13 send | h13 confirm | h13 play | h13 abort | h13 retry | h13 cancel | h13 status");
         return;
     }
+#endif
 #endif
 #ifdef ZHIYA_H11_ONLINE
     if (argc == 1 && strcmp(cmd, "pair") == 0) {

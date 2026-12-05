@@ -177,6 +177,39 @@ def install_visible_lab_images(f):
         db.execute("UPDATE story_versions SET approved_page_media_json=? WHERE id=1", (json.dumps(pages),))
 
 
+def install_product_lab_book(f):
+    """Use the same three approved course pages as the adult product voice lab."""
+    root = Path(__file__).resolve().parents[3]
+    sys.path.insert(0, str(root / "hardware/tools"))
+    from h13_product_books import fixture_books, online_pages
+    from app.services.story_media import _pin_store_root
+
+    dest = _pin_store_root() / "blobs"
+    dest.mkdir(parents=True, exist_ok=True)
+    images = {}
+    pages = online_pages()
+    for page in pages:
+        asset = page.get("localPageAsset")
+        if not asset:
+            continue
+        source = (root / asset["assetPath"]).resolve()
+        if not source.is_relative_to(root / "hardware/assets/generated-pages"):
+            raise ValueError("Unexpected product fixture image")
+        data = source.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != asset["sha256"]:
+            raise ValueError("Product fixture image digest mismatch")
+        name = digest + ".jpg"
+        (dest / name).write_bytes(data)
+        images[str(page["pageNumber"])] = {"blob": name}
+    with f.closing(f.connect()) as db, db:
+        db.execute("UPDATE story_versions SET title=?, approved_page_media_json=? WHERE id=1",
+                   (fixture_books()[0]["title"], json.dumps(images)))
+        for page in pages:
+            db.execute("UPDATE story_pages SET body_text=? WHERE version_id=1 AND page_no=?",
+                       (page["text"], page["pageNumber"]))
+
+
 def assert_visible_jpeg(data, page):
     from PIL import Image
     with Image.open(BytesIO(data)) as image:
@@ -275,7 +308,10 @@ def main():
     parser.add_argument("--lab-ca-dir", type=Path, help="Private directory outside both repositories for a reusable test CA")
     parser.add_argument("--prepare-ca", action="store_true", help="Create or check the reusable CA without opening a listener")
     parser.add_argument("--wire-library", type=Path, help="Use the compiled firmware decoder on wire data")
+    parser.add_argument("--product-fixture", action="store_true", help="Expose the approved product lab book")
     args = parser.parse_args()
+    if args.product_fixture and not args.serve:
+        parser.error("--product-fixture requires --serve")
     networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
     if args.lan and (not args.serve or not args.port or not (args.ca_out or args.lab_ca_dir) or
                      not any(args.lan in ipaddress.ip_network(net) for net in networks)):
@@ -322,7 +358,10 @@ def main():
             db.execute("INSERT INTO story_pages(version_id,page_no,body_text,image_ref) VALUES (1,3,'web-page-text','')")
             db.execute("UPDATE story_pages SET default_next_page_number=3 WHERE version_id=1 AND page_no=2")
         mp.setattr(story_media, "_pin_store_root", lambda: path / "pins")
-        install_visible_lab_images(f)
+        if args.product_fixture:
+            install_product_lab_book(f)
+        else:
+            install_visible_lab_images(f)
         if args.guided:
             mp.setattr(f, 'refresh_lab_guardian', lambda: refresh_lab_guardian(f), raising=False)
         outbound = []

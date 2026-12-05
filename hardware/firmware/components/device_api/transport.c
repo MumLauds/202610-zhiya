@@ -144,6 +144,14 @@ static bool voice_contract_allowed(const device_request_t *r, const device_url_t
         if (r->kind == DEVICE_JSON_RESPONSE) {
             if (r->method == DEVICE_POST) {
                 if (!strcmp(url->path, "/h13-demo/recording")) { return key && upload; }
+#ifdef ZHIYA_H13_PRODUCT
+                if (!strcmp(url->path, "/h13-demo/page")) {
+                    device_url_t approved;
+                    return no_upload && !r->idempotency_key && r->body && r->body_size &&
+                        device_url(ZHIYA_H13_PRODUCT_ORIGIN, r->mode, &approved) &&
+                        url->port == approved.port && !strcmp(url->host, approved.host);
+                }
+#endif
                 return no_upload && !r->idempotency_key &&
                     (!strcmp(url->path, "/h13-demo/confirm") || !strcmp(url->path, "/h13-demo/cancel"));
             }

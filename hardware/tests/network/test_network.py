@@ -125,6 +125,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default="gcc")
     parser.add_argument("--idf", type=Path, default=os.environ.get("IDF_PATH"))
+    parser.add_argument("--h13-product", action="store_true", help="Exercise the explicit product HTTPS allowlist")
     args = parser.parse_args()
     if args.idf is None:
         parser.error("Pass the pinned ESP-IDF directory with --idf or IDF_PATH")
@@ -145,6 +146,8 @@ def main():
             file.write_text('#include "esp_host.h"\n', encoding="utf-8")
         command = [args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
                    *[f"-I{p}" for p in (COMPONENT, COMPONENT / "include", http, json_source, HERE, shims)]]
+        if args.h13_product:
+            command += ["-DZHIYA_H13_PRODUCT=1", '-DZHIYA_H13_PRODUCT_ORIGIN="https://192.168.2.5"']
         protocol_sources = [http / "http_parser.c", json_source / "cJSON.c", COMPONENT / "http.c", COMPONENT / "dto.c"]
 
         def compile_test(name, sources):

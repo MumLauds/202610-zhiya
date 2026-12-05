@@ -521,6 +521,16 @@ static void isolated_voice(void)
     request.body="{\"questionCode\":1}";
     request.body_size=strlen(request.body);
     assert(perform(&request).status==DEVICE_OK);
+    request.url="https://192.168.2.5/h13-demo/page";
+#ifdef ZHIYA_H13_PRODUCT
+    assert(perform(&request).status==DEVICE_OK);
+    request.url="https://192.168.2.5:8444/h13-demo/page";
+    assert(perform(&request).status==DEVICE_INVALID);
+    request.url="https://192.168.2.6/h13-demo/page";
+    assert(perform(&request).status==DEVICE_INVALID);
+#else
+    assert(perform(&request).status==DEVICE_INVALID);
+#endif
     request.url="https://192.168.2.5/api/v1/devices/me/questions";
     assert(perform(&request).status==DEVICE_INVALID);
     puts("PASS isolated voice multipart, original key, cancel ambiguity, WAV and adult namespace separation");

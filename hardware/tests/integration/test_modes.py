@@ -55,6 +55,16 @@ class ModeTest(unittest.TestCase):
     def test_unknown_mode(self):
         self.rejects("Unknown ZHIYA_MODE", "-DZHIYA_MODE=H99")
 
+    def test_h13_product_requires_explicit_integrated_mode(self):
+        self.rejects("H13 product integration requires adult demo, product UI and isolated H11 online",
+                     "-DZHIYA_H13_PRODUCT=ON", "-DZHIYA_H13_ADULT_DEMO=ON", "-DZHIYA_PRODUCT_UI=ON")
+
+    def test_h13_product_requires_fresh_build(self):
+        self.rejects("H13 mode or origin changed", "-DZHIYA_H13_PRODUCT=ON", "-DZHIYA_H13_ADULT_DEMO=ON",
+                     "-DZHIYA_PRODUCT_UI=ON", "-DZHIYA_H11_ONLINE=ON", "-DZHIYA_MODE=DEMO_COMBINED",
+                     "-DZHIYA_H08_DEMO_CA=test.pem", "-DZHIYA_H13_DEMO_ORIGIN=https://192.168.1.2:8444",
+                     "-DZHIYA_CONFIGURED_H13=ON;https://192.168.1.2:8444;OFF")
+
     def test_invalid_legacy_boolean(self):
         self.rejects("must be a boolean", "-DZHIYA_H06=maybe")
 
