@@ -9,6 +9,7 @@ import { accountSections } from '../src/data/accountSections'
 import { mobileSignInUrl, parseMobileRoute } from '../src/data/mobileRoute'
 import AccountIcon from '../src/components/AccountIcon.vue'
 import BrandLogo from '../src/components/BrandLogo.vue'
+import FullscreenToggle from '../src/components/FullscreenToggle.vue'
 import ProfileAvatar from '../src/components/ProfileAvatar.vue'
 import MobileProfilePicker from './components/MobileProfilePicker.vue'
 import OnboardingOverlay from '../src/components/onboarding/OnboardingOverlay.vue'
@@ -17,6 +18,7 @@ import OnboardingWelcome from '../src/components/onboarding/OnboardingWelcome.vu
 import GuideEntry from '../src/components/onboarding/GuideEntry.vue'
 import YayaGuideBubble from '../src/components/onboarding/YayaGuideBubble.vue'
 import { provideOnboarding } from '../src/composables/useOnboarding'
+import { provideFullscreen } from '../src/composables/useFullscreen'
 import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
 import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
 import DeviceConsentPanel from '../src/components/DeviceConsentPanel.vue'
@@ -67,6 +69,7 @@ const profilesPending = ref(false)
 const profilesError = ref('')
 const activeProfile = computed(() => profiles.value.find((profile) => profile.childProfileId === childProfileId.value))
 const avatarAccountId = ref(null)
+provideFullscreen()
 const onboarding = provideOnboarding({
   accountId: () => mode.value === 'live' ? avatarAccountId.value : null,
   profileId: childProfileId,
@@ -586,6 +589,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
 
 <template>
   <main v-if="readerConfig?.initialSnapshot?.session.status === 'FINISHED'" class="reader-view reader-content">
+    <div class="mobile-context-actions"><FullscreenToggle /></div>
     <ReadingSummary
       :key="readerConfig.initialSnapshot.session.readingSessionId"
       v-model:report="readerConfig.initialSnapshot.report"
@@ -610,6 +614,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <button class="icon-action" type="button" aria-label="搜索绘本" @click="openSearch">⌕</button>
         <button v-if="!publicSite" class="mode-mini" type="button" @click="mode = mode === 'demo' ? 'live' : 'demo'">{{ mode === 'demo' ? '演示' : '实机' }}</button>
         <GuideEntry compact />
+        <FullscreenToggle />
         <button class="avatar-button" type="button" aria-label="家长中心" @click="selectTab('profile')">
           <ProfileAvatar v-if="mode === 'live' && activeProfile" kind="child" :avatar="activeChildAvatar" :nickname="activeProfile.nickname || '童'" />
           <template v-else>{{ mode === 'demo' ? '禾' : '家' }}</template>
@@ -742,8 +747,13 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       <template v-else-if="activeTab === 'detail'">
         <BookDetailView v-if="detailBook && mode === 'demo'" :book="detailBook" :in-shelf="isInShelf(detailBook)" :is-favorite="isFavorite(detailBook)" @back="closeDetail" @toggle-shelf="toggleShelf" @toggle-favorite="toggleFavorite" @start="startDemo" />
         <template v-else>
-          <GuideEntry class="mobile-detail-guide" compact />
-          <button class="text-button" type="button" @click="closeDetail">← 返回</button>
+          <div class="mobile-context-actions">
+            <button class="text-button" type="button" @click="closeDetail">← 返回</button>
+            <div class="app-header-actions">
+              <GuideEntry compact />
+              <FullscreenToggle />
+            </div>
+          </div>
 
           <article v-if="detailBook" class="profile-card">
             <img class="profile-avatar" :src="detailBook.cover" :alt="detailBook.title" @error="imageFallback">
@@ -810,7 +820,6 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
 </template>
 
 <style scoped>
-.mobile-detail-guide { float: inline-end; }
 </style>
 
 <style scoped>

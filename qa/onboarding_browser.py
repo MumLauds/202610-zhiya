@@ -45,6 +45,17 @@ def welcome(page):
     return page.get_by_role("complementary", name="欢迎来到知芽！")
 
 
+def verify_fullscreen_tip(page):
+    toggle = page.locator("[data-guide=header-fullscreen]")
+    expect(toggle).to_have_attribute("data-guide-active", "")
+    expect(welcome(page).get_by_text(re.compile("点右上角头像旁亮起的全屏按钮"))).to_be_visible()
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(welcome(page)).to_be_visible()
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+
+
 def credentials(label):
     return {"account": f"onboarding-{label}", "password": token_urlsafe(18)}
 
@@ -200,6 +211,7 @@ def full_flow(browser, origin, screenshots):
         expect(page).to_have_url(re.compile(r"#home$"))
         assert pending_profiles == [(0, "#auth")] and events.count(("GET", IDENTITY, 200)) == 1
         assert record(page, account_id) == WELCOME
+        verify_fullscreen_tip(page)
         shot(page, welcome(page), screenshots / "01-desktop-welcome.png")
         help_entry = page.locator(".site-header [data-guide=header-help]")
         assert welcome(page).locator("img").first.evaluate("image => image.decode().then(() => image.naturalWidth > 0)")
@@ -287,6 +299,7 @@ def mobile_flow(browser, origin, screenshots):
         expect(button(page, "登录知芽")).to_be_visible()
         account_id = register(page, credentials("mobile"))
         expect(page).to_have_url(re.compile(r"/mobile\.html"))
+        verify_fullscreen_tip(page)
         shot(page, welcome(page), screenshots / "09a-mobile-welcome.png")
         page.locator("[data-guide=header-help]").click()
         expect(page.get_by_role("dialog", name="使用指南")).to_be_visible()

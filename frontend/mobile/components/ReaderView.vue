@@ -1,4 +1,5 @@
 <script setup>
+import FullscreenToggle from '../../src/components/FullscreenToggle.vue'
 import YayaLoading from '../../src/components/YayaLoading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import InteractionCard from './InteractionCard.vue'
@@ -699,6 +700,7 @@ watchEffect(() => {
       <div class="reader-badges">
         <span class="mode-tag" :class="mode === 'live' ? 'mode-live' : ''">{{ mode === 'demo' ? '演示' : '实机' }}</span>
         <span class="revision-tag">rev {{ revision }}</span>
+        <FullscreenToggle />
       </div>
       <GuideEntry v-if="mode === 'live' && isParentReading" compact />
     </header>

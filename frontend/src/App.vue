@@ -10,6 +10,7 @@ import ReaderPage from './pages/ReaderPage.vue'
 import AccountPage from './pages/AccountPage.vue'
 import OnboardingOverlay from './components/onboarding/OnboardingOverlay.vue'
 import { provideOnboarding } from './composables/useOnboarding'
+import { provideFullscreen } from './composables/useFullscreen'
 import ChildModePage from './pages/ChildModePage.vue'
 import { activeProfile, totals, zhiya, zhiyaActions } from './stores/useZhiya'
 import { mapApiBook } from './data/preview'
@@ -24,6 +25,7 @@ const publicSite = import.meta.env.MODE === 'public'
 const mobileAccountEntry = new URLSearchParams(window.location.search).get('entry') === 'mobile'
 const avatarGuardianId = computed(() => state.auth.authenticated && state.auth.role === 'GUARDIAN' ? state.auth.accountId : null)
 const avatarKey = computed(() => guardianAvatarKey(avatarGuardianId.value))
+provideFullscreen()
 const onboarding = provideOnboarding({
   accountId: () => state.auth.status === 'authenticated' ? avatarGuardianId.value : null,
   profileId: () => state.activeProfileId,

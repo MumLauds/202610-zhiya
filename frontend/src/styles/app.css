@@ -98,6 +98,7 @@
       width: min(calc(100% - 48px), var(--page-max));
       margin: 0 auto;
     }
+    html[data-zhiya-fullscreen] .app { --page-max: 100%; width: 100%; min-height: 100dvh; }
     .sr-only {
       position: absolute;
       width: 1px;
@@ -1171,6 +1172,44 @@
       align-items: start;
       max-width: 1560px;
       margin-inline: auto;
+    }
+    @media (min-width: 901px) and (min-height: 580px) {
+      html[data-zhiya-fullscreen] .app:has(> .reader-page--storybook) {
+        display: flex;
+        flex-direction: column;
+        height: 100dvh;
+      }
+      html[data-zhiya-fullscreen] .site-header { flex: none; }
+      html[data-zhiya-fullscreen] .reader-page--storybook.page-width {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        padding-block: 14px 16px;
+      }
+      html[data-zhiya-fullscreen] :is(.reader-heading, .reader-layout) { width: 100%; max-width: none; }
+      html[data-zhiya-fullscreen] .reader-heading { flex: none; margin-bottom: 12px; }
+      html[data-zhiya-fullscreen] .reader-layout {
+        flex: 1;
+        min-height: 0;
+        grid-template-rows: minmax(0, 1fr);
+        container-type: size;
+      }
+      html[data-zhiya-fullscreen] .reader-book-area {
+        /* OpenPageFlip uses a 420 by 560 page. Fit its spread to the available row. */
+        max-width: min(940px, max(480px, calc((100cqh - 26px) * 1.5)));
+      }
+      html[data-zhiya-fullscreen] .reader-main:has(.reader-finish-action) .reader-book-area {
+        max-width: min(940px, max(480px, calc((100cqh - 86px) * 1.5)));
+      }
+      html[data-zhiya-fullscreen] .reader-side {
+        align-self: stretch;
+        align-content: start;
+        grid-auto-rows: max-content;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+      }
     }
     .reader-main { min-width: 0; }
     .book-spread {

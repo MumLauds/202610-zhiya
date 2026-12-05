@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import BrandLogo from './BrandLogo.vue'
+import FullscreenToggle from './FullscreenToggle.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 import GuideEntry from './onboarding/GuideEntry.vue'
 
@@ -57,6 +58,7 @@ function current(path) {
       <div class="header-spacer" />
       <div class="header-family">
         <GuideEntry v-if="auth.authenticated && auth.role === 'GUARDIAN'" />
+        <FullscreenToggle />
         <button class="avatar-button" type="button" aria-label="打开账号" @click="emit('navigate', auth.authenticated ? (auth.role === 'ADMIN' ? 'admin/overview' : 'account/overview') : 'auth')">
           <ProfileAvatar :avatar="guardianAvatar" :nickname="auth.nickname" />
         </button>
