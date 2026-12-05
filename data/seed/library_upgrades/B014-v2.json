@@ -1,0 +1,42 @@
+{
+  "title": "会唱歌的树",
+  "ageBand": "AGE_4_5",
+  "topics": [
+    "自然观察",
+    "想象"
+  ],
+  "licenseNote": "原作沿用团队课程授权。本版重写正文，插画采用 AI 辅助制作的温暖水彩画面，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B014-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "咦，谁在唱？小松鼠从树洞里探出鼻尖。歌声就在头顶上。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B014-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "它顺着粗粗的树干，一直爬到分叉处。两只小山雀张着嘴：“啾，啾啾！”",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B014-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "山雀飞走了。小松鼠等了一会儿。树上静悄悄的。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B014-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "它才回到洞口，一阵风就钻进树冠。沙啦，沙啦！这回没有鸟嘴，只有叶子挨着叶子摇。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B014-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "风歇了。小松鼠坐上洞旁的粗枝，伸出爪子拍拍：嗒，嗒。它也给这棵树添了一声。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B014-v2/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "title": "种子去旅行",
+  "ageBand": "AGE_5_6",
+  "topics": [
+    "自然观察",
+    "生命成长"
+  ],
+  "licenseNote": "原作沿用团队课程授权。本版重写正文，插画采用 AI 辅助制作的温暖水彩画面，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B017-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "小路边，一朵蒲公英黄得像小太阳。过些天，黄花收了起来。它还会再打开吗？",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B017-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "瞧，它举起了一个白绒球。凑近看，每把小绒伞下面，都挂着一粒细长的小种子。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B017-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "风来了。一把小伞轻轻离开，种子垂在下面，飘过绿草，飘过灰色的小路。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B017-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "风小下来。小伞擦过石头边，种子落进一条软软的土缝里。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B017-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "下过几场雨，土缝里冒出了小绿芽。原先空着的石头边，有了一点新的颜色。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B017-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "后来，绿叶一片片铺开。小路的这一头，也亮起了一朵黄黄的小太阳。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B017-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

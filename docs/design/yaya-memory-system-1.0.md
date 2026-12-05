@@ -18,8 +18,14 @@
 
 ## 发布与回滚
 
-- `YAYA_MEMORY_ENABLED=false` 默认关闭。仅在 Agent 2.0 已配置并获准启用的环境启动增量迁移和 Worker。以已授权的 Staging allowlist 完成模型和预算验收。
+- Agent 2.0 已配置并启用时，后端默认开启长期记忆服务。显式设置 `YAYA_MEMORY_ENABLED=false` 可关闭。Agent 2.0 关闭时，长期记忆默认关闭。每个档案仍需要独立获得智能共读和长期记忆授权。
 - 先进行 SQLite 迁移和旧应用兼容验收，再开放家长自行授权。确认模型理解、检索关联和真实调用账单后才能试运行。
 - 回滚首先关闭开关及 Worker，应用可以在包含增量表的数据库上继续运行。保留已有业务数据，避免回滚到旧数据库快照来丢弃正常阅读。正式发布前由项目负责人验证备份恢复和授权撤销后的索引清理。
 
 见 [数据模型](../engineering/yaya-memory-data-model.md)、[API 契约](yaya-memory-api-contract.md) 和 [验收](../testing/yaya-memory-acceptance.md)。
+
+## 面向全体家长的开放范围
+
+批准后的生产 `default` 模式允许新家庭自行进入记忆小屋。新增兄弟档案同样从未授权开始。香港 Staging 和生产试运行分别限定合成档案和批准的家庭，二者均使用 `allowlist`。记忆开启而 Agent 关闭、缺少专用模型或账本配置、记忆迁移失败时，应用启动失败，由值班人员修复后重启。正常运行中单次记忆检索失败，已有共读路径可继续。
+
+家长先确认智能共读，再选择是否保存长期记忆。每次确认只对当前档案有效。到期停止提取和使用，卡片保留供家长管理，撤销时删除。职责、发布顺序和回滚验证见[正式开放手册](../production-readiness/yaya-memory-general-availability.md)。

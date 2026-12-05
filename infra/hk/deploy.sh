@@ -100,6 +100,10 @@ if [[ -e "$release/attempt-$run" ]]; then exit 0; fi
 api_tag="zhiya-api:main-$sha"
 web_tag="zhiya-web:main-$sha"
 if [[ ! -s "$release/images" ]]; then
+    # This check shares the release lock with checkout, build and cutover.
+    baseline=$(python3 release-storage.py before-build "$sha")
+    exec {sample_fd}> >(python3 release-storage.py sample "$baseline")
+    sampler=$!
     git_tmp=
     src=
     trap 'rm -rf -- "$git_tmp" "$src"' EXIT
@@ -115,10 +119,14 @@ if [[ ! -s "$release/images" ]]; then
     docker build --label "org.opencontainers.image.revision=$sha" -t "$api_tag" -f "$src/infra/Dockerfile" "$src"
     docker build --label "org.opencontainers.image.revision=$sha" -t "$web_tag" -f "$root/Web.Dockerfile" "$src/frontend"
     docker image inspect -f '{{.Id}}' "$api_tag" "$web_tag" > "$release/images.tmp"
-    mv "$release/images.tmp" "$release/images"
     rm -rf -- "$src"
     trap - EXIT
+    printf 'complete\n' >&"$sample_fd"
+    exec {sample_fd}>&-
+    wait "$sampler"
+    mv "$release/images.tmp" "$release/images"
 fi
+python3 release-storage.py before-cutover "$sha" > /dev/null
 mapfile -t images < "$release/images"
 [[ ${#images[@]} == 2 ]]
 for id in "${images[@]}"; do
@@ -134,13 +142,31 @@ previous=$(revision "$old_api")
 attempt="$release/attempt-$run"
 # Claim this attempt before writing to the production volume, even on failure.
 printf 'backup-started\n' > "$attempt"
-backup=$(docker exec -i "$backend" python - create < backup.py)
-[[ -n $backup ]]
+backup_key="$sha-$run"
+backup_result=$(docker exec -i "$backend" python - create "$backup_key" < backup.py)
+mapfile -t saved_backup <<< "$backup_result"
+[[ ${#saved_backup[@]} == 2 && -n ${saved_backup[0]} && ${saved_backup[1]} =~ ^[0-9]+(:[0-9]+){4}$ ]] || {
+    echo "Unrecognized backup identity for $run; preserving backup for inspection" >&2
+    exit 1
+}
+backup=${saved_backup[0]}
 printf '%s\n' "$backup" "$old_api" "$old_web" "$previous" > "$attempt"
+# Before pending is committed, this attempt's validated backup is disposable.
+# If the volume changed or ownership is uncertain, leave it for inspection.
+discard_uncommitted_backup() {
+    if [[ ! -e pending && ! -e history-hold ]] && same_db "$file_id" &&
+        docker exec -i "$backend" python - discard "$backup_key" "$backup" "${saved_backup[1]}" < backup.py; then
+        echo "Discarded uncommitted backup for $run" >&2
+    else
+        echo "Could not confirm cleanup of backup for $run: $backup" >&2
+    fi
+}
+trap discard_uncommitted_backup EXIT
 latest=$(main_sha)
 if [[ $latest != "$sha" ]]; then echo "Superseded $sha"; exit 0; fi
 current_run=$(python3 gate.py "$sha")
 if [[ $current_run != "$run" ]]; then echo "Run $run no longer authorizes release"; exit 0; fi
+python3 release-storage.py before-cutover "$sha" > /dev/null
 printf '%s %s %s %s %s\n' "$sha" "$old_api" "$old_web" "$run" "$file_id" > pending.tmp
 mv pending.tmp pending
 trap 'rc=$?; if [[ -f pending ]]; then recover || echo "Review recovery state and service journal" >&2; fi; exit "$rc"' EXIT

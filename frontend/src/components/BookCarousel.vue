@@ -135,6 +135,7 @@ function move(step) {
           :inert="Math.abs(offsetFor(index)) > 2 || undefined"
           :aria-label="`${offsetFor(index) === 0 ? '阅读' : '选择'}《${book.title}》`"
           :aria-current="offsetFor(index) === 0 ? 'true' : undefined"
+          :data-guide="index === selectedIndex ? 'library-book-cover' : undefined"
           :aria-disabled="Boolean(opening || starting)"
           @click="openBook(book, index)"
         >

@@ -105,12 +105,15 @@ it('ignores a previous account’s late detail and lets the new account remove a
 
 it('shows the owned profile consent controls and requires an unchecked confirmation', async () => {
   const consent = { status: 'NOT_GRANTED', expiresAt: null, noticeVersion: 'yaya-parent-v2', durationDays: 30, deploymentEligible: true }
-  const fetch = vi.fn(async (_, { method }) => Response.json({
-    data: method === 'PUT' ? { ...consent, status: 'ACTIVE', grantedAt: Date.now(),
-      grantedNoticeVersion: consent.noticeVersion, expiresAt: Date.now() + 86_400_000 } : consent,
-  }))
+  const fetch = vi.fn(async (path, { method }) => {
+    if (path.endsWith('/memory-settings')) return Response.json({ data: { enabled: false } })
+    const data = method === 'PUT' ? { ...consent, status: 'ACTIVE', grantedAt: Date.now(),
+      grantedNoticeVersion: consent.noticeVersion, expiresAt: Date.now() + 86_400_000 } : consent
+    return Response.json({ data })
+  })
   vi.stubGlobal('fetch', fetch)
-  const wrapper = render('children', { profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
+  const wrapper = render('children', { auth: { authenticated: true, role: 'GUARDIAN', accountId: 7 },
+    profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
   try {
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
@@ -135,7 +138,7 @@ it('shows the owned profile consent controls and requires an unchecked confirmat
     await secondDialog.get('input[type=checkbox]').setValue(true)
     await secondDialog.get('form').trigger('submit')
     await flushPromises()
-    expect(fetch).toHaveBeenLastCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ confirmed: true, noticeVersion: 'yaya-parent-v2' }),
     }))
     expect(panel.get('[role=status]').text()).toContain('已授权')
@@ -153,14 +156,15 @@ it.each(['REVIEW_REQUIRED', 'ACTIVE'])('marks incomplete consent for review and 
   const expiresAt = Date.now() + 86_400_000
   const consent = { status, expiresAt, noticeVersion: 'yaya-parent-v2', durationDays: 30,
     deploymentEligible: true, grantedAt: null, grantedNoticeVersion: 'yaya-parent-v2' }
-  const fetch = vi.fn(async (_, { method }) => Response.json({ data: method === 'DELETE'
-    ? { ...consent, status: 'NOT_GRANTED', expiresAt: null } : consent }))
+  const fetch = vi.fn(async (path, { method }) => Response.json({ data: path.endsWith('/memory-settings')
+    ? { enabled: false } : method === 'DELETE' ? { ...consent, status: 'NOT_GRANTED', expiresAt: null } : consent }))
   vi.stubGlobal('fetch', fetch)
-  const wrapper = render('children', { profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
+  const wrapper = render('children', { auth: { authenticated: true, role: 'GUARDIAN', accountId: 7 },
+    profiles: [{ childProfileId: 13, nickname: '合成档案' }] })
   try {
     await flushPromises()
     const panel = wrapper.get('[aria-label="芽芽智能共读授权"]')
-    expect(panel.get('[role=status]').text()).toContain('授权记录需要核对，请联系管理员')
+    expect(panel.get('[role=status]').text()).toContain('请阅读当前说明，重新确认智能共读授权')
     expect(panel.attributes('data-consent-state')).toBe('REVIEW_REQUIRED')
     expect(panel.find('.consent-summary').exists()).toBe(false)
     expect(panel.find('.consent-details').exists()).toBe(false)
@@ -169,16 +173,17 @@ it.each(['REVIEW_REQUIRED', 'ACTIVE'])('marks incomplete consent for review and 
     expect(panel.text()).toContain('有效至')
     await panel.get('button[aria-haspopup=dialog]').trigger('click')
     const dialog = new DOMWrapper(document.body.querySelector('.consent-dialog'))
-    expect(dialog.find('form').exists()).toBe(false)
-    expect(dialog.text()).toContain('授权记录需要核对')
+    expect(dialog.get('input').element.checked).toBe(false)
+    expect(dialog.get('button[type=submit]').element.disabled).toBe(true)
     await dialog.get('button').trigger('click')
     await panel.findAll('button').find(button => button.text() === '撤回授权').trigger('click')
     await flushPromises()
-    expect(fetch).toHaveBeenLastCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith('/api/v1/child-profiles/13/yaya-consent', expect.objectContaining({
       method: 'DELETE',
     }))
     expect(panel.get('[role=status]').text()).toContain('未授权')
-    expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'DELETE'])
+    expect(fetch.mock.calls.filter(([path]) => path.endsWith('/yaya-consent')).map(([, options]) => options.method))
+      .toEqual(['GET', 'DELETE'])
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()
@@ -256,17 +261,27 @@ it('displays account identity without a nickname form and still emits sign-out',
 
 it('shows each child’s authorization state on its own card', async () => {
   vi.stubGlobal('fetch', vi.fn(async path => {
+    if (path.endsWith('/memory-settings')) return Response.json({ data: {
+      enabled: true, deploymentEligible: !path.includes('/14/'), agentConsentReady: true,
+      hasConsent: !path.includes('/13/'), status: path.includes('/13/') ? 'NOT_GRANTED' : 'ACTIVE',
+    } })
     if (path.includes('/14/')) return Response.json({ error: { message: '暂时不可用' } }, { status: 503 })
     const status = path.includes('/13/') ? 'EXPIRED' : 'ACTIVE'
     return Response.json({ data: { status, noticeVersion: 'yaya-parent-v2', durationDays: 30,
       grantedAt: 1, grantedNoticeVersion: 'yaya-parent-v2', deploymentEligible: true } })
   }))
   const wrapper = render('children', {
+    auth: { authenticated: true, role: 'GUARDIAN', accountId: 7 },
     profiles: [12, 13, 14].map(childProfileId => ({ childProfileId })),
   })
   try {
     await flushPromises()
     expect(wrapper.findAll('.consent-state').map(item => item.text())).toEqual(['已授权，可使用芽芽在线回应', '已过期', '暂时无法确认'])
+    expect(wrapper.findAll('.profile-memory-status [role=status]').map(item => item.text()))
+      .toEqual(['记忆已开启', '尚未授权', '当前档案不在试运行范围'])
+    await wrapper.findAll('.profile-memory-status button')[1].trigger('click')
+    expect(wrapper.emitted('select-profile')).toEqual([[13]])
+    expect(wrapper.emitted('navigate')).toEqual([['account/memory']])
     await wrapper.findAll('.consent-manage')[2].trigger('click')
     expect(wrapper.findAll('.child-card')[2].get('[role=alert]').exists()).toBe(true)
     expect(wrapper.findAll('.child-card')[0].find('[role=alert]').exists()).toBe(false)

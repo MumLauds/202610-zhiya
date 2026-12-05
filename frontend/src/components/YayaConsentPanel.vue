@@ -1,15 +1,20 @@
 <script setup>
 import YayaLoading from './YayaLoading.vue'
-import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId, watchEffect } from 'vue'
 import { apiRequest, describeApiError } from '../api/client'
 import { vModalFocus } from './modalFocus'
 import AccountIcon from './AccountIcon.vue'
+import { useOnboarding } from '../composables/useOnboarding'
+import YayaGuideBubble from './onboarding/YayaGuideBubble.vue'
 
 const props = defineProps({
   profileId: { type: Number, required: true },
   request: { type: Function, default: apiRequest },
   compact: Boolean,
+  guided: Boolean,
 })
+
+const emit = defineEmits(['changed'])
 
 // Change both the notice and its version whenever the disclosed data handling changes.
 const noticeVersion = 'yaya-parent-v2'
@@ -24,10 +29,10 @@ const needsReview = computed(() => consent.value?.status === 'REVIEW_REQUIRED'
     || consent.value.grantedNoticeVersion !== consent.value.noticeVersion)))
 const active = computed(() => consent.value?.status === 'ACTIVE' && !needsReview.value)
 const canConfirm = computed(() => consent.value?.noticeVersion === noticeVersion
-  && ['NOT_GRANTED', 'EXPIRED'].includes(consent.value.status))
+  && (needsReview.value || ['NOT_GRANTED', 'EXPIRED'].includes(consent.value.status)))
 const state = computed(() => needsReview.value ? 'REVIEW_REQUIRED' : consent.value?.status)
 const stateLabel = computed(() => {
-  if (needsReview.value) return '授权记录需要核对，请联系管理员'
+  if (needsReview.value) return '请阅读当前说明，重新确认智能共读授权'
   if (active.value) return consent.value.deploymentEligible === true
     ? '已授权，可使用芽芽在线回应'
     : '授权已完成，当前账号暂未开通在线回应'
@@ -40,6 +45,14 @@ const noticeOpen = ref(false)
 const confirmed = ref(false)
 const pending = ref(false)
 const error = ref('')
+const flow = useOnboarding()
+const targetId = useId()
+const guiding = computed(() => props.guided && flow?.consenting.value && flow.overlay.value !== 'guide')
+watchEffect(() => {
+  if (guiding.value && !pending.value && active.value && consent.value?.deploymentEligible === true) {
+    flow.continueToBooks()
+  }
+})
 
 function openNotice(event) {
   // Pointer activation does not focus buttons in every browser.
@@ -57,14 +70,22 @@ async function submit(method = 'GET') {
   if (pending.value || (method === 'PUT' && (!noticeOpen.value || !confirmed.value || !canConfirm.value))) return
   pending.value = true
   error.value = ''
+  const verify = method !== 'GET' && guiding.value
   try {
-    const { data } = await props.request(`/child-profiles/${props.profileId}/yaya-consent`, {
+    const path = `/child-profiles/${props.profileId}/yaya-consent`
+    const options = { cache: 'no-store', signal: lifetime.signal }
+    const result = await props.request(path, {
+      ...options,
       method,
-      cache: 'no-store',
-      signal: lifetime.signal,
       body: method === 'PUT' ? { confirmed: true, noticeVersion } : undefined,
     })
-    consent.value = data
+    if (lifetime.signal.aborted) return
+    if (method !== 'GET') {
+      if (verify) consent.value = null
+      emit('changed')
+    }
+    const verified = verify ? await props.request(path, { ...options, method: 'GET' }) : result
+    if (!lifetime.signal.aborted) consent.value = verified.data
   } catch (cause) {
     if (!lifetime.signal.aborted) {
       consent.value = null
@@ -95,12 +116,19 @@ onUnmounted(() => lifetime.abort())
     </p>
     <p v-else-if="compact && !consent && !pending" class="consent-summary">请展开授权管理，查看详情并刷新状态。</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <button v-if="compact" class="consent-manage" type="button" :aria-expanded="detailsOpen" :aria-controls="detailsId" @click="detailsOpen = !detailsOpen">
+    <YayaGuideBubble v-if="guiding && !pending && !noticeOpen" title="和芽芽聊聊故事" :anchor="`[data-guide-id='${targetId}']`"
+      :dismiss="active ? '去选绘本' : '暂时跳过'" @dismiss="flow.continueToBooks">
+      <template v-if="active">授权已完成，在线回应是否可用以这里的状态为准。现在可以去选绘本了。</template>
+      <template v-else>和芽芽在线聊故事需要为这个档案授权，可随时撤回。基础阅读随时可用，长期记忆需要另行授权。</template>
+    </YayaGuideBubble>
+    <button v-if="compact" class="consent-manage" type="button" data-guide="profile-yaya-consent" :data-guide-id="targetId"
+      :aria-expanded="detailsOpen" :aria-controls="detailsId" @click="detailsOpen = !detailsOpen">
       {{ detailsOpen ? '收起授权管理' : '管理授权' }} <AccountIcon :name="detailsOpen ? 'down' : 'chevron'" />
     </button>
     <div v-if="!compact || detailsOpen" :id="detailsId" class="consent-details">
       <template v-if="consent">
-        <p v-if="canConfirm">新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
+        <p v-if="needsReview && expiryDate">补确认后保留原到期时间。</p>
+        <p v-else-if="canConfirm">新授权有效期：{{ consent.durationDays }} 天，到期后可重新授权。</p>
         <p v-if="expiryDate">{{ consent.status === 'EXPIRED' ? '已到期：' : '有效至：' }}{{ dateFormat.format(expiryDate) }}</p>
       </template>
       <div class="consent-actions">
@@ -128,7 +156,8 @@ onUnmounted(() => lifetime.abort())
           <h3>会发送哪些内容</h3>
           <p>为生成共读回应，芽芽 2.0 会发送经过安全筛查的本次提问或回答、已读绘本片段及必要的芽芽回应。百炼可能按服务协议留存调用数据。</p>
           <h3>到期与撤回</h3>
-          <p v-if="consent">新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
+          <p v-if="needsReview && expiryDate">本次补确认保留原到期时间。</p>
+          <p v-else-if="consent">新授权有效期为 {{ consent.durationDays }} 天。你可以随时在档案页撤回。</p>
           <p v-else>你可以随时在档案页撤回授权。</p>
           <p>到期或撤回后，芽芽 2.0 停止接受新的文字模型调用。已获准的请求可能继续完成，基础阅读仍可继续。旧版共读模型沿用原有设置。</p>
           <a href="https://help.aliyun.com/zh/model-studio/privacy-notice" target="_blank" rel="noopener noreferrer">查看阿里云百炼隐私说明（新窗口）</a>

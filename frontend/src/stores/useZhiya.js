@@ -2,6 +2,7 @@ import { readingInput } from '../data/readingStickers'
 import { readDeviceSyncedSession } from '../api/devicePairing'
 import { computed, reactive, readonly } from 'vue'
 import { ApiError, createClientEventId, describeApiError, readCsrfCookie } from '../api/client'
+import { hasPendingWelcome, initializeOnboarding } from '../composables/useOnboarding'
 import { checkHealth, currentIdentity, login, logout, parentUnlock, register } from '../api/auth'
 import {
   createAdminKnowledge,
@@ -103,6 +104,7 @@ const state = reactive({
   },
   profiles: [],
   profilesLoading: false,
+  profilesLoaded: false,
   profilesError: '',
   activeProfileId: savedProfileId(),
   books: previewBooks,
@@ -162,6 +164,7 @@ let knownCsrf = readCsrfCookie()
 let profilesRequest = 0
 let profilesPending = null
 let identityPending = null
+let signInEpoch = null
 let sessionListPending = null
 let booksRequest = 0
 let firstShelfPage = null
@@ -191,6 +194,7 @@ function clearAccountViews() {
   activeInitialGuidance = null
   state.profiles = []
   state.profilesLoading = false
+  state.profilesLoaded = false
   state.profilesError = ''
   state.activeProfileId = null
   state.sessions = []
@@ -1055,6 +1059,7 @@ async function requestProfiles(signal) {
     }
     if (items.length) localStorage.setItem('zhiya.activeProfileId', String(state.activeProfileId))
     else localStorage.removeItem('zhiya.activeProfileId')
+    state.profilesLoaded = true
     if (recoveringProfiles && activeProfile() && usesRecommendations(state.route)) {
       if (state.route.name === 'account') void loadSessions()
       void loadRecommendations()
@@ -1110,8 +1115,10 @@ function beginHandoffCheck(sessionId, { resumeReader = false, account = state.au
   replaceRoute(sessionId ? `child/${sessionId}` : 'child')
 }
 
-function refreshIdentity() {
+function refreshIdentity(event) {
   if (state.auth.status === 'signing-out') return
+  // A focus refresh would treat the login's new cookie as an external identity change.
+  if (event?.type === 'focus' && signInEpoch === authEpoch) return
   invalidateChangedIdentity()
   if (identityPending?.epoch === authEpoch) return identityPending.promise
   identityPending?.controller.abort()
@@ -1180,6 +1187,8 @@ async function requestIdentity(signal) {
     }
     const profiles = loadProfiles().catch(() => null)
     await Promise.all([profiles, handleRoute()])
+    if (epoch === authEpoch && state.route.name === 'auth' && hasPendingWelcome(identity.accountId) &&
+        new URLSearchParams(location.search).get('entry') !== 'mobile') navigate('home')
     return
   } catch (error) {
     if (epoch !== authEpoch) return
@@ -1212,27 +1221,39 @@ async function requestIdentity(signal) {
   await handleRoute()
 }
 
-async function signIn(account, password) {
+async function signIn(account, password, registration = null) {
   resetAuthentication()
   const epoch = authEpoch
   const entryHash = location.hash
   let result
+  let identity
+  signInEpoch = epoch
   try {
     result = await login(account, password)
+    if (epoch !== authEpoch) return
+    identity = await currentIdentity()
   } catch (error) {
-    if (epoch === authEpoch && error.status === 403 && error.code === 'FORBIDDEN') {
+    if (!result && epoch === authEpoch && error.status === 403 && error.code === 'FORBIDDEN') {
       state.auth = { ...state.auth, status: 'handoff', role: null, account }
       replaceRoute('child')
     }
     throw error
+  } finally {
+    if (signInEpoch === epoch) signInEpoch = null
   }
-  if (epoch !== authEpoch) return
-  const identity = await currentIdentity()
   if (epoch !== authEpoch) return
   if (identity.accountId !== result.data.accountId || !['ADMIN', 'GUARDIAN'].includes(identity.role)) {
     throw new Error('登录身份已变化，请刷新后重试。')
   }
+  if (registration && (identity.role !== 'GUARDIAN' || identity.accountId !== registration.data.accountId)) {
+    throw new Error('登录身份与新注册的家长账号不一致。')
+  }
   knownCsrf = readCsrfCookie()
+  if (registration) {
+    initializeOnboarding(identity.accountId)
+    // The public entry can render registration over a saved home or reader route.
+    if (state.route.name !== 'auth') replaceRoute('auth')
+  }
   state.auth.accountId = identity.accountId
   state.auth.account = account
   state.auth.authenticated = true
@@ -1251,7 +1272,13 @@ async function signIn(account, password) {
   if (state.route.name === 'auth' && params.get('entry') === 'mobile') {
     const route = parseMobileRoute(params.get('mobileRoute') || '')
     window.location.replace(`/mobile.html${route.hash}`)
-    return
+    return true
+  }
+  if (registration) {
+    await loadProfiles().catch(() => null)
+    if (epoch !== authEpoch) return
+    navigate('home')
+    return true
   }
   await loadProfiles()
   if (epoch !== authEpoch) return
@@ -1277,9 +1304,9 @@ async function signIn(account, password) {
 }
 
 async function signUp(account, password) {
-  await register(account, password)
+  const registration = await register(account, password)
   try {
-    await signIn(account, password)
+    if (!await signIn(account, password, registration)) return
   } catch {
     const message = '账号已创建，自动登录未完成。请用刚注册的账号登录。'
     setToast(message, 'error')
@@ -1343,7 +1370,11 @@ async function addProfile(payload) {
   const epoch = authEpoch
   const profile = await createProfile(payload)
   if (epoch !== authEpoch) return
-  await loadProfiles({ fresh: true })
+  // The confirmed create remains successful if the follow-up list request fails.
+  if (!state.profiles.some(item => item.childProfileId === profile.childProfileId)) {
+    state.profiles = [...state.profiles, profile]
+  }
+  await loadProfiles({ fresh: true }).catch(() => null)
   if (epoch !== authEpoch) return
   selectProfile(profile.childProfileId)
   setToast('儿童档案已创建')

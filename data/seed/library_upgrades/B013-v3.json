@@ -1,0 +1,42 @@
+{
+  "title": "小刺猬的礼物",
+  "ageBand": "AGE_4_5",
+  "topics": [
+    "分享",
+    "友谊"
+  ],
+  "licenseNote": "原作沿用团队课程授权。本版重写正文，插画采用 AI 辅助制作的温暖水彩画面，仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B013-v3/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "秋风吹过果树。小刺猬看见一只红苹果，想起了住在树洞里的小松鼠。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B013-v3/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "苹果圆溜溜的。小刺猬摊开一片大枫叶，把苹果轻轻推上去。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B013-v3/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "它咬住叶柄，一步一步往前走。沙沙，沙沙，苹果坐着小叶车出发了。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B013-v3/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "到了门前，小刺猬停下来。“我能进来坐一会儿吗？”小松鼠裹着毯子，点了点头。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B013-v3/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "苹果放在小桌上。它们挨着暖暖的窗光坐下。今天的礼物，还有这安安静静的一会儿。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B013-v3/P5.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

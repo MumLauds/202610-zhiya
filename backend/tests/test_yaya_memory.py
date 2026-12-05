@@ -128,16 +128,18 @@ def test_migrations_are_additive_and_idempotent(env):
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 
-def test_lifespan_starts_memory_only_when_enabled(env):
+def test_lifespan_defaults_memory_on_with_configured_agent_and_honors_kill_switch(env, monkeypatch):
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-lifespan", model_name=MODEL)
     yaya_settings = YayaSettings(mode="default", model=config, ledger_secret="x" * 32)
-    off = create_app(Settings(), yaya_settings=yaya_settings, yaya_memory_enabled=False)
+    monkeypatch.setenv("YAYA_MEMORY_ENABLED", "false")
+    off = create_app(Settings(), yaya_settings=yaya_settings)
     with TestClient(off):
         assert not off.state.yaya_memory_enabled
         with store.transaction() as db:
             assert not store.table_exists(db, "yaya_memories")
-    on = create_app(Settings(), yaya_settings=yaya_settings, yaya_memory_enabled=True)
+    monkeypatch.delenv("YAYA_MEMORY_ENABLED")
+    on = create_app(Settings(), yaya_settings=yaya_settings)
     with TestClient(on):
         assert on.state.yaya_memory_enabled and on.state.yaya_agent.memory_enabled
         with store.transaction() as db:
@@ -744,3 +746,184 @@ def test_worker_reservation_after_dispatch_failure(memory_env, monkeypatch, scen
         expected = {"unknown-timeout": None, "cancel-before-gateway": 0,
                     "invalid-billed-output": agent.settings.cost_micros(20, 12)}
         assert rows[0][1] == expected[scenario]
+
+
+def test_enabled_memory_requires_agent_and_successful_migration(env, monkeypatch):
+    with pytest.raises(ValueError, match="YAYA_AGENT2_MODE"):
+        create_app(Settings(), yaya_settings=YayaSettings(), yaya_memory_enabled=True)
+    config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                      model_api_key="synthetic", model_name=MODEL)
+    agent = YayaSettings(mode="default", model=config, ledger_secret="x" * 32)
+
+    def unavailable():
+        raise sqlite3.OperationalError("synthetic migration failure")
+
+    monkeypatch.setattr(store, "install", unavailable)
+    app = create_app(Settings(), yaya_settings=agent, yaya_memory_enabled=True)
+    with pytest.raises(RuntimeError, match="memory migration failed"), TestClient(app):
+        pytest.fail("startup must stop before serving")
+    assert not app.state.yaya_memory_enabled
+
+
+def test_memory_settings_safe_with_agent_off(env):
+    client, other, _ = env
+    headers, _, base = new_profile(client)
+    response = client.get(base + "/memory-settings")
+    assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
+    settings = response.json()["data"]
+    assert not any(settings[key] for key in ("enabled", "deploymentEligible", "agentConsentReady", "hasConsent"))
+    assert settings["status"] == "NOT_GRANTED"
+    consent = {"confirmed": True, "noticeVersion": store.NOTICE_VERSION}
+    assert client.put(base + "/memory-consent", headers=headers, json=consent).status_code == 404
+    assert other.get(base + "/memory-settings").status_code == 404
+
+
+def test_memory_consent_uses_staging_guardian_and_profile_allowlists(memory_env, monkeypatch):
+    client, outsider, _, agent, _ = memory_env
+    headers, profile, base = new_profile(client)
+    _, _, sibling = new_profile(client)
+    outsider_headers, _, outsider_profile = new_profile(outsider)
+    guardian = client.get("/api/v1/auth/sessions/current").json()["data"]["accountId"]
+    for name, value in {
+        "YAYA_AGENT2_STAGE": "staging", "YAYA_AGENT2_MODE": "allowlist",
+        "YAYA_AGENT2_ALLOWLIST": str(guardian), "YAYA_AGENT2_INPUT_ALLOWLIST": f"{guardian}:{profile}",
+        "YAYA_AGENT2_API_URL": agent.settings.model.model_api_url,
+        "YAYA_AGENT2_API_KEY": "synthetic-memory-staging-only", "YAYA_AGENT2_LEDGER_SECRET": "x" * 32,
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(agent, "settings", YayaSettings.from_env())
+    consent = {"confirmed": True, "noticeVersion": store.NOTICE_VERSION}
+    for owner, csrf, path in ((client, headers, sibling), (outsider, outsider_headers, outsider_profile)):
+        state = owner.get(path + "/memory-settings").json()["data"]
+        assert state["enabled"] and not state["deploymentEligible"] and not state["agentConsentReady"]
+        assert owner.put(path + "/memory-consent", headers=csrf, json=consent).status_code == 409
+    assert client.put(base + "/memory-consent", headers=headers, json=consent).status_code == 409
+    authorize(client, base, headers, memory=False)
+    state = client.get(base + "/memory-settings").json()["data"]
+    assert state["deploymentEligible"] and state["agentConsentReady"] and not state["hasConsent"]
+    first = client.put(base + "/memory-consent", headers=headers, json=consent)
+    second = client.put(base + "/memory-consent", headers=headers, json=consent)
+    assert first.status_code == second.status_code == 200
+    assert first.json()["data"]["expiresAt"] == second.json()["data"]["expiresAt"]
+
+
+def test_default_enrollment_isolated_by_family_and_profile(memory_env):
+    client, other, _, agent, calls = memory_env
+    profiles = [(owner, *new_profile(owner)) for owner in (client, client, other)]
+    for owner, headers, profile, base in profiles:
+        state = owner.get(base + "/memory-settings").json()["data"]
+        assert state["deploymentEligible"] and state["status"] == "NOT_GRANTED"
+        assert not state["agentConsentReady"] and not state["hasConsent"]
+        authorize(owner, base, headers, memory=False)
+        state = owner.get(base + "/memory-settings").json()["data"]
+        assert state["agentConsentReady"] and not state["hasConsent"]
+    _, headers, profile, base = profiles[0]
+    authorize(client, base, headers)
+    url = session(client, profile, headers)
+    event(client, headers, url, 1, "我最喜欢小兔子")
+    finish(client, headers, url, 2)
+    assert asyncio.run(worker.run_once(agent))
+    card = next(item for item in memories(client, base) if item["type"] == "INTEREST")
+    assert other.get(base + "/memories").status_code == 404
+    assert other.delete(f"{base}/memories/{card['memoryId']}", headers=profiles[2][1]).status_code == 404
+    for owner, headers, profile, base in profiles[1:]:
+        url = session(owner, profile, headers)
+        before = len(calls)
+        event(owner, headers, url, 1, "今天我们读什么？")
+        assert len(calls) > before and "孩子长期记忆" not in json.loads(calls[-1]["context_text"])
+        finish(owner, headers, url, 2)
+        assert not asyncio.run(worker.run_once(agent))
+        assert memories(owner, base) == []
+
+
+def test_worker_continues_after_one_family_has_an_unknown_result(memory_env, monkeypatch):
+    client, other, _, agent, _ = memory_env
+    profiles = []
+    for owner in (client, other):
+        headers, profile, base = new_profile(owner)
+        profiles.append(base)
+        authorize(owner, base, headers)
+        url = session(owner, profile, headers)
+        event(owner, headers, url, 1, "我最喜欢小兔子")
+        finish(owner, headers, url, 2)
+    generate = agent.gateway.generate_detailed
+    attempts = []
+
+    async def fail_first(**kwargs):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("synthetic unknown result")
+        return await generate(**kwargs)
+
+    polls = 0
+
+    async def stop_after_second(_):
+        nonlocal polls
+        polls += 1
+        if polls == 2:
+            raise asyncio.CancelledError()
+
+    monkeypatch.setattr(agent.gateway, "generate_detailed", fail_first)
+    monkeypatch.setattr(worker.asyncio, "sleep", stop_after_second)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(worker.worker(agent))
+    assert len(attempts) == 2
+    assert not any(item["type"] == "INTEREST" for item in memories(client, profiles[0]))
+    assert any(item["type"] == "INTEREST" for item in memories(other, profiles[1]))
+    with store.transaction() as db:
+        rows = db.execute("SELECT settled_micros FROM yaya_memory_events WHERE action='MODEL_DISPATCH' ORDER BY id").fetchall()
+        assert len(rows) == 2 and rows[0][0] is None and rows[1][0] > 0
+
+
+def test_extraction_daily_quota_delays_only_the_exhausted_profile(memory_env):
+    client, other, _, agent, calls = memory_env
+    for owner in (client, other):
+        headers, profile, base = new_profile(owner)
+        authorize(owner, base, headers)
+        if owner is client:
+            with store.transaction(write=True) as db:
+                db.executemany("""INSERT INTO yaya_memory_events
+                    (profile_id,action,reserved_micros,settled_micros,created_at)
+                    VALUES(?,'MODEL_DISPATCH',20,10,?)""", [(profile, store.now_ms())] * worker.PROFILE_DAILY_CALLS)
+        url = session(owner, profile, headers)
+        event(owner, headers, url, 1, "我最喜欢小兔子")
+        finish(owner, headers, url, 2)
+        before = len(calls)
+        assert asyncio.run(worker.run_once(agent))
+        assert len(calls) == before + int(owner is other)
+        assert any(item["type"] == "INTEREST" for item in memories(owner, base)) is (owner is other)
+        with store.transaction() as db:
+            state, available = db.execute("SELECT state,available_at FROM yaya_memory_jobs WHERE profile_id=?",
+                                          (profile,)).fetchone()
+            if owner is client:
+                assert state == "QUEUED" and available > store.now_ms()
+            else:
+                assert state == "SUCCEEDED"
+
+
+@pytest.mark.parametrize("input_days", [7, 120])
+def test_explicit_memory_grant_records_one_bounded_term(memory_env, monkeypatch, input_days):
+    client, _, _, _, _ = memory_env
+    headers, profile, base = new_profile(client)
+    authorize(client, base, headers, memory=False)
+    confirmed_at = store.now_ms()
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE yaya_agent_input_consents SET expires_at=? WHERE profile_id=?",
+                   (confirmed_at + input_days * store.DAY_MS, profile))
+    clock = confirmed_at
+    monkeypatch.setattr(store, "now_ms", lambda: clock)
+    payload = {"confirmed": True, "noticeVersion": store.NOTICE_VERSION}
+    expiry = confirmed_at + min(input_days, 90) * store.DAY_MS
+    for clock in (confirmed_at, confirmed_at + store.DAY_MS):
+        response = client.put(base + "/memory-consent", headers=headers, json=payload)
+        assert response.status_code == 200
+        assert response.json()["data"]["expiresAt"] == expiry
+    with store.transaction() as db:
+        assert store.consent(db, profile)["granted_at"] == confirmed_at
+        assert db.execute("SELECT count(*) FROM yaya_memory_events WHERE profile_id=? AND action='GRANT'",
+                          (profile,)).fetchone()[0] == 1
+    clock = expiry
+    assert client.get(base + "/memory-settings").json()["data"]["status"] == "EXPIRED"
+    with store.transaction() as db:
+        assert store.active_consent(db, profile, clock) is None

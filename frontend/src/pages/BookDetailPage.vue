@@ -1,6 +1,9 @@
 <script setup>
 import YayaLoading from '../components/YayaLoading.vue'
 import { bookStatusLabel } from '../data/preview'
+import { useOnboarding } from '../composables/useOnboarding'
+import YayaGuideBubble from '../components/onboarding/YayaGuideBubble.vue'
+const onboarding = useOnboarding()
 defineProps({
   book: { type: Object, default: null },
   loading: { type: Boolean, default: false },
@@ -34,12 +37,16 @@ const emit = defineEmits(['back', 'start', 'setup-child', 'retry-identity'])
         <p class="detail-summary">{{ book.summary }}</p>
         <blockquote v-if="book.quote" class="detail-quote">{{ book.quote }}</blockquote>
         <div class="detail-actions">
-          <button class="primary" type="button" :disabled="retryIdentity && checkingIdentity" @click="retryIdentity ? emit('retry-identity') : emit('start', book)">
+          <button class="primary" type="button" data-guide="library-start-reading" :disabled="retryIdentity && checkingIdentity" @click="retryIdentity ? emit('retry-identity') : emit('start', book)">
             {{ retryIdentity ? (checkingIdentity ? '正在核验身份…' : '重试身份核验') : '开始阅读' }}
           </button>
           <button v-if="book.source === 'api' && !retryIdentity" class="secondary" type="button" @click="emit('setup-child', book)">设置儿童模式</button>
           <button class="secondary" type="button" @click="emit('back')">继续选书</button>
         </div>
+        <YayaGuideBubble v-if="onboarding?.choosing.value && onboarding.overlay.value !== 'guide' && book.source === 'api' && !retryIdentity"
+          title="芽芽陪你一起读" anchor="[data-guide='library-start-reading']" dismiss="暂时看看" @dismiss="onboarding.pause">
+          点「开始阅读」，就能和宝贝一起读故事啦。
+        </YayaGuideBubble>
       </div>
     </article>
     <div v-else-if="retryIdentity" class="empty-state">

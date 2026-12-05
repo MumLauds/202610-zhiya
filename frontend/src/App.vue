@@ -1,13 +1,17 @@
 <script setup>
 import YayaLoading from './components/YayaLoading.vue'
-import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import AppHeader from './components/AppHeader.vue'
+import FullscreenToggle from './components/FullscreenToggle.vue'
 import AuthPage from './pages/AuthPage.vue'
 import HomePage from './pages/HomePage.vue'
 import LibraryPage from './pages/LibraryPage.vue'
 import BookDetailPage from './pages/BookDetailPage.vue'
 import ReaderPage from './pages/ReaderPage.vue'
 import AccountPage from './pages/AccountPage.vue'
+import OnboardingOverlay from './components/onboarding/OnboardingOverlay.vue'
+import { provideOnboarding } from './composables/useOnboarding'
+import { provideFullscreen } from './composables/useFullscreen'
 import ChildModePage from './pages/ChildModePage.vue'
 import { activeProfile, totals, zhiya, zhiyaActions } from './stores/useZhiya'
 import { mapApiBook } from './data/preview'
@@ -22,6 +26,21 @@ const publicSite = import.meta.env.MODE === 'public'
 const mobileAccountEntry = new URLSearchParams(window.location.search).get('entry') === 'mobile'
 const avatarGuardianId = computed(() => state.auth.authenticated && state.auth.role === 'GUARDIAN' ? state.auth.accountId : null)
 const avatarKey = computed(() => guardianAvatarKey(avatarGuardianId.value))
+const { mode: fullscreenMode } = provideFullscreen()
+const childHandoff = computed(() => state.route.name === 'child' &&
+  (!publicSite || ['child', 'handoff', 'verifying-handoff'].includes(state.auth.status)))
+const showSiteHeader = computed(() => !publicSite || state.auth.authenticated || state.auth.status === 'checking')
+const onboarding = provideOnboarding({
+  accountId: () => state.auth.status === 'authenticated' ? avatarGuardianId.value : null,
+  profileId: () => state.activeProfileId,
+  profiles: () => state.profiles,
+  profilesReady: () => state.profilesLoaded && !state.profilesLoading && !state.profilesError,
+  page: () => state.route.name === 'account' && state.route.section === 'children' ? 'profile' : state.route.name,
+  navigate: page => zhiyaActions.navigate({ profile: 'account/children', growth: 'account/growth', memory: 'account/memory' }[page] || page),
+})
+watchEffect(() => {
+  if (state.route.name === 'reader' && !state.route.childSetup) onboarding.observeSession(state.currentSession, state.currentEvents)
+})
 const guardianAvatar = ref('')
 const childAvatars = ref({})
 watch(avatarKey, key => { guardianAvatar.value = readProfileAvatar(key) }, { immediate: true })
@@ -136,7 +155,7 @@ onBeforeUnmount(() => {
 
 <template>
   <ChildModePage
-    v-if="state.route.name === 'child' && (!publicSite || ['child', 'handoff', 'verifying-handoff'].includes(state.auth.status))"
+    v-if="childHandoff"
     :child-mode="state.childMode"
     :session="state.currentSession"
     :book="state.currentBook"
@@ -150,7 +169,7 @@ onBeforeUnmount(() => {
   <div v-else :key="state.accountViewKey" class="app">
     <YayaLoading v-if="routeLoadingLabel" mode="overlay" :label="routeLoadingLabel" />
     <AppHeader
-      v-if="(!publicSite || state.auth.authenticated || state.auth.status === 'checking') && !(state.route.name === 'admin' && state.auth.role === 'ADMIN')"
+      v-if="showSiteHeader && !(state.route.name === 'admin' && state.auth.role === 'ADMIN')"
       :route="state.route"
       :auth="state.auth"
       :guardian-avatar="guardianAvatar"
@@ -334,6 +353,10 @@ onBeforeUnmount(() => {
     />
 
   </div>
+  <div v-if="fullscreenMode && (childHandoff || !showSiteHeader)" class="standalone-fullscreen-exit">
+    <FullscreenToggle />
+  </div>
+  <OnboardingOverlay v-if="onboarding.overlay.value === 'guide'" :key="avatarGuardianId" />
   <div class="toast" :class="{ show: state.toast.visible, error: state.toast.tone === 'error' }" role="status">
     {{ state.toast.message }}
     <template v-if="state.toast.visible && state.toast.tone === 'error'">
@@ -343,3 +366,12 @@ onBeforeUnmount(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.standalone-fullscreen-exit {
+  position: fixed;
+  inset-block-start: max(8px, env(safe-area-inset-top));
+  inset-inline-end: max(8px, env(safe-area-inset-right));
+  z-index: 60;
+}
+</style>

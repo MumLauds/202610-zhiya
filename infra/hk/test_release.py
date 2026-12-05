@@ -13,7 +13,7 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from backup import create_backup, verify_history
+from backup import backup_identity, create_backup, discard_backup, verify_history
 from receipt import check_receipt
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -112,6 +112,50 @@ class ReleaseTests(unittest.TestCase):
                         create_backup(live)
                 self.assertEqual(list(live.parent.glob(".before-release-*")), [good.parent])
                 self.assertTrue(good.is_file())
+
+    def test_discard_requires_owned_attempt_and_intact_private_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            live = Path(tmp).resolve() / "live.db"
+            with closing(sqlite3.connect(live)) as db:
+                db.execute("create table samples(id)")
+            key = "a" * 40 + "-10-1"
+            saved = create_backup(live, key)
+            fingerprint = backup_identity(saved)
+            historical = create_backup(live)
+            with self.assertRaises(FileExistsError):
+                create_backup(live, key)
+            for token, other in [(key, historical), (key, live), ("../../oops", saved)]:
+                with self.assertRaises(ValueError):
+                    discard_backup(live, token, other, fingerprint)
+            extra = saved.parent / "unknown"
+            extra.touch()
+            with self.assertRaises(ValueError):
+                discard_backup(live, key, saved, fingerprint)
+            extra.unlink()
+            replacement = saved.with_suffix(".replacement")
+            replacement.write_bytes(historical.read_bytes())
+            replacement.replace(saved)
+            with self.assertRaises(ValueError):
+                discard_backup(live, key, saved, fingerprint)
+            self.assertTrue(saved.exists())
+            discard_backup(live, key, saved, backup_identity(saved))
+            self.assertTrue(historical.is_file() and live.is_file())
+            self.assertFalse(saved.parent.exists())
+
+    def test_invalid_sqlite_integrity_and_absent_source_abort_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            live = Path(tmp).resolve() / "live.db"
+            with self.assertRaises(sqlite3.Error):
+                create_backup(live)
+            with closing(sqlite3.connect(live)) as db:
+                db.executescript("create table unique_values(n integer unique); insert into unique_values values(1),(2);")
+                # Declare the index descending without rewriting its ascending B-tree.
+                db.executescript("create index check_order on unique_values(n); pragma writable_schema=on;"
+                                 "update sqlite_schema set sql='CREATE INDEX check_order on unique_values(n DESC)' "
+                                 "where name='check_order';")
+            with self.assertRaisesRegex(RuntimeError, "Invalid backup"):
+                create_backup(live)
+            self.assertEqual(list(live.parent.glob(".before-release-*")), [])
 
     def test_verify_history_allows_new_rows_and_checks_every_original_identity(self):
         with tempfile.TemporaryDirectory() as tmp:

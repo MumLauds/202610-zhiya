@@ -1,0 +1,48 @@
+{
+  "title": "蚂蚁搬家",
+  "ageBand": "AGE_4_5",
+  "topics": [
+    "合作",
+    "自然观察"
+  ],
+  "licenseNote": "团队原创绘本。新版文稿和 AI 辅助水彩插画仅限课程学习与演示，禁止商用。",
+  "coverRef": "knowledge-base_v2.5/图片/内页/PIC-B012-v2/cover.png",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "text": "雨停了。一滴水从草尖落下，啪嗒，滚到了低低的洞口。洞里的蚂蚁转过了身。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B012-v2/P1.png",
+      "defaultNextPageNumber": 2
+    },
+    {
+      "pageNumber": 2,
+      "text": "一只工蚁轻轻衔起一条白白的幼虫。前面的伙伴已经爬上土坡，它也跟上了。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B012-v2/P2.png",
+      "defaultNextPageNumber": 3
+    },
+    {
+      "pageNumber": 3,
+      "text": "路被一小片树皮挡住了。前头的蚂蚁绕到边上，触角在地上点了又点。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B012-v2/P3.png",
+      "defaultNextPageNumber": 4
+    },
+    {
+      "pageNumber": 4,
+      "text": "树皮旁边还有一条小路。两只工蚁迎面伸出触角，后边的伙伴也绕过来了。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B012-v2/P4.png",
+      "defaultNextPageNumber": 5
+    },
+    {
+      "pageNumber": 5,
+      "text": "树根底下，泥土松松的，还是干的。工蚁把幼虫放下，再掉头走向洞口。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B012-v2/P5.png",
+      "defaultNextPageNumber": 6
+    },
+    {
+      "pageNumber": 6,
+      "text": "洞口又伸进一对触角。伙伴回来了，也衔着一条小幼虫。外头的水珠还在闪，里头已经挨挨挤挤，暖和起来。",
+      "imageRef": "knowledge-base_v2.5/图片/内页/PIC-B012-v2/P6.png",
+      "defaultNextPageNumber": null
+    }
+  ]
+}

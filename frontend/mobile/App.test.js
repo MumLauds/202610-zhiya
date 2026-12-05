@@ -376,7 +376,7 @@ describe('mobile live mode', () => {
     await flushPromises()
     expect(wrapper.get('.profile-card h1').text()).toBe(story.title)
 
-    await wrapper.get('.mobile-main > .text-button').trigger('click')
+    await wrapper.get('.mobile-context-actions .text-button').trigger('click')
     await wrapper.get('.mode-mini').trigger('click')
     await wrapper.findAll('.bottom-nav button')[1].trigger('click')
     expect(wrapper.get('.library-start-bar').text()).not.toContain(story.title)

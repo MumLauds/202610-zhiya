@@ -1,7 +1,9 @@
 <script setup>
 import YayaLoading from '../components/YayaLoading.vue'
+import { useOnboarding } from '../composables/useOnboarding'
 import { computed, ref } from 'vue'
 import BookCarousel from '../components/BookCarousel.vue'
+import YayaGuideBubble from '../components/onboarding/YayaGuideBubble.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { bookStatusLabel } from '../data/preview'
 
@@ -21,6 +23,7 @@ const props = defineProps({
   recommendationsError: { type: String, default: '' },
 })
 
+const onboarding = useOnboarding()
 const emit = defineEmits(['select', 'detail', 'start', 'filter', 'login', 'more', 'recommend', 'workshop'])
 const category = ref(props.filters.ageBand ? 'age' : props.filters.topic ? 'topic' : '')
 
@@ -37,6 +40,15 @@ const activeFilters = computed(() => [
   props.filters.topic,
 ].filter(Boolean).join(' · '))
 const selected = computed(() => props.selectedId ? props.books.find((book) => book.id === props.selectedId) : props.books[0])
+const guideStep = computed(() => {
+  if (!onboarding?.choosing.value || onboarding.overlay.value === 'guide' || selected.value?.source !== 'api' || props.loading) return null
+  return onboarding.bookHint.value
+})
+
+function showDetail(book) {
+  if (guideStep.value) onboarding.markBookHint('start')
+  emit('detail', book)
+}
 const selectedRecommendation = computed(() => (
   props.recommendations.find((item) => item.storyVersionId === selected.value?.storyVersionId) || null
 ))
@@ -111,9 +123,15 @@ function chooseFilter(value) {
               {{ selectedRecommendation?.reason || selected.summary }}
             </div>
             <div class="feature-actions">
-              <button class="primary" type="button" @click="emit('detail', selected)">查看详情</button>
-              <button class="secondary" type="button" :disabled="starting" @click="emit('start', selected)">{{ starting ? '正在创建阅读会话…' : '开始阅读' }}</button>
+              <button class="primary" type="button" data-guide="library-book-detail" @click="showDetail(selected)">查看详情</button>
+              <button class="secondary" type="button" data-guide="library-start-reading" :disabled="starting" @click="emit('start', selected)">{{ starting ? '正在创建阅读会话…' : '开始阅读' }}</button>
             </div>
+            <YayaGuideBubble v-if="guideStep === 'detail'" title="看看这本绘本" anchor="[data-guide='library-book-detail']"
+              action="下一步" dismiss="暂时看看" @action="onboarding.markBookHint('start')" @dismiss="onboarding.pause">
+              这里能看到绘本介绍、适合年龄和故事内容。
+            </YayaGuideBubble>
+            <YayaGuideBubble v-if="guideStep === 'start' && !starting" title="芽芽陪你一起读" anchor="[data-guide='library-start-reading']"
+              dismiss="暂时看看" @dismiss="onboarding.pause">准备好了就点「开始阅读」，和宝贝一起读这个故事。</YayaGuideBubble>
           </div>
         </article>
         <div v-else-if="error && books.length" class="empty-state">所选绘本尚未加载，可以重试或选择其他绘本。</div>
@@ -121,6 +139,10 @@ function chooseFilter(value) {
           <button class="primary" type="button" @click="resetFilters">查看全部</button>
         </EmptyState>
       </div>
+      <YayaGuideBubble v-if="guideStep === 'cover' && !starting" class="library-cover-guide" title="来选一本喜欢的绘本" anchor="[data-guide='library-book-cover']"
+        action="先看详情" dismiss="暂时看看" @action="onboarding.markBookHint('detail')" @dismiss="onboarding.pause">
+        点中间的封面就能开始共读，也可以先了解这本绘本。
+      </YayaGuideBubble>
       <BookCarousel v-if="books.length" :books="books" :selected-id="selected?.id" :starting="starting" @select="emit('select', $event)" @start="emit('start', $event)" />
       <div v-if="nextPage !== null">
         <p v-if="error" role="alert">{{ error }}</p>
@@ -132,3 +154,7 @@ function chooseFilter(value) {
     </div>
   </main>
 </template>
+
+<style scoped>
+.library-cover-guide { margin-inline: auto; }
+</style>
