@@ -255,7 +255,7 @@
 .approval-page-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 .approval-branches { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .approval-reason { color: var(--studio-muted); font-size: 13px; }
-.approval-panel .primary, .draft-reset { justify-self: start; }
+.approval-panel .primary, .approval-refresh, .draft-reset { justify-self: start; }
 @media (prefers-reduced-motion: reduce) { .approval-highlight { animation: none; } }
 .branch-review { display: grid; gap: 8px; }
 .branch-review h2 { font-size: 15px; }

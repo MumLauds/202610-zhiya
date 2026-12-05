@@ -49,6 +49,7 @@ vi.mock('../api/admin', () => ({
 vi.mock('../api/storyWorkshop', () => ({
   generateStory: vi.fn(),
   approveStoryVersion: vi.fn(),
+  getReviewDraft: vi.fn(),
 }))
 
 const draft = {
@@ -282,6 +283,42 @@ describe('workshop state and API sequencing', () => {
     expect(await approving).toBe(false)
     expect(state.workshop.draft).toBeNull()
     expect(state.workshop.approvedVersion).toBeNull()
+  })
+
+  it('reads the committed approval after the connection drops without repeating the write', async () => {
+    await open()
+    actions.restoreWorkshopDraft(draft)
+    storyWorkshop.approveStoryVersion.mockRejectedValueOnce(new ApiError('连接中断', { code: 'REQUEST_OUTCOME_UNKNOWN' }))
+    books.getStoryVersion.mockRejectedValueOnce(new ApiError('暂时无法查询'))
+    expect(await actions.approveWorkshopDraft([1, 2, 3, 4])).toBe(false)
+    expect(state.workshop.approvalNeedsRefresh).toBe(true)
+    expect(await actions.approveWorkshopDraft([1, 2, 3, 4])).toBe(false)
+    books.getStoryVersion.mockResolvedValueOnce({ ...draft, status: 'APPROVED_PRIVATE' })
+    expect(await actions.refreshWorkshopApproval()).toBe(true)
+    expect(state.workshop.approvedVersion.status).toBe('APPROVED_PRIVATE')
+    expect(state.workshop.approvalNeedsRefresh).toBe(false)
+    expect(storyWorkshop.approveStoryVersion).toHaveBeenCalledTimes(1)
+    expect(storyWorkshop.getReviewDraft).not.toHaveBeenCalled()
+  })
+
+  it('keeps approval blocked until the revised pending draft is read successfully', async () => {
+    await open()
+    const old = { ...draft, illustrationReviewToken: 'a'.repeat(32) }
+    const updated = { ...draft, illustrationReviewToken: 'b'.repeat(32) }
+    actions.restoreWorkshopDraft(old)
+    storyWorkshop.approveStoryVersion.mockRejectedValueOnce(new ApiError('插画已更新', { status: 409 }))
+    books.getStoryVersion.mockRejectedValue(new ApiError('绘本不可用', { status: 404 }))
+    expect(await actions.approveWorkshopDraft([1, 2, 3, 4])).toBe(false)
+    storyWorkshop.getReviewDraft.mockRejectedValueOnce(new ApiError('暂时无法读取草稿', { status: 503 }))
+    expect(await actions.refreshWorkshopApproval()).toBe(false)
+    expect(state.workshop.approvalNeedsRefresh).toBe(true)
+    expect(state.workshop.draft).toEqual(old)
+    storyWorkshop.getReviewDraft.mockResolvedValueOnce(updated)
+    expect(await actions.refreshWorkshopApproval()).toBe(true)
+    expect(state.workshop.approvalNeedsRefresh).toBe(false)
+    expect(state.workshop.draft).toEqual(updated)
+    expect(state.workshop.generationError).toBe('')
+    expect(storyWorkshop.approveStoryVersion).toHaveBeenCalledTimes(1)
   })
 
   it('discards a shelf refresh that finishes after logout', async () => {

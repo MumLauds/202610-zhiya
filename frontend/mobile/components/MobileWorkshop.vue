@@ -70,7 +70,8 @@ function resetDraft() {
     <WorkshopPage v-if="status === 'ready'" embedded :workshop="workshop" :auth="zhiya.auth"
       :active-profile="activeProfile" :source-session-id="sourceSessionId" :generate-action="zhiyaActions.generateWorkshopDraft"
       :retry-generation-action="zhiyaActions.retryWorkshopGeneration" :reset-action="resetDraft"
-      :approve-action="zhiyaActions.approveWorkshopDraft" :restore-draft-action="zhiyaActions.restoreWorkshopDraft"
+      :approve-action="zhiyaActions.approveWorkshopDraft" :refresh-approval-action="zhiyaActions.refreshWorkshopApproval"
+      :restore-draft-action="zhiyaActions.restoreWorkshopDraft"
       :open-shelf-action="openShelf"
       :continue-reading-action="() => zhiyaActions.switchWorkshopContinuation(id => emit('continue-story', id))"
       @start-story="version => emit('start-story', version.storyVersionId)" @navigate="tab => emit('navigate', tab)">

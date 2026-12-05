@@ -51,6 +51,7 @@ function render(overrides = {}, props = {}) {
       retryGenerationAction: vi.fn(async () => true),
       resetAction: vi.fn(() => true),
       approveAction: vi.fn(async () => true),
+      refreshApprovalAction: vi.fn(async () => true),
       restoreDraftAction: vi.fn(() => true),
       openShelfAction: vi.fn(async () => true),
       continueReadingAction: vi.fn(async () => true),

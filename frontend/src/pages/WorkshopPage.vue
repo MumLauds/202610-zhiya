@@ -23,6 +23,7 @@ const props = defineProps({
   retryGenerationAction: { type: Function, required: true },
   resetAction: { type: Function, required: true },
   approveAction: { type: Function, required: true },
+  refreshApprovalAction: { type: Function, required: true },
   restoreDraftAction: { type: Function, required: true },
   openShelfAction: { type: Function, required: true },
   continueReadingAction: { type: Function, required: true },
@@ -181,6 +182,7 @@ const allChecksPassed = computed(() => checks.value.every((item) => item.passed)
 const pendingApproval = computed(() => draft.value?.status === 'PENDING_REVIEW' && props.workshop.generationStatus === 'review')
 const alreadyApproved = computed(() => Boolean(approvedVersion.value) || draft.value?.status === 'APPROVED_PRIVATE')
 const approvalBusy = computed(() => submittingApproval.value || props.workshop.approvalBusy)
+const approvalNeedsRefresh = computed(() => props.workshop.approvalNeedsRefresh)
 const approvalFailure = computed(() => approvalError.value || props.workshop.generationError)
 const currentBranches = computed(() => branchesByPage.value.find(group => group.pageNumber === currentPage.value?.pageNumber)?.branches || [])
 const hasDraftImages = computed(() => draft.value?.pages?.some(page => pageImage(page)))
@@ -195,6 +197,7 @@ const canConfirmPage = computed(() => pendingApproval.value && !approvalBusy.val
   && !needsNewDraft.value && !currentPageIssue.value)
 const approvalBlock = computed(() => {
   if (!pendingApproval.value) return '当前草稿未进入待审核状态。'
+  if (approvalNeedsRefresh.value) return '请先核对服务端的审核状态。'
   if (needsNewDraft.value) return '故事缺少所选角色的行动，请返回创作条件生成新草稿。'
   if (redrawBusy.value) return `第 ${redrawBusy.value} 页正在重新生成插画，请等待完成。`
   if (incompleteArt.value) return '还有插画未完成，请在对应页面补齐配图后再审核。'
@@ -204,6 +207,7 @@ const approvalBlock = computed(() => {
   return ''
 })
 const approvalStatus = computed(() => {
+  if (approvalNeedsRefresh.value) return approvalBusy.value ? '正在核对审核结果' : '审核结果待确认'
   if (approvalBusy.value) return '正在提交审核'
   if (approvalFailure.value) return '审核失败'
   if (needsNewDraft.value || !allChecksPassed.value) return '内容检查未通过'
@@ -351,16 +355,24 @@ async function submitApproval() {
   approvalError.value = ''
   try {
     const saved = await props.approveAction([...reviewedPageNumbers.value])
-    if (saved) {
-      await nextTick()
-      approvedPanel.value?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'center' })
-      approvedPanel.value?.focus({ preventScroll: true })
-    } else approvalError.value = props.workshop.generationError || '审核未完成，草稿和本次确认已保留，请重试。'
+    if (saved) await focusApprovedPanel()
+    else if (!props.workshop.generationError) approvalError.value = '审核未完成，草稿和本次确认已保留，请重试。'
   } catch (error) {
     approvalError.value = describeApiError(error)
   } finally {
     submittingApproval.value = false
   }
+}
+
+async function refreshApproval() {
+  approvalError.value = ''
+  if (await props.refreshApprovalAction()) await focusApprovedPanel()
+}
+
+async function focusApprovedPanel() {
+  await nextTick()
+  approvedPanel.value?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'center' })
+  approvedPanel.value?.focus({ preventScroll: true })
 }
 
 function resetDraft() {
@@ -864,13 +876,16 @@ function branchTarget(branch) {
                 </div>
                 <p v-if="approvalBlock" class="approval-reason">{{ approvalBlock }}</p>
                 <p v-if="approvalFailure && !approvalBusy" class="workshop-error" role="alert">{{ approvalFailure }}</p>
+                <button v-if="approvalNeedsRefresh" class="secondary approval-refresh" type="button" :disabled="approvalBusy" @click="refreshApproval">
+                  {{ approvalBusy ? '正在核对审核结果…' : '核对审核结果' }}
+                </button>
                 <button
                   class="primary"
                   type="button"
                   :disabled="approvalBusy || Boolean(approvalBlock)"
                   @click="submitApproval"
                 >
-                  {{ approvalBusy ? '正在审核并保存…' : '审核通过并加入私人书架' }}
+                  {{ approvalBusy && !approvalNeedsRefresh ? '正在审核并保存…' : '审核通过并加入私人书架' }}
                 </button>
               </section>
 

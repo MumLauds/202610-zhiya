@@ -134,7 +134,11 @@ def review(browser, origin, database, screenshots, *, mobile=False, baseline=Fal
             expect(panel.get_by_text('已审核 0/6 页')).to_be_visible()
 
         for number in range(1, 7):
-            button(page, f'预览第 {number} 页').click()
+            if mobile and number > 1:
+                button(panel, '审核下一页').click()
+                expect(page.locator('.review-page:visible figure')).to_be_in_viewport(ratio=.65)
+            else:
+                button(page, f'预览第 {number} 页').click()
             confirmation = panel.get_by_role('checkbox')
             expect(confirmation).not_to_be_checked()
             if number == 2:
@@ -147,7 +151,11 @@ def review(browser, origin, database, screenshots, *, mobile=False, baseline=Fal
             if number == 3:
                 expect(submit).to_be_disabled()
                 screenshot(page, screenshots, f'{name}-page-review')
-        button(page, '预览第 2 页').click()
+        if mobile:
+            button(panel, '审核上一页').click()
+            expect(page.locator('.review-page:visible figure')).to_be_in_viewport(ratio=.65)
+        else:
+            button(page, '预览第 2 页').click()
         expect(panel.get_by_role('checkbox')).to_be_checked()
         expect(submit).to_be_enabled()
         path = f'{API}story-versions/{version}/approvals'
@@ -158,31 +166,52 @@ def review(browser, origin, database, screenshots, *, mobile=False, baseline=Fal
                 login(other.request, origin, 'other')
                 denied = other.request.post(origin + path, data=payload, headers=csrf(other, origin))
                 assert denied.status == 404, denied.text()
-            held = []
-            sent = []
-            page.on('request', lambda request: sent.append(request) if request.url.endswith(path) else None)
-            page.route('**' + path, lambda route: held.append(route), times=1)
-            submit.click()
-            busy = button(panel, '正在审核并保存…')
-            expect(busy).to_be_disabled()
-            busy.evaluate('element => element.click()')
-            assert len(held) == len(sent) == 1
-            assert held[0].request.post_data_json == payload
-            with page.expect_response(lambda response: response.url.endswith(path)) as bad:
-                held[0].continue_(post_data={**payload, 'reviewedPageNumbers': [1, 2, 3]})
-            assert bad.value.status == 422
-            expect(panel.get_by_role('alert')).to_be_visible()
-            expect(panel.get_by_text('已审核 6/6 页')).to_be_visible()
-            expect(submit).to_be_enabled()
-            screenshot(page, screenshots, 'desktop-approval-failed')
+        held = []
+        sent = []
+        page.on('request', lambda request: sent.append(request) if request.url.endswith(path) else None)
+        page.route('**' + path, lambda route: held.append(route), times=1)
+        submit.click()
+        busy = button(panel, '正在审核并保存…')
+        expect(busy).to_be_disabled()
+        busy.evaluate('element => element.click()')
+        assert len(held) == len(sent) == 1
+        assert held[0].request.post_data_json == payload
+        with page.expect_response(lambda response: response.url.endswith(path)) as bad:
+            held[0].continue_(post_data={**payload, 'reviewedPageNumbers': [1, 2, 3]})
+        assert bad.value.status == 422
+        expect(panel.get_by_role('alert')).to_be_visible()
+        expect(panel.get_by_text('已审核 6/6 页')).to_be_visible()
+        expect(submit).to_be_enabled()
+        screenshot(page, screenshots, f'{name}-approval-failed')
 
-        with page.expect_response(lambda response: response.url.endswith(path)) as saved:
+        if mobile:
+            committed = []
+
+            def commit_and_disconnect(route):
+                reply = route.fetch()
+                assert reply.status == 200, reply.text()
+                committed.append(reply.json()['data'])
+                route.abort()
+
+            page.route('**' + path, commit_and_disconnect, times=1)
+            page.route(f'**{API}story-versions/{version}', lambda route: route.abort(), times=1)
             submit.click()
-        assert saved.value.status == 200
-        approved = saved.value.json()['data']
+            check = button(panel, '核对审核结果')
+            expect(check).to_be_enabled()
+            expect(submit).to_be_disabled()
+            expect(panel.get_by_text('已审核 6/6 页')).to_be_visible()
+            screenshot(page, screenshots, 'mobile-approval-unconfirmed')
+            check.click()
+            approved, = committed
+        else:
+            with page.expect_response(lambda response: response.url.endswith(path)) as saved:
+                submit.click()
+            assert saved.value.status == 200
+            approved = saved.value.json()['data']
         assert approved['status'] == 'APPROVED_PRIVATE' and all(b['reviewStatus'] == 'APPROVED' for b in approved['branches'])
         success = page.locator('.approved-panel[data-status=APPROVED_PRIVATE]')
         expect(success).to_be_visible()
+        assert len(sent) == 2, 'recovering the saved result must not send another approval POST'
         expect(button(success, '开始阅读这本绘本')).to_be_enabled()
         expect(button(success, '查看私人书架')).to_be_enabled()
         expect(button(page, '前往家长审核')).to_have_count(0)
