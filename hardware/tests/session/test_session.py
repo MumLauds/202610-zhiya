@@ -76,7 +76,7 @@ def main():
             firmware = COMPONENTS.parent
             navigation = work / "online_navigation_test.exe"
             subprocess.run([
-                *compile_session, "-std=gnu11", '-DZHIYA_H11_LAB_ORIGIN="https://192.168.1.2"',
+                *compile_session, "-std=gnu11", "-DZHIYA_H13_PRODUCT=1", '-DZHIYA_H11_LAB_ORIGIN="https://192.168.1.2"',
                 f"-I{firmware / 'main'}", f"-I{firmware / 'media_player/include'}",
                 str(HERE / "online_navigation_test.c"), "-o", str(navigation),
             ], check=True)

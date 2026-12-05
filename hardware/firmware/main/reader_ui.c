@@ -8,6 +8,9 @@
 #include <string.h>
 #include "h11_online.h"
 #endif
+#ifdef ZHIYA_H13_PRODUCT
+#include "h13_adult.h"
+#endif
 #include "esp_log.h"
 #include "reader_core.h"
 #include "reader_media.h"
@@ -42,6 +45,9 @@ typedef enum { NO_ACTION, ENTER, OPEN_SHELF, BACK, FIRST_BOOK, SECOND_BOOK, SHEL
 #ifdef ZHIYA_PRODUCT_UI
                OPEN_SETTINGS, OPEN_BINDING, RESUME, COMPLETE, OPEN_VOICE, CLOSE_VOICE,
                RECORD_TOGGLE, REPLAY, QUIETER, LOUDER,
+#ifdef ZHIYA_H13_PRODUCT
+               OPEN_READOUT,
+#endif
 #endif
 #ifdef ZHIYA_H11_ONLINE
                OPEN_ONLINE, NEXT_ONLINE, REPAIR_ONLINE,
@@ -87,6 +93,10 @@ static struct {
 static uint32_t last_turn;
 static bool turn_cooling;
 static const char *const TAG = "reader_ui";
+#ifdef ZHIYA_H11_ONLINE
+static uint32_t online_back_release_tick;
+static bool online_back_from_touch;
+#endif
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, int x, int y, int width, int height)
 {
@@ -167,7 +177,14 @@ static void touch_event(lv_event_t *event)
                 queue_action(dx < 0 ? SHELF_NEXT : SHELF_PREV);
             }
         } else if (!touch.moved && elapsed < TAP_MAX_MS) {
-            queue_action((action_t)(binding & ~TOUCH_SWIPE));
+            const action_t action = (action_t)(binding & ~TOUCH_SWIPE);
+#ifdef ZHIYA_H11_ONLINE
+            if (scene == ONLINE && action == BACK && !pending) {
+                online_back_release_tick = lv_tick_get();
+                online_back_from_touch = true;
+            }
+#endif
+            queue_action(action);
         }
     }
 }
@@ -332,6 +349,11 @@ static void reading_body(const char *text)
 
 static void render(void)
 {
+#ifdef ZHIYA_H13_PRODUCT
+    if (voice_layer) {
+        h13_adult_leave_page();
+    }
+#endif
     render_tick = lv_tick_get();
     touch.target = NULL;
 #ifdef ZHIYA_H12_MOCK_MEDIA
@@ -523,7 +545,12 @@ static void handle(action_t action)
         scene = ONLINE;
         break;
     case NEXT_ONLINE:
-        if (scene == ONLINE) { h11_online_next(online_display.generation, online_display.revision); }
+        if (scene == ONLINE) {
+#ifdef ZHIYA_H13_PRODUCT
+            if (voice_layer) { product_close_voice(); }
+#endif
+            h11_online_next(online_display.generation, online_display.revision);
+        }
         return;
     case REPAIR_ONLINE:
         if (scene != ONLINE || online_display.visible) { return; }
@@ -561,13 +588,25 @@ static void handle(action_t action)
         return;
     }
     case OPEN_VOICE:
+#ifdef ZHIYA_H13_PRODUCT
+    case OPEN_READOUT:
+        if ((scene == READING || (scene == ONLINE && online_display.visible)) && !voice_layer) {
+            product_readout = action == OPEN_READOUT;
+            product_open_voice();
+            if (voice_layer && product_readout) { product_submit_voice(); }
+        }
+#else
         if (scene == READING && !voice_layer) { product_open_voice(); }
+#endif
         return;
     case CLOSE_VOICE:
         if (voice_layer) { product_close_voice(); }
         return;
     case RECORD_TOGGLE:
     case REPLAY: {
+#ifdef ZHIYA_H13_PRODUCT
+        if (voice_layer) { product_submit_voice(); }
+#else
         if (scene != READING || !voice_layer) { return; }
         const product_device_status_t status = product_device_status();
         const product_voice_t voice = status.voice_context == product_context ? status.voice : PRODUCT_VOICE_IDLE;
@@ -584,6 +623,7 @@ static void handle(action_t action)
         }
         voice_submit_failed = !product_device_send(command, product_context, 0);
         status_dirty = true;
+#endif
         return;
     }
     case COMPLETE: {
@@ -776,15 +816,29 @@ static void tick(lv_timer_t *timer)
     const action_t action = pending;
     pending = NO_ACTION;
     if (action) {
+#ifdef ZHIYA_H11_ONLINE
+        const bool back_probe = scene == ONLINE && action == BACK && online_back_from_touch;
+        const media_pre_status_t before = back_probe ? h11_online_image_status(online_display.image_visit) :
+            (media_pre_status_t){MEDIA_PRE_PLACEHOLDER, MEDIA_PRE_OK};
+        const uint32_t released = online_back_release_tick;
+        online_back_from_touch = false;
+#endif
         handle(action);
+#ifdef ZHIYA_H11_ONLINE
+        if (back_probe && scene == HOME) {
+            ESP_LOGI(TAG, "H14 back media_state=%d release_to_render_ms=%" PRIu32,
+                     (int)before.state, lv_tick_elaps(released));
+        }
+#endif
     }
 #ifdef ZHIYA_H11_ONLINE
     if (scene == ONLINE) {
         if (online_display_changed()) {
             const bool was_visible = online_display.visible;
+            const uint64_t detached_assignment = online_display.assignment_ticket;
             render();
             if (was_visible && !online_display.visible) {
-                h11_online_note_detached();
+                h11_online_note_detached(detached_assignment);
             }
         }
         accept_online_media();

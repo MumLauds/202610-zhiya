@@ -155,8 +155,13 @@ void vTaskDelay(unsigned ticks)
     case 1:
         if (view.visible) {
             assert(reads == 1 && claims == 1 && view.image_visit && !strcmp(view.text, "private"));
+            assert(view.assignment_ticket == h11_online_timing().assignment_ticket);
             initial_visit = view.image_visit;
             generation = view.generation;
+            assert(h11_online_page_current(generation, 1, 20, 30, 1));
+            assert(!h11_online_page_current(generation, 2, 20, 30, 1));
+            assert(!h11_online_page_current(generation, 1, 20, 30, 2));
+            assert(!h11_online_page_current(generation, 1, 20, 31, 1));
             h11_online_image_request(initial_visit);
             ++stage;
         }
@@ -166,6 +171,7 @@ void vTaskDelay(unsigned ticks)
             assert(!image_canceled(NULL));
             h11_online_leave();
             assert(image_canceled(NULL) && !image_current(initial_visit));
+            assert(!h11_online_page_current(generation, 1, 20, 30, 1));
             h11_online_view(&view);
             assert(!view.visible && !view.text[0] && !view.image_visit);
             ++stage;
@@ -196,6 +202,7 @@ void vTaskDelay(unsigned ticks)
         assert(!view.visible);
         if (view.state == H11_REVOKED) {
             assert(reads == 3 && claims == 1 && media_clears == 2 && !session.bearer[0]);
+            assert(!h11_online_page_current(generation, 1, 20, 30, 1));
             h11_online_leave();
             h11_online_enter();
             ++stage;
@@ -247,5 +254,12 @@ int main(void)
     if (!setjmp(done)) {
         coordinator(NULL);
     }
+    /* A delayed detach from an older view must not be credited to a renewal. */
+    timing = (h11_online_timing_t){.started_ms = 200, .until_ms = 8200, .assignment_ticket = 2};
+    clock_ms = 300;
+    h11_online_note_detached(1);
+    assert(h11_online_timing().detached_ms == 0);
+    h11_online_note_detached(2);
+    assert(h11_online_timing().detached_ms == 300);
     puts("PASS online return, RAM credential reuse, stale media cancellation, revocation and expiry");
 }

@@ -232,11 +232,13 @@ static int headers_cb(http_parser *parser)
     if (save_header(http)) {
         return -1;
     }
+    const char *stream_mime = http->voice_contract ? "audio/wav" : "image/jpeg";
+    const size_t stream_mime_len = strlen(stream_mime);
     if (parser->status_code < 200 || parser->upgrade ||
         (http->contract && (!http->no_store || (parser->status_code >= 300 && parser->status_code < 400) ||
                             (http->stream_mode && parser->status_code == 200 && (!http->nosniff ||
-                             strlen(http->result->content_type) != sizeof("image/jpeg") - 1 ||
-                             !same_ascii(http->result->content_type, "image/jpeg", sizeof("image/jpeg") - 1)))))) {
+                             strlen(http->result->content_type) != stream_mime_len ||
+                             !same_ascii(http->result->content_type, stream_mime, stream_mime_len)))))) {
         return fail(http, DEVICE_HTTP_PROTOCOL);
     }
     if (parser->nread > HEADER_BYTES_MAX) {
@@ -300,6 +302,7 @@ void device_http_init(device_http_t *http, device_result_t *result, char *body, 
 {
     *http = (device_http_t){.result = result, .body = body, .limit = capacity,
                             .contract = request->mode == DEVICE_ISOLATED_HTTPS,
+                            .voice_contract = request->voice_contract || request->adult_demo_contract,
                             .stream_mode = request->kind == DEVICE_STREAM_RESPONSE,
                             .stream = request->stream, .stream_context = request->stream_context,
                             .stream_headers = request->kind == DEVICE_STREAM_RESPONSE ? request->stream_headers : NULL};

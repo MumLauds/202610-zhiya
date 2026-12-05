@@ -5,6 +5,9 @@
 #include <string.h>
 #include "board_boot.h"
 #include "h08_diagnostics.h"
+#ifdef ZHIYA_H13_ADULT_DEMO
+#include "h13_adult.h"
+#endif
 #ifdef ZHIYA_H12_MOCK_MEDIA
 #include "product_media.h"
 #endif
@@ -26,6 +29,7 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_task.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -113,6 +117,14 @@ static void network(void *ignored)
             vTaskDelay(1);
             continue;
         }
+#endif
+#ifdef ZHIYA_H13_ADULT_DEMO
+        if (h13_adult_owner_step()) {
+            vTaskDelay(pdMS_TO_TICKS(20)+1);
+            continue;
+        }
+#endif
+#ifdef ZHIYA_H11_ONLINE
         if (xQueueReceive(jobs, &job, pdMS_TO_TICKS(20) + 1) != pdPASS) {
             continue;
         }
@@ -185,12 +197,21 @@ static esp_err_t start_network(void)
     if (err != ESP_OK) { return err; }
     jobs = xQueueCreate(1, sizeof(job_t));
     replies = xQueueCreate(1, sizeof(reply_t));
-    if (!jobs || !replies || xTaskCreate(network, "h08_http", 12288, NULL, 4, NULL) != pdPASS) {
+    /* H13 adds multipart preparation and upload on top of the TLS/HTTP call
+     * chain. Real board traces at 5341c43 reproduced h08_http stack overflow
+     * twice on SEND. Keep the extra internal stack exclusive to this build. */
+#ifdef ZHIYA_H13_ADULT_DEMO
+    const uint32_t network_stack_bytes = 24U * 1024U;
+#else
+    const uint32_t network_stack_bytes = 12U * 1024U;
+#endif
+    if (!jobs || !replies || xTaskCreate(network, "h08_http", network_stack_bytes, NULL, 4, NULL) != pdPASS) {
         if (jobs) { vQueueDelete(jobs); }
         if (replies) { vQueueDelete(replies); }
         jobs = replies = NULL;
         return ESP_ERR_NO_MEM;
     }
+    ESP_LOGI("h08", "h08_http stack allocated=%u B", (unsigned)network_stack_bytes);
     ESP_LOGI("h08", "sys_evt stack: configured=%u B allocated=%u B",
              (unsigned)CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE, (unsigned)ESP_TASKD_EVENT_STACK);
     return ESP_OK;
@@ -382,6 +403,58 @@ static void command(char *line)
     }
     if (!argc) { return; }
     const char *cmd = argv[0];
+#ifdef ZHIYA_H13_ADULT_DEMO
+    /* The adult demo owns the existing H08 task; forbid other audio and HTTP
+     * commands in this build. Token entry is hidden and immediately erased. */
+    if (argc==2 && !strcmp(cmd,"h13")) {
+        if (!strcmp(argv[1],"setup")) {
+            if (!jobs || !device_wifi_clock_ready() || !h13_adult_idle()) {
+                puts("[H13 adult] join, wait for clock and finish previous turn first");
+                return;
+            }
+            char token[44]={0};
+#ifdef ZHIYA_H13_PRODUCT
+            fputs("[H13 adult] session token (hidden): ",stdout);
+#else
+            fputs("[H13 adult] one-turn token (hidden): ",stdout);
+#endif
+            const bool ok=read_line(token,sizeof(token)) && h13_adult_setup(token);
+            mbedtls_platform_zeroize(token,sizeof(token));
+            puts(ok?"[H13 adult] setup queued":"[H13 adult] setup rejected");
+        } else if (!strcmp(argv[1],"status")) {
+            h13_adult_status();
+#ifdef ZHIYA_H13_PRODUCT
+        } else if (!strcmp(argv[1],"transcript")) {
+            /* Explicit adult-only local fallback; never log automatically. */
+            char transcript[H13_TRANSCRIPT_BYTES+1]={0};
+            if (h13_adult_confirm_text(transcript,sizeof(transcript))) {
+                printf("[H13 product] adult question: %s\n",transcript);
+            } else {
+                puts("[H13 product] no question awaiting confirmation");
+            }
+            mbedtls_platform_zeroize(transcript,sizeof(transcript));
+#endif
+        } else if (!strcmp(argv[1],"cancel")) {
+            if (jobs) { h13_adult_cancel(); }
+        } else {
+            puts(h13_adult_command(argv[1])?"[H13 adult] queued":"[H13 adult] command unavailable");
+        }
+        return;
+    }
+    if (argc==1&&!strcmp(cmd,"join")&&!h13_adult_idle()) {
+        puts("[H13 adult] cancel the active turn before joining");
+        return;
+    }
+    if (argc==1&&(!strcmp(cmd,"cancel")||!strcmp(cmd,"leave"))) {
+        if (jobs) { h13_adult_cancel(); }
+    }
+#ifndef ZHIYA_H13_PRODUCT
+    if (argc!=1 || (strcmp(cmd,"join")&&strcmp(cmd,"status")&&strcmp(cmd,"cancel")&&strcmp(cmd,"leave"))) {
+        puts("[H13 adult] join | status | leave | h13 setup | h13 record | h13 stop | h13 send | h13 confirm | h13 play | h13 abort | h13 retry | h13 cancel | h13 status");
+        return;
+    }
+#endif
+#endif
 #ifdef ZHIYA_H11_ONLINE
     if (argc == 1 && strcmp(cmd, "pair") == 0) {
         char public_pair[H11_PUBLIC_CAPACITY];
@@ -404,7 +477,9 @@ static void command(char *line)
         }
         const h11_online_timing_t timing = h11_online_timing();
         printf("[H11] assignment_started_ms=%" PRIu64 " visible_until_ms=%" PRIu64
-               " lvgl_detached_ms=%" PRIu64 "\n", timing.started_ms, timing.until_ms, timing.detached_ms);
+               " lvgl_detached_ms=%" PRIu64 " now_ms=%" PRIu64 " assignment_ticket=%" PRIu64 "\n",
+               timing.started_ms, timing.until_ms, timing.detached_ms,
+               (uint64_t)esp_timer_get_time() / 1000, timing.assignment_ticket);
         return;
     }
     if (h11_online_selected() && (strcmp(cmd, "shelf") == 0 || strcmp(cmd, "detail") == 0 ||

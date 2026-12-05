@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('faults','normal')][string]$Scenario = 'faults',
+    [ValidateSet('faults','normal','privacy','touch')][string]$Scenario = 'faults',
     [string]$Workspace = 'D:\zhiya-hardware-workspace',
     [string]$FirmwareRepo = '',
     [string]$BackendRepo = '',

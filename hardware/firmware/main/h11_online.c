@@ -136,9 +136,12 @@ static void publish(const char *public_pair, unsigned epoch)
     }
     if (a) {
         published.page = a->page;
+        published.book_id = a->book_id;
+        published.version_id = a->version_id;
         published.revision = a->revision;
         published.visible = true;
         published.visible_until = session.visible_until;
+        published.assignment_ticket = timing.assignment_ticket;
         published.expires_utc_ms = a->expires_utc_ms;
         published.writable = h11_can_write(&session) && !(atomic_load(&input) & ACTION_NEXT);
         published.image_visit = atomic_load(&cancel_picture) ? 0 : image_visit;
@@ -153,6 +156,21 @@ static bool visible_now(const h11_online_view_t *view, h11_time_t now)
            view->visible_until - now.mono_ms > DISPLAY_REFRESH_BUDGET_MS &&
            now.utc_ms < view->expires_utc_ms;
 }
+
+#ifdef ZHIYA_H13_PRODUCT
+bool h11_online_page_current(uint64_t generation, uint64_t revision, uint64_t book,
+                             uint64_t version, uint64_t page)
+{
+    const h11_time_t now = time_now();
+    taskENTER_CRITICAL(&ui_lock);
+    const bool current = atomic_load(&selected) && !(atomic_load(&input) & ACTION_NEXT) &&
+        visible_now(&published, now) && published.generation == generation &&
+        published.revision == revision && published.book_id == book &&
+        published.version_id == version && published.page == page;
+    taskEXIT_CRITICAL(&ui_lock);
+    return current;
+}
+#endif
 
 void h11_online_view(h11_online_view_t *out)
 {
@@ -179,11 +197,13 @@ h11_online_timing_t h11_online_timing(void)
     return result;
 }
 
-void h11_online_note_detached(void)
+void h11_online_note_detached(uint64_t assignment_ticket)
 {
     const uint64_t now = media_now(NULL);
     taskENTER_CRITICAL(&ui_lock);
-    timing.detached_ms = now;
+    if (assignment_ticket && timing.assignment_ticket == assignment_ticket) {
+        timing.detached_ms = now;
+    }
     taskEXIT_CRITICAL(&ui_lock);
 }
 
@@ -351,7 +371,8 @@ static void finish(h11_time_t now)
         if (h11_finish_assignment(&session, now, operation.ticket, response) == H11_OK) {
             taskENTER_CRITICAL(&ui_lock);
             timing = (h11_online_timing_t){.started_ms = operation.ticket.started_ms,
-                                          .until_ms = session.visible_until};
+                                          .until_ms = session.visible_until,
+                                          .assignment_ticket = operation.ticket.id};
             taskEXIT_CRITICAL(&ui_lock);
         }
         break;

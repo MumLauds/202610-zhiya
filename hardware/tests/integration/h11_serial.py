@@ -7,6 +7,8 @@ from collections import deque
 STATUS = re.compile(r"\[H08\] wifi=(\w+) ip=[\d.]+ RSSI=(-?\d+) retries=(\d+) reason=(\d+) error=(ESP_\w+) clock=(\w+)")
 MEDIA = re.compile(r"\[H11 media\] state=(\d+) error=(\d+) net_stack_free=(\d+) B")
 ATTACH = re.compile(r"H11 image attached width=(\d+) height=(\d+)")
+TIMING = re.compile(r"\[H11\] assignment_started_ms=(\d+) visible_until_ms=(\d+) lvgl_detached_ms=(\d+) now_ms=(\d+) assignment_ticket=(\d+)")
+BACK = re.compile(r"H14 back media_state=(\d+) release_to_render_ms=(\d+)")
 ATTACH_ERROR = re.compile(r"H11 image attach unavailable state=(\d+) error=(\d+)")
 
 class SerialLab:
@@ -48,13 +50,15 @@ class SerialLab:
                 self.reply["join"] = line.removeprefix("[H08] join=")
             elif line.startswith("[H08] leave="):
                 self.reply["leave"] = line.removeprefix("[H08] leave=")
-            for key, pattern in (("wifi", STATUS), ("media", MEDIA), ("attach", ATTACH), ("attach_error", ATTACH_ERROR)):
+            for key, pattern in (("wifi", STATUS), ("media", MEDIA), ("attach", ATTACH), ("attach_error", ATTACH_ERROR), ("timing", TIMING), ("back", BACK)):
                 match = pattern.search(line)
                 if match:
                     values = list(match.groups())
                     self.samples.append({"kind": key, "values": values})
                     if key == "wifi":
                         self.reply["status"] = values
+                    elif key == "timing":
+                        self.reply["timing"] = values
             self.cv.notify_all()
 
     def _read(self):
@@ -90,6 +94,9 @@ class SerialLab:
             if self.failure:
                 raise RuntimeError("Serial connection failed")
             return self.reply.pop(key)
+
+    def timing(self):
+        return tuple(map(int, self.query("h11stack", "timing")))
 
     def status(self):
         return self.query("status", "status")
