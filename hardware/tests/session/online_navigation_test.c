@@ -158,6 +158,10 @@ void vTaskDelay(unsigned ticks)
             assert(view.assignment_ticket == h11_online_timing().assignment_ticket);
             initial_visit = view.image_visit;
             generation = view.generation;
+            assert(h11_online_page_current(generation, 1, 20, 30, 1));
+            assert(!h11_online_page_current(generation, 2, 20, 30, 1));
+            assert(!h11_online_page_current(generation, 1, 20, 30, 2));
+            assert(!h11_online_page_current(generation, 1, 20, 31, 1));
             h11_online_image_request(initial_visit);
             ++stage;
         }
@@ -167,6 +171,7 @@ void vTaskDelay(unsigned ticks)
             assert(!image_canceled(NULL));
             h11_online_leave();
             assert(image_canceled(NULL) && !image_current(initial_visit));
+            assert(!h11_online_page_current(generation, 1, 20, 30, 1));
             h11_online_view(&view);
             assert(!view.visible && !view.text[0] && !view.image_visit);
             ++stage;
@@ -197,6 +202,7 @@ void vTaskDelay(unsigned ticks)
         assert(!view.visible);
         if (view.state == H11_REVOKED) {
             assert(reads == 3 && claims == 1 && media_clears == 2 && !session.bearer[0]);
+            assert(!h11_online_page_current(generation, 1, 20, 30, 1));
             h11_online_leave();
             h11_online_enter();
             ++stage;

@@ -136,6 +136,8 @@ static void publish(const char *public_pair, unsigned epoch)
     }
     if (a) {
         published.page = a->page;
+        published.book_id = a->book_id;
+        published.version_id = a->version_id;
         published.revision = a->revision;
         published.visible = true;
         published.visible_until = session.visible_until;
@@ -154,6 +156,21 @@ static bool visible_now(const h11_online_view_t *view, h11_time_t now)
            view->visible_until - now.mono_ms > DISPLAY_REFRESH_BUDGET_MS &&
            now.utc_ms < view->expires_utc_ms;
 }
+
+#ifdef ZHIYA_H13_PRODUCT
+bool h11_online_page_current(uint64_t generation, uint64_t revision, uint64_t book,
+                             uint64_t version, uint64_t page)
+{
+    const h11_time_t now = time_now();
+    taskENTER_CRITICAL(&ui_lock);
+    const bool current = atomic_load(&selected) && !(atomic_load(&input) & ACTION_NEXT) &&
+        visible_now(&published, now) && published.generation == generation &&
+        published.revision == revision && published.book_id == book &&
+        published.version_id == version && published.page == page;
+    taskEXIT_CRITICAL(&ui_lock);
+    return current;
+}
+#endif
 
 void h11_online_view(h11_online_view_t *out)
 {

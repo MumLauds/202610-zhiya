@@ -312,7 +312,32 @@ static void test_worker(void)
     assert(worker.status.slot_peak[0] == 800 && worker.status.slot_peak[1] == 320);
     assert(board_audio_psram_test_tone() == ESP_ERR_INVALID_STATE);
 
+    /* H13 export is an independent copy, only after capture completes. */
+    static uint8_t wav[BOARD_AUDIO_WAV_HEADER_BYTES + BOARD_AUDIO_MIN_SAMPLES * 2U];
+    size_t written = 999;
+    const uint8_t *exported_pcm = NULL;
+    size_t exported_samples = 0;
+    assert(board_audio_copy_recorded_wav(NULL, sizeof(wav), &written) == ESP_ERR_INVALID_ARG);
+    assert(written == 0);
+    assert(board_audio_copy_recorded_wav(wav, sizeof(wav), NULL) == ESP_ERR_INVALID_ARG);
+    assert(board_audio_copy_recorded_wav(wav, sizeof(wav)-1, &written) == ESP_ERR_INVALID_SIZE);
+    assert(written == 0);
+    assert(board_audio_copy_recorded_wav(wav, sizeof(wav), &written) == ESP_OK);
+    assert(written == sizeof(wav));
+    assert(audio_wav_parse(wav, written, &exported_pcm, &exported_samples));
+    assert(exported_samples == worker.recorded && exported_pcm != worker.recording);
+    assert(memcmp(exported_pcm, worker.recording, exported_samples * 2U) == 0);
+    worker.recording[0] ^= 1;
+    assert(board_audio_copy_recorded_wav(wav, sizeof(wav), &written) == ESP_ERR_INVALID_RESPONSE);
+    assert(written == 0);
+    for (size_t i = 0; i < sizeof(wav); ++i) {
+        assert(wav[i] == 0);
+    }
+    worker.recording[0] ^= 1;
+
     assert(board_audio_test_tone() == ESP_OK);
+    assert(board_audio_copy_recorded_wav(wav, sizeof(wav), &written) == ESP_ERR_INVALID_STATE);
+    assert(written == 0);
     next(&worker);
     assert(applied_dac_gain == -18);
     tone_check = TONE_SAVE;
@@ -353,6 +378,8 @@ static void test_worker(void)
     next(&worker);
     assert(board_audio_clear() == ESP_OK);
     next(&worker);
+    assert(board_audio_copy_recorded_wav(wav, sizeof(wav), &written) == ESP_ERR_INVALID_STATE);
+    assert(written == 0);
     uint8_t *original_buffer = worker.recording;
     assert(board_audio_psram_test_tone() == ESP_OK);
     next(&worker);
@@ -416,6 +443,8 @@ static void test_worker(void)
     read_result = ESP_ERR_TIMEOUT;
     record_block(&worker, stereo);
     assert(worker.status.state == BOARD_AUDIO_ERROR && !worker.recorded && !rx_active);
+    publish(&worker, false);
+    assert(board_audio_copy_recorded_wav(wav, sizeof(wav), &written) == ESP_ERR_INVALID_STATE);
     free(worker.recording);
 }
 

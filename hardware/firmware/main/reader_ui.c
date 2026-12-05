@@ -8,6 +8,9 @@
 #include <string.h>
 #include "h11_online.h"
 #endif
+#ifdef ZHIYA_H13_PRODUCT
+#include "h13_adult.h"
+#endif
 #include "esp_log.h"
 #include "reader_core.h"
 #include "reader_media.h"
@@ -42,6 +45,9 @@ typedef enum { NO_ACTION, ENTER, OPEN_SHELF, BACK, FIRST_BOOK, SECOND_BOOK, SHEL
 #ifdef ZHIYA_PRODUCT_UI
                OPEN_SETTINGS, OPEN_BINDING, RESUME, COMPLETE, OPEN_VOICE, CLOSE_VOICE,
                RECORD_TOGGLE, REPLAY, QUIETER, LOUDER,
+#ifdef ZHIYA_H13_PRODUCT
+               OPEN_READOUT,
+#endif
 #endif
 #ifdef ZHIYA_H11_ONLINE
                OPEN_ONLINE, NEXT_ONLINE, REPAIR_ONLINE,
@@ -343,6 +349,11 @@ static void reading_body(const char *text)
 
 static void render(void)
 {
+#ifdef ZHIYA_H13_PRODUCT
+    if (voice_layer) {
+        h13_adult_leave_page();
+    }
+#endif
     render_tick = lv_tick_get();
     touch.target = NULL;
 #ifdef ZHIYA_H12_MOCK_MEDIA
@@ -534,7 +545,12 @@ static void handle(action_t action)
         scene = ONLINE;
         break;
     case NEXT_ONLINE:
-        if (scene == ONLINE) { h11_online_next(online_display.generation, online_display.revision); }
+        if (scene == ONLINE) {
+#ifdef ZHIYA_H13_PRODUCT
+            if (voice_layer) { product_close_voice(); }
+#endif
+            h11_online_next(online_display.generation, online_display.revision);
+        }
         return;
     case REPAIR_ONLINE:
         if (scene != ONLINE || online_display.visible) { return; }
@@ -572,13 +588,25 @@ static void handle(action_t action)
         return;
     }
     case OPEN_VOICE:
+#ifdef ZHIYA_H13_PRODUCT
+    case OPEN_READOUT:
+        if ((scene == READING || (scene == ONLINE && online_display.visible)) && !voice_layer) {
+            product_readout = action == OPEN_READOUT;
+            product_open_voice();
+            if (voice_layer && product_readout) { product_submit_voice(); }
+        }
+#else
         if (scene == READING && !voice_layer) { product_open_voice(); }
+#endif
         return;
     case CLOSE_VOICE:
         if (voice_layer) { product_close_voice(); }
         return;
     case RECORD_TOGGLE:
     case REPLAY: {
+#ifdef ZHIYA_H13_PRODUCT
+        if (voice_layer) { product_submit_voice(); }
+#else
         if (scene != READING || !voice_layer) { return; }
         const product_device_status_t status = product_device_status();
         const product_voice_t voice = status.voice_context == product_context ? status.voice : PRODUCT_VOICE_IDLE;
@@ -595,6 +623,7 @@ static void handle(action_t action)
         }
         voice_submit_failed = !product_device_send(command, product_context, 0);
         status_dirty = true;
+#endif
         return;
     }
     case COMPLETE: {
