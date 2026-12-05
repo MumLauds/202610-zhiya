@@ -185,8 +185,18 @@ static bool voice_contract_allowed(const device_request_t *r, const device_url_t
 static bool contract_allowed(const device_request_t *r, const device_url_t *url)
 {
     const char *const media = "/api/v1/devices/me/media/";
+    unsigned timeout_limit=3000;
+#ifdef ZHIYA_H13_PRODUCT
+    device_url_t approved;
+    if (r->adult_demo_contract&&!r->voice_contract&&r->method==DEVICE_POST&&r->upload_read&&
+        !strcmp(url->path,"/h13-demo/recording")&&
+        device_url(ZHIYA_H13_PRODUCT_ORIGIN,r->mode,&approved)&&
+        url->port==approved.port&&!strcmp(url->host,approved.host)) {
+        timeout_limit=7000;
+    }
+#endif
     if (!url->tls || !lan_ipv4(url->host) || !r->demo_ca || r->mock_scenario ||
-        r->deadline_ms <= 0 || r->timeout_ms > 3000 ||
+        r->deadline_ms <= 0 || r->timeout_ms > timeout_limit ||
         (r->method == DEVICE_GET && r->body_size)) {
         return false;
     }
