@@ -116,8 +116,9 @@ onBeforeUnmount(() => {
   position: relative; z-index: 70; display: grid; grid-template-columns: auto minmax(0, 1fr);
   align-items: center; gap: .65rem; width: min(100%, 28rem); min-width: 0; margin-block: .65rem;
   padding: .65rem .8rem; color: #374d30; background: #fff9e9; border: 1px solid #d6c895;
-  border-radius: 1rem; box-shadow: 0 3px 12px #53420c18; text-align: start; animation: guide-peek .24s ease-out both;
+  border-radius: 1rem; box-shadow: 0 3px 12px #53420c18; text-align: start; animation: guide-peek .24s ease-out both; pointer-events: none;
 }
+.yaya-guide-bubble :is(button, a) { pointer-events: auto; }
 .yaya-guide-bubble.anchored::after {
   content: ''; position: absolute; z-index: -1; left: var(--guide-arrow, 24px); width: 10px; height: 10px;
   background: inherit; border: solid #d6c895; border-width: 0 1px 1px 0; transform: translateX(-50%) rotate(45deg);
