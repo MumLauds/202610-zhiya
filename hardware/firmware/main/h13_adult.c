@@ -111,8 +111,12 @@ bool h13_adult_setup(const char *token)
 {
     if (!valid_token(token)) { return false; }
     taskENTER_CRITICAL(&input_lock);
-    const bool ok=terminal((state_t)atomic_load(&visible_state)) && intent==NONE &&
-                  !atomic_load(&cancel_requested);
+    const state_t current=(state_t)atomic_load(&visible_state);
+    const bool ok=(terminal(current)
+#ifdef ZHIYA_H13_PRODUCT
+                  || current==ARMED
+#endif
+                  ) && intent==NONE && !atomic_load(&cancel_requested);
     if (ok) {
         memcpy(offered_token,token,sizeof(offered_token));
         intent=SETUP;
@@ -143,7 +147,20 @@ bool h13_adult_command(const char *command)
 }
 
 void h13_adult_cancel(void) { atomic_store(&cancel_requested,true); }
-void h13_adult_status(void) { printf("[H13 adult] state=%s\n",state_names[atomic_load(&visible_state)]); }
+void h13_adult_status(void)
+{
+    printf("[H13 adult] state=%s\n",state_names[atomic_load(&visible_state)]);
+#ifdef ZHIYA_H13_PRODUCT
+    const uint32_t caps[]={MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA,
+                           MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT};
+    const char *const names[]={"internal", "dma", "psram"};
+    for (size_t i=0;i<sizeof(caps)/sizeof(caps[0]);++i) {
+        printf("[H13 product] heap %s free=%u largest=%u min=%u B\n",names[i],
+               (unsigned)heap_caps_get_free_size(caps[i]),(unsigned)heap_caps_get_largest_free_block(caps[i]),
+               (unsigned)heap_caps_get_minimum_free_size(caps[i]));
+    }
+#endif
+}
 
 #ifdef ZHIYA_H13_PRODUCT
 bool h13_adult_begin_page(uint64_t book, uint64_t version, uint64_t page, uint64_t generation,
