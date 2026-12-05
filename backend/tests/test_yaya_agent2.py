@@ -18,6 +18,17 @@ from app.services.yaya_agent import (
 from app.services.yaya_agent_config import MODEL, YayaSettings
 
 
+@pytest.mark.parametrize(("emotion", "expected"), [("curious", "curious"), ("unknown", "neutral")])
+def test_project_keeps_valid_emotion_when_correcting_repeated_observation(emotion, expected):
+    outcome = project(
+        ModelReply(json.dumps({"reply": "小鹿又敲了一下木盒。", "next_action": "RESPOND", "emotion": emotion})),
+        (), child_text="又一下！", current_page_quotes=("小鹿敲了一下木盒。",),
+    )
+    assert outcome.reply == "小鹿敲了一下木盒。"
+    assert outcome.decision == "REPLY_ONLY"
+    assert outcome.emotion == expected
+
+
 def test_default_enrollment_needs_release_approval_and_separate_credentials(monkeypatch):
     monkeypatch.setenv("YAYA_AGENT2_MODE", "default")
     monkeypatch.delenv("YAYA_AGENT2_RELEASE_APPROVED", raising=False)
@@ -834,3 +845,20 @@ def test_question_fallback_reason_matches_strategy_and_receipt(reason):
     result = question_result(outcome)
     assert result.status == ("BLOCKED" if reason == "SAFETY_BLOCK" else "FALLBACK")
     assert result.strategyType == outcome.public()["reason"] == reason
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    ("neutral", "neutral"), ("happy", "happy"), ("curious", "curious"),
+    ("thinking", "thinking"), ("surprised", "surprised"), ("encouraging", "encouraging"),
+    ("empathetic", "empathetic"), ("excited", "excited"), ("unknown", "neutral"),
+    (["happy"], "neutral"), (None, "neutral"),
+])
+def test_reply_emotion_is_optional_and_normalizes_without_discarding_text(value, expected):
+    from app.services.yaya_agent import reply_presentation
+
+    draft = {"reply": "小熊撑开雨伞。", "next_action": "RESPOND"}
+    if value is not None:
+        draft["emotion"] = value
+    outcome = project(ModelReply(json.dumps(draft)), ())
+    assert outcome.reply == draft["reply"] and outcome.reason is None
+    assert reply_presentation(outcome.emotion) == {"emotion": expected, "stickerId": f"yaya_{expected}_01"}

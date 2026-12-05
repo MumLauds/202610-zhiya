@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { defineComponent, effectScope, ref } from 'vue'
 import ReaderConversation from './ReaderConversation.vue'
 import { useConversationReplies } from '../composables/useConversationReplies'
+import { expressions } from '../data/yayaExpressions'
 
 it('keeps the history position while reading up and follows new turns at the bottom', async () => {
   const question = { interactionEventId: 1, eventType: 'QUESTION', outputText: '你注意到了什么？' }
@@ -44,7 +45,7 @@ it.each(['visit', 'session', 'profile'])('ends audio waiting on a bounded timeou
   const request = vi.fn(() => new Promise(() => {}))
   const chat = scope.run(() => useConversationReplies(() => Object.values(reading.value).join(':'),
     { request, stopOther: vi.fn(), canPlay: () => true }))
-  const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。' }
+  const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。', emotion: 'curious', stickerId: 'yaya_curious_01' }
   try {
     chat.settle(chat.begin([], 'ASK', 1), event)
     await vi.advanceTimersByTimeAsync(20_001)
@@ -170,7 +171,7 @@ it('retries only the saved audio, renews an expired URL, and pauses the previous
   const stopOther = vi.fn()
   const scope = effectScope()
   const chat = scope.run(() => useConversationReplies(() => 'visit', { request, stopOther, canPlay: () => true }))
-  const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。' }
+  const event = { eventType: 'ASK', interactionEventId: 2, revision: 2, outputText: '听一听雨声。', emotion: 'curious', stickerId: 'yaya_curious_01' }
   const earlier = { ...event, interactionEventId: 1 }
   try {
     chat.settle(chat.begin([], 'ASK', 1), event, () => true)
@@ -179,7 +180,7 @@ it('retries only the saved audio, renews an expired URL, and pauses the previous
     await chat.play(earlier)
     stopOther.mockClear()
     await chat.play(event, { retry: true })
-    expect(chat.entries.get(2).state).toBe('ready')
+    expect(chat.entries.get(2)).toMatchObject({ state: 'ready', event: { emotion: 'curious', stickerId: 'yaya_curious_01' } })
     expect(nodes[0].play).toHaveBeenCalledOnce()
     expect(nodes[0].pause).not.toHaveBeenCalled()
     expect(nodes[1].play).not.toHaveBeenCalled()
@@ -198,4 +199,21 @@ it('retries only the saved audio, renews an expired URL, and pauses the previous
     scope.stop()
     vi.unstubAllGlobals()
   }
+})
+
+it('maps all reply emotions independently and falls back for missing metadata and artwork', async () => {
+  const keys = [...Object.keys(expressions), 'invalid', undefined]
+  const events = keys.map((emotion, index) => ({
+    eventType: 'QUESTION', interactionEventId: index + 1, outputText: '看看这页的画。', emotion,
+  }))
+  const wrapper = mount(ReaderConversation, { props: { events } })
+  const images = wrapper.findAll('.reader-yaya-avatar')
+  expect(images.map(image => image.attributes('data-emotion'))).toEqual([...Object.keys(expressions), 'neutral', 'neutral'])
+  expect(new Set(images.slice(0, 8).map(image => image.attributes('src'))).size).toBe(8)
+  const curious = images[2]
+  await curious.trigger('error')
+  expect(curious.attributes('src')).toBe(expressions.neutral.url)
+  expect(curious.attributes('data-emotion')).toBe('curious')
+  expect(images[1].attributes('src')).toBe(expressions.happy.url)
+  wrapper.unmount()
 })

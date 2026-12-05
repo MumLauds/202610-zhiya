@@ -59,7 +59,7 @@ def matches_page(session, payload: PageRequest) -> bool:
 
 
 def save_event(db, request, session, payload, digest, result: AgentResult, now, receipt=None, sticker_code=None,
-               *, memory_used=False):
+               *, emotion=None, memory_used=False):
     revision = session["revision"] + 1
     ask = isinstance(payload, QuestionRequest)
     feedback = None if ask or payload.feedback == "INITIAL" else payload.feedback
@@ -85,6 +85,8 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
         response["data"]["segments"] = [s.model_dump(exclude_none=True) for s in payload.segments]
     if sticker_code:
         response["data"]["sticker_code"] = sticker_code
+    if emotion is not None and result.outputText:
+        response["data"].update(yaya.reply_presentation(emotion))
     if not ask and session["mode"] == "CHILD_SOLO" and result.status != "BLOCKED" and result.outputText:
         response["data"]["answerOptions"] = list(CHILD_SHORT_ANSWERS)
     db.execute("UPDATE interaction_events SET response_json = ? WHERE id = ?",
@@ -96,7 +98,8 @@ def save_event(db, request, session, payload, digest, result: AgentResult, now, 
 
 
 def finish_guidance(request, session_id, payload, digest, token, result: AgentResult | None, receipt=None,
-                    consent_generation=None, sticker_code=None, memory_generation=None, memory_outcome=None):
+                    consent_generation=None, sticker_code=None, memory_generation=None, memory_outcome=None,
+                    emotion=None):
     with authorized_db(request, write=True) as (db, principal, failure):
         session = None if failure else owned_session(db, session_id, principal)
         if not failure:
@@ -135,9 +138,10 @@ def finish_guidance(request, session_id, payload, digest, token, result: AgentRe
         if memory_outcome is not None:
             checked = yaya.finalize_memory_turn(db, session["profile_id"], payload.turn_text, now, memory_outcome)
             result, receipt, sticker_code = yaya.question_result(checked), checked.public(), checked.sticker_code
+            emotion = checked.emotion
             memory_used = checked.memory_snapshot is not None
         response = save_event(db, request, session, payload, digest, result, now, receipt, sticker_code,
-                              memory_used=memory_used)
+                              emotion=emotion, memory_used=memory_used)
         yaya_db.bind_event_consent(db, response["data"]["interactionEventId"], consent_generation)
         if (memory_generation and request.app.state.yaya_memory_enabled and result.status != "BLOCKED"
                 and not (receipt or {}).get("inputRedacted")):
@@ -172,6 +176,7 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
     memory_generation = None
     memory_outcome = None
     sticker_code = None
+    emotion = None
     receipt = None
     try:
         with authorized_db(request, write=True) as (db, principal, failure):
@@ -250,7 +255,8 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
                     payload.feedback, child_mode=session["mode"] == "CHILD_SOLO",
                     page_text=context["body_text"], age_band=context["age_band"],
                     used=seen_questions, recent_openings=recent_openings)
-                response = save_event(db, request, session, payload, digest, result, now)
+                opening_emotion = "curious" if parent_guidance and payload.feedback == "INITIAL" and result.status == "GENERATED" else None
+                response = save_event(db, request, session, payload, digest, result, now, emotion=opening_emotion)
                 record_session_event(db, owner, session_id, key, digest, now, 201, response)
                 return JSONResponse(status_code=201, content=response)
             if new_agent:
@@ -314,6 +320,7 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
             if new_guardian:
                 receipt = outcome.public(input_redacted=new_context.input_projection.redacted)
                 sticker_code = outcome.sticker_code
+                emotion = outcome.emotion
             result = yaya.question_result(outcome)
             if outcome.memory_snapshot or outcome.book_request:
                 memory_outcome = outcome
@@ -339,7 +346,7 @@ async def process_question_or_guidance(payload: GuidanceRequest | QuestionReques
         try:
             return await run_in_threadpool(finish_guidance, request, session_id, payload, digest, token,
                                            result, receipt, consent_generation, sticker_code,
-                                           memory_generation, memory_outcome)
+                                           memory_generation, memory_outcome, emotion)
         except sqlite3.Error as exc:
             logger.warning("guidance database failure request_id=%s phase=save error=%s",
                            request.state.request_id, type(exc).__name__)

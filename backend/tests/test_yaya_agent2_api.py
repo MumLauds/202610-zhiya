@@ -36,7 +36,7 @@ def test_current_question_context_belongs_to_this_visit_and_consent(started_sess
     ledger.grant_input_consent(1, profile, expiry, now_ms=int(time.time() * 1000) - 2000, **grant)
     model = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                      model_api_key="synthetic-context", model_name=MODEL)
-    adapter = AsyncMock(return_value=ModelReply('{"reply":"小熊拿着蓝布。","next_action":"RESPOND"}'))
+    adapter = AsyncMock(return_value=ModelReply('{"reply":"小熊拿着蓝布。","next_action":"RESPOND","emotion":"happy"}'))
     agent = YayaAgent(YayaSettings(mode="default", model=model, ledger_secret="x" * 32),
                       SimpleNamespace(generate_detailed=adapter))
     monkeypatch.setitem(client.app.state._state, "yaya_agent", agent)
@@ -52,13 +52,22 @@ def test_current_question_context_belongs_to_this_visit_and_consent(started_sess
         revision = response.json()["data"]["revision"]
         return response.json()["data"]
 
-    displayed = post("guidance", "initial", feedback="INITIAL")["outputText"]
-    post("events", "brief", eventType="ANSWER", inputText="蓝色的。")
+    opening = post("guidance", "initial", feedback="INITIAL")
+    displayed = opening["outputText"]
+    assert (opening["emotion"], opening["stickerId"]) == ("curious", "yaya_curious_01")
+    answer = post("events", "brief", eventType="ANSWER", inputText="蓝色的。")
+    assert (answer["emotion"], answer["stickerId"]) == ("happy", "yaya_happy_01")
     context = json.loads(adapter.await_args.kwargs["context_text"])
     assert context["activeQuestion"]["pageQuote"][:-1] in displayed
     assert displayed not in adapter.await_args.kwargs["context_text"]
     assert "ageBand" not in context and "AGE_" not in adapter.await_args.kwargs["context_text"]
-    post("questions", "ask", inputText="小兔捧的是什么？")
+    adapter.return_value = ModelReply('{"reply":"小兔捧着黄花。","next_action":"RESPOND","emotion":"invalid"}')
+    ask = post("questions", "ask", inputText="小兔捧的是什么？")
+    assert (ask["emotion"], ask["stickerId"]) == ("neutral", "yaya_neutral_01")
+    projected = client.get(base).json()["data"]["events"]
+    assert [(row["emotion"], row["stickerId"]) for row in projected if "emotion" in row] == [
+        ("curious", "yaya_curious_01"), ("happy", "yaya_happy_01"), ("neutral", "yaya_neutral_01"),
+    ]
     assert "activeQuestion" not in json.loads(adapter.await_args.kwargs["context_text"])
     ledger.revoke_input_consent(1, profile)
     ledger.grant_input_consent(1, profile, expiry, **grant)

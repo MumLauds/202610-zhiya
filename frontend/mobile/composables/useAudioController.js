@@ -1,7 +1,8 @@
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 
-export function useAudioController(onMediaError) {
+export function useAudioController(onMediaError, configureAudio) {
   const playing = ref(false)
+  const playingElement = shallowRef(null)
   const currentTime = ref(0)
   const duration = ref(0)
   const progress = ref(0)
@@ -16,6 +17,10 @@ export function useAudioController(onMediaError) {
     audio = new Audio()
     audio.preload = 'metadata'
     audio.addEventListener('play', () => { playing.value = true })
+    audio.addEventListener('playing', event => { playingElement.value = event.currentTarget })
+    for (const event of ['pause', 'ended', 'error', 'waiting', 'emptied']) {
+      audio.addEventListener(event, () => { playingElement.value = null })
+    }
     audio.addEventListener('pause', () => { playing.value = false })
     audio.addEventListener('ended', () => {
       playing.value = false
@@ -54,6 +59,7 @@ export function useAudioController(onMediaError) {
     sourceUrl = url
     if (element.currentTime) element.currentTime = 0
     try {
+      configureAudio?.(element)
       await element.play()
       if (token !== generation) {
         if (!activeSource.value) element.pause()
@@ -81,8 +87,10 @@ export function useAudioController(onMediaError) {
 
   function togglePause() {
     if (!audio) return
-    if (audio.paused) audio.play().catch(() => { error.value = '音频播放失败' })
-    else audio.pause()
+    if (audio.paused) {
+      configureAudio?.(audio)
+      audio.play().catch(() => { error.value = '音频播放失败' })
+    } else audio.pause()
   }
 
   function stopInternal(resetSource = true) {
@@ -93,6 +101,7 @@ export function useAudioController(onMediaError) {
       try { audio.currentTime = 0 } catch { /* no source */ }
     }
     playing.value = false
+    playingElement.value = null
     currentTime.value = 0
     duration.value = 0
     progress.value = 0
@@ -120,7 +129,7 @@ export function useAudioController(onMediaError) {
 
   return {
     playing: computed(() => playing.value),
-    playingElement: computed(() => playing.value ? audio : null),
+    playingElement,
     currentTime: computed(() => currentTime.value),
     duration: computed(() => duration.value),
     progress: computed(() => progress.value),

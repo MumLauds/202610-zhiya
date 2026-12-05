@@ -1,16 +1,14 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { measureVoice } from './yayaVoice'
+import { sampleVoice } from './yayaVoice'
 
 const props = defineProps({
   media: Object,
   speaking: Boolean,
-  listening: Boolean,
-  thinking: Boolean,
   compact: Boolean,
 })
 const host = ref(null)
-const ready = ref(false)
+const mouth = ref({ open: 0, round: 0 })
 const position = ref(null)
 const dragging = ref(false)
 const floatingStyle = computed(() => {
@@ -52,10 +50,6 @@ function endDrag(event) {
   dragging.value = false
 }
 
-function wave(event) {
-  if (!dragged || !event.detail) actor?.wave()
-}
-
 function moveWithKeys(event) {
   if (props.compact) return
   const offsets = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }
@@ -69,57 +63,40 @@ function moveWithKeys(event) {
 function keepOnScreen() {
   if (position.value) place(position.value.left, position.value.top, position.value)
 }
-let actor, meter, alive = true
-const closedMouth = { open: 0, round: 0 }
-function sampleVoice() {
-  if (!props.media && !props.speaking) return closedMouth
-  const el = props.media
-  if (el && (el.paused || el.ended || el.readyState < 3)) return closedMouth
-  const level = meter?.sample()
-  if (level != null) return level
-  const time = el ? el.currentTime : performance.now() / 1000
-  const open = .10 + .64 * Math.abs(Math.sin(time * 10) * Math.cos(time * 4))
-  return { open, round: open * (.5 + .44 * Math.sin(time * 6.7)) }
-}
-watch(() => props.media, media => {
-  meter?.dispose()
-  meter = media && actor ? measureVoice(media) : null
-})
-onMounted(async () => {
-  window.addEventListener('resize', keepOnScreen)
-  if (!window.WebGL2RenderingContext) return
-  try {
-    const { createYaya } = await import('./yayaScene')
-    if (!alive) return
-    const scene = await createYaya(host.value, props, sampleVoice, () => { ready.value = false })
-    if (!alive) { scene.dispose(); return }
-    actor = scene
-    meter = props.media ? measureVoice(props.media) : null
-    ready.value = true
-  } catch { /* Keep the preview rendered from the same model when WebGL is unavailable. */ }
-})
-onBeforeUnmount(() => {
-  alive = false
-  window.removeEventListener('resize', keepOnScreen)
-  meter?.dispose()
-  actor?.dispose()
-})
+watch(() => [props.media, props.speaking], ([media, speaking], _, cleanup) => {
+  if (!speaking || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  let frame
+  function update(seconds) {
+    mouth.value = sampleVoice(media, true, seconds / 1000)
+    frame = requestAnimationFrame(update)
+  }
+  frame = requestAnimationFrame(update)
+  cleanup(() => {
+    cancelAnimationFrame(frame)
+    mouth.value = { open: 0, round: 0 }
+  })
+}, { immediate: true })
+onMounted(() => window.addEventListener('resize', keepOnScreen))
+onBeforeUnmount(() => window.removeEventListener('resize', keepOnScreen))
 </script>
 
 <template>
   <span v-if="position" class="yaya-avatar-space" aria-hidden="true"
     :style="{ width: floatingStyle.width, height: floatingStyle.height }"></span>
-  <button
-    ref="host" v-bind="$attrs" class="yaya-avatar" type="button"
+  <component
+    :is="compact ? 'span' : 'button'" ref="host" v-bind="$attrs" class="yaya-avatar"
+    :type="compact ? undefined : 'button'"
     :class="{ 'yaya-avatar--floating': position, 'yaya-avatar--dragging': dragging, 'yaya-avatar--compact': compact }"
-    :style="floatingStyle" :aria-label="compact ? '让芽芽挥手' : '芽芽，可拖动，按方向键移动'"
-    :title="compact ? '轻点让芽芽挥手' : '拖动芽芽，轻点挥手'"
+    :style="floatingStyle" :aria-label="compact ? undefined : '芽芽，可拖动，按方向键移动'"
     @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag"
-    @pointercancel="endDrag" @lostpointercapture="endDrag"
-    @click="wave" @keydown="moveWithKeys"
+    @pointercancel="endDrag" @lostpointercapture="endDrag" @keydown="moveWithKeys"
   >
-    <img v-if="!ready" src="/assets/mascot/yaya-reading-preview.webp" alt="芽芽" draggable="false" />
-  </button>
+    <svg viewBox="0 0 304 352" role="img" aria-label="芽芽">
+      <image href="/assets/mascot/yaya-reading-preview.webp" width="304" height="352" />
+      <ellipse v-if="mouth.open > .035" class="yaya-speaking-mouth" cx="150" cy="157"
+        :rx="7 - mouth.round * 2" :ry="1.2 + mouth.open * 5" fill="#75453a" />
+    </svg>
+  </component>
 </template>
 
 <style scoped>
@@ -127,10 +104,10 @@ onBeforeUnmount(() => {
 .yaya-avatar-space { display: block; }
 .yaya-avatar.yaya-avatar--floating { position: fixed; right: auto; bottom: auto; max-width: none; z-index: 35; }
 .yaya-avatar.yaya-avatar--dragging { cursor: grabbing; }
-.yaya-avatar.yaya-avatar--compact { flex: none; width: 55px; height: 56px; overflow: hidden; cursor: pointer; touch-action: manipulation; }
+.yaya-avatar.yaya-avatar--compact { flex: none; width: 55px; height: 56px; overflow: hidden; cursor: auto; touch-action: auto; }
 .yaya-avatar--compact::before { content: none; }
-.yaya-avatar--compact img { height: auto; object-position: center top; }
+.yaya-avatar--compact svg { height: auto; object-position: center top; }
 .yaya-avatar::before { content: ''; position: absolute; inset: auto 19% 1.8%; height: 6%; background: radial-gradient(ellipse, #5f512e36, transparent 70%); }
 .yaya-avatar:focus-visible { outline: 2px solid #397c52; border-radius: 24px; }
-.yaya-avatar img, .yaya-avatar :deep(canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.yaya-avatar svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 </style>
