@@ -30,7 +30,15 @@ it('uses each reply tone for its own avatar, including on history restore and im
     expect(avatars[7].attributes('src')).toBe(assistantStickers.neutral_gentle.url)
     expect(avatars[7].attributes('data-emotion')).toBe('neutral')
     await avatars[7].trigger('error')
-    expect(avatars[7].attributes('src')).toBe(assistantStickers.neutral_gentle.url)
+    const staticAvatar = '/assets/mascot/yaya-reader.webp'
+    expect(avatars[7].attributes('src')).toBe(staticAvatar)
+    const setSrc = vi.spyOn(avatars[7].element, 'src', 'set')
+    await avatars[7].trigger('error')
+    expect(setSrc).not.toHaveBeenCalled()
+    setSrc.mockRestore()
+    await avatars[8].trigger('error')
+    expect(avatars[8].attributes('src')).toBe(staticAvatar)
+    expect(avatars[8].attributes('data-emotion')).toBe('neutral')
   } finally {
     wrapper.unmount()
   }

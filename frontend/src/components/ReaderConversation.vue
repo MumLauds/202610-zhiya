@@ -23,6 +23,7 @@ const emit = defineEmits(['retry'])
 const log = ref(null)
 const unread = ref(false)
 const neutralAvatar = yayaExpression()
+const staticAvatar = '/assets/mascot/yaya-reader.webp'
 let pinned = true
 let observer
 
@@ -126,10 +127,11 @@ function voiceLabel(message) {
   return message.event.eventType === 'ANSWER' ? '播放芽芽的回应' : '播放回答音频'
 }
 
-function restoreNeutralAvatar({ currentTarget: image }) {
-  if (image.dataset.emotion === 'neutral') return
+function restoreAvatar({ currentTarget: image }) {
+  if (image.getAttribute('src') === staticAvatar) return
+  const fallback = image.dataset.emotion === 'neutral' ? staticAvatar : neutralAvatar.url
   image.dataset.emotion = neutralAvatar.emotion
-  image.src = neutralAvatar.url
+  image.src = fallback
 }
 </script>
 
@@ -149,7 +151,7 @@ function restoreNeutralAvatar({ currentTarget: image }) {
                        :avatar="childAvatar" :nickname="childNickname || '我'" />
         <img v-else class="reader-message-avatar reader-yaya-avatar" :key="(message.avatar ?? neutralAvatar).emotion"
              :src="(message.avatar ?? neutralAvatar).url" :data-emotion="(message.avatar ?? neutralAvatar).emotion"
-             alt="" @error="restoreNeutralAvatar">
+             alt="" @error="restoreAvatar">
         <div class="reader-message-content">
           <span class="reader-speaker">{{ message.device ? '设备' : message.child ? '我' : '芽芽' }}</span>
           <div v-if="message.waiting" class="reader-waiting" role="status" aria-label="芽芽正在准备回复">
