@@ -21,6 +21,7 @@
 #include "voice_multipart.h"
 #ifdef ZHIYA_H13_PRODUCT
 #include "h11_online.h"
+#include "product_device.h"
 #include "mbedtls/sha256.h"
 #endif
 
@@ -31,7 +32,13 @@ typedef enum { IDLE, CONFIGURING, ARMED, STARTING, RECORDING, STOPPING, CAPTURED
 typedef enum { NONE, SETUP, RETRY, ABORT, RECORD, STOP, SEND, ACCEPT, PLAY, PAGE_ASK, PAGE_READ } action_t;
 typedef enum { R_READY, R_READING, R_ASR, R_CONFIRM, R_ANSWER, R_AUDIO,
     R_FAILED, R_EXPIRED, R_CANCELLED, R_RESETTING, R_EXHAUSTED } remote_state_t;
-typedef struct { remote_state_t state; uint64_t question, remaining, session_remaining, generation; } remote_t;
+typedef struct {
+    remote_state_t state;
+    uint64_t question, remaining, session_remaining, generation;
+#ifdef ZHIYA_H13_PRODUCT
+    char transcript[H13_TRANSCRIPT_BYTES+1];
+#endif
+} remote_t;
 
 static const char origin[] = ZHIYA_H13_DEMO_ORIGIN;
 extern const unsigned char ca_begin[] asm("_binary_h08_demo_ca_pem_start");
@@ -61,6 +68,7 @@ typedef struct {
 static page_scope_t offered_page, active_page;
 static atomic_bool page_abort, page_error;
 static bool page_active;
+static char confirm_text[H13_TRANSCRIPT_BYTES+1]; /* protected by input_lock */
 static size_t play_offset, play_chunk;
 #endif
 static const char *const state_names[] = {
@@ -209,10 +217,23 @@ h13_ui_state_t h13_adult_ui_state(void)
     }
 }
 
+bool h13_adult_confirm_text(char *out, size_t capacity)
+{
+    if (!out || !capacity) { return false; }
+    taskENTER_CRITICAL(&input_lock);
+    const bool ok=atomic_load(&visible_state)==CONFIRM && !atomic_load(&page_abort) &&
+        !atomic_load(&cancel_requested) && confirm_text[0] && strlen(confirm_text)<capacity;
+    if (ok) { memcpy(out,confirm_text,strlen(confirm_text)+1); }
+    else { out[0]=0; }
+    taskEXIT_CRITICAL(&input_lock);
+    return ok;
+}
+
 void h13_adult_leave_page(void)
 {
     taskENTER_CRITICAL(&input_lock);
     atomic_store(&page_abort,true);
+    voice_buffer_erase(confirm_text,sizeof(confirm_text));
     if (intent==PAGE_ASK||intent==PAGE_READ) {
         intent=NONE;
         offered_page=(page_scope_t){0};
@@ -377,19 +398,35 @@ static bool decode_status(const char *json,size_t size,remote_t *out)
     const char *request_id=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root,"requestId"));
     const char *name=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data,"state"));
     uint64_t code=0,remaining=0,session_remaining=0,generation=0;
+#ifdef ZHIYA_H13_PRODUCT
+    const bool is_confirm=name&&!strcmp(name,"CONFIRM");
+    const char *transcript=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data,"transcript"));
+    const int expected_fields=is_confirm?6:5;
+#else
+    const int expected_fields=5;
+#endif
     bool ok=cJSON_IsObject(root)&&cJSON_GetArraySize(root)==2&&request_id&&*request_id&&
-        strlen(request_id)<=DEVICE_REQUEST_ID_MAX&&cJSON_IsObject(data)&&cJSON_GetArraySize(data)==5&&name&&
+        strlen(request_id)<=DEVICE_REQUEST_ID_MAX&&cJSON_IsObject(data)&&cJSON_GetArraySize(data)==expected_fields&&name&&
         device_json_integer(data,"questionCode",0,2,&code)&&
         device_json_integer(data,"remainingMs",0,SESSION_MAX_MS,&remaining)&&
         device_json_integer(data,"sessionRemainingMs",1,SESSION_MAX_MS,&session_remaining)&&
         device_json_integer(data,"turnId",1,MAX_TURNS,&generation)&&remaining<=session_remaining;
+    #ifdef ZHIYA_H13_PRODUCT
+    ok=ok&&(!is_confirm||(transcript&&*transcript&&strlen(transcript)<=H13_TRANSCRIPT_BYTES));
+    #endif
     if (ok) {
         ok=false;
         for (unsigned i=0;i<sizeof(names)/sizeof(*names);++i) {
             if (!strcmp(name,names[i])) {
                 const bool has_question=i==R_CONFIRM||i==R_ANSWER||i==R_AUDIO;
                 ok=(has_question?code>=1:code==0) && remaining>0;
-                if (ok) { *out=(remote_t){(remote_state_t)i,code,remaining,session_remaining,generation}; }
+                if (ok) {
+                    *out=(remote_t){.state=(remote_state_t)i,.question=code,.remaining=remaining,
+                        .session_remaining=session_remaining,.generation=generation};
+#ifdef ZHIYA_H13_PRODUCT
+                    if (is_confirm) { memcpy(out->transcript,transcript,strlen(transcript)+1); }
+#endif
+                }
                 break;
             }
         }
@@ -412,11 +449,22 @@ static bool accept_remote(const remote_t *out,uint64_t started,bool new_generati
 static bool refresh(remote_t *out)
 {
     const uint64_t started=now_ms();
-    char json[513]={0};
+#ifdef ZHIYA_H13_PRODUCT
+    const size_t capacity=1024;
+    char *json=allocate(NULL,capacity+1);
+    if (!json) { return false; }
+#else
+    char storage[513]={0};
+    char *json=storage;
+    const size_t capacity=sizeof(storage)-1;
+#endif
     device_result_t result={0};
-    const bool ok=json_call("status",DEVICE_GET,NULL,NULL,NULL,false,json,sizeof(json)-1,&result)&&
+    const bool ok=json_call("status",DEVICE_GET,NULL,NULL,NULL,false,json,capacity,&result)&&
         result.http_status==200&&decode_status(json,result.body_size,out);
-    voice_buffer_erase(json,sizeof(json));
+    voice_buffer_erase(json,capacity+1);
+#ifdef ZHIYA_H13_PRODUCT
+    release(NULL,json);
+#endif
     if (!ok) {
         printf("[H13 adult] status failed transport=%d http=%u\n",(int)result.status,(unsigned)result.http_status);
         return false;
@@ -473,6 +521,9 @@ static void finish(state_t final,bool notify)
     taskENTER_CRITICAL(&input_lock);
     intent=NONE;
     voice_buffer_erase(offered_token,sizeof(offered_token));
+#ifdef ZHIYA_H13_PRODUCT
+    voice_buffer_erase(confirm_text,sizeof(confirm_text));
+#endif
     atomic_store(&cancel_requested,false);
     const state_t next=released&&ready&&!explicit_cancel?ARMED:FAILED;
     const bool changed=state!=next;
@@ -618,7 +669,14 @@ static bool update_remote(void)
     if (remote.state==R_CONFIRM && state==WAIT_ASR) {
         question=(unsigned)remote.question;
 #ifdef ZHIYA_H13_PRODUCT
-        if (page_active) { puts("[H13 product] Adult question ready for touch confirmation"); }
+        if (page_active) {
+            taskENTER_CRITICAL(&input_lock);
+            if (!atomic_load(&page_abort)) {
+                memcpy(confirm_text,remote.transcript,sizeof(confirm_text));
+            }
+            taskEXIT_CRITICAL(&input_lock);
+            puts("[H13 product] Adult question ready for touch confirmation");
+        }
         else
 #endif
         { printf("[H13 adult] recognized fixed question=%u; 1=WHAT_HAPPENED 2=WHO; type h13 confirm\n",question); }
@@ -770,6 +828,11 @@ bool h13_adult_owner_step(void)
         return true;
     }
     if (state==CONFIRM&&action==ACCEPT) {
+#ifdef ZHIYA_H13_PRODUCT
+        taskENTER_CRITICAL(&input_lock);
+        voice_buffer_erase(confirm_text,sizeof(confirm_text));
+        taskEXIT_CRITICAL(&input_lock);
+#endif
         remote_t remote;
         if (!refresh(&remote)||remote.state!=R_CONFIRM||remote.question!=question) {
             finish(FAILED,true); return true;
@@ -801,6 +864,11 @@ bool h13_adult_owner_step(void)
         else if (state==PLAY_STARTING&&!play_issued&&a.state==BOARD_AUDIO_IDLE&&!a.pending) {
 #ifdef ZHIYA_H13_PRODUCT
             if (page_active) {
+                const unsigned volume=product_device_status().volume;
+                if (a.volume!=volume) {
+                    if (board_audio_set_volume(volume)!=ESP_OK) { finish(FAILED,true); }
+                    return true; /* wait for the audio owner to apply the setting */
+                }
                 play_chunk=(size_t)min64(play_samples-play_offset,active_page.generation?32000:64000);
                 const int16_t *pcm=(const int16_t *)(play_wav+44)+play_offset;
                 if (now+(play_chunk+15U)/16U+300>=status_until || canceled(NULL) ||
