@@ -52,10 +52,21 @@ def test_exact_page_and_separate_readout():
         assert client.get(PREFIX + "/audio", headers=AUTH).status_code == 404
 
 
+class ChoiceModel:
+    def __init__(self, choice="1"):
+        self.choice = choice
+        self.calls = []
+
+    async def generate_detailed(self, **kwargs):
+        from app.model_gateway import ModelReply
+        self.calls.append(kwargs)
+        return ModelReply(json.dumps({"choice": self.choice}))
+
+
 def test_natural_question_uses_actual_page_and_requires_confirmation():
     from app.services.yaya_agent import clean_sentences
     quote = clean_sentences(PAGE)[0]
-    speech, model = Speech(NATURAL), Model(quote)
+    speech, model = Speech(NATURAL), ChoiceModel()
     with TestClient(build_product_app(speech=speech, model=model, token=TOKEN, pages=PAGES)) as client:
         for turn in (1, 2):
             assert wait_state(client, "READY")["turnId"] == turn
@@ -131,3 +142,23 @@ def test_speech_workspace_endpoints():
     for invalid in ("", "ws-test.example.com", "ws-test/path", "https://ws-test"):
         with pytest.raises(ValueError):
             speech_workspace_settings(original, invalid)
+
+
+def test_handoff_and_invalid_choice_are_distinct(capsys):
+    for choice, expected_state, expected_log in (
+        ("HANDOFF", "AUDIO_READY", "AGENT_HANDOFF"),
+        ("99", "FAILED", "AGENT_FAILED code=AGENT_CHOICE_INVALID"),
+    ):
+        speech, model = Speech(NATURAL), ChoiceModel(choice)
+        with TestClient(build_product_app(speech=speech, model=model, token=TOKEN, pages=PAGES)) as client:
+            assert page(client, 1).status_code == 200
+            assert upload(client, generation=1, fields=FIELDS | {"pageNumber": "2"}).status_code == 202
+            wait_state(client, "CONFIRM")
+            assert client.post(PREFIX + "/confirm", headers=AUTH,
+                               json={"turnId": 1, "questionCode": 1}).status_code == 202
+            wait_state(client, expected_state)
+            assert expected_log in capsys.readouterr().out
+            if choice == "HANDOFF":
+                assert speech.calls == ["asr", ("tts", "这一页还找不到合适的答案，我们再看看绘本吧。")]
+            else:
+                assert speech.calls == ["asr"]
