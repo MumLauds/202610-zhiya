@@ -194,12 +194,21 @@ static esp_err_t start_network(void)
     if (err != ESP_OK) { return err; }
     jobs = xQueueCreate(1, sizeof(job_t));
     replies = xQueueCreate(1, sizeof(reply_t));
-    if (!jobs || !replies || xTaskCreate(network, "h08_http", 12288, NULL, 4, NULL) != pdPASS) {
+    /* H13 adds multipart preparation and upload on top of the TLS/HTTP call
+     * chain. Real board traces at 5341c43 reproduced h08_http stack overflow
+     * twice on SEND. Keep the extra internal stack exclusive to this build. */
+#ifdef ZHIYA_H13_ADULT_DEMO
+    const uint32_t network_stack_bytes = 24U * 1024U;
+#else
+    const uint32_t network_stack_bytes = 12U * 1024U;
+#endif
+    if (!jobs || !replies || xTaskCreate(network, "h08_http", network_stack_bytes, NULL, 4, NULL) != pdPASS) {
         if (jobs) { vQueueDelete(jobs); }
         if (replies) { vQueueDelete(replies); }
         jobs = replies = NULL;
         return ESP_ERR_NO_MEM;
     }
+    ESP_LOGI("h08", "h08_http stack allocated=%u B", (unsigned)network_stack_bytes);
     ESP_LOGI("h08", "sys_evt stack: configured=%u B allocated=%u B",
              (unsigned)CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE, (unsigned)ESP_TASKD_EVENT_STACK);
     return ESP_OK;
