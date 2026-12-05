@@ -1,6 +1,6 @@
 .guide-backdrop {
   position: fixed;
-  z-index: 110;
+  z-index: 1200;
   inset: 0;
   display: grid;
   place-items: center;

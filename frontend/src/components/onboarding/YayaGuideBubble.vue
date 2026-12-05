@@ -96,7 +96,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .yaya-guide-bubble {
-  position: relative; isolation: isolate; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  position: relative; z-index: 70; display: grid; grid-template-columns: auto minmax(0, 1fr);
   align-items: center; gap: .65rem; width: min(100%, 28rem); min-width: 0; margin-block: .65rem;
   padding: .65rem .8rem; color: #374d30; background: #fff9e9; border: 1px solid #d6c895;
   border-radius: 1rem; box-shadow: 0 3px 12px #53420c18; text-align: start; animation: guide-peek .24s ease-out both;

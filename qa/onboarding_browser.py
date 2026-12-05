@@ -164,6 +164,10 @@ def shot(page, target, path):
     expect(target).to_be_visible(timeout=20000)
     target.scroll_into_view_if_needed()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    assert target.evaluate("""card => {
+        const { left, width, bottom } = card.getBoundingClientRect()
+        return card.contains(document.elementFromPoint(left + width / 2, bottom - 8))
+    }"""), f"Guide card is covered or clipped: {path.name}"
     page.screenshot(path=path, animations="disabled")
 
 
@@ -212,6 +216,11 @@ def full_flow(browser, origin, screenshots):
         assert pending_profiles == [(0, "#auth")] and events.count(("GET", IDENTITY, 200)) == 1
         assert record(page, account_id) == WELCOME
         verify_fullscreen_tip(page)
+        assert welcome(page).evaluate("""card => {
+            const copy = card.closest('.home-copy')
+            const artwork = copy.parentElement.querySelector('.hero-book-stage')
+            return Number(getComputedStyle(copy).zIndex) > Number(getComputedStyle(artwork).zIndex)
+        }"""), "The welcome card must paint above the homepage book artwork"
         shot(page, welcome(page), screenshots / "01-desktop-welcome.png")
         help_entry = page.locator(".site-header [data-guide=header-help]")
         assert welcome(page).locator("img").first.evaluate("image => image.decode().then(() => image.naturalWidth > 0)")
@@ -264,7 +273,7 @@ def full_flow(browser, origin, screenshots):
         shot(page, cover, screenshots / "04-desktop-book-cover.png")
         carousel = page.get_by_role("region", name="绘本轮播")
         carousel.locator("[data-guide-active][data-guide=library-book-cover]").click()
-        expect(bubble(page, "看看这本绘本")).to_be_visible()
+        shot(page, bubble(page, "看看这本绘本"), screenshots / "04b-desktop-book-detail-tip.png")
         expect(page.locator("[data-guide-active][data-guide=library-book-detail]")).to_be_enabled()
         button(page, "查看详情").click()
         expect(bubble(page, "芽芽陪你一起读")).to_be_visible()
