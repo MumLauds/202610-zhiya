@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 from hashlib import sha256
 import hmac
 import json
@@ -22,6 +23,15 @@ PREFIX = "/h13-demo"
 CONTEXT_KEYS = {"bookId", "versionId", "pageNumber", "turnId", "source", "textDigest", "kind"}
 
 
+def speech_workspace_settings(settings, workspace):
+    """Explicitly bind the dedicated speech key to its own Beijing workspace."""
+    if not re.fullmatch(r"(?:ws|llm)-[a-z0-9]+", workspace):
+        raise ValueError("Invalid speech workspace ID")
+    base = f"https://{workspace}.cn-beijing.maas.aliyuncs.com"
+    return replace(settings, asr_api_url=base + "/compatible-mode/v1/chat/completions",
+                   tts_api_url=base + "/api/v1/services/audio/tts/SpeechSynthesizer")
+
+
 def build_product_app(*, speech, model, token, pages, clock=time.monotonic):
     # The same isolated consent/session, per-turn timeout, cancellation join,
     # 120-second media expiry and 50-attempt accounting as #198.
@@ -29,6 +39,8 @@ def build_product_app(*, speech, model, token, pages, clock=time.monotonic):
     from app.services import h13_adult_https as adult
     from app.services.device_agent_preflight import PreparedDeviceAsk, device_turn_schema, project_device_ask
     from app.services.device_auth import DeviceAuthError
+    from app.services.h13_adult_demo import DemoRejected
+    from app.errors import ServiceError
     from app.services.device_voice_draft import read_asr_request
     from app.services.yaya_agent import clean_sentences, unsafe
 
@@ -67,10 +79,11 @@ def build_product_app(*, speech, model, token, pages, clock=time.monotonic):
                     self.question = 1
                     self.state = "CONFIRM"
                     print("H13 product CONFIRM", flush=True)
-            except Exception:
+            except Exception as exc:
                 if self.state == "ASR_RUNNING":
                     self.discard("FAILED")
-                    print("H13 product ASR_FAILED", flush=True)
+                    code = exc.code if isinstance(exc, ServiceError) else "UNCLASSIFIED"
+                    print("H13 product ASR_FAILED code=" + code, flush=True)
 
         async def synthesize(self, read):
             stage = "TTS"
@@ -114,10 +127,13 @@ def build_product_app(*, speech, model, token, pages, clock=time.monotonic):
                     self.audio_until = min(self.deadline, self.clock() + adult.AUDIO_SECONDS)
                     self.state = "AUDIO_READY"
                     print("H13 product AUDIO_READY", flush=True)
-            except Exception:
+            except Exception as exc:
                 if self.state == "ANSWER_RUNNING":
                     self.discard("FAILED")
-                    print("H13 product " + stage + "_FAILED", flush=True)
+                    code = exc.code if isinstance(exc, ServiceError) else (
+                        str(exc) if isinstance(exc, DemoRejected) and str(exc) in
+                        {"TTS_AUDIO_LIMIT", "TTS_AUDIO_FORMAT"} else "UNCLASSIFIED")
+                    print("H13 product " + stage + "_FAILED code=" + code, flush=True)
             finally:
                 self.transcript = None
 
@@ -282,6 +298,7 @@ async def serve(args):
         raise ValueError("An RFC1918 address and its lab certificate are required")
     sources = approved_pages(args.fixture, online=args.online_fixture)
     speech_settings, model_settings = load_demo_settings()
+    speech_settings = speech_workspace_settings(speech_settings, args.speech_workspace)
     token = secrets.token_urlsafe(32)
     async with VoiceGateway(speech_settings) as speech, ModelGateway(model_settings) as model:
         app = build_product_app(speech=speech, model=model, token=token, pages=sources)
@@ -296,6 +313,7 @@ async def serve(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", type=Path, required=True, help="Independent #198 repository root")
+    parser.add_argument("--speech-workspace", required=True, help="Beijing workspace ID of dedicated speech key")
     parser.add_argument("--bind", required=True)
     parser.add_argument("--port", type=int, default=8444)
     parser.add_argument("--cert", type=Path, required=True)
