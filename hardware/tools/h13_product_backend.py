@@ -43,12 +43,23 @@ def build_product_app(*, speech, model, token, pages, clock=time.monotonic):
             super().discard(state)
             self.page = self.transcript = None
 
+        def view(self):
+            result = super().view()
+            # Only the adult confirmation screen receives the recognized text.
+            # Never persist it or include it in logs or later audio/status replies.
+            if self.state == "CONFIRM" and self.transcript is not None:
+                result["transcript"] = self.transcript
+            return result
+
         async def recognize(self, recording):
             try:
+                if not self.check() or self.state != "ASR_RUNNING":
+                    return
                 print("H13 product ASR_STARTED", flush=True)
                 value = (await self.speech.transcribe(audio=recording, media_type="audio/wav")).text
                 text = value.strip()
-                if (not 1 <= len(text) <= 120 or not text.isprintable() or unsafe(text) or
+                if (not 1 <= len(text) <= 120 or len(text.encode("utf-8")) > 480 or
+                        not text.isprintable() or unsafe(text) or
                         re.search(r"\d{6,}|@|https?://", text, re.I)):
                     raise ValueError("Invalid adult question")
                 if self.check() and self.state == "ASR_RUNNING":
