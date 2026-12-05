@@ -423,6 +423,17 @@ static void command(char *line)
             puts(ok?"[H13 adult] setup queued":"[H13 adult] setup rejected");
         } else if (!strcmp(argv[1],"status")) {
             h13_adult_status();
+#ifdef ZHIYA_H13_PRODUCT
+        } else if (!strcmp(argv[1],"transcript")) {
+            /* Explicit adult-only local fallback; never log automatically. */
+            char transcript[H13_TRANSCRIPT_BYTES+1]={0};
+            if (h13_adult_confirm_text(transcript,sizeof(transcript))) {
+                printf("[H13 product] adult question: %s\n",transcript);
+            } else {
+                puts("[H13 product] no question awaiting confirmation");
+            }
+            mbedtls_platform_zeroize(transcript,sizeof(transcript));
+#endif
         } else if (!strcmp(argv[1],"cancel")) {
             if (jobs) { h13_adult_cancel(); }
         } else {
