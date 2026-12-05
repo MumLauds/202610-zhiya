@@ -25,14 +25,16 @@ const ideas = [
 </template>
 
 <style scoped>
-.free-creation { display: grid; gap: 8px; }
-.free-creation label { font-size: 14px; font-weight: 700; }
-.free-creation textarea { width: 100%; padding: 11px; border: 1px solid var(--studio-border); border-radius: 8px; background: #fcfbf8; color: var(--studio-ink); font: inherit; line-height: 1.65; resize: vertical; }
+.free-creation { display: grid; gap: 10px; }
+.free-creation label { color: var(--studio-ink); font-size: 15px; font-weight: 700; }
+.free-creation textarea { width: 100%; padding: 13px 14px; border: 1px solid #ded5c8; border-radius: 14px; background: #fffaf2; color: var(--studio-ink); font: inherit; line-height: 1.7; resize: vertical; transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease; }
+.free-creation textarea:hover { border-color: #c8b9a6; }
+.free-creation textarea:focus { border-color: #8fa687; background: #fffdf8; box-shadow: 0 0 0 3px rgba(70, 107, 81, .09); }
 .brief-detail { display: flex; justify-content: space-between; gap: 8px; color: var(--studio-muted); }
 .free-ideas { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: var(--studio-ink); }
 .yaya-ideas-label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; }
 .yaya-ideas-avatar { display: block; width: 33px; height: 33px; overflow: hidden; border: 1px solid #badaaa; border-radius: 50%; background: #fff; }
 .yaya-ideas-avatar img { display: block; width: 43px; height: auto; max-width: none; margin: -2px 0 0 -6px; }
-.free-ideas button { padding: 5px 9px; border: 1px solid transparent; border-radius: 999px; background: var(--studio-green-soft); color: var(--studio-green-deep); font-size: 12px; }
-.free-ideas button:hover:not(:disabled) { border-color: var(--studio-green); }
+.free-ideas button { padding: 6px 11px; border: 1px solid #d9e2d2; border-radius: 999px; background: var(--studio-green-soft); color: var(--studio-green-deep); font-size: 12px; transition: border-color .16s ease, background-color .16s ease, transform .16s ease; }
+.free-ideas button:hover:not(:disabled) { border-color: var(--studio-green); background: #eef4eb; transform: translateY(-1px); }
 </style>

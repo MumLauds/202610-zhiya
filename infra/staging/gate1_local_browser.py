@@ -172,7 +172,8 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
         assert len(wires) == before and reply.json()["data"]["text"] == TRANSCRIPT
         page.get_by_label("输入孩子的回答").fill(reply.json()["data"]["text"])
         page.get_by_role("combobox", name="发送方式").select_option("ask")
-        with page.expect_response(is_write(route + "/questions")) as spoken_question:
+        # Parent-child turns are batched for two seconds before dispatch; allow CI enough slack.
+        with page.expect_response(is_write(route + "/questions"), timeout=15_000) as spoken_question:
             page.get_by_role("button", name="告诉芽芽", exact=True).click()
         require_receipt(spoken_question.value, "RESPOND")
         expect(reply_text.last).to_have_text(REPLY, timeout=25_000)

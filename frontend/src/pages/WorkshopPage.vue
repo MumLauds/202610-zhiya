@@ -346,38 +346,40 @@ function branchTarget(branch) {
 <template>
   <component :is="embedded ? 'section' : 'main'" class="workshop-page" :class="{ 'page-width': !embedded, 'studio-home': showStudioHome, 'studio-embedded': embedded }">
     <div v-if="showStudioHome" class="studio-landing">
-      <div class="studio-desk">
-        <header class="studio-home-intro">
-          <div>
-            <h1 ref="studioTitle" tabindex="-1">创作工坊</h1>
-            <p>和孩子一起，把想象画成一本书。</p>
-          </div>
-          <img class="studio-home-art" src="/assets/atelier-desk.webp" alt="" width="565" height="136">
-        </header>
-        <div class="studio-entry-grid" aria-label="选择创作方式">
-          <button class="studio-entry quick-entry" type="button" :disabled="formLocked && isFree" @click="selectMode('quick')">
-            <span class="studio-entry-copy">
-              <strong>快速创作</strong>
-              <span>选主题、角色和场景，<br>写一本故事。</span>
-              <AccountIcon name="chevron" />
-            </span>
-          </button>
-          <button class="studio-entry free-entry" type="button" :disabled="formLocked && !isFree" @click="selectMode('free')">
-            <span class="studio-entry-copy">
-              <strong>自由创作</strong>
-              <span>从一个灵感开始，<br>讲自己的故事。</span>
-              <AccountIcon name="chevron" />
-            </span>
-          </button>
+      <header class="studio-home-intro">
+        <div>
+          <h1 ref="studioTitle" tabindex="-1">创作工坊</h1>
+          <p>和孩子一起，把想象画成一本书。</p>
         </div>
+        <img class="studio-home-art" src="/assets/atelier-desk.webp" alt="" width="565" height="136">
+      </header>
+      <div class="studio-entry-grid" aria-label="选择创作方式">
+        <button class="studio-entry quick-entry" type="button" :disabled="formLocked && isFree" @click="selectMode('quick')">
+          <span class="studio-entry-copy">
+            <strong>快速创作</strong>
+            <span>选主题、角色和场景，<br>写一本故事。</span>
+            <AccountIcon name="chevron" />
+          </span>
+        </button>
+        <button class="studio-entry free-entry" type="button" :disabled="formLocked && !isFree" @click="selectMode('free')">
+          <span class="studio-entry-copy">
+            <strong>自由创作</strong>
+            <span>从一个灵感开始，<br>讲自己的故事。</span>
+            <AccountIcon name="chevron" />
+          </span>
+        </button>
+      </div>
+      <div class="studio-activity">
+        <WorkshopCreations v-if="auth.authenticated && auth.role === 'GUARDIAN'" :account-id="auth.accountId" :current-draft-id="draft?.storyVersionId"
+          :approved-version-id="approvedVersion?.storyVersionId"
+          :review-disabled="generationBusy || generationUnknown || props.workshop.approvalBusy || props.workshop.switchBusy"
+          :creation-disabled="formLocked" empty-message="还没有绘本呢，试试自己创作吧" @start-creation="selectMode('quick')"
+          @open-draft="opened => props.restoreDraftAction(opened) && selectMode(lastCreationMode)" />
+      </div>
+      <div class="studio-history">
         <WorkshopGenerationJobs v-if="auth.authenticated && auth.role === 'GUARDIAN'" :account-id="auth.accountId"
           @open-draft="opened => props.restoreDraftAction(opened) && selectMode(lastCreationMode)" />
       </div>
-      <WorkshopCreations v-if="auth.authenticated && auth.role === 'GUARDIAN'" :account-id="auth.accountId" :current-draft-id="draft?.storyVersionId"
-        :approved-version-id="approvedVersion?.storyVersionId"
-        :review-disabled="generationBusy || generationUnknown || props.workshop.approvalBusy || props.workshop.switchBusy"
-        :creation-disabled="formLocked" @start-creation="selectMode('quick')"
-        @open-draft="opened => props.restoreDraftAction(opened) && selectMode(lastCreationMode)" />
     </div>
 
     <div v-else class="workshop-workspace">

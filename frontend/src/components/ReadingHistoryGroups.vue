@@ -197,32 +197,32 @@ onBeforeUnmount(() => controller?.abort())
 </template>
 
 <style scoped>
-.history-groups { display: grid; gap: 1rem; padding: clamp(1rem, 3vw, 1.65rem); background: #fffcf4; color: #354c40; border: 1px solid #d9dfce; border-radius: 1rem; }
+.history-groups { display: grid; gap: 1rem; padding: clamp(1rem, 3vw, 1.65rem); background: var(--family-paper); color: #354c40; border: 1px solid #d9dfce; border-radius: 20px; box-shadow: var(--family-shadow); }
 header, .filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 h2, p { margin: 0; }
 select, button { color: inherit; font: inherit; }
-select, .session-list button, .history-groups > button { padding: .45rem .7rem; border: 1px solid #bbc9bc; border-radius: .5rem; background: white; }
+select, .session-list button, .history-groups > button { min-height: 42px; padding: .55rem .85rem; border: 1px solid #bbc9bc; border-radius: 999px; background: var(--family-paper); color: inherit; }
 .book { display: flex; gap: .8rem; align-items: center; width: 100%; text-align: left; border: 0; border-top: 1px solid #d9dfce; background: transparent; padding: .8rem 0; cursor: pointer; }
 .book > span:first-of-type { flex: 1; }
 .book img { object-fit: cover; height: 3.25rem; width: 2.5rem; border-radius: .3rem; }
 .book small { display: block; margin-top: .35rem; }
 .summary, .session-list, .session-list section { display: grid; gap: .5rem; }
-.summary { background: #edf2e5; padding: .8rem; border-radius: .5rem; }
+.summary { background: #edf2e5; padding: .8rem; border-radius: 12px; }
 .session-list { border-left: 2px solid #cbd6c1; margin-left: .5rem; padding-left: 1rem; }
 .session-list section { padding: .5rem 0; }
 .session-list button, .history-groups > button { justify-self: start; cursor: pointer; }
-.history-groups--growth { padding: clamp(.85rem, 2vw, 1.3rem); gap: .65rem; background: #fffcf7; border-color: #e7ded0; }
+.history-groups--growth { padding: clamp(.85rem, 2vw, 1.3rem); gap: .65rem; background: var(--family-paper); border-color: #e7ded0; }
 .growth-group-heading h2 { display: flex; gap: .55rem; align-items: center; }
 .growth-group-heading p { margin-top: .3rem; color: #5e655c; font-size: .85rem; }
 .growth-group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
-.history-groups--growth article { border: 1px solid #e4dccf; border-radius: .8rem; }
+.history-groups--growth article { border: 1px solid #e4dccf; border-radius: 16px; background: var(--family-paper); }
 .book--growth { border: 0; display: grid; grid-template-columns: 68px minmax(95px, 1fr) minmax(0, 3fr) 20px;
   gap: .65rem; min-width: 0; padding: .55rem .75rem; }
 .book--growth img { width: 68px; height: 47px; border-radius: .5rem; }
 .book--growth strong, .book-metrics { min-width: 0; overflow-wrap: anywhere; }
 .book-metrics { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; font-size: .85rem; }
 .session-list--growth { border: 0; margin: 0; padding: 0 .75rem .6rem; }
-.book--growth:focus-visible { outline: 2px solid #497853; outline-offset: -2px; border-radius: .75rem; }
+.book--growth:focus-visible { outline: 2px solid #497853; outline-offset: -2px; border-radius: 12px; }
 .book--growth > svg { rotate: 90deg; }
 .book--growth > .book-expanded { rotate: -90deg; }
 @media (max-width: 900px) {

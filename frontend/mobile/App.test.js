@@ -298,7 +298,7 @@ describe('mobile live mode', () => {
     finishGeneration(completed({ ...story, title: '第一位家长的草稿', status: 'PENDING_REVIEW' }))
     await flushPromises()
     expect(wrapper.get('.mobile-main h1').text()).toBe('创作工坊')
-    expect(wrapper.get('.creations-empty').text()).toBe('还没有创作绘本。')
+    expect(wrapper.get('.creations-empty').text()).toContain('还没有绘本呢，试试自己创作吧')
     expect(wrapper.text()).not.toContain('第一位家长的草稿')
   })
 

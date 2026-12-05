@@ -167,10 +167,9 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
 </template>
 
 <style scoped>
-.growth-overview { display: grid; gap: .7rem; min-width: 0; }
-.growth-overview .stats-grid { gap: 0; padding-block: 10px; border-block: 1px solid var(--family-line); }
-.growth-overview .stat-card { min-height: 76px; padding: 10px 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.growth-overview .stat-card::before, .growth-overview .stat-card::after { content: none; }
+.growth-overview { display: grid; gap: 18px; min-width: 0; }
+.growth-overview .stats-grid { gap: 12px; padding-block: 0; border-block: 0; }
+.growth-overview .stat-card { min-height: 102px; padding: 14px; }
 .growth-facts { display: grid; gap: .75rem; margin: 0; }
 .growth-facts > div { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .25rem .7rem; }
 .growth-facts dt { color: var(--family-muted); }
@@ -184,11 +183,11 @@ watch([() => props.activeProfileId, () => props.refreshKey, status, query, oldes
 .growth-rank-title { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
 .growth-rank-title progress { width: 100%; }
 .family-ranked-books > li { display: block; }
-.growth-filters, .growth-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.growth-filters { margin-bottom: .7rem; }
+.growth-filters, .growth-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.growth-filters { margin-bottom: 14px; padding-block: 12px; border-block: 1px solid var(--family-line); }
 .growth-filters label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .4rem; min-width: 0; }
-.growth-filters input, .growth-filters select { max-width: 100%; padding: .45rem .6rem; border: 1px solid #d9d5c7;
-  border-radius: .55rem; background: #fffcf7; color: inherit; font: inherit; }
+.growth-filters input, .growth-filters select { max-width: 100%; min-height: 42px; padding: 8px 12px; border: 1px solid #d9d5c7;
+  border-radius: 999px; background: var(--family-paper); color: inherit; font: inherit; transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease; }
 .growth-pagination { justify-content: flex-end; margin-top: .7rem; }
 .growth-filters > .growth-mobile-sort.secondary { display: none; }
 @media (min-width: 901px) {

@@ -179,7 +179,30 @@ describe('original story workshop', () => {
       expect(wrapper.get('.creations-empty').text()).toContain('暂无已完成的绘本')
       await filters[0].trigger('click')
       await flushPromises()
-      expect(wrapper.get('.creations-empty').text()).toBe('还没有创作绘本。')
+      expect(wrapper.get('.creations-empty').text()).toContain('还没有绘本呢，试试自己创作吧')
+    } finally {
+      wrapper.unmount()
+      list.mockRestore()
+    }
+  })
+
+  it('keeps my creations at three items and exposes view all beside new creation', async () => {
+    const items = [1, 2, 3, 4].map(index => ({
+      ...draft,
+      storyVersionId: 40 + index,
+      title: `我的绘本 ${index}`,
+      status: index % 2 ? 'PENDING_REVIEW' : 'APPROVED_PRIVATE',
+    }))
+    const list = vi.spyOn(workshopApi, 'listCreations').mockResolvedValue({ items, hasMore: false })
+    const wrapper = render()
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.creation-list .creation-card')).toHaveLength(3)
+      expect(wrapper.get('.creation-actions .creation-new').text()).toContain('新建创作')
+      expect(wrapper.get('.creations-heading .creation-expand').text()).toBe('查看全部')
+      await wrapper.get('.creation-expand').trigger('click')
+      expect(wrapper.findAll('.creation-list .creation-card')).toHaveLength(4)
+      expect(wrapper.get('.creation-expand').text()).toBe('收起')
     } finally {
       wrapper.unmount()
       list.mockRestore()

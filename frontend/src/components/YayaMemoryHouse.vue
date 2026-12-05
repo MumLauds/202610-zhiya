@@ -230,7 +230,7 @@ onUnmounted(() => lifetime.abort())
 </template>
 
 <style scoped>
-.memory-house { display: grid; gap: 1rem; }
+.memory-house { display: grid; gap: 18px; }
 .memory-intro { display: flex; justify-content: space-between; align-items: center; gap: .75rem; background: #f4f2e3; }
 .memory-intro img { inline-size: clamp(3.5rem, 15vw, 7rem); block-size: auto; flex: none; }
 .memory-intro h2, .memory-card h3 { margin-block: .45rem; overflow-wrap: anywhere; }
@@ -239,12 +239,12 @@ onUnmounted(() => lifetime.abort())
 .memory-status svg { inline-size: 1.25rem; }
 .memory-filter, .memory-dialog label { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
 .memory-filter select, .memory-dialog select, .memory-dialog input:not([type="checkbox"]) {
-  border: 1px solid #b7beaa; border-radius: .6rem; padding: .45rem; color: inherit; background: #fffdf7;
+  min-height: 42px; border: 1px solid #b7beaa; border-radius: 12px; padding: .55rem .7rem; color: inherit; background: var(--family-paper);
 }
 .memory-dialog input:not([type="checkbox"]) { flex: 1; min-inline-size: 0; }
 .memory-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: .85rem; }
 .memory-card-label { justify-content: space-between; font-size: .875rem; }
-.memory-card-label strong { padding: .2rem .55rem; border-radius: 2rem; background: #e5edda; color: #315239; }
+.memory-card-label strong { padding: .25rem .65rem; border-radius: 999px; background: #e5edda; color: #315239; }
 .memory-card-label strong[data-status="PENDING_REVIEW"] { background: #faebc6; color: #674718; }
 .memory-card-label strong[data-status="ARCHIVED"], .memory-card-label strong[data-status="REJECTED"] { background: #ede8e0; color: #574c42; }
 .memory-card details { margin-block: .8rem; }

@@ -183,12 +183,12 @@ onUnmounted(() => lifetime.abort())
 </template>
 
 <style scoped>
-.yaya-consent { display: grid; gap: .7rem; padding: 1rem; border: 1px solid #d8dfd4; border-radius: 1rem; background: #fffdf8; color: #263b31; }
+.yaya-consent { display: grid; gap: .7rem; padding: 1rem; border: 1px solid #d8dfd4; border-radius: 16px; background: var(--family-paper, #fffaf0); color: #263b31; }
 .yaya-consent h2, .yaya-consent h3, .yaya-consent p, .consent-dialog h2, .consent-dialog h3,
 .consent-dialog p, .consent-notice dl, .consent-notice dd { margin: 0; }
 .yaya-consent h2 { font-size: 1.1rem; }
 .consent-notice a { color: #275d44; text-decoration: underline; justify-self: start; }
-.yaya-consent button, .consent-dialog button { justify-self: start; min-height: 2.75rem; padding: .55rem .85rem; border: 1px solid #acc1b1; border-radius: .65rem; background: transparent; color: #275d44; cursor: pointer; }
+.yaya-consent button, .consent-dialog button { justify-self: start; min-height: 42px; padding: .55rem .9rem; border: 1px solid #acc1b1; border-radius: 999px; background: var(--family-paper, #fffaf0); color: #275d44; cursor: pointer; }
 .yaya-consent button:disabled, .consent-dialog button:disabled { opacity: .5; cursor: default; }
 .yaya-consent .consent-primary, .consent-dialog .consent-primary { background: #355f49; border-color: #355f49; color: #fff; }
 .consent-actions { display: flex; flex-wrap: wrap; gap: .6rem; }

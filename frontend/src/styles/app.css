@@ -724,6 +724,7 @@
       font-size: 12px;
       line-height: 18px;
     }
+    .library-filter-panel > .library-active-filters { margin-top: 12px; }
     .library-category-rows { display: grid; gap: 6px; margin-top: 4px; }
     .library-category-row { display: grid; gap: 7px; }
     .library-category-row:first-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -1252,6 +1253,7 @@
     }
     .reader-edge--previous { left: 5px; }
     .reader-edge--next { right: 5px; }
+    .reader-edge > span[aria-hidden="true"] { transform: translateY(-4px); }
     .reader-edge:hover:not(:disabled) { background: #dcebd8; }
     .reader-edge:focus-visible { outline: 2px solid var(--leaf-deep); outline-offset: 2px; }
     .flipbook-book {

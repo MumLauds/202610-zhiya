@@ -94,11 +94,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.device-consents { display:grid; gap:.7rem; padding:1rem; border:1px solid #d8dfd4; border-radius:1rem; background:#fffdf8; color:#263b31; min-width:0; }
+.device-consents { display:grid; gap:.7rem; padding:1rem; border:1px solid #d8dfd4; border-radius:16px; background:var(--family-paper); color:#263b31; min-width:0; }
 .device-consents h3,.device-consents p { margin:0; }
 .device-consents p { font-size:.85rem; line-height:1.5; }
 .device-consent-row { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.65rem; border-top:1px solid #d8dfd4; padding-top:.7rem; }
 .device-consent-status { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; font-size:.85rem; }
-.device-consents button { justify-self:start; min-height:2.75rem; padding:.45rem .7rem; border:1px solid #acc1b1; border-radius:.65rem; color:#275d44; background:transparent; }
+.device-consents button { justify-self:start; min-height:42px; padding:.5rem .9rem; border:1px solid #acc1b1; border-radius:999px; color:#275d44; background:var(--family-paper); }
 .device-consents button:disabled { opacity:.5; }
 </style>

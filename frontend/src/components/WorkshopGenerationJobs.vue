@@ -140,12 +140,12 @@ async function retryPage(jobId, pageNumber) {
 </template>
 
 <style scoped>
-.generation-jobs { padding: 0 clamp(14px, 2vw, 24px); border: 1px solid var(--studio-border); border-radius: 10px; background: #fffdf6; }
+.generation-jobs { padding: 0 clamp(16px, 2vw, 24px); border: 1px solid var(--studio-border); border-radius: 18px; background: rgba(255, 253, 248, .88); box-shadow: 0 4px 14px rgba(73, 47, 25, .05); }
 .history-toggle { display: grid; grid-template-columns: 1fr auto; width: 100%; padding: 16px 0; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--studio-ink); text-align: left; }
 .history-title, .history-action { display: inline-flex; align-items: center; gap: 8px; }
-.history-title { font: 750 1.18rem var(--font-story); }
+.history-title { font: 650 1.18rem var(--font-story); }
 .history-action, .history-toggle small { font: 500 .82rem/1.5 var(--font-ui); color: var(--studio-muted); }
-.history-action { color: var(--studio-green-deep); }
+.history-action { padding: 5px 10px; border-radius: 999px; color: var(--studio-green-deep); background: var(--studio-green-soft); }
 .latest-job { grid-column: 1 / -1; }
 .job-row, .page-detail { padding: 4px 0; border-top: 1px solid var(--studio-border); }
 summary { cursor: pointer; padding: 12px 0; font-weight: 650; }

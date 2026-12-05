@@ -95,7 +95,7 @@ function chooseFilter(value) {
               <button class="library-category-chip" type="button" disabled>阅读时长</button>
             </div>
           </div>
-          <p v-if="activeFilters">当前筛选：{{ activeFilters }}</p>
+          <p v-if="activeFilters" class="library-active-filters">当前筛选：{{ activeFilters }}</p>
           <div v-if="options.length" class="library-filter-expand">
             <strong>{{ category === 'age' ? '年龄' : '主题' }}：选择具体条件</strong>
             <div class="library-option-list">
