@@ -82,7 +82,7 @@ def desktop(browser, origin, route=""):
 
 def show_guide(page):
     button(page, "个人中心").click()
-    button(page, "使用指南").click()
+    button(page.get_by_role("complementary"), "使用指南").click()
     expect(page.get_by_role("dialog", name="使用指南")).to_be_visible()
 
 
@@ -120,10 +120,29 @@ def ordinary_login_and_cache_conflict(browser, origin, screenshots):
         expect(welcome(page)).to_have_count(0)
         assert record(page, existing_id) is None
         print("PASS B ordinary login; home and profile-free account stay unprompted", flush=True)
+        with page.context.new_page() as mobile:
+            mobile.set_viewport_size({"width": 1024, "height": 600})
+            mobile.goto(origin + "/mobile.html")
+            expect(button(mobile, "使用指南")).to_be_visible()
+            avatar = button(mobile, "家长中心")
+            for width, height in [(1024, 600), (360, 800)]:
+                mobile.set_viewport_size({"width": width, "height": height})
+                assert avatar.evaluate("""el => {
+                    const box = el.getBoundingClientRect(), header = el.closest('header').getBoundingClientRect();
+                    return box.right <= header.right && box.left >= header.left &&
+                        el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+                }"""), f"Mobile profile button clipped at {width}×{height}"
         button(page, "个人中心").click()
         button(page, "个人资料").click()
+        # Cover touch devices whose browser only supports the viewport fallback.
+        page.evaluate("Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true })")
+        button(page, "进入全屏").click()
+        expect(button(page, "退出视口模式")).to_be_visible()
         button(page, "退出登录").click()
         expect(button(page, "登录知芽")).to_be_visible()
+        button(page, "退出视口模式").click()
+        expect(page.locator("html")).not_to_have_attribute("data-zhiya-fullscreen", "viewport")
+        expect(button(page, "进入全屏")).to_have_count(0)
         # With the disposable DB and no concurrent registration, the next ID is predictable.
         next_id = existing_id + 1
         page.evaluate("""([key, other, done]) => {

@@ -81,7 +81,9 @@ export function provideFullscreen() {
     setMode('')
   })
 
-  provide(fullscreenContext, { mode: readonly(mode), pending: readonly(pending), notice: readonly(notice), toggle })
+  const fullscreen = { mode: readonly(mode), pending: readonly(pending), notice: readonly(notice), toggle }
+  provide(fullscreenContext, fullscreen)
+  return fullscreen
 }
 
 export function useFullscreen() {
