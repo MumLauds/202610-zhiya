@@ -672,7 +672,7 @@ def project(upstream: ModelReply, used: tuple[str, ...], *, allow_followup: bool
     source_question = IDEA_SOURCE_QUESTION.match(child_text)
     if source_question:
         grounded = ground_idea_source(source_question["phrase"], child_mentioned_phrase is True, story_quotes)
-        return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream)
+        return Outcome(grounded, decision="REPLY_ONLY", upstream=upstream, emotion=emotion)
     current_quotes = story_quotes if current_page_quotes is None else current_page_quotes
     grounded = ground_repeated_observation(child_text, reply, current_quotes)
     if grounded != reply and unsafe(grounded):
@@ -970,7 +970,7 @@ class YayaAgent:
                     entries = augmented["孩子长期记忆"]["条目"]
                     replacement = grounded_reply(outcome.reply, outcome.followup, text, entries, current_quotes)
                     if replacement:
-                        outcome = Outcome(replacement, decision="REPLY_ONLY", upstream=reply)
+                        outcome = Outcome(replacement, decision="REPLY_ONLY", upstream=reply, emotion=outcome.emotion)
                     outcome = replace(outcome, memory_snapshot=(context.consent_generation, memories))
                 if book_request and outcome.decision in {"UNCHANGED", "REPLY_ONLY"}:
                     outcome = replace(outcome, book_request=True)

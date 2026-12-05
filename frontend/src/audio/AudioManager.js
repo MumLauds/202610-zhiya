@@ -165,6 +165,8 @@ export function useReaderAudio({ active, page, recording, voice, narration, prev
     if (!canPlay()) {
       stopAmbient()
       stopEffects()
+      // Scene changes leave the previous loop fading until its scheduled stop.
+      for (const player of sources) stop(player)
       return
     }
     if (!settings.ambientEnabled || !volume('ambient')) {

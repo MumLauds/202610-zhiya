@@ -223,6 +223,24 @@ it('mixes four independent gains, ducks on voice, and stops ambient for recordin
   expect(context.elements.every(element => element.disconnect.mock.calls.length)).toBe(true)
 })
 
+it('silences fading tracks immediately when recording begins during a scene change', async () => {
+  const { wrapper, sound, click, recording } = mountAudio()
+  try {
+    click({ isTrusted: true })
+    sound.setAmbientEnabled(true)
+    await flushPromises()
+    const [context] = FakeAudioContext.instances
+    const [oldLoop] = context.sources
+    sound.settings.scene = 'rain'
+    await flushPromises()
+    expect(oldLoop.stop).toHaveBeenCalledWith(1.24)
+    recording.value = true
+    await nextTick()
+    expect(oldLoop.stop).toHaveBeenLastCalledWith()
+    expect(oldLoop.disconnect).toHaveBeenCalled()
+  } finally { wrapper.unmount() }
+})
+
 it('surfaces a failed load and retries the same scene without replacing the context', async () => {
   const { wrapper, sound, click, fetchAudio } = mountAudio()
   fetchAudio.mockRejectedValueOnce(new Error('offline'))

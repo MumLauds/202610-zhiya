@@ -311,9 +311,10 @@ def test_unverified_child_source_is_projected_independently_of_the_draft(reply):
 
 def test_book_attributes_an_explicit_imagined_comparison():
     quote = "小兔把叶子想成了一床小被子。"
-    draft = ModelReply(json.dumps({"reply": quote, "next_action": "RESPOND"}))
+    draft = ModelReply(json.dumps({"reply": quote, "next_action": "RESPOND", "emotion": "thinking"}))
     outcome = project(draft, (), child_text="那个小被子是我说的还是小兔想的？", story_quotes=(quote,))
     assert outcome.reply == "书里写的是「小兔把叶子想成了一床小被子」。"
+    assert outcome.emotion == "thinking"
 
 
 @pytest.mark.parametrize("quotes", [
