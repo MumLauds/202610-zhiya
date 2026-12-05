@@ -46,3 +46,10 @@ idf.py -B C:\zhiya-build\h13-adult -p COM7 flash monitor
 - 正式 H10-B（儿童许可、部署 epoch、正式付费账本、事件写回和多轮）仍密封；成人演示不是正式出站审批，不能直接上线。
 
 - 凭证及 Wi-Fi 持久化不是本次改动的一部分；保持服务及板供电，即可重复测试。后端或板重启后需要重新配置相应 RAM 凭证。
+
+## 6. 实板上传崩溃修复回归（2026-12-05）
+- 5341c43 固件两次在 CAPTURED 后发起 SEND 时出现 h08_http stack overflow，随后 panic 重启。旧回溯已损坏，不能从它定位具体函数。
+- H13 独立构建将 h08_http 栈从 12 KiB 调至 24 KiB；multipart 游标和上传响应缓冲区转到 PSRAM，结束后擦除并释放；不改变正式 H08/H11/H12 的栈配置或 TLS 协议。
+- 新版串口应出现 h08_http stack allocated=24576 B，以及 upload prepare/start/end、stack_low_water、transport、http、sent。上传成功后应继续 WAIT_ASR；保留无敏感内容的诊断日志。
+- 现场复验：一次有效成人录音上传不应再 panic；记录上传后的历史最低栈余量（目标至少 2048 B，非实测结论）和内部堆剩余；再走完整两轮，不重复付费 POST。若旧服务的上一轮状态不明，先检查本机日志和状态，必要时由操作者明确关闭旧进程、启动新会话。
+- 旧日志中录音 PCM RMS 仅 14/25，需现场近距离说话验证实际拾音质量；当前修复不擅自改动音频增益或硬件配置。
