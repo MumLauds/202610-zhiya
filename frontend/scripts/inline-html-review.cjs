@@ -17,14 +17,15 @@ html = html.replace(/<script type="module"[^>]*src="\.\/([^"]+\.js)"[^>]*><\/scr
   return `<script type="module">\n${js}\n</script>`
 })
 
+// Relative review pages resolve repository public assets instead of the host root.
+html = html.replace(/(["'(])\/assets\//g, '$1../public/assets/')
+
 fs.writeFileSync(htmlPath, html, 'utf8')
 fs.unlinkSync(mobileHtmlPath)
 
-const assetsDir = path.join(outputDir, 'assets')
-fs.rmSync(assetsDir, { recursive: true, force: true })
 fs.writeFileSync(
   path.join(outputDir, 'README.md'),
-  '# HTML 审查版\n\n直接双击 `index.html` 即可打开移动端审查版。该文件内联了 Vue 构建后的 CSS 和 JavaScript，绘本图片与音频从 `../public/demo/` 相对加载。\n\n重新生成请运行：\n\n```powershell\nnpm run build:html-review\n```\n',
+  '# HTML 审查版\n\n直接双击 `index.html` 即可打开移动端审查版。主应用 CSS、JavaScript 和入口已内联；动态页面代码与组件图片保留在同目录 `assets/`，绘本图片与音频从 `../public/demo/` 相对加载。\n\n重新生成请运行：\n\n```powershell\nnpm run build:html-review\n```\n',
   'utf8',
 )
 console.log('Inlined HTML review assets into', htmlPath)
