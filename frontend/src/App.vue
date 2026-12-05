@@ -36,10 +36,10 @@ const onboarding = provideOnboarding({
   profiles: () => state.profiles,
   profilesReady: () => state.profilesLoaded && !state.profilesLoading && !state.profilesError,
   page: () => state.route.name === 'account' && state.route.section === 'children' ? 'profile' : state.route.name,
-  navigate: page => zhiyaActions.navigate(page === 'growth' ? 'account/growth' : page),
+  navigate: page => zhiyaActions.navigate({ profile: 'account/children', growth: 'account/growth', memory: 'account/memory' }[page] || page),
 })
 watchEffect(() => {
-  if (state.route.name === 'reader' && !state.route.childSetup) onboarding.observeSession(state.currentSession)
+  if (state.route.name === 'reader' && !state.route.childSetup) onboarding.observeSession(state.currentSession, state.currentEvents)
 })
 const guardianAvatar = ref('')
 const childAvatars = ref({})
@@ -356,9 +356,7 @@ onBeforeUnmount(() => {
   <div v-if="fullscreenMode && (childHandoff || !showSiteHeader)" class="standalone-fullscreen-exit">
     <FullscreenToggle />
   </div>
-  <OnboardingOverlay v-if="onboarding.overlay.value" :key="avatarGuardianId" :account-id="avatarGuardianId"
-    :profiles="state.profiles" :selected-id="state.activeProfileId" :select-profile="zhiyaActions.selectProfile"
-    :save-profile="payload => handleProfileSave({ payload })" />
+  <OnboardingOverlay v-if="onboarding.overlay.value === 'guide'" :key="avatarGuardianId" />
   <div class="toast" :class="{ show: state.toast.visible, error: state.toast.tone === 'error' }" role="status">
     {{ state.toast.message }}
     <template v-if="state.toast.visible && state.toast.tone === 'error'">

@@ -56,40 +56,49 @@ export function provideOnboarding({ accountId, profileId, profiles, profilesRead
   const hasProfile = computed(() => toValue(profiles).some(item => item.childProfileId === toValue(profileId)))
   const account = computed(() => enrolled.value ? get(accountKey.value) : empty)
   const child = computed(() => enrolled.value && hasProfile.value ? get(profileKey.value) : empty)
+  const choosing = computed(() => child.value.status === 'IN_PROGRESS' && child.value.step === 'books')
+  const consenting = computed(() => child.value.status === 'IN_PROGRESS' && child.value.step === 'consent')
+  const bookHint = computed(() => choosing.value ? child.value.bookHint || (child.value.booksSeen ? 'detail' : 'cover') : null)
   const overlay = computed(() => {
     if (!enrolled.value) return null
     if (guideOpen.value) return 'guide'
     if (toValue(page) === 'home' && toValue(profilesReady) &&
         hasPendingWelcome(toValue(accountId))) return 'welcome'
     if (account.value.step === 'profiles' && account.value.status === 'IN_PROGRESS' && ['home', 'profile'].includes(toValue(page))) return 'profiles'
-    if (toValue(page) === 'library' && choosing.value && !child.value.booksSeen) return 'books'
     return null
   })
-  const choosing = computed(() => child.value.status === 'IN_PROGRESS' && child.value.step === 'books')
   const profileProgress = computed(() => child.value.status)
 
   function pause() {
     if (guideOpen.value) { guideOpen.value = false; return }
-    if (overlay.value === 'books') put(profileKey.value, { ...child.value, status: 'PAUSED' })
-    else if (overlay.value) put(accountKey.value, { ...account.value, status: 'PAUSED', step: account.value.step || 'welcome' })
+    if (overlay.value) put(accountKey.value, { ...account.value, status: 'PAUSED' })
+    else if (choosing.value || consenting.value) put(profileKey.value, { ...child.value, status: 'PAUSED' })
   }
 
   function explore() {
     put(accountKey.value, { ...active, step: 'profiles' })
+    navigate('profile')
   }
 
   function useProfile(id) {
     if (!enrolled.value || !toValue(profiles).some(item => item.childProfileId === id)) return false
     const key = keyFor(toValue(accountId), id)
     const previous = get(key)
-    if (previous.status !== 'COMPLETED') put(key, { ...previous, ...active, step: previous.step || 'books' })
+    if (previous.status !== 'COMPLETED') put(key, { ...previous, ...active, step: previous.step || 'consent' })
     put(accountKey.value, { status: 'COMPLETED' })
-    navigate('library')
+    const target = get(key)
+    if (target.step !== 'consent') navigate(target.sessionId ? `reader/${target.sessionId}` : 'library')
     return true
   }
 
-  function chooseBooks() {
-    if (choosing.value) put(profileKey.value, { ...child.value, booksSeen: true })
+  function continueToBooks() {
+    if (!consenting.value) return
+    put(profileKey.value, { ...active, step: 'books' })
+    navigate('library')
+  }
+
+  function markBookHint(bookHint) {
+    if (choosing.value) put(profileKey.value, { ...child.value, bookHint })
   }
 
   function matches(session) {
@@ -98,10 +107,14 @@ export function provideOnboarding({ accountId, profileId, profiles, profilesRead
       valid(session.readingSessionId)
   }
 
-  function observeSession(session) {
+  function observeSession(session, events = []) {
     if (!matches(session) || session.status !== 'IN_PROGRESS' || child.value.status !== 'IN_PROGRESS') return
-    if (choosing.value || (child.value.step === 'reading' && child.value.sessionId !== session.readingSessionId)) {
+    if (choosing.value || consenting.value || (child.value.step === 'reading' && child.value.sessionId !== session.readingSessionId)) {
       put(profileKey.value, { ...active, step: 'reading', sessionId: session.readingSessionId, tip: 0 })
+    }
+    if (child.value.step === 'reading' && child.value.tip < 2 && events.some(event =>
+      ['ANSWER', 'ASK'].includes(event.eventType) && event.source !== 'DEVICE' && (event.inputText || event.segments?.length))) {
+      put(profileKey.value, { ...child.value, tip: 2 })
     }
   }
 
@@ -135,10 +148,10 @@ export function provideOnboarding({ accountId, profileId, profiles, profilesRead
     guideOpen.value = false
     if (account.value.status === 'PAUSED' || account.value.step === 'profiles') {
       put(accountKey.value, { ...account.value, ...active })
-      navigate('home')
+      navigate(account.value.step === 'profiles' ? 'profile' : 'home')
     } else if (hasProfile.value && child.value.step && child.value.status !== 'COMPLETED') {
       put(profileKey.value, { ...child.value, ...active })
-      const target = valid(child.value.sessionId) ? `reader/${child.value.sessionId}` : 'library'
+      const target = valid(child.value.sessionId) ? `reader/${child.value.sessionId}` : child.value.step === 'consent' ? 'profile' : 'library'
       navigate(target)
     } else {
       restart()
@@ -154,9 +167,11 @@ export function provideOnboarding({ accountId, profileId, profiles, profilesRead
 
   watch(accountKey, () => { guideOpen.value = false }, { flush: 'sync' })
 
-  const flow = { available: enrolled, overlay, choosing, profileProgress, account, child, pause, explore, useProfile, chooseBooks,
+  const flow = { available: enrolled, overlay, choosing, consenting, bookHint, profileProgress, account, child, pause, explore, useProfile, continueToBooks, markBookHint,
     observeSession, activeTip, nextTip, observeReport, showSummary, complete, resume, restart,
-    openGuide: () => { guideOpen.value = true }, goGrowth: () => navigate('growth') }
+    openGuide: () => { if (enrolled.value) guideOpen.value = true },
+    visit: target => { guideOpen.value = false; navigate(target) },
+    goGrowth: () => navigate('growth') }
   provide(context, flow)
   return flow
 }

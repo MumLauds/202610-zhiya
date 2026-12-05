@@ -853,9 +853,10 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
         <p v-if="rereading && session.status === 'IN_PROGRESS'">回看期间仅阅读文字和插图；返回当前进度后可继续朗读与录音。</p>
         <button v-if="syncRequired" class="secondary" type="button" :disabled="turnBusy" @click="refreshProgress">确认并同步进度</button>
         <button v-else-if="session.status === 'CREATED' && !childSetup" class="secondary" type="button" :disabled="syncRequired" @click="emit('retry-start')">重试同步阅读</button>
-        <button v-if="session.status === 'IN_PROGRESS'" class="secondary" type="button" :disabled="!canFinish" @click="finishReading">结束本次阅读</button>
+        <button v-if="session.status === 'IN_PROGRESS'" class="secondary" type="button" :data-guide="!completionOpen ? 'reader-complete' : undefined"
+          :disabled="!canFinish" @click="finishReading">结束本次阅读</button>
         <button v-else-if="session.status === 'FINISHED'" class="secondary" type="button" @click="completionOpen = true">查看小结</button>
-        <OnboardingReadingTip :session="session" :index="2" />
+        <OnboardingReadingTip v-if="canFinish && !completionOpen" :session="session" :index="2" />
         <DevicePairingPanel v-if="devicePairingUiEnabled && authenticated && !session.preview && session.mode === 'PARENT_CHILD' && session.status === 'IN_PROGRESS'"
           :key="session.readingSessionId" :session-id="session.readingSessionId"
           :can-sync="!navigationLocked && !guidanceLoading && !rereading && !recordingBusy"
@@ -927,8 +928,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             :show-autoplay="showParentFollowup && session.status === 'IN_PROGRESS'" @toggle-autoplay="toggleReplyAutoplay" />
           <ReaderConversation :events="conversationEvents" :visit-key="answerViewKey" :opening-id="highlightedOpening"
             :child-avatar="childAvatar" :child-nickname="childNickname" :replies="chat" :voice-enabled="chatVoiceEnabled"
-            :retry-disabled="!canCompose || recordingBusy" @retry="retryChat" />
-          <OnboardingReadingTip :session="session" :index="0" />
+            :guide-session="session" :retry-disabled="!canCompose || recordingBusy" @retry="retryChat" />
           <p v-if="questionSkipped" class="question-saved" role="status">这一页的提问已跳过，{{ showParentFollowup ? '你仍可以向芽芽提问或继续翻页。' : '可以继续翻页。' }}</p>
           <p v-else-if="questionBlocked && !latestGuidanceEvent.outputText" class="question-saved" role="status">这个问题先请家长和孩子一起聊一聊。</p>
           <p v-else-if="guidanceLoading && !currentQuestion" class="question-saved" role="status">芽芽正在想……</p>
@@ -939,7 +939,6 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             type="button" :disabled="!mediaAllowed || recordingBusy" @click="retryReadingTurn">再试一次</button>
           <button v-if="session.preview && previewAnswer" class="text-button" type="button"
             :disabled="!canNarratePage" @click="playNarration(true)">播放芽芽的回应</button>
-          <OnboardingReadingTip :session="session" :index="1" />
           <form v-if="session.mode !== 'CHILD_SOLO'" class="reader-answer" @submit.prevent="submitInlineAnswer()">
             <label v-if="showParentFollowup" class="reader-answer-intent">
               <span>发送方式</span>
@@ -950,8 +949,9 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
             </label>
             <p v-if="turnError" role="alert">{{ turnError }}</p>
             <button v-if="turnFailed" type="button" class="text-button" @click="discardQueued(); chat.turn.value = null">取消发送</button>
+            <OnboardingReadingTip v-if="canCompose && !recordingBusy && !completionOpen" :session="session" :index="1" :stickers="showParentFollowup && !session.preview" />
             <div class="reader-answer-input">
-              <button class="mic-button" type="button" :class="{ recording: voiceState === 'recording' }" :disabled="!canCompose || collecting || guidanceLoading || voiceState === 'starting' || voiceState === 'processing'" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" @click="recordInlineAnswer">
+              <button class="mic-button" type="button" data-guide="reader-mic" :class="{ recording: voiceState === 'recording' }" :disabled="!canCompose || collecting || guidanceLoading || voiceState === 'starting' || voiceState === 'processing'" :aria-label="voiceState === 'recording' ? '停止并识别' : '开始录音'" @click="recordInlineAnswer">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                   <rect v-if="voiceState === 'recording'" x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>
                   <template v-else>
@@ -961,7 +961,7 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
                 </svg>
               </button>
               <div class="reader-composer-field">
-                <textarea class="reader-composer-text" :aria-label="questionSkipped && showParentFollowup ? '输入孩子的问题' : '输入孩子的回答'" :value="inlineAnswer" :placeholder="questionSkipped ? '想问芽芽什么？' : '说说想法，问问芽芽'" maxlength="200" rows="2" :disabled="!canCompose || recordingBusy" @input="setInlineAnswer"></textarea>
+                <textarea class="reader-composer-text" data-guide="reader-answer-input" :aria-label="questionSkipped && showParentFollowup ? '输入孩子的问题' : '输入孩子的回答'" :value="inlineAnswer" :placeholder="questionSkipped ? '想问芽芽什么？' : '说说想法，问问芽芽'" maxlength="200" rows="2" :disabled="!canCompose || recordingBusy" @input="setInlineAnswer"></textarea>
                 <ReadingStickerPicker v-if="showParentFollowup && !session.preview" :disabled="!canCompose || sending || turnFailed || recordingBusy || childAnswerDraft?.source === 'recording'" @select="submitInlineAnswer" />
               </div>
               <button class="primary reader-submit-answer" type="submit" :disabled="!canCompose || sending || turnFailed || recordingBusy || !inlineAnswer.trim()">
@@ -1029,10 +1029,11 @@ onBeforeUnmount(() => { clearPendingAnswer(); clearPreparedAudio(); stopNarratio
         </template>
         <template v-else>
           <p>读完后可以保存本次阅读记录，并生成共读小结。</p>
+          <OnboardingReadingTip v-if="canFinish && !syncRequired" :session="session" :index="2" />
           <p v-if="audioMessage" role="status">{{ audioMessage }}</p>
           <div class="question-actions">
             <button v-if="syncRequired" class="secondary" type="button" :disabled="turnBusy" @click="refreshProgress">核对阅读进度</button>
-            <button v-else class="primary" type="button" :disabled="!canFinish" @click="finishReading">{{ turnBusy ? '正在保存…' : '完成阅读并生成小结' }}</button>
+            <button v-else class="primary" type="button" data-guide="reader-complete" :disabled="!canFinish" @click="finishReading">{{ turnBusy ? '正在保存…' : '完成阅读并生成小结' }}</button>
             <button class="secondary" type="button" :disabled="turnBusy" @click="completionOpen = false">继续阅读</button>
           </div>
         </template>

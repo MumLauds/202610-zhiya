@@ -363,6 +363,7 @@
       align-self: center;
       transform: translateY(12px);
     }
+    .home-copy:has(> .yaya-guide-bubble) { z-index: 4; }
     .home-copy h1 {
       margin: 0;
       max-width: 440px;
@@ -1057,6 +1058,7 @@
       background: rgba(255, 249, 239, .93);
       box-shadow: var(--shadow-sm);
     }
+    .library-feature-card:has(.yaya-guide-bubble) { z-index: 5; height: auto; min-height: 255px; }
     .library-feature-cover {
       width: 100%;
       max-width: 170px;

@@ -1075,6 +1075,8 @@ it('keeps the login form and its error visible when credentials are rejected', a
 
 it('restricts an open guardian tab when another tab enters child mode', async () => {
   await open('account/children')
+  await wrapper.get('.site-header .fullscreen-toggle').trigger('click')
+  expect(document.documentElement.getAttribute('data-zhiya-fullscreen')).toBe('viewport')
   localStorage.setItem('zhiya.childHandoffSessionId', '55')
   currentIdentity.mockRejectedValueOnce(new ApiError('仅限家长操作', { status: 403, code: 'FORBIDDEN' }))
   getReadingSession.mockResolvedValueOnce({ session: { readingSessionId: 55, storyVersionId: 88 }, events: [] })
@@ -1084,6 +1086,10 @@ it('restricts an open guardian tab when another tab enters child mode', async ()
   expect(location.hash).toBe('#child/55')
   expect(wrapper.find('.site-header').exists()).toBe(false)
   expect(wrapper.find('.child-handoff-unlock').exists()).toBe(true)
+  const exit = wrapper.get('.standalone-fullscreen-exit button')
+  expect(exit.attributes('aria-label')).toBe('退出视口模式')
+  await exit.trigger('click')
+  expect(document.documentElement.hasAttribute('data-zhiya-fullscreen')).toBe(false)
 })
 
 it('closes a completed deletion before refreshing the visible profiles', async () => {

@@ -7,6 +7,7 @@ import YayaConsentPanel from './YayaConsentPanel.vue'
 const props = defineProps({
   profileId: { type: Number, required: true },
   request: { type: Function, default: apiRequest },
+  guided: Boolean,
 })
 const emit = defineEmits(['manage-memory'])
 const settings = ref(null)
@@ -59,7 +60,7 @@ onUnmounted(() => reading?.abort())
 
 <template>
   <div class="yaya-profile-permissions">
-    <YayaConsentPanel :key="profileId" :profile-id="profileId" :request="request" compact @changed="refresh" />
+    <YayaConsentPanel :key="profileId" :profile-id="profileId" :request="request" compact :guided="guided" @changed="refresh" />
     <section class="profile-memory-status" aria-label="芽芽长期记忆">
       <h3><AccountIcon name="sprout" /> 芽芽长期记忆</h3>
       <p :role="failed ? 'alert' : 'status'"><strong>{{ status }}</strong></p>
