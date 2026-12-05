@@ -3,6 +3,38 @@ import { expect, it, vi } from 'vitest'
 import { defineComponent, effectScope, ref } from 'vue'
 import ReaderConversation from './ReaderConversation.vue'
 import { useConversationReplies } from '../composables/useConversationReplies'
+import { assistantStickers } from '../data/readingStickers'
+
+it('uses each reply tone for its own avatar, including on history restore and image failure', async () => {
+  const expected = {
+    neutral: 'neutral_gentle', happy: 'happy_smile', curious: 'wink_playful', thinking: 'thinking_soft',
+    surprised: 'surprised_soft', encouraging: 'encourage_smile', empathetic: 'comfort_gentle', excited: 'excited_shine',
+  }
+  const saved = [...Object.keys(expected), undefined, 'unknown'].map((emotion, index) => ({
+    interactionEventId: index + 1, eventType: 'ANSWER', replyText: '我们一起读。',
+    emotion, segments: [{ type: 'sticker', sticker_code: 'happy' }],
+  }))
+  const wrapper = mount(ReaderConversation, { props: { events: [saved[0]] } })
+  try {
+    await wrapper.setProps({ events: saved })
+    const avatars = wrapper.findAll('.reader-yaya-avatar')
+    expect(new Set(avatars.map(image => image.attributes('src'))).size).toBe(8)
+    for (const [index, image] of avatars.entries()) {
+      const emotion = Object.hasOwn(expected, saved[index].emotion) ? saved[index].emotion : 'neutral'
+      expect(image.attributes('data-emotion')).toBe(emotion)
+      expect(image.attributes('src')).toBe(assistantStickers[expected[emotion]].url)
+    }
+    expect(wrapper.findAll('.reader-child-avatar')).toHaveLength(saved.length)
+    expect(wrapper.findAll('.reader-conversation-child img[alt="开心"]')).toHaveLength(saved.length)
+    await avatars[7].trigger('error')
+    expect(avatars[7].attributes('src')).toBe(assistantStickers.neutral_gentle.url)
+    expect(avatars[7].attributes('data-emotion')).toBe('neutral')
+    await avatars[7].trigger('error')
+    expect(avatars[7].attributes('src')).toBe(assistantStickers.neutral_gentle.url)
+  } finally {
+    wrapper.unmount()
+  }
+})
 
 it('keeps the history position while reading up and follows new turns at the bottom', async () => {
   const question = { interactionEventId: 1, eventType: 'QUESTION', outputText: '你注意到了什么？' }
@@ -115,11 +147,11 @@ it('keeps one avatar and one row from text through playable audio, then replays 
     chat.begin(parts, 'ANSWER', 1)
     await flushPromises()
     const row = wrapper.findAll('.reader-message').at(-1).element
-    const avatar = row.querySelector('img')
+    expect(row.querySelector('img').dataset.emotion).toBe('neutral')
     expect(wrapper.get('.reader-child-avatar .profile-avatar-preset')).toBeDefined()
     const answer = {
       interactionEventId: 2, eventType: 'ANSWER', segments: parts,
-      replyText: '它像一把小伞。', agentReceipt: { version: '2.0', action: 'RESPOND' },
+      replyText: '它像一把小伞。', agentReceipt: { version: '2.0', action: 'RESPOND' }, emotion: 'curious',
     }
     events.value = [answer]
     await flushPromises()
@@ -127,6 +159,8 @@ it('keeps one avatar and one row from text through playable audio, then replays 
     expect(wrapper.findAll('.reader-message')).toHaveLength(2)
     chat.settle(turn, answer, () => false)
     await flushPromises()
+    const avatar = row.querySelector('img')
+    expect(avatar.dataset.emotion).toBe('curious')
     expect(request).toHaveBeenCalledExactlyOnceWith({ interactionEventId: 2, readReply: true, replayEvent: true }, expect.any(AbortSignal))
     releaseUrl({ audioUrl: '/api/v1/media/fixture' })
     await flushPromises()
@@ -147,6 +181,7 @@ it('keeps one avatar and one row from text through playable audio, then replays 
     await wrapper.get('.reader-voice-bar').trigger('click')
     await flushPromises()
     expect(audio.play).toHaveBeenCalledOnce()
+    expect(row.querySelector('img')).toBe(avatar)
     expect(request).toHaveBeenCalledOnce()
   } finally {
     wrapper.unmount()
