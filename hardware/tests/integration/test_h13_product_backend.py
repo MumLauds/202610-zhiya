@@ -41,7 +41,7 @@ def test_exact_page_and_separate_readout():
         assert not speech.calls and not model.calls
         assert page(client, 1, kind="read").status_code == 202
         audio_ready = wait_state(client, "AUDIO_READY")
-        assert audio_ready["turnId"] == 1
+        assert audio_ready["turnId"] == 1 and "answerText" not in audio_ready
         audio = client.get(PREFIX + "/audio", headers=AUTH)
         assert audio.status_code == 200 and len(audio.content) == 16044
         assert audio.headers["Content-Type"] == "audio/wav"
@@ -83,12 +83,14 @@ def test_natural_question_uses_actual_page_and_requires_confirmation():
                 assert result.status_code == 409
             result = client.post(PREFIX + "/confirm", headers=AUTH, json={"turnId": turn, "questionCode": 1})
             assert result.status_code == 202
-            assert "transcript" not in wait_state(client, "AUDIO_READY")
+            ready = wait_state(client, "AUDIO_READY")
+            assert "transcript" not in ready and ready["answerText"] == quote
             call = model.calls[-1]
             assert call["input_text"] == NATURAL
             assert json.loads(call["context_text"]) == {"currentPage": 2, "currentQuotes": [quote]}
             assert reset(client, turn).status_code == 200
-            assert "transcript" not in wait_state(client, "READY")
+            clean = wait_state(client, "READY")
+            assert "transcript" not in clean and "answerText" not in clean
         assert speech.calls == ["asr", ("tts", quote)] * 2
 
 
@@ -162,3 +164,44 @@ def test_handoff_and_invalid_choice_are_distinct(capsys):
                 assert speech.calls == ["asr", ("tts", "这一页还找不到合适的答案，我们再看看绘本吧。")]
             else:
                 assert speech.calls == ["asr"]
+
+
+def test_answer_survives_tts_failure_until_turn_reset():
+    from app.errors import ServiceError
+    from app.services.yaya_agent import clean_sentences
+
+    class BrokenTTS(Speech):
+        async def synthesize(self, *, text):
+            self.calls.append(("tts", text))
+            raise ServiceError("TTS_UNAVAILABLE", "Synthetic failure")
+
+    quote = clean_sentences(PAGE)[0]
+    speech, model = BrokenTTS(NATURAL), ChoiceModel()
+    with TestClient(build_product_app(speech=speech, model=model, token=TOKEN, pages=PAGES)) as client:
+        assert page(client, 1).status_code == 200
+        assert upload(client, generation=1, fields=FIELDS | {"pageNumber": "2"}).status_code == 202
+        wait_state(client, "CONFIRM")
+        assert client.post(PREFIX + "/confirm", headers=AUTH,
+                           json={"turnId": 1, "questionCode": 1}).status_code == 202
+        failed = wait_state(client, "FAILED")
+        assert failed["answerText"] == quote and "transcript" not in failed
+        assert client.get(PREFIX + "/audio", headers=AUTH).status_code == 404
+        assert reset(client, 1).status_code == 200
+        clean = wait_state(client, "READY")
+        assert clean["turnId"] == 2 and "answerText" not in clean
+        assert page(client, 2, kind="ask", number=1).status_code == 200
+        assert "answerText" not in wait_state(client, "READY")
+
+
+def test_leave_bound_page_and_reenter_without_new_token():
+    speech, model = Speech(), ChoiceModel()
+    with TestClient(build_product_app(speech=speech, model=model, token=TOKEN, pages=PAGES)) as client:
+        assert page(client, 1, kind="ask", number=1).status_code == 200
+        assert reset(client, 1).status_code == 200
+        clean = wait_state(client, "READY")
+        assert clean["turnId"] == 2 and "answerText" not in clean
+        assert page(client, 2, kind="read", number=2).status_code == 202
+        wait_state(client, "AUDIO_READY")
+        assert reset(client, 2).status_code == 200
+        assert not model.calls
+        assert page(client, 3, kind="ask", number=1).status_code == 200
