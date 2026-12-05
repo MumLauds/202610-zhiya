@@ -26,5 +26,8 @@ h13_ui_state_t h13_adult_ui_state(void);
 /* Snapshot of the recognized adult question; valid only while awaiting confirmation. */
 enum { H13_TRANSCRIPT_BYTES = 480 };
 bool h13_adult_confirm_text(char *out, size_t capacity);
+/* Current turn only, erased on a new turn, page leave, or session cancellation. */
+bool h13_adult_result_text(char *question_out, size_t question_cap, char *answer_out, size_t answer_cap);
+bool h13_adult_page_completed(void);
 void h13_adult_leave_page(void);
 #endif
