@@ -641,6 +641,9 @@ static void product_submit_voice(void)
                                           0,0,page->text,product_readout);
             }
         }
+        if (sent && voice_transcript) {
+            lv_obj_scroll_to_y(lv_obj_get_parent(voice_transcript), 0, LV_ANIM_OFF);
+        }
     }
     voice_submit_failed=!sent;
     status_dirty=true;
