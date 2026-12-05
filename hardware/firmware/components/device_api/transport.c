@@ -132,12 +132,61 @@ static bool b64url_segment(const char *text, size_t min, size_t max)
     return n >= min && n <= max;
 }
 
+static bool voice_contract_allowed(const device_request_t *r, const device_url_t *url)
+{
+    const bool key = device_header_token(r->idempotency_key, 64);
+    const bool upload = r->upload_read && !r->body && r->body_size &&
+                        r->body_size <= 400U * 1024U &&
+                        b64url_segment(r->multipart_boundary, 1, 70);
+    const bool no_upload = !r->upload_read && !r->upload_context && !r->multipart_boundary;
+    if (r->adult_demo_contract) {
+        if (r->voice_contract) { return false; }
+        if (r->kind == DEVICE_JSON_RESPONSE) {
+            if (r->method == DEVICE_POST) {
+                if (!strcmp(url->path, "/h13-demo/recording")) { return key && upload; }
+                return no_upload && !r->idempotency_key &&
+                    (!strcmp(url->path, "/h13-demo/confirm") || !strcmp(url->path, "/h13-demo/cancel"));
+            }
+            return no_upload && !r->idempotency_key && !r->body && !strcmp(url->path, "/h13-demo/status");
+        }
+        return no_upload && !r->idempotency_key && !r->body && r->method == DEVICE_GET &&
+            r->stream_headers && r->stream_limit <= 480044U && !strcmp(url->path, "/h13-demo/audio");
+    }
+    if (r->kind == DEVICE_JSON_RESPONSE) {
+        if (r->method == DEVICE_POST) {
+            if (!strcmp(url->path, "/api/v1/devices/me/voice/transcriptions")) {
+                return key && upload;
+            }
+            if (!strcmp(url->path, "/api/v1/devices/me/questions")) {
+                return no_upload && !r->idempotency_key;
+            }
+            return no_upload && key && !strcmp(url->path, "/api/v1/devices/me/voice/syntheses");
+        }
+        return no_upload && key && !r->body &&
+            (!strcmp(url->path, "/api/v1/devices/me/paid-operations/ask") ||
+             !strcmp(url->path, "/api/v1/devices/me/paid-operations/asr") ||
+             !strcmp(url->path, "/api/v1/devices/me/paid-operations/tts"));
+    }
+    const char prefix[] = "/api/v1/devices/me/media/audio-";
+    return no_upload && !r->idempotency_key && !r->body && r->method == DEVICE_GET &&
+           r->stream_headers && r->stream_limit <= 480044U &&
+           !strncmp(url->path, prefix, sizeof(prefix)-1) &&
+           b64url_segment(url->path + sizeof(prefix)-1, 32, 32);
+}
+
 static bool contract_allowed(const device_request_t *r, const device_url_t *url)
 {
     const char *const media = "/api/v1/devices/me/media/";
     if (!url->tls || !lan_ipv4(url->host) || !r->demo_ca || r->mock_scenario ||
         r->deadline_ms <= 0 || r->timeout_ms > 3000 ||
         (r->method == DEVICE_GET && r->body_size)) {
+        return false;
+    }
+    if (r->voice_contract || r->adult_demo_contract) {
+        return b64url_segment(r->bearer, 43, 43) && strchr("AEIMQUYcgkosw048", r->bearer[42]) &&
+               voice_contract_allowed(r, url);
+    }
+    if (r->idempotency_key || r->multipart_boundary || r->upload_read || r->upload_context) {
         return false;
     }
     if (!strcmp(url->path, "/api/v1/devices/pairings/claim")) {
@@ -255,29 +304,61 @@ static device_status_t exchange(esp_tls_t *tls, const device_url_t *url, const d
                                  const timing_t *timing, device_http_t *http)
 {
     char headers[768];
-    char content[96] = "", scenario[80] = "", auth[72] = "";
+    char content[192] = "", scenario[80] = "", auth[72] = "", key[96] = "";
     if (request->bearer) {
         snprintf(auth, sizeof(auth), "Authorization: Bearer %s\r\n", request->bearer);
     }
     if (request->method == DEVICE_POST) {
-        snprintf(content, sizeof(content), "Content-Type: application/json\r\nContent-Length: %u\r\n",
-                 (unsigned)request->body_size);
+        if (request->upload_read) {
+            snprintf(content, sizeof(content),
+                     "Content-Type: multipart/form-data; boundary=%s\r\nContent-Length: %u\r\n",
+                     request->multipart_boundary, (unsigned)request->body_size);
+        } else {
+            snprintf(content, sizeof(content), "Content-Type: application/json\r\nContent-Length: %u\r\n",
+                     (unsigned)request->body_size);
+        }
     }
     if (request->mock_scenario) {
         snprintf(scenario, sizeof(scenario), "X-Mock-Error: %s\r\n", request->mock_scenario);
     }
+    if (request->idempotency_key) {
+        snprintf(key, sizeof(key), "Idempotency-Key: %s\r\n", request->idempotency_key);
+    }
     const int bytes = snprintf(headers, sizeof(headers),
-        "%s %s HTTP/1.1\r\nHost: %s:%u\r\nConnection: close\r\nAccept: %s\r\n%s%s%s\r\n",
+        "%s %s HTTP/1.1\r\nHost: %s:%u\r\nConnection: close\r\nAccept: %s\r\n%s%s%s%s\r\n",
         request->method == DEVICE_POST ? "POST" : "GET", url->path, url->host, url->port,
-        http->stream_mode ? "*/*" : "application/json", content, scenario, auth);
+        http->stream_mode ? "*/*" : "application/json", content, scenario, auth, key);
     if (request->bearer) { wipe(auth, sizeof(auth)); }
+    if (request->idempotency_key) { wipe(key, sizeof(key)); }
     device_status_t status = bytes < 0 || (size_t)bytes >= sizeof(headers) ? DEVICE_LIMIT :
                              send_bytes(tls, url, timing, headers, (size_t)bytes, http->result);
     if (request->bearer) { wipe(headers, sizeof(headers)); }
-    if (status == DEVICE_OK && request->method == DEVICE_POST) {
-        status = send_bytes(tls, url, timing, request->body, request->body_size, http->result);
-    }
     char block[1024];
+    if (status == DEVICE_OK && request->method == DEVICE_POST) {
+        if (!request->upload_read) {
+            status = send_bytes(tls, url, timing, request->body, request->body_size, http->result);
+        } else {
+            size_t remaining = request->body_size;
+            while (remaining && status == DEVICE_OK) {
+                status = check(timing);
+                if (status != DEVICE_OK) { break; }
+                size_t written = 0;
+                const size_t limit = remaining < sizeof(block) ? remaining : sizeof(block);
+                if (!request->upload_read(request->upload_context, block, limit, &written) ||
+                    !written || written > limit) {
+                    status = DEVICE_CANCELED;
+                    break;
+                }
+                status = check(timing);
+                if (status == DEVICE_OK) {
+                    status = send_bytes(tls, url, timing, block, written, http->result);
+                }
+                wipe(block, sizeof(block));
+                remaining -= written;
+            }
+            wipe(block, sizeof(block));
+        }
+    }
     while (status == DEVICE_OK && !http->complete) {
         if ((status = check(timing)) != DEVICE_OK) { break; }
         const ssize_t n = esp_tls_conn_read(tls, block, sizeof(block));
@@ -319,8 +400,11 @@ device_result_t device_request(const device_request_t *request, char *buffer, si
         (request->kind == DEVICE_JSON_RESPONSE && (!buffer || !capacity || capacity > DEVICE_BODY_MAX)) ||
         (request->kind == DEVICE_STREAM_RESPONSE && (!request->stream || !request->stream_limit)) ||
         (request->stream_headers && request->kind != DEVICE_STREAM_RESPONSE) ||
-        (request->method == DEVICE_POST && (!request->body || !request->body_size ||
-                                           request->body_size > DEVICE_WRITE_MAX)) ||
+        (request->method == DEVICE_POST && (!request->body_size ||
+            (request->upload_read ? (request->body || request->body_size > 400U * 1024U) :
+                                   (!request->body || request->body_size > DEVICE_WRITE_MAX)))) ||
+        ((request->voice_contract || request->adult_demo_contract || request->idempotency_key || request->multipart_boundary ||
+          request->upload_read || request->upload_context) && request->mode != DEVICE_ISOLATED_HTTPS) ||
         (request->mock_scenario && !device_header_token(request->mock_scenario, 48)) ||
         ((request->demo_ca != NULL) != (request->demo_ca_size != 0))) {
         return result;

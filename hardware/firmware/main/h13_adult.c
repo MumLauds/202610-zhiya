@@ -1,0 +1,617 @@
+/* Independent adult demo; never an H11 pairing or production capability. */
+#include "h13_adult.h"
+
+#include <inttypes.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "board_audio.h"
+#include "demo_resource_gate.h"
+#include "device_api.h"
+#include "device_json.h"
+#include "device_wifi.h"
+#include "esp_heap_caps.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "voice_audio_buffer.h"
+#include "voice_multipart.h"
+
+enum { CAPTURE_MS=6000, STATUS_MS=1000, AUTH_WINDOW_MS=8000,
+       RECORD_MAX=320044, AUDIO_MAX=480044, SESSION_MAX_MS=86400000, MAX_TURNS=50, RETAIN_MS=120000 };
+typedef enum { IDLE, CONFIGURING, ARMED, STARTING, RECORDING, STOPPING, CAPTURED,
+    WAIT_ASR, CONFIRM, WAIT_ANSWER, AUDIO_READY, PLAY_STARTING, PLAYING, DONE, FAILED } state_t;
+typedef enum { NONE, SETUP, RETRY, ABORT, RECORD, STOP, SEND, ACCEPT, PLAY } action_t;
+typedef enum { R_READY, R_READING, R_ASR, R_CONFIRM, R_ANSWER, R_AUDIO,
+    R_FAILED, R_EXPIRED, R_CANCELLED, R_RESETTING, R_EXHAUSTED } remote_state_t;
+typedef struct { remote_state_t state; uint64_t question, remaining, session_remaining, generation; } remote_t;
+
+static const char origin[] = ZHIYA_H13_DEMO_ORIGIN;
+extern const unsigned char ca_begin[] asm("_binary_h08_demo_ca_pem_start");
+extern const unsigned char ca_end[] asm("_binary_h08_demo_ca_pem_end");
+
+static portMUX_TYPE input_lock=portMUX_INITIALIZER_UNLOCKED;
+static atomic_uint visible_state;
+static atomic_bool cancel_requested;
+static action_t intent;
+static char offered_token[44];
+
+static char bearer[44];
+static state_t state;
+static uint64_t session_until, status_until, next_poll, capture_until, retained_until;
+static uint64_t ticket;
+static unsigned question;
+static uint64_t turn_id;
+static bool audio_owned, record_issued, play_issued, initialized;
+static voice_buffer_t recorded;
+static uint8_t *play_wav;
+static size_t play_bytes, play_samples;
+static const char *const state_names[] = {
+    "IDLE","CONFIGURING","ARMED","STARTING","RECORDING","STOPPING","CAPTURED","WAIT_ASR",
+    "CONFIRM","WAIT_ANSWER","AUDIO_READY","PLAY_STARTING","PLAYING","DONE","FAILED",
+};
+
+static uint64_t now_ms(void) { return (uint64_t)esp_timer_get_time()/1000U; }
+static uint64_t min64(uint64_t a,uint64_t b) { return a<b?a:b; }
+static bool terminal(state_t s) { return s==IDLE || s==DONE || s==FAILED; }
+
+static void set_state(state_t s)
+{
+    if (s!=state) {
+        state=s;
+        atomic_store(&visible_state,(unsigned)s);
+        printf("[H13 adult] state=%s\n",state_names[s]);
+    }
+}
+
+bool h13_adult_idle(void)
+{
+    taskENTER_CRITICAL(&input_lock);
+    const bool idle=terminal((state_t)atomic_load(&visible_state)) && intent==NONE &&
+                    !atomic_load(&cancel_requested);
+    taskEXIT_CRITICAL(&input_lock);
+    return idle;
+}
+
+static bool valid_token(const char *token)
+{
+    if (!token || strlen(token)!=43 || !strchr("AEIMQUYcgkosw048",token[42])) { return false; }
+    for (unsigned i=0;i<43;++i) {
+        const unsigned char c=token[i];
+        if (!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool h13_adult_setup(const char *token)
+{
+    if (!valid_token(token)) { return false; }
+    taskENTER_CRITICAL(&input_lock);
+    const bool ok=terminal((state_t)atomic_load(&visible_state)) && intent==NONE &&
+                  !atomic_load(&cancel_requested);
+    if (ok) {
+        memcpy(offered_token,token,sizeof(offered_token));
+        intent=SETUP;
+    }
+    taskEXIT_CRITICAL(&input_lock);
+    return ok;
+}
+
+bool h13_adult_command(const char *command)
+{
+    action_t action=NONE;
+    if (!strcmp(command,"retry")) { action=RETRY; }
+    else if (!strcmp(command,"abort")) { action=ABORT; }
+    else if (!strcmp(command,"record")) { action=RECORD; }
+    else if (!strcmp(command,"stop")) { action=STOP; }
+    else if (!strcmp(command,"send")) { action=SEND; }
+    else if (!strcmp(command,"confirm")) { action=ACCEPT; }
+    else if (!strcmp(command,"play")) { action=PLAY; }
+    taskENTER_CRITICAL(&input_lock);
+    const state_t s=(state_t)atomic_load(&visible_state);
+    const bool ok=intent==NONE && !atomic_load(&cancel_requested) &&
+        ((action==RETRY && s==FAILED) || (action==ABORT && s>=STARTING && s<=PLAYING) || (action==RECORD && s==ARMED) || (action==STOP && s==RECORDING) ||
+         (action==SEND && s==CAPTURED) || (action==ACCEPT && s==CONFIRM) ||
+         (action==PLAY && s==AUDIO_READY));
+    if (ok) { intent=action; }
+    taskEXIT_CRITICAL(&input_lock);
+    return ok;
+}
+
+void h13_adult_cancel(void) { atomic_store(&cancel_requested,true); }
+void h13_adult_status(void) { printf("[H13 adult] state=%s\n",state_names[atomic_load(&visible_state)]); }
+
+static action_t take_intent(void)
+{
+    taskENTER_CRITICAL(&input_lock);
+    const action_t action=intent;
+    intent=NONE;
+    if (action==SETUP) {
+        memcpy(bearer,offered_token,sizeof(bearer));
+        voice_buffer_erase(offered_token,sizeof(offered_token));
+        turn_id=session_until=status_until=0;
+        state=CONFIGURING;
+        atomic_store(&visible_state,(unsigned)state);
+    }
+    taskEXIT_CRITICAL(&input_lock);
+    return action;
+}
+
+static bool canceled(void *ignored)
+{
+    (void)ignored;
+    return atomic_load(&cancel_requested) || !device_wifi_clock_ready() ||
+        (session_until && now_ms()>=session_until);
+}
+
+static void *allocate(void *context,size_t size)
+{
+    (void)context;
+    return heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+}
+
+static void release(void *context,void *data) { (void)context; free(data); }
+
+static void clear_record(void)
+{
+    if (recorded.state==VOICE_BUFFER_BORROWED || recorded.state==VOICE_BUFFER_CANCELLED) {
+        voice_buffer_cancel(&recorded,ticket);
+        voice_buffer_end(&recorded,ticket);
+    } else if (recorded.state!=VOICE_BUFFER_EMPTY) {
+        voice_buffer_cancel(&recorded,ticket);
+    }
+    retained_until=0;
+}
+
+static bool release_audio(void)
+{
+    if (!audio_owned) { return true; }
+    const board_audio_status_t a=board_audio_status();
+    if (a.state==BOARD_AUDIO_RECORDING || a.state==BOARD_AUDIO_PLAYING) {
+        board_audio_cancel();
+    }
+    const esp_err_t result=board_audio_release();
+    audio_owned=false;
+    demo_resource_release(DEMO_RESOURCE_AUDIO);
+    record_issued=play_issued=false;
+    return result==ESP_OK;
+}
+
+static void clear_play(void)
+{
+    if (play_wav) {
+        voice_buffer_erase(play_wav,play_bytes);
+        free(play_wav);
+    }
+    play_wav=NULL;
+    play_bytes=play_samples=0;
+}
+
+static bool open_audio(void)
+{
+    if (audio_owned || !demo_resource_try(DEMO_RESOURCE_AUDIO)) { return false; }
+    if (board_audio_init()!=ESP_OK) {
+        demo_resource_release(DEMO_RESOURCE_AUDIO);
+        return false;
+    }
+    audio_owned=true;
+    return true;
+}
+
+static bool build_request(device_request_t *r,char url[160],const char *path,device_method_t method)
+{
+    if (!valid_token(bearer) || !device_wifi_clock_ready() || audio_owned) { return false; }
+    const int n=snprintf(url,160,"%s/h13-demo/%s",origin,path);
+    if (n<=0 || n>=160) { return false; }
+    uint64_t end=now_ms()+3000;
+    if (session_until) { end=min64(end,session_until); }
+    if (strcmp(path,"status") && strcmp(path,"cancel")) {
+        if (!status_until) { return false; }
+        end=min64(end,status_until);
+    }
+    if (end<=now_ms()) { return false; }
+    *r=(device_request_t){.url=url,.mode=DEVICE_ISOLATED_HTTPS,.method=method,
+        .adult_demo_contract=true,.bearer=bearer,.demo_ca=ca_begin,
+        .demo_ca_size=(uintptr_t)ca_end-(uintptr_t)ca_begin,
+        .timeout_ms=3000,.deadline_ms=(int64_t)end};
+    return true;
+}
+
+static bool upload_read(void *context,void *dest,size_t capacity,size_t *written)
+{
+    return voice_multipart_read(context,dest,capacity,written)==VOICE_MULTIPART_DATA;
+}
+
+static bool json_call(const char *path,device_method_t method,const char *body,
+                      voice_multipart_t *multipart,const char *boundary, bool ignore_cancel,
+                      char *response,size_t capacity,device_result_t *result)
+{
+    char url[160];
+    device_request_t req;
+    if (!build_request(&req,url,path,method) || !demo_resource_try(DEMO_RESOURCE_NETWORK)) { return false; }
+    char key[32];
+    if (multipart) {
+        snprintf(key,sizeof(key),"adult-turn-%" PRIu64,turn_id);
+        req.body_size=voice_multipart_content_length(multipart);
+        req.multipart_boundary=boundary;
+        req.idempotency_key=key;
+        req.upload_read=upload_read;
+        req.upload_context=multipart;
+    } else if (body) {
+        req.body=body;
+        req.body_size=strlen(body);
+    }
+    *result=device_request(&req,response,capacity,ignore_cancel?NULL:canceled,NULL);
+    demo_resource_release(DEMO_RESOURCE_NETWORK);
+    return result->status==DEVICE_OK && result->contract_complete;
+}
+
+static bool decode_status(const char *json,size_t size,remote_t *out)
+{
+    static const char *const names[]={"READY","READING","ASR_RUNNING","CONFIRM",
+        "ANSWER_RUNNING","AUDIO_READY","FAILED","EXPIRED","CANCELLED","RESETTING","EXHAUSTED"};
+    cJSON *root=device_json_parse(json,size);
+    const cJSON *data=cJSON_GetObjectItemCaseSensitive(root,"data");
+    const char *request_id=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root,"requestId"));
+    const char *name=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data,"state"));
+    uint64_t code=0,remaining=0,session_remaining=0,generation=0;
+    bool ok=cJSON_IsObject(root)&&cJSON_GetArraySize(root)==2&&request_id&&*request_id&&
+        strlen(request_id)<=DEVICE_REQUEST_ID_MAX&&cJSON_IsObject(data)&&cJSON_GetArraySize(data)==5&&name&&
+        device_json_integer(data,"questionCode",0,2,&code)&&
+        device_json_integer(data,"remainingMs",0,SESSION_MAX_MS,&remaining)&&
+        device_json_integer(data,"sessionRemainingMs",1,SESSION_MAX_MS,&session_remaining)&&
+        device_json_integer(data,"turnId",1,MAX_TURNS,&generation)&&remaining<=session_remaining;
+    if (ok) {
+        ok=false;
+        for (unsigned i=0;i<sizeof(names)/sizeof(*names);++i) {
+            if (!strcmp(name,names[i])) {
+                const bool has_question=i==R_CONFIRM||i==R_ANSWER||i==R_AUDIO;
+                ok=(has_question?code>=1:code==0) && remaining>0;
+                if (ok) { *out=(remote_t){(remote_state_t)i,code,remaining,session_remaining,generation}; }
+                break;
+            }
+        }
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
+static bool accept_remote(const remote_t *out,uint64_t started,bool new_generation)
+{
+    if (!new_generation && turn_id!=out->generation) { return false; }
+    turn_id=out->generation;
+    const uint64_t remote_end=started+out->session_remaining;
+    session_until=session_until?min64(session_until,remote_end):remote_end;
+    status_until=min64(min64(session_until,started+out->remaining),started+AUTH_WINDOW_MS);
+    next_poll=now_ms()+STATUS_MS;
+    return now_ms()<status_until;
+}
+
+static bool refresh(remote_t *out)
+{
+    const uint64_t started=now_ms();
+    char json[513]={0};
+    device_result_t result={0};
+    const bool ok=json_call("status",DEVICE_GET,NULL,NULL,NULL,false,json,sizeof(json)-1,&result)&&
+        result.http_status==200&&decode_status(json,result.body_size,out);
+    voice_buffer_erase(json,sizeof(json));
+    if (!ok) {
+        printf("[H13 adult] status failed transport=%d http=%u\n",(int)result.status,(unsigned)result.http_status);
+        return false;
+    }
+    return accept_remote(out,started,state==CONFIGURING);
+}
+
+static bool remote_cancel(bool end_session)
+{
+    char json[513]={0},body[48];
+    device_result_t result={0};
+    remote_t remote={0};
+    const uint64_t started=now_ms(),previous=turn_id;
+    bool ok=false;
+    if (valid_token(bearer) && previous && device_wifi_clock_ready() && (!session_until||started<session_until)) {
+        snprintf(body,sizeof(body),end_session?"{\"turnId\":%" PRIu64 ",\"endSession\":true}":"{\"turnId\":%" PRIu64 "}",previous);
+        ok=json_call("cancel",DEVICE_POST,body,NULL,NULL,true,json,sizeof(json)-1,&result)&&
+            result.http_status==200&&decode_status(json,result.body_size,&remote)&&
+            (end_session?remote.state==R_CANCELLED:
+             remote.state==R_READY&&remote.generation==previous+1&&accept_remote(&remote,started,true));
+        if (!ok) {
+            if (result.http_status==200 && remote.state==R_EXHAUSTED && remote.generation==previous) {
+                puts("[H13 adult] session attempt limit reached; restart service deliberately");
+            } else {
+                printf("[H13 adult] turn reset not ready transport=%d http=%u; h13 retry\n",(int)result.status,(unsigned)result.http_status);
+            }
+        }
+    }
+    voice_buffer_erase(json,sizeof(json));
+    return ok;
+}
+
+static void finish(state_t final,bool notify)
+{
+    const bool released=release_audio();
+    clear_record();
+    clear_play();
+    const bool explicit_cancel=atomic_load(&cancel_requested);
+    const bool ready=notify && remote_cancel(explicit_cancel);
+    if (explicit_cancel) {
+        voice_buffer_erase(bearer,sizeof(bearer));
+        session_until=turn_id=0;
+    }
+    if (!ready||explicit_cancel) { status_until=next_poll=0; }
+    capture_until=0;
+    question=0;
+    taskENTER_CRITICAL(&input_lock);
+    intent=NONE;
+    voice_buffer_erase(offered_token,sizeof(offered_token));
+    atomic_store(&cancel_requested,false);
+    const state_t next=released&&ready&&!explicit_cancel?ARMED:FAILED;
+    const bool changed=state!=next;
+    state=next;
+    atomic_store(&visible_state,(unsigned)next);
+    taskEXIT_CRITICAL(&input_lock);
+    if (final==DONE||final==FAILED) { printf("[H13 adult] turn=%s\n",state_names[final]); }
+    if (changed) { printf("[H13 adult] state=%s\n",state_names[next]); }
+}
+
+static bool freeze_recording(void)
+{
+    uint8_t *wav=allocate(NULL,RECORD_MAX);
+    size_t bytes=0,samples=0;
+    const uint8_t *pcm=NULL;
+    bool ok=wav && board_audio_copy_recorded_wav(wav,RECORD_MAX,&bytes)==ESP_OK &&
+        voice_wav_validate(wav,bytes,VOICE_PRE_MAX_RECORD_SAMPLES,&pcm,&samples) &&
+        ticket<UINT64_MAX && voice_buffer_begin(&recorded,++ticket,VOICE_BUFFER_RECORDING) &&
+        voice_buffer_freeze_recording(&recorded,ticket,pcm,bytes-44,samples);
+    if (wav) {
+        voice_buffer_erase(wav,RECORD_MAX);
+        free(wav);
+    }
+    const bool released=release_audio();
+    ok=ok&&released&&!canceled(NULL)&&now_ms()<status_until&&voice_buffer_publish(&recorded,ticket);
+    if (!ok) { clear_record(); }
+    return ok;
+}
+
+/* The cursor contains nearly 1 KiB of metadata. Allocate it and the response
+ * outside the network stack so TLS nesting does not inherit their frame. */
+typedef struct {
+    voice_multipart_t body;
+    char json[513];
+} upload_workspace_t;
+
+static bool send_recording(void)
+{
+    static const char hex[]="0123456789abcdef";
+    uint8_t random[16];
+    esp_fill_random(random,sizeof(random));
+    char boundary[33];
+    for (unsigned i=0;i<sizeof(random);++i) {
+        boundary[2*i]=hex[random[i]>>4];
+        boundary[2*i+1]=hex[random[i]&15U];
+    }
+    boundary[32]=0;
+    voice_buffer_erase(random,sizeof(random));
+    upload_workspace_t *work=allocate(NULL,sizeof(*work));
+    if (!work) {
+        puts("[H13 adult] upload workspace allocation failed");
+        clear_record();
+        return false;
+    }
+    memset(work,0,sizeof(*work));
+    char revision[24];
+    snprintf(revision,sizeof(revision),"%" PRIu64,turn_id);
+    const voice_multipart_fields_t fields={"1","1",revision};
+    printf("[H13 adult] upload prepare stack_low_water=%u B\n",(unsigned)uxTaskGetStackHighWaterMark(NULL));
+    const bool prepared=voice_buffer_borrow(&recorded,ticket,VOICE_BUFFER_RECORDING) &&
+        voice_multipart_init(&work->body,&recorded,ticket,boundary,fields);
+    device_result_t result={0};
+    bool accepted=false;
+    if (prepared) {
+        printf("[H13 adult] upload start bytes=%u stack_low_water=%u B\n",
+               (unsigned)voice_multipart_content_length(&work->body),(unsigned)uxTaskGetStackHighWaterMark(NULL));
+        accepted=json_call("recording",DEVICE_POST,NULL,&work->body,boundary,false,work->json,sizeof(work->json)-1,&result);
+        printf("[H13 adult] upload end transport=%d http=%u sent=%u stack_low_water=%u B\n",
+               (int)result.status,(unsigned)result.http_status,(unsigned)result.sent,(unsigned)uxTaskGetStackHighWaterMark(NULL));
+    } else {
+        puts("[H13 adult] upload prepare failed");
+    }
+    voice_buffer_erase(work,sizeof(*work));
+    release(NULL,work);
+    clear_record();
+    /* A lost POST is never retried. Poll the same numbered turn instead. */
+    return prepared&&(accepted||result.sent);
+}
+
+typedef struct { uint8_t *data; size_t size,used; } download_t;
+static device_status_t audio_headers(unsigned code,const char *mime,uint64_t length,void *context)
+{
+    download_t *d=context;
+    if (code!=200 || strcmp(mime,"audio/wav") || length<46 || length>AUDIO_MAX || d->data) {
+        return DEVICE_HTTP_PROTOCOL;
+    }
+    d->size=(size_t)length;
+    d->data=allocate(NULL,d->size);
+    return d->data?DEVICE_OK:DEVICE_RESOURCE;
+}
+
+static bool audio_bytes(const void *bytes,size_t size,void *context)
+{
+    download_t *d=context;
+    if (!d->data||!size||size>d->size-d->used) { return false; }
+    memcpy(d->data+d->used,bytes,size);
+    d->used+=size;
+    return true;
+}
+
+static bool download_audio(void)
+{
+    char url[160];
+    device_request_t r;
+    if (!build_request(&r,url,"audio",DEVICE_GET)||!demo_resource_try(DEMO_RESOURCE_NETWORK)) { return false; }
+    r.deadline_ms=(int64_t)min64((uint64_t)r.deadline_ms,status_until);
+    download_t d={0};
+    r.kind=DEVICE_STREAM_RESPONSE;
+    r.stream=audio_bytes;
+    r.stream_headers=audio_headers;
+    r.stream_limit=AUDIO_MAX;
+    r.stream_context=&d;
+    const device_result_t result=device_request(&r,NULL,0,canceled,NULL);
+    demo_resource_release(DEMO_RESOURCE_NETWORK);
+    const uint8_t *pcm=NULL;
+    size_t samples=0;
+    const uint64_t now=now_ms();
+    const bool ok=result.status==DEVICE_OK&&d.data&&d.used==d.size&&
+        voice_wav_validate(d.data,d.size,BOARD_AUDIO_MAX_SAMPLES,&pcm,&samples)&&
+        now+(samples+15U)/16U+700<status_until&&!canceled(NULL);
+    if (!ok) {
+        if (d.data) { voice_buffer_erase(d.data,d.size); free(d.data); }
+        return false;
+    }
+    play_wav=d.data;
+    play_bytes=d.size;
+    play_samples=samples;
+    return true;
+}
+
+static bool update_remote(void)
+{
+    remote_t remote;
+    if (!refresh(&remote)) { return false; }
+    if (remote.state==R_CONFIRM && state==WAIT_ASR) {
+        question=(unsigned)remote.question;
+        printf("[H13 adult] recognized fixed question=%u; 1=WHAT_HAPPENED 2=WHO; type h13 confirm\n",question);
+        set_state(CONFIRM);
+        return true;
+    }
+    if (remote.state==R_AUDIO && state==WAIT_ANSWER && remote.question==question) {
+        set_state(AUDIO_READY);
+        return true;
+    }
+    return (state==WAIT_ASR&&(remote.state==R_READING||remote.state==R_ASR)) ||
+        (state==CONFIRM&&remote.state==R_CONFIRM&&remote.question==question) ||
+        (state==WAIT_ANSWER&&remote.state==R_ANSWER&&remote.question==question) ||
+        (state==AUDIO_READY&&remote.state==R_AUDIO&&remote.question==question);
+}
+
+bool h13_adult_owner_step(void)
+{
+    if (!initialized) {
+        voice_buffer_init(&recorded,NULL,allocate,release);
+        initialized=true;
+    }
+    if (atomic_load(&cancel_requested)) {
+        finish(FAILED,true);
+        return true;
+    }
+    if (!terminal(state) && canceled(NULL)) {
+        finish(FAILED,true);
+        return true;
+    }
+    const action_t action=take_intent();
+    if (action==SETUP) {
+        remote_t remote;
+        if (state!=CONFIGURING||!refresh(&remote)||remote.state!=R_READY) { finish(FAILED,false); }
+        else { set_state(ARMED); }
+        return true;
+    }
+    if (action==RETRY && state==FAILED) {
+        if (!valid_token(bearer)) { puts("[H13 adult] session token required; h13 setup"); return true; }
+        set_state(CONFIGURING);
+        remote_t remote;
+        if (!refresh(&remote) || (remote.state!=R_READY && !remote_cancel(false))) { finish(FAILED,false); }
+        else { set_state(ARMED); }
+        return true;
+    }
+    if (terminal(state)) { return true; }
+    if (action==ABORT) { finish(FAILED,true); return true; }
+    if (action==RECORD && state==ARMED) {
+        remote_t remote;
+        if (!refresh(&remote)||remote.state!=R_READY||!open_audio()) { finish(FAILED,true); }
+        else {
+            const uint64_t now=now_ms();
+            if (status_until<=now+1200) { finish(FAILED,true); }
+            else {
+                capture_until=min64(status_until-700,now+CAPTURE_MS);
+                record_issued=false;
+                set_state(STARTING);
+            }
+        }
+        return true;
+    }
+    if (state==STARTING || state==RECORDING || state==STOPPING) {
+        const board_audio_status_t a=board_audio_status();
+        const uint64_t now=now_ms();
+        if (a.state==BOARD_AUDIO_ERROR || now>=status_until) { finish(FAILED,true); return true; }
+        if (state==STARTING) {
+            if (now>=capture_until) { finish(FAILED,true); }
+            else if (!record_issued&&a.state==BOARD_AUDIO_IDLE&&!a.pending) {
+                if (board_audio_record()!=ESP_OK) { finish(FAILED,true); }
+                else { record_issued=true; }
+            } else if (record_issued&&a.state==BOARD_AUDIO_RECORDING) { set_state(RECORDING); }
+        } else if (state==RECORDING&&(action==STOP||now>=capture_until)) {
+            if (a.state==BOARD_AUDIO_RECORDING&&board_audio_stop()==ESP_OK) { set_state(STOPPING); }
+            else if (a.state==BOARD_AUDIO_RECORDED) { set_state(STOPPING); }
+            else { finish(FAILED,true); }
+        } else if (state==STOPPING&&!a.pending&&a.state!=BOARD_AUDIO_RECORDING) {
+            if (a.state!=BOARD_AUDIO_RECORDED||!freeze_recording()) { finish(FAILED,true); }
+            else { retained_until=min64(session_until,now_ms()+RETAIN_MS); set_state(CAPTURED); }
+        }
+        return true;
+    }
+    if (state==CAPTURED) {
+        if (now_ms()>=retained_until) { finish(FAILED,true); return true; }
+        if (action==SEND) {
+            remote_t remote;
+            if (!refresh(&remote)||remote.state!=R_READY||!send_recording()) { finish(FAILED,true); }
+            else { next_poll=now_ms(); set_state(WAIT_ASR); }
+        } else if (now_ms()>=next_poll) {
+            remote_t remote;
+            if (!refresh(&remote)||remote.state!=R_READY) { finish(FAILED,true); }
+        }
+        return true;
+    }
+    if (state==CONFIRM&&action==ACCEPT) {
+        remote_t remote;
+        if (!refresh(&remote)||remote.state!=R_CONFIRM||remote.question!=question) {
+            finish(FAILED,true); return true;
+        }
+        char body[64],json[513]={0};
+        snprintf(body,sizeof(body),"{\"questionCode\":%u,\"turnId\":%" PRIu64 "}",question,turn_id);
+        device_result_t result={0};
+        const bool accepted=json_call("confirm",DEVICE_POST,body,NULL,NULL,false,json,sizeof(json)-1,&result);
+        voice_buffer_erase(json,sizeof(json));
+        if (!accepted&&!result.sent) { finish(FAILED,true); }
+        else { next_poll=now_ms(); set_state(WAIT_ANSWER); }
+        return true;
+    }
+    if (state==AUDIO_READY&&action==PLAY) {
+        remote_t remote;
+        if (!refresh(&remote)||remote.state!=R_AUDIO||remote.question!=question||
+            !download_audio()||!open_audio()) { finish(FAILED,true); }
+        else { play_issued=false; set_state(PLAY_STARTING); }
+        return true;
+    }
+    if (state==PLAY_STARTING||state==PLAYING) {
+        const board_audio_status_t a=board_audio_status();
+        const uint64_t now=now_ms();
+        if (now>=status_until||a.state==BOARD_AUDIO_ERROR) { finish(FAILED,true); }
+        else if (state==PLAY_STARTING&&!play_issued&&a.state==BOARD_AUDIO_IDLE&&!a.pending) {
+            if (now+(play_samples+15U)/16U+300>=status_until ||
+                board_audio_play_wav(play_wav,play_bytes)!=ESP_OK) { finish(FAILED,true); }
+            else { play_issued=true; set_state(PLAYING); }
+        } else if (state==PLAYING&&!a.pending&&a.state!=BOARD_AUDIO_PLAYING) {
+            finish(a.error==ESP_OK?DONE:FAILED,true);
+        }
+        return true;
+    }
+    if ((state==WAIT_ASR||state==CONFIRM||state==WAIT_ANSWER||state==AUDIO_READY)&&now_ms()>=next_poll) {
+        if (!update_remote()) { finish(FAILED,true); }
+    }
+    return true;
+}
