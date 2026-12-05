@@ -131,7 +131,8 @@ onBeforeUnmount(() => {
 .yaya-guide-art img { display: block; width: 100%; height: auto; object-fit: contain; }
 .yaya-guide-art .guide-wink { position: absolute; inset: 0; opacity: 0; animation: guide-blink 7s step-end infinite; }
 .guide-celebrate .yaya-guide-art { animation: guide-cheer .52s ease-out both; }
-.yaya-guide-copy { min-width: 0; overflow-wrap: anywhere; }
+.yaya-guide-copy { min-width: 0; overflow-wrap: anywhere; pointer-events: none; }
+.yaya-guide-copy :is(button, a) { pointer-events: auto; }
 .yaya-guide-copy > strong { font-size: .98rem; line-height: 1.3; }
 .yaya-guide-note { margin-top: .22rem; font-size: .86rem; line-height: 1.5; color: #5c523c; }
 .yaya-guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .5rem; margin-top: .3rem; pointer-events: none; }
