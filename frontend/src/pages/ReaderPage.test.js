@@ -1183,21 +1183,25 @@ describe('reader state and visual progress', () => {
 })
 
 describe('guided reading interactions', () => {
-  it('restores saved reply expressions without allocating audio', async () => {
+  it('plays the saved Agent reply and detaches the avatar from audio after playback', async () => {
     const answer = { eventType: 'ANSWER', pageNumber: 1, interactionEventId: 44, revision: 2,
-      replyText: '一起听一听雨声。', emotion: 'curious', stickerId: 'yaya_curious_01',
-      agentReceipt: { version: '2.0', action: 'RESPOND' } }
+      replyText: '一起听一听雨声。', agentReceipt: { version: '2.0', action: 'RESPOND' } }
     render({ session: { ...initialSession, revision: 2 }, events: [questionEvent, answer] })
     await flushPromises()
-    const reply = wrapper.findAll('.reader-message').at(-1)
-    expect(reply.text()).toContain(answer.replyText)
-    expect(reply.get('.reader-yaya-avatar').attributes('data-emotion')).toBe('curious')
-    expect(button('播放芽芽的回应')).toBeUndefined()
-    expect(synthesize).not.toHaveBeenCalled()
-    expect(audios).toHaveLength(0)
+    synthesize.mockResolvedValueOnce({ audioUrl: '/api/v1/media/reply' })
+    await button('播放芽芽的回应').trigger('click')
+    await flushPromises()
+    expect(synthesize).toHaveBeenCalledWith({ interactionEventId: 44, readReply: true, replayEvent: true }, expect.any(AbortSignal))
+    const avatar = wrapper.getComponent({ name: 'YayaAvatar' })
+    expect(avatar.props('media')).toBe(audios.at(-1))
+    audios.at(-1).onended()
+    await flushPromises()
+    expect(avatar.props('media')).toBeNull()
+    await wrapper.setProps({ session: { ...initialSession, revision: 3 } })
+    expect(button('播放芽芽的回应')).toBeDefined()
   })
 
-  it('submits a story question from the shared composer and displays its saved event as text', async () => {
+  it('submits a story question from the shared composer and plays its saved event', async () => {
     const askQuestion = vi.fn().mockResolvedValue(true)
     const submitAnswer = vi.fn()
     render({ askQuestion, submitAnswer })
@@ -1212,9 +1216,11 @@ describe('guided reading interactions', () => {
     const answer = { eventType: 'ASK', pageNumber: 1, outputText: '小狐狸举着伞。', interactionEventId: 19, revision: 2 }
     await wrapper.setProps({ session: { ...initialSession, revision: 2 }, events: [questionEvent, answer] })
     expect(editor.element.value).toBe('')
-    expect(wrapper.get('.reader-conversation').text()).toContain(answer.outputText)
-    expect(button('播放故事回答')).toBeUndefined()
-    expect(synthesize).not.toHaveBeenCalled()
+    synthesize.mockResolvedValueOnce({ audioUrl: '/api/v1/media/audio-test' })
+    await button('播放故事回答').trigger('click')
+    await flushPromises()
+    expect(synthesize).toHaveBeenCalledWith({ interactionEventId: 19, replayEvent: true }, expect.any(AbortSignal))
+    expect(audios.at(-1).play).toHaveBeenCalledOnce()
   })
 
   it('sends a reviewed voice question without punctuation and resets the intent after success', async () => {
@@ -1487,11 +1493,12 @@ it('does not generate an opening over a restored child question or answer', () =
   expect(requestGuidance).not.toHaveBeenCalled()
 })
 
-describe('text-only conversation replies', () => {
+describe('conversation reply autoplay', () => {
   const answer = { interactionEventId: 11, eventType: 'ANSWER', pageNumber: 1, revision: 2, replyText: '小兔举起了伞。',
     agentReceipt: { version: '2.0', action: 'RESPOND', decision: 'UNCHANGED' } }
   const ask = { interactionEventId: 11, eventType: 'ASK', pageNumber: 1, outputText: '小兔举起了伞。',
     revision: 2, status: 'GENERATED', strategyType: 'CONTEXT_QUESTION' }
+  const key = 'zhiya.reader.autoplay-replies'
 
   function present(event, prop) {
     const session = { ...initialSession, revision: 2 }
@@ -1510,24 +1517,37 @@ describe('text-only conversation replies', () => {
   }
 
   it.each([
-    [answer, 'submitAnswer', '我看到一把伞。'],
-    [ask, 'askQuestion', '谁举起了伞？'],
-  ])('renders a fresh %s immediately and keeps restored history quiet', async (event, prop, text) => {
+    [answer, 'submitAnswer', '我看到一把伞。', { interactionEventId: 11, readReply: true, replayEvent: true }],
+    [ask, 'askQuestion', '谁举起了伞？', { interactionEventId: 11, replayEvent: true }],
+  ])('plays a fresh %s once and leaves restored history quiet', async (event, prop, text, request) => {
     const snapshot = present(event, prop)
     await send(text)
     expect(wrapper.props(prop)).toHaveBeenCalledExactlyOnceWith(text)
-    expect(wrapper.get('.reader-conversation').text()).toContain(event.replyText || event.outputText)
-    expect(wrapper.find('.reader-waiting').exists()).toBe(false)
-    expect(synthesize).not.toHaveBeenCalled()
-    expect(audios).toHaveLength(0)
+    expect(synthesize).toHaveBeenCalledExactlyOnceWith(request, expect.any(AbortSignal))
+    expect(audios[0].play).toHaveBeenCalledOnce()
     await wrapper.setProps({ events: [...snapshot.events] })
     wrapper.unmount()
     render(snapshot)
     await flushPromises()
-    expect(synthesize).not.toHaveBeenCalled()
+    expect(synthesize).toHaveBeenCalledTimes(1)
   })
 
-  it('waits for confirmed voice text and displays a silent reply', async () => {
+  it('retains text after synthesis fails and retries only the audio', async () => {
+    present(answer, 'submitAnswer')
+    synthesize.mockRejectedValueOnce(new Error('TTS unavailable'))
+    await send('我看到一把伞。')
+    expect(wrapper.get('.reader-conversation').text()).toContain(answer.replyText)
+    await button('语音暂不可用，点击重试').trigger('click')
+    await flushPromises()
+    expect(synthesize).toHaveBeenCalledTimes(2)
+    expect(wrapper.props('submitAnswer')).toHaveBeenCalledOnce()
+    expect(audios[0].play).not.toHaveBeenCalled()
+    await button('播放芽芽的回应').trigger('click')
+    await flushPromises()
+    expect(audios[0].play).toHaveBeenCalledOnce()
+  })
+
+  it('waits for confirmed voice text and plays the resulting reply', async () => {
     present(answer, 'submitAnswer')
     await startRecording()
     await wrapper.get('.mic-button').trigger('click')
@@ -1537,8 +1557,24 @@ describe('text-only conversation replies', () => {
     await submitAfterWindow(wrapper.get('.reader-answer'))
     await flushPromises()
     expect(wrapper.props('submitAnswer')).toHaveBeenCalledExactlyOnceWith('识别的声音')
-    expect(wrapper.get('.reader-conversation').text()).toContain(answer.replyText)
-    expect(synthesize).not.toHaveBeenCalled()
+    expect(synthesize).toHaveBeenCalledExactlyOnceWith({ interactionEventId: 11, readReply: true, replayEvent: true }, expect.any(AbortSignal))
+  })
+
+  it('persists the autoplay preference without disabling manual playback', async () => {
+    present(answer, 'submitAnswer')
+    const control = wrapper.get('[role="switch"]')
+    expect(control.attributes('aria-checked')).toBe('true')
+    await control.trigger('click')
+    expect(localStorage.getItem(key)).toBe('off')
+    await send('我看到一把伞。')
+    expect(synthesize).toHaveBeenCalledOnce()
+    expect(audios[0].play).not.toHaveBeenCalled()
+    wrapper.unmount()
+    render({ events: [questionEvent, answer], session: { ...initialSession, revision: 2 } })
+    expect(wrapper.get('[role="switch"]').attributes('aria-checked')).toBe('false')
+    await button('播放芽芽的回应').trigger('click')
+    await flushPromises()
+    expect(synthesize).toHaveBeenCalledTimes(2)
   })
 
   it('does not interrupt page narration or read a fallback aloud', async () => {
@@ -1546,14 +1582,15 @@ describe('text-only conversation replies', () => {
     await button('朗读').trigger('click')
     await flushPromises()
     await send('我看到一把伞。')
-    expect(synthesize).toHaveBeenCalledOnce()
+    expect(synthesize).toHaveBeenCalledTimes(2)
     expect(audios[0].pause).not.toHaveBeenCalled()
-    expect(audios).toHaveLength(1)
+    expect(audios[1].play).not.toHaveBeenCalled()
     wrapper.unmount()
     synthesize.mockClear()
     present({ ...answer, agentReceipt: { ...answer.agentReceipt, decision: 'FALLBACK' } }, 'submitAnswer')
     await send('这次没有等到成功回复。')
-    expect(synthesize).not.toHaveBeenCalled()
+    expect(synthesize).toHaveBeenCalledOnce()
+    expect(audios.at(-1).play).not.toHaveBeenCalled()
   })
 })
 

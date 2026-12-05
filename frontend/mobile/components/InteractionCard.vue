@@ -9,6 +9,7 @@ const props = defineProps({
   result: { type: Object, default: null },
   followup: Boolean,
   quiet: Boolean,
+  revision: { type: Number, required: true },
   pending: { type: Boolean, default: false },
   demo: { type: Boolean, default: false },
   questionReady: { type: Boolean, default: false },
@@ -17,8 +18,10 @@ const props = defineProps({
   conversation: Boolean,
   childAnswerOptions: { type: Array, default: null },
   canSkip: { type: Boolean, default: false },
+  answerAudioUrl: { type: String, default: '' },
+  answerAudioLoading: { type: Boolean, default: false },
 })
-const emit = defineEmits(['generate', 'answer', 'understood', 'not-understood', 'skip', 'select-answer', 'reload-answer-options'])
+const emit = defineEmits(['generate', 'answer', 'understood', 'not-understood', 'skip', 'play-answer', 'select-answer', 'reload-answer-options'])
 
 const statusLabel = computed(() => G10_STATUS_LABELS[props.result?.status] ?? '')
 const strategyLabel = computed(() => STRATEGY_LABELS[props.result?.strategyType] ?? '')
@@ -54,6 +57,16 @@ function sendChoice(option = null) {
           {{ source.sourceTitle }}
         </li>
       </ul>
+      <button
+        v-if="!demo && questionReady && result.interactionEventId && result.revision === revision"
+        class="button button-ghost button-small"
+        type="button"
+        :disabled="pending || answerAudioLoading"
+        @click="emit('play-answer')"
+      >
+        {{ answerAudioLoading ? '音频准备中…' : '播放回答音频' }}
+      </button>
+      <p v-else class="muted source-note">当前没有可播放的回答音频。</p>
     </div>
     <p v-else-if="!conversation && !quiet && !followup" class="muted">
       尚未获取本页共读问题。生成后会展示 G10 的实际返回结果，不使用固定互动次数或能力评价。

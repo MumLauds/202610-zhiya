@@ -1,11 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { measureVoice } from './yayaVoice'
 
 const props = defineProps({
+  media: Object,
+  speaking: Boolean,
   listening: Boolean,
   thinking: Boolean,
   compact: Boolean,
-  enabled: { type: Boolean, default: true },
 })
 const host = ref(null)
 const ready = ref(false)
@@ -67,49 +69,40 @@ function moveWithKeys(event) {
 function keepOnScreen() {
   if (position.value) place(position.value.left, position.value.top, position.value)
 }
-let actor, loadVersion = 0, loadObserver
-async function mountActor(version) {
+let actor, meter, alive = true
+const closedMouth = { open: 0, round: 0 }
+function sampleVoice() {
+  if (!props.media && !props.speaking) return closedMouth
+  const el = props.media
+  if (el && (el.paused || el.ended || el.readyState < 3)) return closedMouth
+  const level = meter?.sample()
+  if (level != null) return level
+  const time = el ? el.currentTime : performance.now() / 1000
+  const open = .10 + .64 * Math.abs(Math.sin(time * 10) * Math.cos(time * 4))
+  return { open, round: open * (.5 + .44 * Math.sin(time * 6.7)) }
+}
+watch(() => props.media, media => {
+  meter?.dispose()
+  meter = media && actor ? measureVoice(media) : null
+})
+onMounted(async () => {
+  window.addEventListener('resize', keepOnScreen)
+  if (!window.WebGL2RenderingContext) return
   try {
     const { createYaya } = await import('./yayaScene')
-    if (version !== loadVersion) return
-    const scene = await createYaya(host.value, props,
-      () => { ready.value = false },
-      () => version === loadVersion)
-    if (!scene) return
-    if (version !== loadVersion) { scene.dispose(); return }
+    if (!alive) return
+    const scene = await createYaya(host.value, props, sampleVoice, () => { ready.value = false })
+    if (!alive) { scene.dispose(); return }
     actor = scene
-    ready.value = scene.ready()
-  } catch { /* Keep the preview from the same model if WebGL is unavailable. */ }
-}
-
-function releaseActor() {
-  loadVersion++
-  loadObserver?.disconnect()
-  actor?.dispose()
-  actor = null
-  ready.value = false
-}
-
-function scheduleActor() {
-  if (!props.enabled || !host.value || !window.WebGL2RenderingContext) return
-  const version = loadVersion
-  if (!window.IntersectionObserver) { void mountActor(version); return }
-  loadObserver = new IntersectionObserver(([entry]) => {
-    if (!entry.isIntersecting || version !== loadVersion) return
-    loadObserver.disconnect()
-    void mountActor(version)
-  })
-  loadObserver.observe(host.value)
-}
-
-watch(() => props.enabled, () => { releaseActor(); scheduleActor() })
-onMounted(() => {
-  window.addEventListener('resize', keepOnScreen)
-  scheduleActor()
+    meter = props.media ? measureVoice(props.media) : null
+    ready.value = true
+  } catch { /* Keep the preview rendered from the same model when WebGL is unavailable. */ }
 })
 onBeforeUnmount(() => {
-  releaseActor()
+  alive = false
   window.removeEventListener('resize', keepOnScreen)
+  meter?.dispose()
+  actor?.dispose()
 })
 </script>
 
@@ -119,7 +112,7 @@ onBeforeUnmount(() => {
   <button
     ref="host" v-bind="$attrs" class="yaya-avatar" type="button"
     :class="{ 'yaya-avatar--floating': position, 'yaya-avatar--dragging': dragging, 'yaya-avatar--compact': compact }"
-    :style="floatingStyle" :data-yaya-render="ready ? '3d' : '2d'" :aria-label="compact ? '让芽芽挥手' : '芽芽，可拖动，按方向键移动'"
+    :style="floatingStyle" :aria-label="compact ? '让芽芽挥手' : '芽芽，可拖动，按方向键移动'"
     :title="compact ? '轻点让芽芽挥手' : '拖动芽芽，轻点挥手'"
     @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag"
     @pointercancel="endDrag" @lostpointercapture="endDrag"
@@ -136,9 +129,7 @@ onBeforeUnmount(() => {
 .yaya-avatar.yaya-avatar--dragging { cursor: grabbing; }
 .yaya-avatar.yaya-avatar--compact { flex: none; width: 55px; height: 56px; overflow: hidden; cursor: pointer; touch-action: manipulation; }
 .yaya-avatar--compact::before { content: none; }
-@media (max-width: 560px) {
-  .yaya-avatar.yaya-avatar--compact { width: 44px; height: 46px; }
-}
+.yaya-avatar--compact img { height: auto; object-position: center top; }
 .yaya-avatar::before { content: ''; position: absolute; inset: auto 19% 1.8%; height: 6%; background: radial-gradient(ellipse, #5f512e36, transparent 70%); }
 .yaya-avatar:focus-visible { outline: 2px solid #397c52; border-radius: 24px; }
 .yaya-avatar img, .yaya-avatar :deep(canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

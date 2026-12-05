@@ -129,15 +129,6 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
                    for event in client.get(origin + "/api/v1" + route).json()["data"]["events"]) == 1
         result["desktop"].append("aligned_spread_and_automatic_opener")
         reply_text = page.locator(".reader-conversation .reader-message:not(.reader-conversation-child) p")
-        reply_syntheses = []
-
-        def observe_synthesis(request):
-            if request.method == "POST" and urlsplit(request.url).path == "/api/v1/voice/syntheses":
-                body = request.post_data_json
-                if "interactionEventId" in body:
-                    reply_syntheses.append(body["interactionEventId"])
-
-        page.on("request", observe_synthesis)
 
         def type_answer(text, action, displayed):
             editor = page.get_by_label("输入孩子的回答")
@@ -147,14 +138,18 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
             with page.expect_response(is_write(route + "/events", "ANSWER")) as answered:
                 page.get_by_role("button", name="告诉芽芽", exact=True).click()
             receipt = require_receipt(answered.value, action)
+            # The final text shares the media-readiness gate with the audio bar.
             expect(reply_text.last).to_contain_text(displayed, timeout=25_000)
             result["browser_response_ms_local"].append(round(1000 * (time.perf_counter() - before), 1))
             return receipt
 
-        type_answer("我想给叶子装两扇小翅膀。", "RESPOND", "小翅膀")
-        emotion = page.locator('.reader-conversation img[data-emotion="happy"]')
-        expect(emotion).to_have_count(1)
-        expect(page.locator(".reader-conversation .reader-voice-bar")).to_have_count(0)
+        with page.expect_response(is_write("/voice/syntheses")) as reply_audio:
+            type_answer("我想给叶子装两扇小翅膀。", "RESPOND", "小翅膀")
+        source = reply_audio.value.request.post_data_json
+        assert reply_audio.value.status == 201 and source["readReply"] and source["replayEvent"]
+        expect(page.locator(".reader-conversation li").last.locator(".reader-voice-bar")).to_have_text(re.compile(r"0:\d{2}"))
+        page.get_by_role("switch", name="芽芽回复自动播音").click()
+        result["voice"].append("fresh_reply_autoplay_and_opt_out")
         type_answer("这样就可以飞到月亮背面啦。", "RESPOND", "月亮")
         assert "小翅膀" in wires[-1] and "我想给叶子装两扇小翅膀。" not in wires[-1]
         type_answer("你先别问，让我看看它怎么转。", "LISTEN", "好，我陪你看")
@@ -202,9 +197,6 @@ def browser_checks(origin, client, profile, voice, wires, screenshots=None):
 
         page.reload()
         expect(page.get_by_role("button", name="下一页", exact=True)).to_be_enabled()
-        expect(emotion).to_have_count(1)
-        assert not reply_syntheses, reply_syntheses
-        result["voice"].append("reply_text_and_emotion_without_synthesis_live_and_replayed")
         with page.expect_response(is_write(route + "/events", "PAGE_CHANGED")) as advanced:
             page.get_by_role("button", name="下一页", exact=True).click()
         assert advanced.value.status == 201
@@ -367,8 +359,6 @@ def launch(certificate_tool, screenshots=None, *, checks=None):
             result = ("叶子添上小翅膀就像一架小小飞船。" if "两扇小翅膀" in message else
                       "它可以带着你飞到月亮背面。" if "月亮背面" in message else REPLY)
             answer = fixture_reply(content) or {"reply": result, "next_action": "RESPOND"}
-            if "两扇小翅膀" in message:
-                answer["emotion"] = "happy"
             return httpx.Response(200, json={"model": MODEL, "choices": [{"finish_reason": "stop",
                 "message": {"role": "assistant", "content": json.dumps(answer)}}],
                 "usage": {"prompt_tokens": 40, "completion_tokens": 10}})
