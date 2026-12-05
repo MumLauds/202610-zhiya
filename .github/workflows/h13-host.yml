@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/hw-h13-voice-integration
+      - codex/h07-h14-product
   pull_request:
     branches:
       - feat/hw-reading-sync-integration
+      - test/h14-reading-specialized
     paths:
       - 'hardware/**'
       - '.github/workflows/h13-host.yml'
@@ -50,17 +52,24 @@ jobs:
           cd .h13-idf
           git submodule update --init --recursive -- components/http_parser components/json
       - name: H08 H11 H13 network regressions
-        run: python3 hardware/tests/network/test_network.py --idf .h13-idf
+        run: |
+          python3 hardware/tests/network/test_network.py --idf .h13-idf
+          python3 hardware/tests/network/test_network.py --idf .h13-idf --h13-product
+          python3 hardware/tests/integration/test_modes.py
 
   firmware:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [standalone, product]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Compile opt-in ESP32-S3 adult diagnostic firmware
+      - name: Compile opt-in ESP32-S3 adult firmware (${{ matrix.mode }})
         shell: bash
         run: |
           . /opt/esp/idf/export.sh
@@ -71,7 +80,11 @@ jobs:
             -subj /CN=H13-CI-CA -keyout "$scratch/ca.key" -out "$scratch/ca.pem"
           rm -f "$scratch/ca.key"
           cd hardware/firmware
+          extra=()
+          if [ "${{ matrix.mode }}" = product ]; then
+            extra=(-D ZHIYA_PRODUCT_UI=ON -D ZHIYA_H11_ONLINE=ON -D ZHIYA_H13_PRODUCT=ON -D ZHIYA_H11_LAB_ORIGIN=https://192.168.2.5:8444)
+          fi
           idf.py -B "$scratch/build" -D SDKCONFIG="$scratch/sdkconfig" \
             -D IDF_TARGET=esp32s3 -D ZHIYA_MODE=DEMO_COMBINED \
             -D ZHIYA_H13_ADULT_DEMO=ON -D ZHIYA_H13_DEMO_ORIGIN=https://192.168.2.5:8443 \
-            -D ZHIYA_H08_DEMO_CA="$scratch/ca.pem" build
+            -D ZHIYA_H08_DEMO_CA="$scratch/ca.pem" "${extra[@]}" build
