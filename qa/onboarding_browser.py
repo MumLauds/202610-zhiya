@@ -135,11 +135,13 @@ def ordinary_login_and_cache_conflict(browser, origin, screenshots):
         assert record(page, existing_id) is None
         print("PASS B ordinary login; home and profile-free account stay unprompted", flush=True)
         with page.context.new_page() as mobile:
+            mobile.set_viewport_size({"width": 1024, "height": 600})
             mobile.goto(origin + "/mobile.html")
+            expect(button(mobile, "使用指南")).to_be_visible()
             avatar = button(mobile, "家长中心")
             expect(avatar).to_be_visible()
-            for width in (390, 370, 360, 320, 270):
-                mobile.set_viewport_size({"width": width, "height": 800})
+            for width, height in ((1024, 600), (390, 800), (370, 800), (360, 800), (320, 800), (270, 800)):
+                mobile.set_viewport_size({"width": width, "height": height})
                 assert avatar.evaluate("""el => {
                     const box = el.getBoundingClientRect(), header = el.closest('header').getBoundingClientRect();
                     return box.left >= header.left && box.right <= header.right &&
@@ -154,7 +156,8 @@ def ordinary_login_and_cache_conflict(browser, origin, screenshots):
         expect(button(page, "登录知芽")).to_be_visible()
         button(page.locator(".standalone-fullscreen-exit"), "退出视口模式").click()
         expect(page.locator("html")).not_to_have_attribute("data-zhiya-fullscreen", "viewport")
-        print("PASS fullscreen exit after sign-out and mobile top bar at 270–390px", flush=True)
+        expect(button(page, "进入全屏")).to_have_count(0)
+        print("PASS fullscreen exit after sign-out and mobile top bar at 270–1024px", flush=True)
         # With the disposable DB and no concurrent registration, the next ID is predictable.
         next_id = existing_id + 1
         page.evaluate("""([key, other, done]) => {
