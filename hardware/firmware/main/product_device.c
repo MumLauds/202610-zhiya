@@ -12,11 +12,19 @@ extern const uint8_t welcome_art[] asm("_binary_yaya_welcome_rgb565_start");
 const uint8_t *const product_mascot_pixels = welcome_art;
 
 static portMUX_TYPE status_lock = portMUX_INITIALIZER_UNLOCKED;
-static product_device_status_t published = {.volume = BOARD_AUDIO_DEFAULT_VOLUME};
+/* Adult product demo only: a clearer initial level, within the H07 limit.
+ * Do not change DAC gain, mute behavior, or the hardware safety ceiling. */
+#ifdef ZHIYA_H13_PRODUCT
+enum { PRODUCT_INITIAL_VOLUME = 30 };
+#else
+enum { PRODUCT_INITIAL_VOLUME = BOARD_AUDIO_DEFAULT_VOLUME };
+#endif
+static product_device_status_t published = {.volume = PRODUCT_INITIAL_VOLUME};
 _Static_assert(PRODUCT_VOLUME_MAX == BOARD_AUDIO_MAX_VOLUME, "Use the verified H07 volume range");
+_Static_assert(PRODUCT_INITIAL_VOLUME <= PRODUCT_VOLUME_MAX, "Initial volume must stay within limit");
 
 /* Only the combined audio owner accesses these fields. */
-static unsigned wanted_volume = BOARD_AUDIO_DEFAULT_VOLUME;
+static unsigned wanted_volume = PRODUCT_INITIAL_VOLUME;
 static bool record_when_ready, command_failed;
 static product_voice_t intent;
 
