@@ -21,7 +21,7 @@ enum { PRODUCT_INITIAL_VOLUME = BOARD_AUDIO_DEFAULT_VOLUME };
 #endif
 static product_device_status_t published = {.volume = PRODUCT_INITIAL_VOLUME};
 _Static_assert(PRODUCT_VOLUME_MAX == BOARD_AUDIO_MAX_VOLUME, "Use the verified H07 volume range");
-_Static_assert(PRODUCT_INITIAL_VOLUME <= PRODUCT_VOLUME_MAX, "Initial volume must stay within limit");
+_Static_assert((unsigned)PRODUCT_INITIAL_VOLUME <= (unsigned)PRODUCT_VOLUME_MAX, "Initial volume must stay within limit");
 
 /* Only the combined audio owner accesses these fields. */
 static unsigned wanted_volume = PRODUCT_INITIAL_VOLUME;
