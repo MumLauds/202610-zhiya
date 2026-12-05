@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "hardware/tools"))
-from h13_product_backend import build_product_app, grounded_short_reply, speech_workspace_settings
+from h13_product_backend import build_product_app, NATURAL_UNCERTAIN, valid_short_reply, speech_workspace_settings
 from h13_product_books import approved_pages, online_pages
 from test_h13_adult_demo import Model, Speech
 from test_h13_adult_https import AUTH, FIELDS, TOKEN, upload, wait_state
@@ -19,6 +19,7 @@ PREFIX = "/h13-demo"
 PAGES = approved_pages(online=True)
 PAGE = PAGES[("online", 1, 1, 2)]
 NATURAL = "妈妈让小狐狸带什么出门？"
+NATURAL_REPLY = "妈妈让它带上红色的小伞。"
 
 
 def page(client, turn, *, kind="ask", number=2, **overrides):
@@ -53,15 +54,18 @@ def test_exact_page_and_separate_readout():
 
 
 class ChoiceModel:
-    def __init__(self, choice="1", reply=""):
+    def __init__(self, choice="1", reply=NATURAL_REPLY, verdict="PASS"):
         self.choice = choice
         self.reply = reply
+        self.verdict = verdict
         self.calls = []
 
     async def generate_detailed(self, **kwargs):
         from app.model_gateway import ModelReply
         self.calls.append(kwargs)
-        return ModelReply(json.dumps({"choice": self.choice, "reply": self.reply}, ensure_ascii=False))
+        if kwargs["json_schema"]["name"] == "device_page_verification":
+            return ModelReply(json.dumps({"verdict": self.verdict}))
+        return ModelReply(json.dumps({"choice": self.choice, "reply": self.reply if self.choice != "HANDOFF" else ""}, ensure_ascii=False))
 
 
 def test_natural_question_uses_actual_page_and_requires_confirmation():
@@ -77,7 +81,7 @@ def test_natural_question_uses_actual_page_and_requires_confirmation():
             confirmation = wait_state(client, "CONFIRM")
             assert confirmation["transcript"] == NATURAL
             assert confirmation["turnId"] == turn
-            assert len(model.calls) == turn - 1
+            assert len(model.calls) == (turn - 1) * 2
             assert upload(client, generation=turn, fields=fields).status_code == 409
             if turn == 2:
                 result = client.post(PREFIX + "/confirm", headers=AUTH, json={"turnId": 1, "questionCode": 1})
@@ -85,14 +89,14 @@ def test_natural_question_uses_actual_page_and_requires_confirmation():
             result = client.post(PREFIX + "/confirm", headers=AUTH, json={"turnId": turn, "questionCode": 1})
             assert result.status_code == 202
             ready = wait_state(client, "AUDIO_READY")
-            assert "transcript" not in ready and ready["answerText"] == quote
-            call = model.calls[-1]
+            assert "transcript" not in ready and ready["answerText"] == NATURAL_REPLY
+            call = model.calls[-2]
             assert call["input_text"] == NATURAL
             assert json.loads(call["context_text"]) == {"currentPage": 2, "currentQuotes": [quote]}
             assert reset(client, turn).status_code == 200
             clean = wait_state(client, "READY")
             assert "transcript" not in clean and "answerText" not in clean
-        assert speech.calls == ["asr", ("tts", quote)] * 2
+        assert speech.calls == ["asr", ("tts", NATURAL_REPLY)] * 2
 
 
 def test_scope_and_expiry_prevent_old_audio_publication():
@@ -185,7 +189,7 @@ def test_answer_survives_tts_failure_until_turn_reset():
         assert client.post(PREFIX + "/confirm", headers=AUTH,
                            json={"turnId": 1, "questionCode": 1}).status_code == 202
         failed = wait_state(client, "FAILED")
-        assert failed["answerText"] == quote and "transcript" not in failed
+        assert failed["answerText"] == NATURAL_REPLY and "transcript" not in failed
         assert client.get(PREFIX + "/audio", headers=AUTH).status_code == 404
         assert reset(client, 1).status_code == 200
         clean = wait_state(client, "READY")
@@ -210,7 +214,7 @@ def test_leave_bound_page_and_reenter_without_new_token():
 
 def test_model_authored_short_reply_reaches_display_and_tts(capsys):
     question = "小狐狸在哪里？"
-    generated = "小狐狸在门口呢。"
+    generated = "它正在门口望着外面的雨呢。"
     speech, model = Speech(question), ChoiceModel("2", generated)
     with TestClient(build_product_app(speech=speech, model=model, token=TOKEN, pages=PAGES)) as client:
         assert page(client, 1, number=1).status_code == 200
@@ -221,33 +225,35 @@ def test_model_authored_short_reply_reaches_display_and_tts(capsys):
         ready = wait_state(client, "AUDIO_READY")
         assert ready["answerText"] == generated
         assert "transcript" not in ready
-        assert len(model.calls) == 1
+        assert len(model.calls) == 2
+        assert json.loads(model.calls[1]["context_text"])["candidateReply"] == generated
         assert speech.calls == ["asr", ("tts", generated)]
         assert "AGENT_NATURAL" in capsys.readouterr().out
         assert reset(client, 1).status_code == 200
         assert "answerText" not in wait_state(client, "READY")
 
 
-def test_natural_reply_guard_and_safe_quote_fallback(capsys):
-    from app.services.yaya_agent import clean_sentences
-
-    quote = clean_sentences(PAGES[("online", 1, 1, 1)])[1]
-    assert grounded_short_reply("小狐狸在门口呢。", quote)
-    assert grounded_short_reply("小红伞呀。", PAGE)
-    for invalid in ("小狐狸在森林里。", "小狐狸在门口吗？", "你叫什么名字？",
+def test_natural_reply_guard_and_explicit_uncertainty(capsys):
+    assert valid_short_reply("它正在门口望着外面的雨呢。")
+    assert valid_short_reply("下雨啦，小狐狸在门口。")
+    for invalid in ("小狐狸在门口吗？", "你叫什么名字？",
                     "小狐狸在门口。你呢？", "小狐狸在门口" * 10 + "。"):
-        assert not grounded_short_reply(invalid, quote)
-    assert not grounded_short_reply("小狐狸在门口呢。", "小狐狸没有站在门口。")
-    assert not grounded_short_reply("小狐狸在门口呢。", "小狐狸想站在门口。")
-    for candidate in ("小狐狸在森林里。", "小狐狸在门口吗？", "你叫什么名字？"):
-        speech, model = Speech("小狐狸在哪里？"), ChoiceModel("2", candidate)
+        assert not valid_short_reply(invalid)
+    cases = (
+        ("小狐狸在森林里。", "REJECT", 2),
+        ("小狐狸在门口吗？", "PASS", 1),
+        ("你叫什么名字？", "PASS", 1),
+        ("小狐狸在门口呢。", "INVALID", 2),
+    )
+    for candidate, verdict, calls in cases:
+        speech, model = Speech("小狐狸在哪里？"), ChoiceModel("2", candidate, verdict)
         with TestClient(build_product_app(speech=speech, model=model, token=TOKEN, pages=PAGES)) as client:
             assert page(client, 1, number=1).status_code == 200
             assert upload(client, generation=1).status_code == 202
             wait_state(client, "CONFIRM")
             assert client.post(PREFIX + "/confirm", headers=AUTH,
                                json={"turnId": 1, "questionCode": 1}).status_code == 202
-            assert wait_state(client, "AUDIO_READY")["answerText"] == quote
-            assert speech.calls == ["asr", ("tts", quote)]
-            assert "AGENT_QUOTE_FALLBACK" in capsys.readouterr().out
-            assert len(model.calls) == 1
+            assert wait_state(client, "AUDIO_READY")["answerText"] == NATURAL_UNCERTAIN
+            assert speech.calls == ["asr", ("tts", NATURAL_UNCERTAIN)]
+            assert "AGENT_NATURAL_UNAVAILABLE" in capsys.readouterr().out
+            assert len(model.calls) == calls
