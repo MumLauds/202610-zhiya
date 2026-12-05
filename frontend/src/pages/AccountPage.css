@@ -25,8 +25,10 @@ body[data-view="account"] .avatar-button,
   --family-leaf: #648039;
   --family-radius: 22px;
   --family-shadow: 0 4px 14px #5237120a;
+  --family-top-gap: 26px;
+  --family-bottom-gap: 40px;
   color: var(--family-ink);
-  padding-block: 26px 40px;
+  padding-block: var(--family-top-gap) var(--family-bottom-gap);
 }
 
 .family-space :where(h1, h2, h3, p) { margin: 0; }
@@ -47,13 +49,21 @@ body[data-view="account"] .avatar-button,
   display: flex;
   flex-direction: column;
   gap: 18px;
-  top: calc(var(--header-h) + 22px);
-  min-height: calc(100svh - var(--header-h) - 50px);
   padding: 22px 15px clamp(108px, 12vw, 164px);
   border: 1px solid var(--family-line);
   border-radius: var(--family-radius);
   background: var(--family-paper);
   box-shadow: var(--family-shadow);
+}
+@media (width > 945px) {
+  .family-space .account-sidebar {
+    top: calc(var(--header-h) + var(--family-top-gap));
+    block-size: calc(100dvh - var(--header-h) - var(--family-top-gap) - var(--family-bottom-gap));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+  }
 }
 .family-space .account-sidebar::after {
   content: "";
