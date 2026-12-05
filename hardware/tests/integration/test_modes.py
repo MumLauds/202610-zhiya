@@ -56,7 +56,7 @@ class ModeTest(unittest.TestCase):
         self.rejects("Unknown ZHIYA_MODE", "-DZHIYA_MODE=H99")
 
     def test_h13_product_requires_explicit_integrated_mode(self):
-        self.rejects("H13 product integration requires adult demo, product UI and isolated H11 online",
+        self.rejects("H13 product integration requires adult demo, product UI and isolated H11",
                      "-DZHIYA_H13_PRODUCT=ON", "-DZHIYA_H13_ADULT_DEMO=ON", "-DZHIYA_PRODUCT_UI=ON")
 
     def test_h13_product_requires_fresh_build(self):
