@@ -10,6 +10,9 @@ static const char product_retry[] = "请重试";
 #ifdef ZHIYA_H13_PRODUCT
 static bool product_readout;
 static lv_obj_t *voice_transcript;
+static lv_obj_t *voice_answer;
+static lv_obj_t *voice_question_caption;
+static lv_obj_t *voice_answer_caption;
 static h13_ui_state_t shown_h13_state;
 #ifdef ZHIYA_H13_TRANSCRIPT_FONT
 LV_FONT_DECLARE(h13_transcript_font);
@@ -153,11 +156,12 @@ static void product_poll(void)
     }
 #ifdef ZHIYA_H13_PRODUCT
     const h13_ui_state_t state = h13_adult_ui_state();
-    if (voice_layer && voice_status && (status_dirty || state != shown_h13_state || state == H13_UI_CONFIRM)) {
-        const char *message = "待机";
-        const char *button_text = product_readout ? "朗读本页" : "开始录音";
+    if (voice_layer && voice_status) {
+        const bool completed=h13_adult_page_completed();
+        const char *message = completed ? (product_readout ? "朗读完毕" : "回答完毕，可以继续提问") : "准备就绪";
+        const char *button_text = product_readout ? "朗读本页" : completed ? "继续提问" : "开始录音";
         switch (state) {
-        case H13_UI_SETUP: message = "请先连接网络并配置测试令牌"; break;
+        case H13_UI_SETUP: message = "请连接网络并配置有效语音令牌"; break;
         case H13_UI_STARTING: message = "正在准备"; break;
         case H13_UI_RECORDING:
             message = "正在录音";
@@ -173,21 +177,48 @@ static void product_poll(void)
         case H13_UI_FAILED: message = "操作失败，请重试"; break;
         default: break;
         }
-        char transcript[H13_TRANSCRIPT_BYTES+1]={0};
+        char transcript[H13_TRANSCRIPT_BYTES+1]={0},answer[H13_TRANSCRIPT_BYTES+1]={0};
         const bool has_transcript=state==H13_UI_CONFIRM &&
                                   h13_adult_confirm_text(transcript,sizeof(transcript));
-        const bool readable=has_transcript&&transcript_renderable(transcript);
+        const bool has_answer=!product_readout&&state!=H13_UI_CONFIRM&&
+            h13_adult_result_text(transcript,sizeof(transcript),answer,sizeof(answer));
+        const bool readable=(has_transcript||has_answer)&&transcript[0]&&transcript_renderable(transcript);
+        const bool answer_readable=has_answer&&transcript_renderable(answer);
         if (has_transcript&&!readable) { message="请通过串口确认提问"; }
+        if (has_answer&&state==H13_UI_FAILED) { message="已有回答，语音或连接失败"; }
+        if (has_answer&&!answer_readable) { message="回答含暂不支持的文字"; }
         if (voice_transcript) {
             const char *display=readable?transcript:"";
             if (strcmp(lv_label_get_text(voice_transcript),display)) {
                 lv_label_set_text(voice_transcript,display);
             }
         }
+        if (voice_question_caption) {
+            if (readable) { lv_obj_remove_flag(voice_question_caption,LV_OBJ_FLAG_HIDDEN); }
+            else { lv_obj_add_flag(voice_question_caption,LV_OBJ_FLAG_HIDDEN); }
+        }
+        if (voice_answer_caption) {
+            if (answer_readable) { lv_obj_remove_flag(voice_answer_caption,LV_OBJ_FLAG_HIDDEN); }
+            else { lv_obj_add_flag(voice_answer_caption,LV_OBJ_FLAG_HIDDEN); }
+        }
+        if (voice_answer) {
+            const char *display=answer_readable?answer:"";
+            if (strcmp(lv_label_get_text(voice_answer),display)) {
+                lv_label_set_text(voice_answer,display);
+            }
+            if (answer_readable) { lv_obj_remove_flag(voice_answer,LV_OBJ_FLAG_HIDDEN); }
+            else { lv_obj_add_flag(voice_answer,LV_OBJ_FLAG_HIDDEN); }
+        }
         memset(transcript,0,sizeof(transcript));
-        lv_label_set_text_static(voice_status, voice_submit_failed ? "操作失败，请重试" : message);
+        memset(answer,0,sizeof(answer));
+        const char *status_text=voice_submit_failed?"操作失败，请重试":message;
+        if (strcmp(lv_label_get_text(voice_status),status_text)) {
+            lv_label_set_text_static(voice_status,status_text);
+        }
         if (voice_record && voice_record_label) {
-            lv_label_set_text_static(voice_record_label, button_text);
+            if (strcmp(lv_label_get_text(voice_record_label),button_text)) {
+                lv_label_set_text_static(voice_record_label,button_text);
+            }
             lv_obj_set_state(voice_record, LV_STATE_DISABLED, state != H13_UI_READY &&
                              state != H13_UI_FAILED && state != H13_UI_RECORDING && state != H13_UI_CONFIRM);
             if (state==H13_UI_CONFIRM && (!readable || !voice_transcript)) {
@@ -372,7 +403,7 @@ static void product_draw(void)
     product_quieter = product_louder = NULL;
     voice_layer = voice_status = voice_record = voice_replay = voice_record_label = NULL;
 #ifdef ZHIYA_H13_PRODUCT
-    voice_transcript=NULL;
+    voice_transcript=voice_answer=voice_question_caption=voice_answer_caption=NULL;
 #endif
     product_invalidate_voice();
     status_dirty = true;
@@ -539,13 +570,23 @@ static void product_open_voice(void)
     card(110, 30, 580, 354, PAPER);
 #ifdef ZHIYA_H13_PRODUCT
     product_label(voice_layer, product_readout ? "绘本朗读" : "芽芽问答", 140, 58, 520, 52, FOREST, NULL);
-    voice_status = product_label(voice_layer, "", 140, 123, 520, 43, FOREST, NULL);
-    lv_obj_t *transcript_box=card(140,174,520,100,CREAM);
+    voice_status = product_label(voice_layer, "", 140, 110, 520, 40, FOREST, TRANSCRIPT_FONT);
+    lv_obj_t *transcript_box=card(140,152,520,122,CREAM);
     if (transcript_box) {
         lv_obj_add_flag(transcript_box,LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_scroll_dir(transcript_box,LV_DIR_VER);
-        voice_transcript=product_label(transcript_box,"",8,4,504,LV_SIZE_CONTENT,INK,TRANSCRIPT_FONT);
+        lv_obj_set_flex_flow(transcript_box,LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_all(transcript_box,6,0);
+        lv_obj_set_style_pad_row(transcript_box,3,0);
+        voice_question_caption=product_label(transcript_box,"我的问题",0,0,496,LV_SIZE_CONTENT,FOREST,TRANSCRIPT_FONT);
+        voice_transcript=product_label(transcript_box,"",0,0,496,LV_SIZE_CONTENT,INK,TRANSCRIPT_FONT);
+        voice_answer_caption=product_label(transcript_box,"芽芽回答",0,0,496,LV_SIZE_CONTENT,FOREST,TRANSCRIPT_FONT);
+        voice_answer=product_label(transcript_box,"",0,0,496,LV_SIZE_CONTENT,INK,TRANSCRIPT_FONT);
         if (voice_transcript) { lv_label_set_long_mode(voice_transcript,LV_LABEL_LONG_WRAP); }
+        if (voice_answer) { lv_label_set_long_mode(voice_answer,LV_LABEL_LONG_WRAP); }
+        if (voice_question_caption) { lv_obj_add_flag(voice_question_caption,LV_OBJ_FLAG_HIDDEN); }
+        if (voice_answer) { lv_obj_add_flag(voice_answer,LV_OBJ_FLAG_HIDDEN); }
+        if (voice_answer_caption) { lv_obj_add_flag(voice_answer_caption,LV_OBJ_FLAG_HIDDEN); }
     }
     voice_record = button(product_readout ? "朗读本页" : "开始录音", 140, 282, 166, RECORD_TOGGLE, true, true);
     if (voice_record) { voice_record_label = lv_obj_get_child(voice_record, 0); }
@@ -610,7 +651,8 @@ static void product_close_voice(void)
 #ifdef ZHIYA_H13_PRODUCT
     h13_adult_leave_page();
     if (voice_transcript) { lv_label_set_text(voice_transcript,""); }
-    voice_transcript=NULL;
+    if (voice_answer) { lv_label_set_text(voice_answer,""); }
+    voice_transcript=voice_answer=voice_question_caption=voice_answer_caption=NULL;
 #endif
     product_invalidate_voice();
     lv_obj_delete(voice_layer);
