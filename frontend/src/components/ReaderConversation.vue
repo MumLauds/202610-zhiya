@@ -4,6 +4,7 @@ import ProfileAvatar from './ProfileAvatar.vue'
 import ReadingSticker from './ReadingSticker.vue'
 import OnboardingReadingTip from './onboarding/OnboardingReadingTip.vue'
 import { assistantStickers, childStickers } from '../data/readingStickers'
+import { yayaExpression } from '../data/yayaExpressions'
 import { replyText, voiceSource } from '../composables/useConversationReplies'
 
 const props = defineProps({
@@ -21,6 +22,8 @@ const props = defineProps({
 const emit = defineEmits(['retry'])
 const log = ref(null)
 const unread = ref(false)
+const neutralAvatar = yayaExpression()
+const staticAvatar = '/assets/mascot/yaya-reader.webp'
 let pinned = true
 let observer
 
@@ -65,6 +68,7 @@ const messages = computed(() => {
     if (text?.trim() || entry?.state === 'failed' || entry?.waiting) rows.push({
       key, id, text, event, entry, live, waiting: entry?.waiting, failed: entry?.state === 'failed',
       voice: props.voiceEnabled && voiceSource(event), sticker: assistantStickers[event.sticker_code],
+      avatar: yayaExpression(event.emotion),
     })
   }
   if (turn) {
@@ -122,6 +126,13 @@ function voiceLabel(message) {
   if (message.event.eventType === 'ASK') return '播放故事回答'
   return message.event.eventType === 'ANSWER' ? '播放芽芽的回应' : '播放回答音频'
 }
+
+function restoreAvatar({ currentTarget: image }) {
+  if (image.getAttribute('src') === staticAvatar) return
+  const fallback = image.dataset.emotion === 'neutral' ? staticAvatar : neutralAvatar.url
+  image.dataset.emotion = neutralAvatar.emotion
+  image.src = fallback
+}
 </script>
 
 <template>
@@ -138,7 +149,9 @@ function voiceLabel(message) {
         </span>
         <ProfileAvatar v-else-if="message.child" class="reader-message-avatar reader-child-avatar" kind="child"
                        :avatar="childAvatar" :nickname="childNickname || '我'" />
-        <img v-else class="reader-message-avatar reader-yaya-avatar" src="/assets/mascot/yaya-reader.webp" alt="">
+        <img v-else class="reader-message-avatar reader-yaya-avatar" :key="(message.avatar ?? neutralAvatar).emotion"
+             :src="(message.avatar ?? neutralAvatar).url" :data-emotion="(message.avatar ?? neutralAvatar).emotion"
+             alt="" @error="restoreAvatar">
         <div class="reader-message-content">
           <span class="reader-speaker">{{ message.device ? '设备' : message.child ? '我' : '芽芽' }}</span>
           <div v-if="message.waiting" class="reader-waiting" role="status" aria-label="芽芽正在准备回复">
@@ -203,6 +216,8 @@ function voiceLabel(message) {
   background: #f2ecd7;
 }
 .reader-child-avatar { color: #624930; background: #f4e4cd; font-weight: 700; }
+.reader-yaya-avatar { animation: yaya-avatar-in 170ms ease-out; }
+@keyframes yaya-avatar-in { from { opacity: .65; transform: scale(.96); } }
 .reader-device-avatar { display: grid; place-items: center; color: #596653; background: #eeeade; }
 .reader-message-content { display: grid; justify-items: start; min-width: 0; max-width: calc(100% - 42px); gap: 3px; }
 .reader-conversation-child .reader-message-content { justify-items: end; }
