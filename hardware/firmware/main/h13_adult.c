@@ -378,29 +378,51 @@ static bool freeze_recording(void)
     return ok;
 }
 
+/* The cursor contains nearly 1 KiB of metadata. Allocate it and the response
+ * outside the network stack so TLS nesting does not inherit their frame. */
+typedef struct {
+    voice_multipart_t body;
+    char json[513];
+} upload_workspace_t;
+
 static bool send_recording(void)
 {
+    static const char hex[]="0123456789abcdef";
     uint8_t random[16];
     esp_fill_random(random,sizeof(random));
     char boundary[33];
     for (unsigned i=0;i<sizeof(random);++i) {
-        snprintf(boundary+2*i,3,"%02x",(unsigned)random[i]);
+        boundary[2*i]=hex[random[i]>>4];
+        boundary[2*i+1]=hex[random[i]&15U];
     }
+    boundary[32]=0;
     voice_buffer_erase(random,sizeof(random));
-    voice_multipart_t body={0};
+    upload_workspace_t *work=allocate(NULL,sizeof(*work));
+    if (!work) {
+        puts("[H13 adult] upload workspace allocation failed");
+        clear_record();
+        return false;
+    }
+    memset(work,0,sizeof(*work));
     char revision[24];
     snprintf(revision,sizeof(revision),"%" PRIu64,turn_id);
     const voice_multipart_fields_t fields={"1","1",revision};
+    printf("[H13 adult] upload prepare stack_low_water=%u B\n",(unsigned)uxTaskGetStackHighWaterMark(NULL));
     const bool prepared=voice_buffer_borrow(&recorded,ticket,VOICE_BUFFER_RECORDING) &&
-        voice_multipart_init(&body,&recorded,ticket,boundary,fields);
-    char json[513]={0};
+        voice_multipart_init(&work->body,&recorded,ticket,boundary,fields);
     device_result_t result={0};
     bool accepted=false;
     if (prepared) {
-        accepted=json_call("recording",DEVICE_POST,NULL,&body,boundary,false,json,sizeof(json)-1,&result);
+        printf("[H13 adult] upload start bytes=%u stack_low_water=%u B\n",
+               (unsigned)voice_multipart_content_length(&work->body),(unsigned)uxTaskGetStackHighWaterMark(NULL));
+        accepted=json_call("recording",DEVICE_POST,NULL,&work->body,boundary,false,work->json,sizeof(work->json)-1,&result);
+        printf("[H13 adult] upload end transport=%d http=%u sent=%u stack_low_water=%u B\n",
+               (int)result.status,(unsigned)result.http_status,(unsigned)result.sent,(unsigned)uxTaskGetStackHighWaterMark(NULL));
+    } else {
+        puts("[H13 adult] upload prepare failed");
     }
-    voice_buffer_erase(&body,sizeof(body));
-    voice_buffer_erase(json,sizeof(json));
+    voice_buffer_erase(work,sizeof(*work));
+    release(NULL,work);
     clear_record();
     /* A lost POST is never retried. Poll the same numbered turn instead. */
     return prepared&&(accepted||result.sent);
