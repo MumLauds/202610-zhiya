@@ -128,16 +128,18 @@ def test_migrations_are_additive_and_idempotent(env):
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 
-def test_lifespan_starts_memory_only_when_enabled(env):
+def test_lifespan_defaults_memory_on_with_configured_agent_and_honors_kill_switch(env, monkeypatch):
     config = Settings(model_api_url="https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                       model_api_key="synthetic-lifespan", model_name=MODEL)
     yaya_settings = YayaSettings(mode="default", model=config, ledger_secret="x" * 32)
-    off = create_app(Settings(), yaya_settings=yaya_settings, yaya_memory_enabled=False)
+    monkeypatch.setenv("YAYA_MEMORY_ENABLED", "false")
+    off = create_app(Settings(), yaya_settings=yaya_settings)
     with TestClient(off):
         assert not off.state.yaya_memory_enabled
         with store.transaction() as db:
             assert not store.table_exists(db, "yaya_memories")
-    on = create_app(Settings(), yaya_settings=yaya_settings, yaya_memory_enabled=True)
+    monkeypatch.delenv("YAYA_MEMORY_ENABLED")
+    on = create_app(Settings(), yaya_settings=yaya_settings)
     with TestClient(on):
         assert on.state.yaya_memory_enabled and on.state.yaya_agent.memory_enabled
         with store.transaction() as db:

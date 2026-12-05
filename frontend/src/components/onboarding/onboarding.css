@@ -1,6 +1,6 @@
 .guide-backdrop {
   position: fixed;
-  z-index: 110;
+  z-index: 1200;
   inset: 0;
   display: grid;
   place-items: center;
@@ -31,6 +31,10 @@
 .guide-paper--wide { width: min(100%, 880px); }
 .guide-paper--help { width: min(100%, 660px); }
 .guide-top { min-height: 42px; display: flex; justify-content: flex-end; align-items: center; gap: 17px; }
+.guide-paper--help .guide-top { justify-content: space-between; gap: 12px; }
+.guide-paper--help .guide-top h2 { margin: 0; }
+.guide-help-intro { display: flex; gap: .65rem; align-items: center; margin: .4rem 0 .8rem; }
+.guide-help-intro img { flex: none; object-fit: contain; }
 .guide-close {
   border: 1px solid var(--guide-line);
   border-radius: 50%;
@@ -118,7 +122,7 @@
 }
 .guide-profile-empty p { margin: 0; font-size: .95rem; }
 
-.guide-profile-panel { min-width: 0; margin: 0; padding: 14px; border: 1px solid #ead9bc; border-radius: 18px; background: #faf0dc; }
+.guide-profile-panel { min-width: 0; margin: 0; padding: 14px; border: 1px solid #ead9bc; border-radius: 18px; background: #faf0dc; --guide-green: #42652f; }
 .guide-profile-panel legend, .guide-profile-panel h3 { margin: 0 0 8px; padding-inline: 4px; font-size: 1rem; font-weight: 700; }
 .guide-profile-option { display: flex; gap: 9px; align-items: center; margin: 0 0 8px; padding: 7px 9px; min-height: 50px; border: 1px solid #e7d7bc; border-radius: 12px; cursor: pointer; background: #fffbf0; }
 .guide-profile-option.selected { border-color: #739358; background: #edf0d5; }
@@ -184,5 +188,3 @@
 @media (prefers-reduced-motion: reduce) {
   .guide-paper, .guide-reading-tip { animation: none; }
 }
-
-.account-guide-entry { min-height: 44px; margin-block-start: 12px; padding-inline: 12px; }

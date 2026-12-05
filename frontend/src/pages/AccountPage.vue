@@ -4,6 +4,7 @@ import GrowthRecord from '../components/GrowthRecord.vue'
 import AccountOverview from '../components/AccountOverview.vue'
 import { vModalFocus } from '../components/modalFocus'
 import ProfileFields from '../components/onboarding/ProfileFields.vue'
+import YayaGuideBubble from '../components/onboarding/YayaGuideBubble.vue'
 import { emptyProfile, profilePayload } from '../data/profileForm'
 import { useOnboarding } from '../composables/useOnboarding'
 import AccountIcon from '../components/AccountIcon.vue'
@@ -277,13 +278,20 @@ async function saveProfile() {
   saveError.value = ''
   saving.value = true
   try {
-    await props.saveProfileAction({ id: form.childProfileId, payload: profilePayload(form) })
+    const id = form.childProfileId
+    const saved = await props.saveProfileAction({ id, payload: profilePayload(form) })
+    if (!id && saved?.childProfileId && onboarding?.overlay.value === 'profiles') useGuideProfile(saved.childProfileId)
     editing.value = false
   } catch (error) {
     saveError.value = describeApiError(error)
   } finally {
     saving.value = false
   }
+}
+
+function useGuideProfile(id) {
+  emit('select-profile', id)
+  onboarding?.useProfile(id)
 }
 
 function savePlan() {
@@ -418,9 +426,6 @@ async function confirmDelete() {
             <AccountIcon class="account-nav-icon" :name="icon" /><span>{{ label }}</span>
           </button>
         </nav>
-        <button v-if="onboarding && auth.role === 'GUARDIAN'" class="text-button account-guide-entry" type="button" @click="onboarding.openGuide">
-          使用指南
-        </button>
         <span class="family-yaya-art family-yaya-art--sidebar" aria-hidden="true"></span>
       </aside>
 
@@ -439,7 +444,7 @@ async function confirmDelete() {
             <p v-if="!['growth', 'children'].includes(section)" class="family-hero-description">{{ sectionInfo[section]?.[1] }}</p>
             <span v-if="section === 'shelf' && activeProfile" class="family-chip family-hero-chip">{{ activeProfile.nickname || '宝贝' }} · {{ ageLabels[activeProfile.ageBand] || '年龄段暂缺' }}</span>
           </div>
-          <button v-if="section === 'children'" class="primary" type="button"
+          <button v-if="section === 'children'" class="primary" type="button" data-guide="profile-add"
                   :disabled="!auth.authenticated || profilesLoading || Boolean(profilesError)" @click="openNew">
             <AccountIcon name="plus" />新增档案
           </button>
@@ -467,6 +472,10 @@ async function confirmDelete() {
         </div>
 
         <template v-if="section === 'children'">
+          <YayaGuideBubble v-if="onboarding?.overlay.value === 'profiles' && !profilesLoading && !profilesError"
+            class="profile-add-guide" title="先为孩子准备一个阅读档案" anchor="[data-guide='profile-add']" dismiss="暂时看看" @dismiss="onboarding.pause">
+            选择一张已有的档案卡，或者新增一个档案。
+          </YayaGuideBubble>
           <p v-if="avatarMessage" class="family-avatar-message" role="status">{{ avatarMessage }}</p>
           <YayaLoading v-if="profilesLoading && !profiles.length" class="account-card" label="正在读取儿童档案…" />
           <div v-else-if="profiles.length" class="child-grid">
@@ -499,9 +508,12 @@ async function confirmDelete() {
               </div>
               <YayaProfilePermissions v-if="auth.authenticated && auth.role === 'GUARDIAN'"
                 :key="auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId"
+                :guided="profile.childProfileId === activeProfile?.childProfileId"
                 @manage-memory="emit('select-profile', profile.childProfileId); emit('navigate', 'account/memory')" />
               <DeviceConsentPanel v-if="deviceConsentUiEnabled && auth.authenticated && auth.role === 'GUARDIAN'" :key="'device-' + auth.accountId + '-' + profile.childProfileId" :profile-id="profile.childProfileId" />
               <div class="card-actions">
+                <button v-if="onboarding?.overlay.value === 'profiles'" class="primary" type="button"
+                  @click="useGuideProfile(profile.childProfileId)">用这个档案继续</button>
                 <button class="secondary" type="button" :disabled="saving" @click="openEdit(profile)"><AccountIcon name="edit" />编辑档案</button>
                 <button v-if="saveChildAvatarAction" class="secondary" type="button" aria-haspopup="dialog"
                         :aria-label="'为' + (profile.nickname || '档案 #' + profile.childProfileId) + '更换头像'"

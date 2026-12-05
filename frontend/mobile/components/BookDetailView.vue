@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import FullscreenToggle from '../../src/components/FullscreenToggle.vue'
 
 const props = defineProps({
   book: { type: Object, required: true },
@@ -33,7 +34,10 @@ const comments = computed(() => [
     <header class="detail-topbar">
       <button class="topbar-back" type="button" aria-label="返回绘本馆" @click="emit('back')">←</button>
       <span>绘本详情</span>
-      <span class="demo-data-tag">示例数据</span>
+      <div class="app-header-actions">
+        <span class="demo-data-tag">示例数据</span>
+        <FullscreenToggle />
+      </div>
     </header>
 
     <div class="detail-scroll">

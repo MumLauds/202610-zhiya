@@ -1,150 +1,149 @@
 import { defineComponent, h, nextTick, ref } from 'vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import GuideEntry from './GuideEntry.vue'
 import OnboardingOverlay from './OnboardingOverlay.vue'
+import YayaConsentPanel from '../YayaConsentPanel.vue'
 import { initializeOnboarding, provideOnboarding } from '../../composables/useOnboarding'
 
 let guardian = 16
-const profile = { childProfileId: 20, nickname: '小禾', ageBand: 'AGE_4_5' }
-const another = { childProfileId: 21, nickname: '小竹', ageBand: 'AGE_5_6' }
+let wrapper
+const profile = { childProfileId: 20 }
+const sibling = { childProfileId: 21 }
 const session = { readingSessionId: 30, childProfileId: 20, mode: 'PARENT_CHILD', status: 'IN_PROGRESS' }
-let mounted
+const consent = { status: 'NOT_GRANTED', noticeVersion: 'yaya-parent-v2', durationDays: 30, deploymentEligible: true }
+const grant = { ...consent, status: 'ACTIVE', grantedAt: 1, grantedNoticeVersion: consent.noticeVersion }
 
-function setup({ existing = [], registered = false, saveProfile } = {}) {
-  const accountId = ref(guardian)
-  const profileId = ref(existing[0]?.childProfileId ?? null)
-  const profiles = ref(existing)
-  const page = ref('home')
-  const profilesReady = ref(true)
-  if (registered) initializeOnboarding(guardian)
+function setup(request) {
   let flow
-  const selectProfile = id => { profileId.value = id }
-  const app = defineComponent({
+  const accountId = ref(guardian)
+  const profileId = ref(20)
+  const profilesReady = ref(false)
+  const page = ref('home')
+  wrapper = mount(defineComponent({
     setup() {
-      flow = provideOnboarding({ accountId, profileId, profiles, profilesReady, page, navigate: value => { page.value = value } })
-      return () => flow.overlay.value ? h(OnboardingOverlay, {
-        profiles: profiles.value, selectedId: profileId.value, accountId: accountId.value, selectProfile,
-        saveProfile: saveProfile ?? (async () => {
-          profiles.value = [profile]
-          selectProfile(profile.childProfileId)
-          return profile
-        }),
-      }) : null
+      flow = provideOnboarding({ accountId, profileId, profiles: [profile, sibling], profilesReady, page,
+        navigate: target => { page.value = target } })
+      return () => [
+        h(GuideEntry), h(OnboardingOverlay),
+        request && page.value === 'profile'
+          ? h(YayaConsentPanel, { key: profileId.value, profileId: profileId.value, request, guided: true, compact: true })
+          : null,
+      ]
     },
-  })
-  mounted = mount(app, { attachTo: document.body })
-  const find = text => [...document.querySelectorAll('.guide-paper button')].find(button => button.textContent.trim() === text)
-  return { flow, accountId, profileId, profiles, profilesReady, page, find }
+  }), { attachTo: document.body })
+  function select() { flow.explore(); return flow.useProfile(profileId.value) }
+  return { flow, accountId, profileId, profilesReady, page, select }
 }
 
 beforeEach(() => { localStorage.clear(); guardian += 1 })
-afterEach(() => { mounted?.unmount(); document.body.innerHTML = '' })
+afterEach(() => wrapper?.unmount())
 
-describe('family onboarding', () => {
-  it('replaces a cached account and child state in an already mounted provider', () => {
-    const key = `zhiya.onboarding.v1.${guardian}`
-    localStorage.setItem(key, JSON.stringify({ status: 'COMPLETED' }))
-    localStorage.setItem(`${key}.20`, JSON.stringify({ status: 'COMPLETED' }))
-    const { flow } = setup({ existing: [profile] })
-    expect(flow.overlay.value).toBeNull()
+describe('guided co-reading', () => {
+  it('updates the mounted provider after confirmed registration and clears only its stale progress', async () => {
+    localStorage.setItem('zhiya.onboarding.v1.' + guardian, JSON.stringify({ status: 'COMPLETED' }))
+    localStorage.setItem('zhiya.onboarding.v1.' + guardian + '.20', JSON.stringify({ status: 'COMPLETED' }))
+    localStorage.setItem('zhiya.onboarding.v1.999.20', JSON.stringify({ status: 'COMPLETED' }))
+    const { flow, profilesReady } = setup()
     expect(flow.profileProgress.value).toBe('COMPLETED')
     initializeOnboarding(guardian)
-    expect(flow.overlay.value).toBe('welcome')
-    expect(flow.profileProgress.value).toBe('NOT_STARTED')
-    expect(localStorage.getItem(`${key}.20`)).toBeNull()
-  })
-
-  it('shows the welcome only after verified registration and resumes after Escape', async () => {
-    const { flow, profilesReady, find } = setup({ registered: true })
-    profilesReady.value = false
-    await nextTick()
     expect(flow.overlay.value).toBeNull()
     profilesReady.value = true
-    await flushPromises()
-    expect(document.activeElement.textContent).toBe('欢迎来到知芽')
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    await nextTick()
-    expect(flow.overlay.value).toBeNull()
-    expect(flow.account.value.status).toBe('PAUSED')
-    flow.openGuide()
-    await nextTick()
-    find('继续新手引导 →').click()
-    await nextTick()
     expect(flow.overlay.value).toBe('welcome')
-    find('开始探索 →').click()
-    expect(flow.overlay.value).toBe('profiles')
+    expect(flow.profileProgress.value).toBe('NOT_STARTED')
+    expect(localStorage.getItem('zhiya.onboarding.v1.999.20')).not.toBeNull()
+    await nextTick()
   })
 
-  it('uses an existing profile and leaves another profile and another family independent', async () => {
-    const { flow, profileId, accountId, page, find } = setup({ existing: [profile, another] })
-    expect(flow.overlay.value).toBeNull()
-    flow.restart()
-    flow.explore()
+  it('opens the common guide on the current route, preserves the paused step and hides the entry when signed out', async () => {
+    const { flow, page, accountId, profilesReady } = setup()
+    initializeOnboarding(guardian)
+    profilesReady.value = true
+    flow.pause()
+    page.value = 'library'
     await nextTick()
-    document.querySelector('input[value="21"]').click()
-    await nextTick()
-    find('使用已有档案').click()
+    await wrapper.get('[data-guide=header-help]').trigger('click')
+    expect(document.querySelector('[role=dialog]').textContent).toContain('芽芽智能共读授权')
     expect(page.value).toBe('library')
-    expect(profileId.value).toBe(21)
-    expect(flow.overlay.value).toBe('books')
-    flow.chooseBooks()
-    expect(flow.overlay.value).toBeNull()
-    profileId.value = 20
-    expect(flow.profileProgress.value).toBe('NOT_STARTED')
-    expect(flow.choosing.value).toBe(false)
+    const dialog = new DOMWrapper(document.querySelector('[role=dialog]'))
+    await dialog.get('[aria-label=关闭使用指南]').trigger('click')
+    expect(page.value).toBe('library')
+    flow.resume()
+    expect(flow.overlay.value).toBe('welcome')
+    accountId.value = null
+    await nextTick()
+    expect(wrapper.find('[data-guide=header-help]').exists()).toBe(false)
+  })
+
+  it('skips a valid eligible consent for that profile and preserves isolation after switching', async () => {
+    const request = vi.fn(async path => ({ data: path.includes('/20/') ? grant : consent }))
+    const { flow, profileId, page, accountId, select } = setup(request)
+    expect(select()).toBe(true)
+    await flushPromises()
+    expect(page.value).toBe('library')
+    expect(flow.bookHint.value).toBe('cover')
     profileId.value = 21
-    expect(flow.choosing.value).toBe(true)
+    expect(flow.choosing.value).toBe(false)
+    expect(select()).toBe(true)
+    await flushPromises()
+    expect(page.value).toBe('profile')
+    expect(flow.consenting.value).toBe(true)
+    expect(wrapper.get('[data-consent-state]').attributes('data-consent-state')).toBe('NOT_GRANTED')
+    flow.continueToBooks()
+    expect(flow.bookHint.value).toBe('cover')
+    profileId.value = 20
+    flow.markBookHint('detail')
+    profileId.value = 21
+    expect(flow.bookHint.value).toBe('cover')
     accountId.value = 999
     expect(flow.choosing.value).toBe(false)
     expect(flow.account.value.status).toBe('NOT_STARTED')
   })
 
-  it('submits the existing payload and advances only after a created profile is returned', async () => {
-    const { flow, profiles, profileId, find } = setup({ registered: true, saveProfile: vi.fn(async payload => {
-      expect(payload).toEqual({ nickname: '小禾', ageBand: 'AGE_4_5', interests: [], preferredMinutes: 15 })
-      profiles.value = [profile]
-      profileId.value = profile.childProfileId
-      return profile
-    }) })
-    flow.explore()
-    await nextTick()
-    const input = document.querySelector('.guide-paper input[maxlength="32"]')
-    input.value = '小禾'
-    input.dispatchEvent(new Event('input'))
-    find('创建档案 →').click()
+  it('requires verified server state after consent and keeps the guide on the profile when the reread fails', async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ data: { ...consent, status: 'EXPIRED' } })
+      .mockResolvedValueOnce({ data: grant })
+      .mockRejectedValueOnce(new Error('暂时无法确认授权'))
+    const { flow, page, select } = setup(request)
+    select()
     await flushPromises()
-    expect(flow.overlay.value).toBe('books')
+    expect(wrapper.get('[role=status]').text()).toContain('已过期')
+    await wrapper.get('.consent-manage').trigger('click')
+    await wrapper.get('.consent-details [aria-haspopup=dialog]').trigger('click')
+    const dialog = new DOMWrapper(document.querySelector('.consent-dialog'))
+    await dialog.get('input').setValue(true)
+    await dialog.get('form').trigger('submit')
+    await flushPromises()
+    expect(request.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'PUT', 'GET'])
+    expect(wrapper.get('[role=alert]').text()).toContain('暂时无法确认授权')
+    expect(page.value).toBe('profile')
+    expect(flow.consenting.value).toBe(true)
   })
 
-  it('requires a parent-child session and the matching READY report, then records completion', () => {
-    const { flow } = setup({ existing: [profile] })
-    flow.explore()
-    flow.useProfile(20)
+  it('keeps older completed and in-progress records, and requires a matching READY report', () => {
+    localStorage.setItem('zhiya.onboarding.v1.' + guardian + '.20', JSON.stringify({ status: 'IN_PROGRESS', step: 'books', booksSeen: true }))
+    localStorage.setItem('zhiya.onboarding.v1.' + guardian + '.21', JSON.stringify({ status: 'COMPLETED' }))
+    const { flow, profileId } = setup()
+    expect(flow.bookHint.value).toBe('detail')
     flow.observeSession({ ...session, preview: true })
-    flow.observeSession({ ...session, mode: 'CHILD_SOLO' })
-    flow.observeSession({ ...session, childProfileId: 21 })
     expect(flow.choosing.value).toBe(true)
     flow.observeSession(session)
     expect(flow.activeTip(session)).toBe(0)
     flow.nextTip(session)
     expect(flow.activeTip(session)).toBe(1)
-    flow.nextTip(session)
+    flow.observeSession(session, [{ eventType: 'ANSWER', inputText: '我看到荷叶' }])
     expect(flow.activeTip(session)).toBe(2)
-    flow.nextTip(session, true)
-    expect(flow.activeTip(session)).toBe(3)
-    const completed = { ...session, status: 'FINISHED' }
-    for (const report of [null, { status: 'FAILED' }, { status: 'PENDING' }]) {
-      flow.observeReport(completed, report)
-      expect(flow.showSummary(completed)).toBe(false)
-    }
-    flow.observeReport({ ...completed, readingSessionId: 31 }, { status: 'READY' })
-    expect(flow.showSummary(completed)).toBe(false)
-    flow.observeReport(completed, { status: 'READY' })
-    expect(flow.showSummary(completed)).toBe(true)
-    flow.complete(completed)
-    expect(flow.showSummary(completed)).toBe(false)
+    const finished = { ...session, status: 'FINISHED' }
+    flow.observeReport(finished, { status: 'PENDING' })
+    flow.observeReport({ ...finished, readingSessionId: 99 }, { status: 'READY' })
+    expect(flow.showSummary(finished)).toBe(false)
+    flow.observeReport(finished, { status: 'READY' })
+    expect(flow.showSummary(finished)).toBe(true)
+    flow.complete(finished)
     expect(flow.profileProgress.value).toBe('COMPLETED')
     flow.restart()
-    expect(flow.overlay.value).toBe('welcome')
+    profileId.value = 21
+    expect(flow.profileProgress.value).toBe('COMPLETED')
   })
 })

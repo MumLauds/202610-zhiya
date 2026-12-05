@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AccountIcon from '../../components/AccountIcon.vue'
+import FullscreenToggle from '../../components/FullscreenToggle.vue'
 import { adminSections } from '../../data/adminSections'
 import AdminEditorial from '../AdminPage.vue'
 import AdminOverview from './AdminOverview.vue'
@@ -91,6 +92,7 @@ function openSection(key) {
           <span class="management-breadcrumb">管理中心 <AccountIcon name="chevron" /> {{ title }}</span>
         </div>
         <div>
+          <FullscreenToggle />
           <span class="management-identity"><AccountIcon name="user" />管理员<span v-if="auth.accountId"> #{{ auth.accountId }}</span></span>
           <button class="secondary" type="button" @click="emit('sign-out')">退出登录</button>
         </div>

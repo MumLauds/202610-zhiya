@@ -1,11 +1,13 @@
 <script setup>
 import { onBeforeUnmount, ref } from 'vue'
 import ReadingReportContent from '../../src/components/ReadingReportContent.vue'
+import GuideEntry from '../../src/components/onboarding/GuideEntry.vue'
 const props = defineProps({
   book: { type: Object, required: true },
   session: { type: Object, required: true },
   report: { type: Object, default: null },
   sessionApi: { type: Object, default: null },
+  showGuide: Boolean,
 })
 const emit = defineEmits(['exit', 'update:report'])
 const refreshing = ref(false)
@@ -34,6 +36,7 @@ async function refreshReport() {
 <template>
   <section class="summary-panel">
     <header class="summary-title">
+      <GuideEntry v-if="showGuide" compact />
       <p class="eyebrow">本次阅读已结束</p>
       <h1>阅读小结</h1>
       <p>芽芽为你整理了这次共读的美好时光</p>

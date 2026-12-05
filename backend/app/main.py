@@ -59,7 +59,8 @@ def create_app(settings: Settings | None = None, speech_settings: SpeechSettings
     config = settings if settings is not None else Settings.from_env()
     speech_config = speech_settings if speech_settings is not None else SpeechSettings.from_env()
     yaya_config = yaya_settings if yaya_settings is not None else YayaSettings.from_env()
-    memory_requested = (os.getenv("YAYA_MEMORY_ENABLED", "false") == "true"
+    memory_default = "true" if yaya_config.mode != "off" else "false"
+    memory_requested = (os.getenv("YAYA_MEMORY_ENABLED", memory_default) == "true"
                         if yaya_memory_enabled is None else yaya_memory_enabled)
     if memory_requested and yaya_config.mode == "off":
         raise ValueError("YAYA_MEMORY_ENABLED requires an enabled YAYA_AGENT2_MODE")

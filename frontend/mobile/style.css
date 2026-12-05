@@ -22,7 +22,7 @@
 html { scroll-behavior: smooth; }
 body {
   margin: 0;
-  min-width: 320px;
+  min-width: min(320px, 100vw);
   min-height: 100vh;
   color: var(--ink);
   background:
@@ -438,10 +438,39 @@ body {
 
 /* app-nav-start */
 .library-shell { display: flex; flex-direction: column; }
-.app-header { flex: 0 0 auto; }
+.app-header { flex: 0 0 auto; container-type: inline-size; }
 .mobile-main { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 18px; }
 .app-brand { display: flex; padding: 0; background: none; border: 0; cursor: pointer; }
-.app-header-actions { display: flex; align-items: center; gap: .35rem; }
+.app-header-actions { display: flex; flex: none; align-items: center; gap: .35rem; }
+@media (max-width: 390px) {
+  .app-header { gap: .4rem; padding-inline: 10px; }
+}
+@container (max-width: 370px) {
+  .app-header-actions { gap: .25rem; }
+  .app-brand .brand-logo { --brand-logo-height: 32px; gap: 4px; }
+  .app-brand .brand-logo__copy strong { font-size: 18px; }
+}
+@container (max-width: 320px) {
+  .app-header:has(.mode-mini) .app-brand .brand-logo__copy { display: none; }
+}
+@container (max-width: 270px) {
+  .app-brand .brand-logo__copy { display: none; }
+}
+.mobile-context-actions { display: flex; align-items: center; gap: .5rem; }
+.mobile-context-actions > :is(.fullscreen-toggle, .app-header-actions) { margin-inline-start: auto; }
+html[data-zhiya-fullscreen] body { display: block; min-height: 100dvh; }
+html[data-zhiya-fullscreen] :is(.library-shell, .reader-view) {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-zhiya-fullscreen] .library-shell { overflow: hidden; }
+html[data-zhiya-fullscreen] .reader-view { overflow-y: auto; }
 .icon-action, .avatar-button, .mode-mini { border: 1px solid var(--line); cursor: pointer; }
 .icon-action { display: grid; width: 34px; height: 34px; place-items: center; color: var(--leaf-deep); background: #eef3ea; border-radius: 50%; font-size: 1.15rem; }
 .mode-mini { padding: .38rem .52rem; color: var(--leaf-deep); background: #eef3ea; border-radius: 999px; font-size: .66rem; font-weight: 800; }
