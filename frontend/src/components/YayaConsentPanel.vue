@@ -1,14 +1,17 @@
 <script setup>
 import YayaLoading from './YayaLoading.vue'
-import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId, watchEffect } from 'vue'
 import { apiRequest, describeApiError } from '../api/client'
 import { vModalFocus } from './modalFocus'
 import AccountIcon from './AccountIcon.vue'
+import { useOnboarding } from '../composables/useOnboarding'
+import YayaGuideBubble from './onboarding/YayaGuideBubble.vue'
 
 const props = defineProps({
   profileId: { type: Number, required: true },
   request: { type: Function, default: apiRequest },
   compact: Boolean,
+  guided: Boolean,
 })
 
 const emit = defineEmits(['changed'])
@@ -42,6 +45,14 @@ const noticeOpen = ref(false)
 const confirmed = ref(false)
 const pending = ref(false)
 const error = ref('')
+const flow = useOnboarding()
+const targetId = useId()
+const guiding = computed(() => props.guided && flow?.consenting.value && flow.overlay.value !== 'guide')
+watchEffect(() => {
+  if (guiding.value && !pending.value && active.value && consent.value?.deploymentEligible === true) {
+    flow.continueToBooks()
+  }
+})
 
 function openNotice(event) {
   // Pointer activation does not focus buttons in every browser.
@@ -59,15 +70,22 @@ async function submit(method = 'GET') {
   if (pending.value || (method === 'PUT' && (!noticeOpen.value || !confirmed.value || !canConfirm.value))) return
   pending.value = true
   error.value = ''
+  const verify = method !== 'GET' && guiding.value
   try {
-    const { data } = await props.request(`/child-profiles/${props.profileId}/yaya-consent`, {
+    const path = `/child-profiles/${props.profileId}/yaya-consent`
+    const options = { cache: 'no-store', signal: lifetime.signal }
+    const result = await props.request(path, {
+      ...options,
       method,
-      cache: 'no-store',
-      signal: lifetime.signal,
       body: method === 'PUT' ? { confirmed: true, noticeVersion } : undefined,
     })
-    consent.value = data
-    if (method !== 'GET') emit('changed')
+    if (lifetime.signal.aborted) return
+    if (method !== 'GET') {
+      if (verify) consent.value = null
+      emit('changed')
+    }
+    const verified = verify ? await props.request(path, { ...options, method: 'GET' }) : result
+    if (!lifetime.signal.aborted) consent.value = verified.data
   } catch (cause) {
     if (!lifetime.signal.aborted) {
       consent.value = null
@@ -98,7 +116,13 @@ onUnmounted(() => lifetime.abort())
     </p>
     <p v-else-if="compact && !consent && !pending" class="consent-summary">请展开授权管理，查看详情并刷新状态。</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <button v-if="compact" class="consent-manage" type="button" :aria-expanded="detailsOpen" :aria-controls="detailsId" @click="detailsOpen = !detailsOpen">
+    <YayaGuideBubble v-if="guiding && !pending && !noticeOpen" title="和芽芽聊聊故事" :anchor="`[data-guide-id='${targetId}']`"
+      :dismiss="active ? '去选绘本' : '暂时跳过'" @dismiss="flow.continueToBooks">
+      <template v-if="active">授权已完成，在线回应是否可用以这里的状态为准。现在可以去选绘本了。</template>
+      <template v-else>和芽芽在线聊故事需要为这个档案授权，可随时撤回。基础阅读随时可用，长期记忆需要另行授权。</template>
+    </YayaGuideBubble>
+    <button v-if="compact" class="consent-manage" type="button" data-guide="profile-yaya-consent" :data-guide-id="targetId"
+      :aria-expanded="detailsOpen" :aria-controls="detailsId" @click="detailsOpen = !detailsOpen">
       {{ detailsOpen ? '收起授权管理' : '管理授权' }} <AccountIcon :name="detailsOpen ? 'down' : 'chevron'" />
     </button>
     <div v-if="!compact || detailsOpen" :id="detailsId" class="consent-details">

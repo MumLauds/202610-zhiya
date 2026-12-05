@@ -18,7 +18,7 @@ watch(() => props.disabled, disabled => { if (disabled) open.value = false })
 </script>
 <template>
   <div class="feelings" @keydown.esc.stop="close" @focusout="!$event.currentTarget.contains($event.relatedTarget) && (open = false)">
-    <button ref="trigger" class="feelings-toggle" type="button" :disabled="disabled" :aria-expanded="open"
+    <button ref="trigger" class="feelings-toggle" type="button" data-guide="reader-sticker" :disabled="disabled" :aria-expanded="open"
         aria-label="选择共读表情" title="选择共读表情" @click="open = !open">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />

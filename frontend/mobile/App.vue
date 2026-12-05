@@ -12,6 +12,10 @@ import BrandLogo from '../src/components/BrandLogo.vue'
 import ProfileAvatar from '../src/components/ProfileAvatar.vue'
 import MobileProfilePicker from './components/MobileProfilePicker.vue'
 import OnboardingOverlay from '../src/components/onboarding/OnboardingOverlay.vue'
+import OnboardingProfileForm from '../src/components/onboarding/OnboardingProfileForm.vue'
+import OnboardingWelcome from '../src/components/onboarding/OnboardingWelcome.vue'
+import GuideEntry from '../src/components/onboarding/GuideEntry.vue'
+import YayaGuideBubble from '../src/components/onboarding/YayaGuideBubble.vue'
 import { provideOnboarding } from '../src/composables/useOnboarding'
 import { childAvatarKey, readProfileAvatar } from '../src/data/profileAvatar'
 import YayaConsentPanel from '../src/components/YayaConsentPanel.vue'
@@ -69,7 +73,7 @@ const onboarding = provideOnboarding({
   profiles,
   profilesReady: () => !profilesPending.value && !profilesError.value,
   page: () => readerConfig.value ? 'reader' : activeTab.value,
-  navigate: selectTab,
+  navigate: page => page === 'memory' ? window.location.assign('/?entry=mobile#account/memory') : selectTab(page === 'workshop' ? 'original' : page),
 })
 const activeChildAvatarKey = computed(() => childAvatarKey(avatarAccountId.value, activeProfile.value?.childProfileId))
 const activeChildAvatar = ref('')
@@ -588,6 +592,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       :book="readerConfig.book"
       :session="readerConfig.initialSnapshot.session"
       :session-api="readerConfig.sessionApi"
+      show-guide
       @exit="exitReader"
     />
   </main>
@@ -604,6 +609,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       <div class="app-header-actions">
         <button class="icon-action" type="button" aria-label="搜索绘本" @click="openSearch">⌕</button>
         <button v-if="!publicSite" class="mode-mini" type="button" @click="mode = mode === 'demo' ? 'live' : 'demo'">{{ mode === 'demo' ? '演示' : '实机' }}</button>
+        <GuideEntry compact />
         <button class="avatar-button" type="button" aria-label="家长中心" @click="selectTab('profile')">
           <ProfileAvatar v-if="mode === 'live' && activeProfile" kind="child" :avatar="activeChildAvatar" :nickname="activeProfile.nickname || '童'" />
           <template v-else>{{ mode === 'demo' ? '禾' : '家' }}</template>
@@ -614,6 +620,7 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
     <main class="mobile-main">
       <YayaLoading v-if="readerPending" mode="overlay" :label="activeTab === 'detail' && !detailBook ? '正在准备绘本……' : '正在加载阅读内容……'" />
       <p v-if="readerError" class="inline-error" role="alert">{{ readerError }}</p>
+      <OnboardingWelcome v-if="activeTab === 'home'" />
       <template v-if="mode === 'live' && profileTab">
         <section v-if="activeTab !== 'detail'" class="inner-page-head"><div><h1>{{ { home: '今天和谁一起读？', library: '绘本馆', profile: '我的阅读空间' }[activeTab] }}</h1></div></section>
         <MobileProfilePicker :profiles="profiles" :selected-id="childProfileId" :pending="profilesPending" :error="profilesError"
@@ -653,6 +660,10 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
         <p v-if="booksError" class="inline-error" role="alert">{{ booksError }}</p>
         <YayaLoading v-if="booksPending" :mode="liveBooks.length ? 'inline' : 'book'" label="正在准备绘本……" />
         <EmptyState v-else-if="!displayedBooks.length && !booksError" title="暂无可展示的绘本。" />
+        <YayaGuideBubble v-if="activeTab === 'library' && onboarding.choosing.value && onboarding.overlay.value !== 'guide' && displayedBooks.length && !readerPending"
+          title="来选一本喜欢的绘本" anchor="[data-guide='mobile-book-detail']" dismiss="暂时看看" @dismiss="onboarding.pause">
+          看中哪本了？点封面旁的「详情」，先看看故事介绍。
+        </YayaGuideBubble>
         <div class="library-phone-grid">
           <article v-for="(book, index) in displayedBooks" :key="book.storyVersionId">
             <button class="library-phone-card" type="button"
@@ -663,7 +674,8 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
                    decoding="async" @error="imageFallback"><strong>{{ book.title }}</strong>
               <small>{{ book.age }}<template v-if="book.author"> · {{ book.author }}</template></small>
             </button>
-            <a class="text-button" :href="`#book/${book.storyVersionId}`" :aria-label="`查看《${book.title}》详情`" @click.prevent="openBookDetail(book)">详情</a>
+            <a class="text-button" :data-guide="index === 0 ? 'mobile-book-detail' : undefined" :href="`#book/${book.storyVersionId}`"
+              :aria-label="`查看《${book.title}》详情`" @click.prevent="openBookDetail(book)">详情</a>
           </article>
         </div>
 
@@ -730,13 +742,19 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       <template v-else-if="activeTab === 'detail'">
         <BookDetailView v-if="detailBook && mode === 'demo'" :book="detailBook" :in-shelf="isInShelf(detailBook)" :is-favorite="isFavorite(detailBook)" @back="closeDetail" @toggle-shelf="toggleShelf" @toggle-favorite="toggleFavorite" @start="startDemo" />
         <template v-else>
+          <GuideEntry class="mobile-detail-guide" compact />
           <button class="text-button" type="button" @click="closeDetail">← 返回</button>
 
           <article v-if="detailBook" class="profile-card">
             <img class="profile-avatar" :src="detailBook.cover" :alt="detailBook.title" @error="imageFallback">
             <div><h1>{{ detailBook.title }}</h1><p>{{ [detailBook.age, detailBook.author].filter(Boolean).join(' · ') }}</p></div>
           </article>
-          <button v-if="detailBook" class="button button-primary" type="button" :disabled="readerPending || !activeProfile" @click="startLive({ versionId: detailBook.storyVersionId })">开始阅读</button>
+          <button v-if="detailBook" class="button button-primary" type="button" data-guide="library-start-reading"
+            :disabled="readerPending || !activeProfile" @click="startLive({ versionId: detailBook.storyVersionId })">开始阅读</button>
+          <YayaGuideBubble v-if="detailBook && activeProfile && !readerPending && onboarding.choosing.value && onboarding.overlay.value !== 'guide'"
+            title="芽芽陪你一起读" anchor="[data-guide='library-start-reading']" dismiss="暂时看看" @dismiss="onboarding.pause">
+            准备好了就点「开始阅读」，和宝贝一起读这个故事。
+          </YayaGuideBubble>
         </template>
       </template>
 
@@ -762,7 +780,10 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
             <p>{{ [ageLabels[activeProfile.ageBand], ...(activeProfile.interests || [])].filter(Boolean).join(' · ') }}</p>
           </div>
         </article>
-        <YayaConsentPanel v-if="mode === 'live' && activeProfile" :key="activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
+        <OnboardingProfileForm v-if="onboarding.overlay.value === 'profiles' && !profilesPending && !profilesError"
+          :key="avatarAccountId" :profiles="profiles" :select="selectFamilyProfile" :save="createGuidedProfile" />
+        <YayaConsentPanel v-if="mode === 'live' && activeProfile" :key="activeProfile.childProfileId" :profile-id="activeProfile.childProfileId"
+          :request="consentRequest" :compact="onboarding.consenting.value" guided />
         <DeviceConsentPanel v-if="deviceConsentUiEnabled && mode === 'live' && avatarAccountId && activeProfile" :key="'device-' + avatarAccountId + '-' + activeProfile.childProfileId" :profile-id="activeProfile.childProfileId" :request="consentRequest" />
         <section class="settings-list">
           <button v-if="mode === 'live' && avatarAccountId" class="setting-row" type="button" @click="onboarding.openGuide"><span>使用指南</span><b>查看 →</b></button>
@@ -785,9 +806,12 @@ function useStoryTemplate(book) { chooseBook(book); startDemo(book) }
       </button>
     </nav>
   </div>
-  <OnboardingOverlay v-if="onboarding.overlay.value" :key="avatarAccountId" :account-id="avatarAccountId"
-    :profiles="profiles" :selected-id="childProfileId" :select-profile="selectFamilyProfile" :save-profile="createGuidedProfile" />
+  <OnboardingOverlay v-if="onboarding.overlay.value === 'guide'" :key="avatarAccountId" />
 </template>
+
+<style scoped>
+.mobile-detail-guide { float: inline-end; }
+</style>
 
 <style scoped>
 .avatar-button:has(> .profile-avatar-art) { padding: 0; }
