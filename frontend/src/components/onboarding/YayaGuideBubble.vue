@@ -134,8 +134,8 @@ onBeforeUnmount(() => {
 .yaya-guide-copy { min-width: 0; overflow-wrap: anywhere; }
 .yaya-guide-copy > strong { font-size: .98rem; line-height: 1.3; }
 .yaya-guide-note { margin-top: .22rem; font-size: .86rem; line-height: 1.5; color: #5c523c; }
-.yaya-guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .5rem; margin-top: .3rem; }
-.yaya-guide-actions button { min-height: 36px; max-width: 100%; padding: .22rem .65rem; border-radius: 999px; font-size: .83rem; font-weight: 700; }
+.yaya-guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .5rem; margin-top: .3rem; pointer-events: none; }
+.yaya-guide-actions button { min-height: 36px; max-width: 100%; padding: .22rem .65rem; border-radius: 999px; font-size: .83rem; font-weight: 700; pointer-events: auto; }
 .yaya-guide-action { color: #fff; background: #416e39; border: 1px solid #416e39; }
 .yaya-guide-dismiss { color: #3f5934; background: transparent; border: 1px solid transparent; }
 .yaya-guide-actions button:focus-visible { outline: 2px solid #487742; outline-offset: 2px; }

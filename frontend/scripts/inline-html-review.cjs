@@ -46,7 +46,7 @@ function cleanTextFiles(directory) {
     const target = path.join(directory, entry.name)
     if (entry.isDirectory()) {
       cleanTextFiles(target)
-    } else if (/\.(?:html|js|css|md)$/i.test(entry.name)) {
+    } else if (/\.(?:html|js|css|md|svg)$/i.test(entry.name)) {
       const text = fs.readFileSync(target, 'utf8')
       fs.writeFileSync(target, text.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, ''), 'utf8')
     }
