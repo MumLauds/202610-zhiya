@@ -122,6 +122,7 @@ describe('mobile live mode', () => {
     const csrf = multiple ? 'workshop-multiple-csrf' : 'workshop-csrf'
     login(csrf)
     const draft = { ...story, versionNumber: 1, title: '海边的蓝纽扣', ageBand: child.ageBand, status: 'PENDING_REVIEW',
+      illustration: { mode: 'NONE' }, pages: story.pages.map(page => ({ ...page, imageRef: null })),
       checkResults: { structurePassed: true, safetyPassed: true, licensePassed: true } }
     const approved = { ...draft, status: 'APPROVED_PRIVATE' }
     let saved = null
@@ -175,7 +176,7 @@ describe('mobile live mode', () => {
     }
     await wrapper.get('.approval-panel .primary').trigger('click')
     await flushPromises()
-    expect(wrapper.get('.approved-panel h2').text()).toBe('故事已经可以阅读了')
+    expect(wrapper.get('.approved-panel h2').text()).toBe('审核成功，故事已经可以阅读了')
     expect(location.hash).toBe('#original')
     expect(wrapper.get('.app-header').element).toBe(header)
     expect(tabs().map(tab => tab.text())).toEqual(expectedTabs)
@@ -191,7 +192,7 @@ describe('mobile live mode', () => {
     expect(reader.props()).toMatchObject({ storyVersionId: 700, childProfileId: multiple ? 25 : child.childProfileId, exitLabel: '返回创作工坊' })
     reader.vm.$emit('exit')
     await flushPromises()
-    expect(wrapper.get('.approved-panel h2').text()).toBe('故事已经可以阅读了')
+    expect(wrapper.get('.approved-panel h2').text()).toBe('审核成功，故事已经可以阅读了')
   })
 
   it('reopens the switched session after a book load failure without switching again', async () => {
@@ -199,6 +200,7 @@ describe('mobile live mode', () => {
     login('workshop-switch-retry')
     const draft = { ...story, status: 'PENDING_REVIEW',
       continuation: { sourceReadingSessionId: 55, sourceRevision: 3, resumePageNumber: 4 },
+      illustration: { mode: 'NONE' },
       checkResults: { structurePassed: true, safetyPassed: true, licensePassed: true } }
     let bookUnavailable = true
     const fetch = mountApp(async (path, options) => {
@@ -217,8 +219,10 @@ describe('mobile live mode', () => {
     await flushPromises()
     await wrapper.get('.creation-status').trigger('click')
     await flushPromises()
-    for (const thumb of wrapper.findAll('.studio-thumbnails button')) {
+    for (const [index, thumb] of wrapper.findAll('.studio-thumbnails button').entries()) {
       await thumb.trigger('click')
+      const image = wrapper.findAll('.review-page')[index].find('img')
+      if (image.exists()) await image.trigger('load')
       await wrapper.get('.approval-check input').setValue(true)
     }
     await wrapper.get('.approval-panel .primary').trigger('click')

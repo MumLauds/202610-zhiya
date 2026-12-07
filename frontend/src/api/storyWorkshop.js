@@ -13,7 +13,7 @@ export async function listCreations({ status, page, signal }) {
 }
 
 export async function getReviewDraft(versionId, signal) {
-  const result = await apiRequest(`/story-generations/${versionId}`, { signal })
+  const result = await apiRequest(`/story-generations/${versionId}`, { cache: 'no-store', signal })
   return result.data
 }
 
