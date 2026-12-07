@@ -2073,6 +2073,7 @@ function appendReadingInteraction(operation, result) {
     session.revision = result.revision
     session.status = 'IN_PROGRESS'
   }
+  if (event && result.emotion) event.emotion = result.emotion
   if (operation.kind === 'answer' || operation.kind === 'ask') {
     session.revision = Math.max(session.revision, result.revision)
     state.currentEvents = mergeReadingReceipt(state.currentEvents, event)
